@@ -224,6 +224,7 @@ class MainActivity : AppCompatActivity() {
 EOF
 
 cd tv-wrapper
+echo "android.useAndroidX=true" > gradle.properties
 gradle wrapper --gradle-version 8.5
 ./gradlew assembleDebug
 
