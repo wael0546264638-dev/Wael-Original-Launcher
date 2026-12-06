@@ -1,1 +1,43 @@
+name: Build Android TV WebView APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build Web Interface
+        run: |
+          npm install
+          npx vite build --base=./
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build Android TV APK
+        run: bash build_android_wrapper.sh
+
+      - name: Upload TV Launcher APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wael-TV-Launcher-APK
+          path: tv-wrapper/app/build/outputs/apk/debug/app-debug.apk
 
