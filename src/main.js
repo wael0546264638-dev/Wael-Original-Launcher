@@ -1,0 +1,6299 @@
+// @ts-check
+import {
+  applyAdaptiveTheme,
+  extractDominantColors,
+  hexToRgb,
+  normalizeAccentForDarkGlass,
+} from './colorEngine.js';
+import {
+  ADHAN_DUA_AUDIO_URL,
+  ADHAN_DUA_TEXT,
+  ADHKAR_LIST,
+  CITIES,
+  DEFAULT_BIRTHDAYS,
+  DEFAULT_DOCK_APP_IDS,
+  DEFAULT_NOTES_TASKS,
+  FAJR_ADHANS,
+  FAMOUS_ADHANS,
+  FONT_FAMILIES_CLOCK,
+  FONT_FAMILIES_SACRED,
+  FONT_FAMILIES_UI,
+  FOREX_COMMODITIES_CATALOG,
+  FOREX_CURRENCIES_AR,
+  HADITH_COLLECTION,
+  LEAGUES,
+  LOCAL_RADIO_BY_COUNTRY,
+  MATCHES,
+  MUSHAF_SURAH_INDEX,
+  NEWS_CATEGORIES,
+  NEWS_SOURCES_CATALOG,
+  NEWS_SOURCE_FALLBACK_ITEMS,
+  PRAYER_CALCULATION_METHODS,
+  QURAN_AUDIO_RECITERS,
+  QURAN_RECITERS_CATALOG,
+  RADIO_STATIONS,
+  TICKER_HEADLINES,
+  TICKER_MARKETS,
+  TV_APPS,
+  VERSES_AND_HADITHS,
+  WALLPAPERS,
+  buildLocalCurrencyForexPairs,
+} from './data.js';
+import {
+  getUpcomingBirthdays,
+  getUpcomingGlobalEvents,
+  getUpcomingIslamicEvents,
+  getUpcomingNationalEvents,
+} from './eventsHelper.js';
+import { renderAppIcon, renderWeatherIcon } from './icons.js';
+import {
+  clearLiveNewsCache,
+  fetchLiveLocalRadios,
+  fetchLiveMarkets,
+  fetchLiveNewsBySources,
+  fetchLiveNewsCategories,
+  fetchLivePrayers,
+  fetchLiveQuranReciters,
+  fetchLiveSacred,
+  fetchLiveSports,
+  fetchLiveSurah,
+  fetchLiveWeather,
+  fetchOnlineWallpapers,
+  reverseGeocodeLocation,
+  searchLocationsOnline,
+} from './liveApi.js';
+import { ARAB_COUNTRIES, findCountryAndCityById, getCountryByCode } from './locationsData.js';
+import { renderModalContent } from './modals.js';
+
+const TAB_ORDER = [
+  'prayer',
+  'weather',
+  'news',
+  'standings',
+  'matches',
+  'sacred',
+  'notes',
+  'birthdays',
+  'islamicEvents',
+  'nationalEvents',
+  'globalEvents',
+  'worldNews',
+  'localNews',
+  'techNews',
+];
+/** @type {Record<string, string>} */
+const TAB_TITLES = {
+  prayer: 'مواقيت اليوم',
+  weather: 'الطقس',
+  news: 'الأخبار',
+  standings: 'ترتيب الدوري',
+  matches: 'مباريات فرقك',
+  sacred: 'آية اليوم / حديث اليوم',
+  notes: 'المذكرة والمهام',
+  birthdays: 'أعياد الميلاد الخاصة',
+  islamicEvents: 'المناسبات الدينية',
+  nationalEvents: 'المناسبات الوطنية',
+  globalEvents: 'المناسبات العالمية',
+  worldNews: 'الأخبار العالمية',
+  localNews: 'الأخبار المحلية',
+  techNews: 'الأخبار التقنية',
+};
+
+const CARD_ROTATE_MS = 10000;
+const WALLPAPER_ROTATE_MS = 45000;
+const STORAGE_KEY = 'mihwar_tv_launcher_prefs_v1';
+const TOP_BAR_DEFAULT_ORDER = ['settings', 'apps', 'tools', 'wifi'];
+const TOOLS_DEFAULT_ORDER = ['mushaf', 'hadith', 'radio', 'device'];
+const TOPBAR_MIN_ALPHA = 0.15;
+const TOPBAR_MAX_ALPHA = 0.95;
+const TOPBAR_MIN_SCALE = 0.85;
+const TOPBAR_MAX_SCALE = 1.15;
+const CARD_MIN_SCALE = 0.85;
+const CARD_MAX_SCALE = 1.12;
+const CARD_MIN_ALPHA = 0.25;
+const CARD_MAX_ALPHA = 0.95;
+const TICKER_MIN_ALPHA = 0.15;
+const TICKER_MAX_ALPHA = 0.95;
+const TICKER_MIN_SCALE = 0.8;
+const TICKER_MAX_SCALE = 1.35;
+const DOCK_MIN_SCALE = 0.75;
+const DOCK_MAX_SCALE = 1.3;
+const DOCK_MIN_FOCUS = 1.0;
+const DOCK_MAX_FOCUS = 1.24;
+const DOCK_MIN_GLOW = 0;
+const DOCK_MAX_GLOW = 1.8;
+const FONT_MIN_SCALE = 0.85;
+const FONT_MAX_SCALE = 1.25;
+/** @type {Record<string, number>} */
+const DOCK_PRESET_ROUNDNESS = {
+  sharp: 0,
+  rounded: 25,
+  pill: 60,
+  circle: 100,
+  chamfer: 15,
+  hexagon: 50,
+  leaf: 40,
+};
+/** @type {Record<string, { bg: string, color: string, glowRgb: string }>} */
+const CUSTOM_APP_PALETTES = {
+  blue: { bg: 'linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%)', color: '#eff6ff', glowRgb: '59, 130, 246' },
+  emerald: { bg: 'linear-gradient(135deg, #064e3b 0%, #059669 100%)', color: '#ecfdf5', glowRgb: '16, 185, 129' },
+  crimson: { bg: 'linear-gradient(135deg, #450a0a 0%, #dc2626 100%)', color: '#fef2f2', glowRgb: '239, 68, 68' },
+  violet: { bg: 'linear-gradient(135deg, #2e1065 0%, #7c3aed 100%)', color: '#f5f3ff', glowRgb: '139, 92, 246' },
+  amber: { bg: 'linear-gradient(135deg, #451a03 0%, #d97706 100%)', color: '#fffbeb', glowRgb: '245, 158, 11' },
+};
+
+const DEFAULT_MODAL_ORDER = [
+  'prayer',
+  'weather',
+  'notes',
+  'birthdays',
+  'islamicEvents',
+  'nationalEvents',
+  'globalEvents',
+  'standings',
+  'matches',
+  'sacred',
+  'worldNews',
+  'localNews',
+  'techNews',
+  'news',
+];
+
+const ALLOWED_INFO_TYPES = [
+  'prayer',
+  'islamicEvents',
+  'match',
+  'notes',
+  'birthdays',
+  'nationalEvents',
+  'globalEvents',
+  'weather',
+];
+
+const DEFAULT_COMPACT_SLOTS = [
+  { id: 'slot-1', type: 'prayer', visible: true },
+  { id: 'slot-2', type: 'islamicEvents', visible: true },
+  { id: 'slot-3', type: 'match', visible: true },
+];
+
+const DEFAULT_TICKER_SECTIONS = {
+  markets: true,
+  localNews: true,
+  worldNews: true,
+  techNews: true,
+  sportsNews: true,
+};
+
+/** @type {Record<'worldNews' | 'localNews' | 'techNews', string[]>} */
+const DEFAULT_SELECTED_NEWS_SOURCES = {
+  worldNews: NEWS_SOURCES_CATALOG.worldNews.map((s) => s.id),
+  localNews: NEWS_SOURCES_CATALOG.localNews.map((s) => s.id),
+  techNews: NEWS_SOURCES_CATALOG.techNews.map((s) => s.id),
+};
+
+/**
+ * Safely escape plain text for HTML rendering.
+ * @param {string} raw
+ * @returns {string}
+ */
+function escapePlain(raw) {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Wrap Quran brackets ﴿ and ﴾ with adaptive accent spans.
+ * @param {string} raw
+ * @returns {string}
+ */
+function formatQuranVerseHtml(raw) {
+  return escapePlain(raw).replace(
+    /[﴿﴾]/g,
+    (m) => `<span class="quran-bracket">${m}</span>`
+  );
+}
+
+/**
+ * @param {unknown} savedOrder
+ * @param {string[]} defaultOrder
+ * @returns {string[]}
+ */
+function normalizeOrderList(savedOrder, defaultOrder) {
+  if (!Array.isArray(savedOrder)) return [...defaultOrder];
+  const valid = savedOrder.filter(
+    (id, idx) => typeof id === 'string' && defaultOrder.includes(id) && savedOrder.indexOf(id) === idx
+  );
+  for (const id of defaultOrder) {
+    if (!valid.includes(id)) valid.push(id);
+  }
+  return valid;
+}
+
+/** @type {any} */
+const state = loadPreferences();
+
+/** @type {HTMLElement | null} */
+let activeFocusEl = null;
+let cardElapsedMs = 0;
+let modalElapsedMs = 0;
+let lastFrameTs = performance.now();
+let activeWallpaperLayer = 'a';
+/** @type {number | null} */
+let wallpaperRotateTimerId = null;
+/** @type {{ dominantRgb: [number, number, number], accentRgb: [number, number, number] }} */
+let lastExtractedColors = {
+  dominantRgb: [28, 72, 114],
+  accentRgb: [96, 178, 224],
+};
+/** @type {HTMLAudioElement | null} */
+let radioAudio = null;
+let radioStatusText = 'متوقف';
+let wasPlayingMainBeforeScreensaver = false;
+/** @type {HTMLAudioElement | null} */
+let adhanAudio = null;
+/** @type {HTMLAudioElement | null} */
+let adhanDuaAudio = null;
+let wasRadioPlayingBeforeAdhan = false;
+let wasMushafPlayingBeforeAdhan = false;
+let savedRadioVolBeforeAdhan = 0.8;
+let savedMushafVolBeforeAdhan = 0.85;
+let adhanDuckedActive = false;
+let audioAutoplayUnlocked = false;
+/** @type {AudioContext | null} */
+let sharedAudioCtx = null;
+let activeAdhanFallbackUrl = '';
+let activeAdhanUsedFallback = false;
+/** @type {any} */
+let activeAdhanSessionMeta = null;
+/** @type {{ prayerObj: any, opts?: any } | null} */
+let pendingAutoplayPrayer = null;
+/** @type {Record<string, { ymd: string, minute: number }>} */
+const lastAdhanMinuteByCity = {};
+let lastPrayerFetchYmd = '';
+/** @type {HTMLAudioElement | null} */
+let mushafAudio = null;
+let mushafAudioPlaying = false;
+let mushafCurrentTime = 0;
+let mushafDuration = 0;
+let mushafAudioStatus = 'جاهز';
+/** @type {Record<number, any>} */
+const surahCache = {};
+/** @type {number | null} */
+let toastTimer = null;
+
+function buildDefaultLocation(cityId = 'jericho') {
+  const { country, city } = findCountryAndCityById(cityId);
+  return {
+    countryCode: country.code,
+    countryName: country.name,
+    cityId: city.id,
+    cityName: city.name,
+    lat: city.lat,
+    lon: city.lon,
+    timeZone: city.timeZone || country.timeZone,
+    method: country.method,
+    gl: country.gl,
+    ceid: country.ceid,
+    source: 'catalog',
+    accuracyMeters: null,
+  };
+}
+
+function loadPreferences() {
+  const defaultLoc = buildDefaultLocation('jericho');
+  const defaults = {
+    cityId: 'jericho',
+    location: defaultLoc,
+    draftCountryCode: defaultLoc.countryCode,
+    locationSearchQuery: '',
+    /** @type {any[]} */
+    locationSearchResults: [],
+    locationSearching: false,
+    locationSearchDone: false,
+    locationDetecting: false,
+    locationStatusText: '',
+    wallpaperIdx: 0,
+    wallpaperRotateMinutes: 5,
+    autoRotateWallpapers: true,
+    /** @type {any[]} */
+    customWallpapers: [],
+    themeColorMode: 'adaptive',
+    customColorHex: '#38bdf8',
+    clockNumerals: 'en',
+    clockStyle: 'classic',
+    activeTabIdx: 0,
+    tabOrder: [...TAB_ORDER],
+    enabledTabs: [...TAB_ORDER],
+    cardRotateSeconds: 10,
+    cardScale: 1,
+    cardAlpha: 0.78,
+    cardNoBlur: false,
+    showMainCard: true,
+    swapCenterStage: false,
+    notesTasks: structuredClone(DEFAULT_NOTES_TASKS),
+    birthdays: structuredClone(DEFAULT_BIRTHDAYS),
+    selectedNewsSources: structuredClone(DEFAULT_SELECTED_NEWS_SOURCES),
+    showAddNoteForm: false,
+    showAddBirthdayForm: false,
+    draftNoteText: '',
+    draftNoteKind: 'مهمة',
+    draftBdName: '',
+    draftBdDay: 1,
+    draftBdMonth: 1,
+    newsCategoryIdx: 0,
+    newsArticleIdx: 0,
+    leagueId: 'laliga',
+    favoriteTeam: 'ريال مدريد',
+    sacredIdx: 0,
+    hadithModalIdx: 0,
+    hadithTopicFilter: 'الكل',
+    hadithSourceFilter: 'الكل',
+    hadithFavoritesOnly: false,
+    hadithSearchOpen: false,
+    hadithSearchQuery: '',
+    selectedHadithId: 'h-niyyah',
+    /** @type {string[]} */
+    favoriteHadithIds: [],
+    activeSurahNum: 1,
+    mushafBookmarkSurah: 1,
+    mushafBookmarkAyah: 1,
+    mushafSidebarMode: 'surahs',
+    mushafFullscreen: false,
+    mushafSearchOpen: false,
+    mushafSearchQuery: '',
+    mushafReciterId: QURAN_AUDIO_RECITERS[0].id,
+    mushafAutoNext: true,
+    fontUi: 'tajawal',
+    fontSacred: 'amiri',
+    fontClock: 'tajawal',
+    fontScale: 1,
+    fontWeightMode: 400,
+    radioStationId: RADIO_STATIONS[0].id,
+    radioPlaying: false,
+    radioVolume: 0.8,
+    radioPlaybackScope: 'both',
+    radioCatalogTab: 'general',
+    radioSearchQuery: '',
+    favoriteRadioIds: ['quran-cairo', 'quran-makkah', 'rec-maher', 'rec-alafasy'],
+    /** @type {any[]} */
+    customRadioStations: [],
+    draftCustomRadioName: '',
+    draftCustomRadioUrl: '',
+    adhanEnabled: true,
+    adhanScope: 'both',
+    adhanPlayMode: 'full',
+    adhanSnippetSeconds: 25,
+    adhanReminderEnabled: true,
+    adhanReminderMinutes: 10,
+    adhanReminderSound: false,
+    adhanDuaEnabled: false,
+    adhanVolume: 0.8,
+    adhanDuckLevel: 0.1,
+    selectedAdhanId: FAMOUS_ADHANS[0].id,
+    selectedFajrAdhanId: FAJR_ADHANS[0].id,
+    prayerMethod: 'auto',
+    prayerOffsets: { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 },
+    adhanPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true },
+    adhanPrayerModes: { fajr: 'full', dhuhr: 'full', asr: 'full', maghrib: 'full', isha: 'full' },
+    /** @type {any[]} */
+    adhanHistoryLog: [],
+    adhanSubPanel: 'main',
+    screenDim: 0,
+    use24HourClock: false,
+    showWifiBadge: true,
+    showTopWeather: true,
+    topbarAlpha: 0.62,
+    topbarScale: 1,
+    toolsPinnedOpen: false,
+    topbarCircularMode: false,
+    topbarSwappedSides: false,
+    topBarOrder: [...TOP_BAR_DEFAULT_ORDER],
+    toolsOrder: [...TOOLS_DEFAULT_ORDER],
+    /** @type {string[]} */
+    hiddenTopIds: [],
+    modalVeilMode: 'balanced',
+    modalAutoRotate: true,
+    modalRotateSeconds: 12,
+    modalOrder: [...DEFAULT_MODAL_ORDER],
+    /** @type {string[]} */
+    hiddenModalIds: [],
+    showNavHints: true,
+    showAppDock: true,
+    /** @type {any[]} */
+    customApps: [],
+    enabledAppIds: [...DEFAULT_DOCK_APP_IDS],
+    dockOrder: TV_APPS.map((a) => a.id),
+    dockScale: 1,
+    dockFocusScale: 1.06,
+    dockGlow: 0.45,
+    dockGlowColorMode: 'adaptive',
+    dockGlowColorHex: '#38bdf8',
+    dockBgAlpha: 0,
+    dockShape: 'rounded',
+    dockRoundness: 25,
+    draftCustomAppName: '',
+    draftCustomAppIcon: 'play',
+    draftCustomAppColor: 'blue',
+    showCompactBar: true,
+    compactBarSlots: structuredClone(DEFAULT_COMPACT_SLOTS),
+    showCompactPrayer: true,
+    showCompactOccasion: true,
+    showCompactMatch: true,
+    showTickerBar: true,
+    tickerSpeed: 45,
+    tickerAlpha: 0.76,
+    tickerScale: 1,
+    tickerNoBlur: false,
+    tickerSections: { ...DEFAULT_TICKER_SECTIONS },
+    forexItems: TICKER_MARKETS.map((m) =>
+      m.kind === 'forex' ? { ...m, isAutoLocal: true } : { ...m }
+    ),
+    draftForexBase: 'USD',
+    draftForexQuote: 'ILS',
+    settingsSectionIdx: 0,
+    autoRotate: true,
+    tickerMode: 'all',
+    modalType: null,
+    screensaver: false,
+    screensaverEnabled: true,
+    screensaverTimeout: 5,
+    screensaverSleepTimeout: 0,
+    screensaverOledProtection: true,
+    screensaverRotateSeconds: 10,
+    screensaverFontSize: 1,
+    screensaverCardAlpha: 0.8,
+    screensaverClockStyle: 'analog-simple',
+    screensaverClockScale: 1.1,
+    screensaverClockAlpha: 0,
+    screensaverTickerMode: 'all',
+    screensaverShowInfobar: true,
+    screensaverTabs: [...TAB_ORDER],
+    mushafSelectedAyah: null,
+    matchesFilterMode: 'all',
+    toolsOpen: false,
+    adhkarRemaining: Object.fromEntries(ADHKAR_LIST.map((d) => [d.id, d.count])),
+  };
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaults;
+    const saved = JSON.parse(raw);
+    const hadNationalTabInOrder =
+      Array.isArray(saved.tabOrder) && saved.tabOrder.includes('nationalEvents');
+    const savedTabOrder = normalizeOrderList(saved.tabOrder, TAB_ORDER);
+    let validTabs = Array.isArray(saved.enabledTabs)
+      ? saved.enabledTabs.filter((/** @type {string} */ t) => TAB_ORDER.includes(t))
+      : defaults.enabledTabs;
+    if (!hadNationalTabInOrder && !validTabs.includes('nationalEvents')) {
+      validTabs = [...validTabs, 'nationalEvents'];
+    }
+
+    let restoredLoc = defaultLoc;
+    if (
+      saved.location &&
+      typeof saved.location === 'object' &&
+      typeof saved.location.lat === 'number' &&
+      typeof saved.location.lon === 'number' &&
+      saved.location.cityName
+    ) {
+      const cMeta = getCountryByCode(saved.location.countryCode || 'PS');
+      restoredLoc = {
+        countryCode: String(saved.location.countryCode || cMeta.code).toUpperCase(),
+        countryName: String(saved.location.countryName || cMeta.name),
+        cityId: String(saved.location.cityId || 'jericho'),
+        cityName: String(saved.location.cityName),
+        lat: Number(saved.location.lat),
+        lon: Number(saved.location.lon),
+        timeZone: String(saved.location.timeZone || cMeta.timeZone || 'Asia/Hebron'),
+        method: Number(saved.location.method ?? cMeta.method ?? 3),
+        gl: String(saved.location.gl || cMeta.gl || 'PS'),
+        ceid: String(saved.location.ceid || cMeta.ceid || 'PS:ar'),
+        source: saved.location.source || 'catalog',
+        accuracyMeters:
+          typeof saved.location.accuracyMeters === 'number' ? saved.location.accuracyMeters : null,
+      };
+    } else if (saved.cityId) {
+      restoredLoc = buildDefaultLocation(saved.cityId);
+    }
+    const savedCustomApps = Array.isArray(saved.customApps)
+      ? saved.customApps.filter(
+          (/** @type {any} */ a) =>
+            a && typeof a.id === 'string' && typeof a.name === 'string' && typeof a.bg === 'string'
+        )
+      : [];
+    const allAppsCatalog = [...TV_APPS, ...savedCustomApps];
+    const validApps = Array.isArray(saved.enabledAppIds)
+      ? saved.enabledAppIds.filter((/** @type {string} */ id) =>
+          allAppsCatalog.some((a) => a.id === id)
+        )
+      : defaults.enabledAppIds;
+    const savedDockOrder = normalizeOrderList(
+      saved.dockOrder,
+      allAppsCatalog.map((a) => a.id)
+    );
+    const allowedHideIds = ['apps', 'tools', 'wifi', 'weather', ...TOOLS_DEFAULT_ORDER];
+    /** @type {string[]} */
+    let hiddenTopIds = Array.isArray(saved.hiddenTopIds)
+      ? saved.hiddenTopIds.filter((/** @type {string} */ id) => allowedHideIds.includes(id))
+      : [];
+    if (!Array.isArray(saved.hiddenTopIds)) {
+      if (saved.showWifiBadge === false) hiddenTopIds.push('wifi');
+      if (saved.showTopWeather === false) hiddenTopIds.push('weather');
+    }
+    const rawAlpha = typeof saved.topbarAlpha === 'number' ? saved.topbarAlpha : 0.62;
+    const rawScale = typeof saved.topbarScale === 'number' ? saved.topbarScale : 1;
+    const rawCardScale = typeof saved.cardScale === 'number' ? saved.cardScale : 1;
+    const rawCardAlpha = typeof saved.cardAlpha === 'number' ? saved.cardAlpha : 0.78;
+    const toolsPinnedOpen = Boolean(saved.toolsPinnedOpen);
+
+    /** @type {Record<'worldNews' | 'localNews' | 'techNews', string[]>} */
+    const selectedNewsSources = {
+      worldNews: [...DEFAULT_SELECTED_NEWS_SOURCES.worldNews],
+      localNews: [...DEFAULT_SELECTED_NEWS_SOURCES.localNews],
+      techNews: [...DEFAULT_SELECTED_NEWS_SOURCES.techNews],
+    };
+    if (saved.selectedNewsSources && typeof saved.selectedNewsSources === 'object') {
+      (['worldNews', 'localNews', 'techNews']).forEach((grp) => {
+        const key = /** @type {'worldNews' | 'localNews' | 'techNews'} */ (grp);
+        const arr = saved.selectedNewsSources[key];
+        if (Array.isArray(arr)) {
+          const valid = arr.filter((/** @type {string} */ id) =>
+            NEWS_SOURCES_CATALOG[key].some((s) => s.id === id)
+          );
+          if (valid.length > 0) selectedNewsSources[key] = valid;
+        }
+      });
+    }
+
+    const savedCustomWps = Array.isArray(saved.customWallpapers)
+      ? saved.customWallpapers.filter((/** @type {any} */ w) => w && typeof w.url === 'string').slice(0, 84)
+      : [];
+    const totalWpLen = WALLPAPERS.length + savedCustomWps.length;
+    const rawRotateMin = typeof saved.wallpaperRotateMinutes === 'number'
+      ? saved.wallpaperRotateMinutes
+      : saved.autoRotateWallpapers === false
+        ? 0
+        : 5;
+
+    const savedModalOrder = normalizeOrderList(saved.modalOrder, DEFAULT_MODAL_ORDER);
+    const savedHiddenModals = Array.isArray(saved.hiddenModalIds)
+      ? saved.hiddenModalIds.filter((/** @type {string} */ id) => DEFAULT_MODAL_ORDER.includes(id))
+      : [];
+
+    /** @type {Array<{ id: string, type: string, visible: boolean }>} */
+    let savedCompactSlots = structuredClone(DEFAULT_COMPACT_SLOTS);
+    if (Array.isArray(saved.compactBarSlots) && saved.compactBarSlots.length === 3) {
+      savedCompactSlots = saved.compactBarSlots.map((/** @type {any} */ s, /** @type {number} */ idx) => ({
+        id: String(s?.id || `slot-${idx + 1}`),
+        type: ALLOWED_INFO_TYPES.includes(s?.type)
+          ? s.type
+          : DEFAULT_COMPACT_SLOTS[idx].type,
+        visible: typeof s?.visible === 'boolean' ? s.visible : true,
+      }));
+    } else {
+      savedCompactSlots[0].visible = saved.showCompactPrayer !== false;
+      savedCompactSlots[1].visible = saved.showCompactOccasion !== false;
+      savedCompactSlots[2].visible = saved.showCompactMatch !== false;
+    }
+
+    const rawTickerAlpha = typeof saved.tickerAlpha === 'number' ? saved.tickerAlpha : 0.76;
+    const rawTickerScale = typeof saved.tickerScale === 'number' ? saved.tickerScale : 1;
+    const savedTickerSections = { ...DEFAULT_TICKER_SECTIONS };
+    if (saved.tickerSections && typeof saved.tickerSections === 'object') {
+      for (const k of Object.keys(DEFAULT_TICKER_SECTIONS)) {
+        const key = /** @type {keyof typeof DEFAULT_TICKER_SECTIONS} */ (k);
+        if (typeof saved.tickerSections[key] === 'boolean') {
+          savedTickerSections[key] = saved.tickerSections[key];
+        }
+      }
+    } else if (saved.tickerMode === 'markets') {
+      savedTickerSections.localNews = false;
+      savedTickerSections.worldNews = false;
+      savedTickerSections.techNews = false;
+      savedTickerSections.sportsNews = false;
+    } else if (saved.tickerMode === 'news') {
+      savedTickerSections.markets = false;
+    }
+
+    const restoredCountryMeta = getCountryByCode(restoredLoc.countryCode || 'PS');
+    const restoredShortName =
+      FOREX_CURRENCIES_AR.find((c) => c.code === restoredCountryMeta.currencyCode)?.shortName ||
+      restoredCountryMeta.currencyName;
+    const savedForexItems =
+      Array.isArray(saved.forexItems) && saved.forexItems.length > 0
+        ? saved.forexItems.filter((/** @type {any} */ f) => f && typeof f.id === 'string')
+        : restoredCountryMeta.code === 'PS'
+          ? TICKER_MARKETS.map((m) =>
+              m.kind === 'forex' ? { ...m, isAutoLocal: true } : { ...m }
+            )
+          : [
+              ...buildLocalCurrencyForexPairs(
+                restoredCountryMeta.currencyCode || 'USD',
+                restoredShortName,
+                restoredCountryMeta.currencySymbol,
+                ['USD', 'EUR', 'GBP', 'SAR']
+              ),
+              ...FOREX_COMMODITIES_CATALOG.filter((c) =>
+                ['cmd-gold', 'cmd-brent', 'cmd-btc', 'cmd-sp500', 'cmd-nasdaq'].includes(c.id)
+              ),
+            ];
+
+    return {
+      ...defaults,
+      cityId: restoredLoc.cityId,
+      location: restoredLoc,
+      draftCountryCode: restoredLoc.countryCode,
+      customWallpapers: savedCustomWps,
+      wallpaperIdx: typeof saved.wallpaperIdx === 'number' ? Math.max(0, saved.wallpaperIdx % Math.max(1, totalWpLen)) : 0,
+      wallpaperRotateMinutes: [0, 1, 3, 5, 10, 15, 30].includes(rawRotateMin) ? rawRotateMin : 5,
+      autoRotateWallpapers: rawRotateMin > 0,
+      themeColorMode: saved.themeColorMode === 'custom' ? 'custom' : 'adaptive',
+      customColorHex: typeof saved.customColorHex === 'string' ? saved.customColorHex : '#38bdf8',
+      clockNumerals: saved.clockNumerals === 'ar' ? 'ar' : 'en',
+      clockStyle: ['classic', 'digital', 'glass', 'accent'].includes(saved.clockStyle) ? saved.clockStyle : 'classic',
+      tabOrder: savedTabOrder,
+      enabledTabs: validTabs.length > 0 ? validTabs : defaults.enabledTabs,
+      cardRotateSeconds: [5, 8, 10, 15, 20, 30].includes(saved.cardRotateSeconds)
+        ? saved.cardRotateSeconds
+        : 10,
+      cardScale: Math.min(CARD_MAX_SCALE, Math.max(CARD_MIN_SCALE, rawCardScale)),
+      cardAlpha: Math.min(CARD_MAX_ALPHA, Math.max(CARD_MIN_ALPHA, rawCardAlpha)),
+      cardNoBlur: Boolean(saved.cardNoBlur),
+      showMainCard: typeof saved.showMainCard === 'boolean' ? saved.showMainCard : true,
+      swapCenterStage: Boolean(saved.swapCenterStage),
+      notesTasks: Array.isArray(saved.notesTasks) ? saved.notesTasks : defaults.notesTasks,
+      birthdays: Array.isArray(saved.birthdays) ? saved.birthdays : defaults.birthdays,
+      selectedNewsSources,
+      leagueId: saved.leagueId === 'epl' ? 'epl' : 'laliga',
+      favoriteTeam: saved.favoriteTeam || defaults.favoriteTeam,
+      autoRotate: typeof saved.autoRotate === 'boolean' ? saved.autoRotate : true,
+      tickerMode: saved.tickerMode || 'all',
+      tickerSpeed: [30, 45, 65].includes(saved.tickerSpeed) ? saved.tickerSpeed : 45,
+      tickerAlpha: Math.min(TICKER_MAX_ALPHA, Math.max(TICKER_MIN_ALPHA, rawTickerAlpha)),
+      tickerScale: Math.min(TICKER_MAX_SCALE, Math.max(TICKER_MIN_SCALE, rawTickerScale)),
+      tickerNoBlur: Boolean(saved.tickerNoBlur),
+      tickerSections: savedTickerSections,
+      forexItems: savedForexItems,
+      draftForexBase: typeof saved.draftForexBase === 'string' ? saved.draftForexBase : 'USD',
+      draftForexQuote:
+        typeof saved.draftForexQuote === 'string'
+          ? saved.draftForexQuote
+          : restoredCountryMeta.currencyCode || 'ILS',
+      screenDim: typeof saved.screenDim === 'number' ? saved.screenDim : 0,
+      use24HourClock: Boolean(saved.use24HourClock),
+      showWifiBadge: !hiddenTopIds.includes('wifi'),
+      showTopWeather: !hiddenTopIds.includes('weather'),
+      topbarAlpha: Math.min(TOPBAR_MAX_ALPHA, Math.max(TOPBAR_MIN_ALPHA, rawAlpha)),
+      topbarScale: Math.min(TOPBAR_MAX_SCALE, Math.max(TOPBAR_MIN_SCALE, rawScale)),
+      toolsPinnedOpen,
+      toolsOpen: toolsPinnedOpen,
+      topbarCircularMode: Boolean(saved.topbarCircularMode),
+      topbarSwappedSides: Boolean(saved.topbarSwappedSides),
+      topBarOrder: normalizeOrderList(saved.topBarOrder, TOP_BAR_DEFAULT_ORDER),
+      toolsOrder: normalizeOrderList(saved.toolsOrder, TOOLS_DEFAULT_ORDER),
+      hiddenTopIds,
+      modalVeilMode: ['light', 'balanced', 'deep'].includes(saved.modalVeilMode) ? saved.modalVeilMode : 'balanced',
+      modalAutoRotate: typeof saved.modalAutoRotate === 'boolean' ? saved.modalAutoRotate : true,
+      modalRotateSeconds: [5, 8, 10, 12, 15, 20, 30].includes(Number(saved.modalRotateSeconds))
+        ? Number(saved.modalRotateSeconds)
+        : 12,
+      modalOrder: savedModalOrder,
+      hiddenModalIds: savedHiddenModals,
+      showNavHints: typeof saved.showNavHints === 'boolean' ? saved.showNavHints : true,
+      showAppDock: typeof saved.showAppDock === 'boolean' ? saved.showAppDock : true,
+      customApps: savedCustomApps,
+      enabledAppIds: validApps.length > 0 ? validApps : defaults.enabledAppIds,
+      dockOrder: savedDockOrder,
+      dockScale:
+        typeof saved.dockScale === 'number'
+          ? Math.min(DOCK_MAX_SCALE, Math.max(DOCK_MIN_SCALE, saved.dockScale))
+          : 1,
+      dockFocusScale:
+        typeof saved.dockFocusScale === 'number'
+          ? Math.min(DOCK_MAX_FOCUS, Math.max(DOCK_MIN_FOCUS, saved.dockFocusScale))
+          : 1.06,
+      dockGlow:
+        typeof saved.dockGlow === 'number'
+          ? Math.min(DOCK_MAX_GLOW, Math.max(DOCK_MIN_GLOW, saved.dockGlow))
+          : 0.45,
+      dockGlowColorMode: ['adaptive', 'app', 'custom'].includes(saved.dockGlowColorMode)
+        ? saved.dockGlowColorMode
+        : 'adaptive',
+      dockGlowColorHex:
+        typeof saved.dockGlowColorHex === 'string' && /^#[0-9a-f]{6}$/i.test(saved.dockGlowColorHex)
+          ? saved.dockGlowColorHex
+          : '#38bdf8',
+      dockBgAlpha:
+        typeof saved.dockBgAlpha === 'number'
+          ? Math.min(1, Math.max(0, saved.dockBgAlpha))
+          : 0,
+      dockShape: ['custom', 'sharp', 'rounded', 'pill', 'circle', 'chamfer', 'hexagon', 'leaf'].includes(
+        saved.dockShape
+      )
+        ? saved.dockShape
+        : 'rounded',
+      dockRoundness:
+        typeof saved.dockRoundness === 'number'
+          ? Math.min(100, Math.max(0, saved.dockRoundness))
+          : 25,
+      showCompactBar: typeof saved.showCompactBar === 'boolean' ? saved.showCompactBar : true,
+      compactBarSlots: savedCompactSlots,
+      showCompactPrayer: typeof saved.showCompactPrayer === 'boolean' ? saved.showCompactPrayer : true,
+      showCompactOccasion: typeof saved.showCompactOccasion === 'boolean' ? saved.showCompactOccasion : true,
+      showCompactMatch: typeof saved.showCompactMatch === 'boolean' ? saved.showCompactMatch : true,
+      showTickerBar: typeof saved.showTickerBar === 'boolean' ? saved.showTickerBar : true,
+      fontUi: FONT_FAMILIES_UI.some((f) => f.id === saved.fontUi) ? saved.fontUi : 'tajawal',
+      fontSacred: FONT_FAMILIES_SACRED.some((f) => f.id === saved.fontSacred)
+        ? saved.fontSacred
+        : 'amiri',
+      fontClock: FONT_FAMILIES_CLOCK.some((f) => f.id === saved.fontClock)
+        ? saved.fontClock
+        : 'tajawal',
+      fontScale:
+        typeof saved.fontScale === 'number'
+          ? Math.min(FONT_MAX_SCALE, Math.max(FONT_MIN_SCALE, saved.fontScale))
+          : 1,
+      fontWeightMode: [400, 500, 700].includes(Number(saved.fontWeightMode))
+        ? Number(saved.fontWeightMode)
+        : 400,
+      radioStationId:
+        typeof saved.radioStationId === 'string' && saved.radioStationId
+          ? saved.radioStationId
+          : RADIO_STATIONS[0].id,
+      radioVolume: typeof saved.radioVolume === 'number' ? saved.radioVolume : 0.8,
+      radioPlaybackScope: ['both', 'screensaver', 'main', 'off'].includes(saved.radioPlaybackScope)
+        ? saved.radioPlaybackScope
+        : 'both',
+      radioCatalogTab: ['general', 'local', 'reciters', 'favorites'].includes(saved.radioCatalogTab)
+        ? saved.radioCatalogTab
+        : 'general',
+      favoriteRadioIds: Array.isArray(saved.favoriteRadioIds)
+        ? saved.favoriteRadioIds.filter((/** @type {any} */ id) => typeof id === 'string')
+        : defaults.favoriteRadioIds,
+      customRadioStations: Array.isArray(saved.customRadioStations)
+        ? saved.customRadioStations
+            .filter(
+              (/** @type {any} */ s) =>
+                s &&
+                typeof s.id === 'string' &&
+                typeof s.name === 'string' &&
+                typeof s.streamUrl === 'string' &&
+                /^https?:\/\//i.test(s.streamUrl)
+            )
+            .slice(0, 40)
+        : [],
+      adhanEnabled: typeof saved.adhanEnabled === 'boolean' ? saved.adhanEnabled : true,
+      adhanScope: ['both', 'screensaver', 'main', 'off'].includes(saved.adhanScope)
+        ? saved.adhanScope
+        : 'both',
+      adhanPlayMode: saved.adhanPlayMode === 'snippet' ? 'snippet' : 'full',
+      adhanSnippetSeconds: [15, 25, 40].includes(Number(saved.adhanSnippetSeconds))
+        ? Number(saved.adhanSnippetSeconds)
+        : 25,
+      adhanReminderEnabled:
+        typeof saved.adhanReminderEnabled === 'boolean' ? saved.adhanReminderEnabled : true,
+      adhanReminderMinutes: [5, 10, 15, 20, 30].includes(Number(saved.adhanReminderMinutes))
+        ? Number(saved.adhanReminderMinutes)
+        : 10,
+      adhanReminderSound: Boolean(saved.adhanReminderSound),
+      adhanDuaEnabled: Boolean(saved.adhanDuaEnabled),
+      adhanVolume:
+        typeof saved.adhanVolume === 'number' && saved.adhanVolume >= 0.1 && saved.adhanVolume <= 1
+          ? saved.adhanVolume
+          : 0.8,
+      adhanDuckLevel:
+        typeof saved.adhanDuckLevel === 'number' && saved.adhanDuckLevel >= 0 && saved.adhanDuckLevel <= 0.5
+          ? saved.adhanDuckLevel
+          : 0.1,
+      selectedAdhanId: FAMOUS_ADHANS.some((a) => a.id === saved.selectedAdhanId)
+        ? saved.selectedAdhanId
+        : FAMOUS_ADHANS[0].id,
+      selectedFajrAdhanId: FAJR_ADHANS.some((a) => a.id === saved.selectedFajrAdhanId)
+        ? saved.selectedFajrAdhanId
+        : FAJR_ADHANS[0].id,
+      prayerMethod: PRAYER_CALCULATION_METHODS.some((m) => m.id === String(saved.prayerMethod))
+        ? String(saved.prayerMethod)
+        : 'auto',
+      prayerOffsets:
+        saved.prayerOffsets && typeof saved.prayerOffsets === 'object'
+          ? {
+              fajr: Math.max(-15, Math.min(15, Number(saved.prayerOffsets.fajr) || 0)),
+              sunrise: Math.max(-15, Math.min(15, Number(saved.prayerOffsets.sunrise) || 0)),
+              dhuhr: Math.max(-15, Math.min(15, Number(saved.prayerOffsets.dhuhr) || 0)),
+              asr: Math.max(-15, Math.min(15, Number(saved.prayerOffsets.asr) || 0)),
+              maghrib: Math.max(-15, Math.min(15, Number(saved.prayerOffsets.maghrib) || 0)),
+              isha: Math.max(-15, Math.min(15, Number(saved.prayerOffsets.isha) || 0)),
+            }
+          : { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 },
+      adhanPrayers:
+        saved.adhanPrayers && typeof saved.adhanPrayers === 'object'
+          ? {
+              fajr: saved.adhanPrayers.fajr !== false,
+              dhuhr: saved.adhanPrayers.dhuhr !== false,
+              asr: saved.adhanPrayers.asr !== false,
+              maghrib: saved.adhanPrayers.maghrib !== false,
+              isha: saved.adhanPrayers.isha !== false,
+            }
+          : { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true },
+      adhanPrayerModes:
+        saved.adhanPrayerModes && typeof saved.adhanPrayerModes === 'object'
+          ? {
+              fajr: ['full', 'snippet', 'silent', 'off'].includes(saved.adhanPrayerModes.fajr)
+                ? saved.adhanPrayerModes.fajr
+                : 'full',
+              dhuhr: ['full', 'snippet', 'silent', 'off'].includes(saved.adhanPrayerModes.dhuhr)
+                ? saved.adhanPrayerModes.dhuhr
+                : 'full',
+              asr: ['full', 'snippet', 'silent', 'off'].includes(saved.adhanPrayerModes.asr)
+                ? saved.adhanPrayerModes.asr
+                : 'full',
+              maghrib: ['full', 'snippet', 'silent', 'off'].includes(saved.adhanPrayerModes.maghrib)
+                ? saved.adhanPrayerModes.maghrib
+                : 'full',
+              isha: ['full', 'snippet', 'silent', 'off'].includes(saved.adhanPrayerModes.isha)
+                ? saved.adhanPrayerModes.isha
+                : 'full',
+            }
+          : {
+              fajr: saved.adhanPrayers?.fajr === false ? 'off' : 'full',
+              dhuhr: saved.adhanPrayers?.dhuhr === false ? 'off' : 'full',
+              asr: saved.adhanPrayers?.asr === false ? 'off' : 'full',
+              maghrib: saved.adhanPrayers?.maghrib === false ? 'off' : 'full',
+              isha: saved.adhanPrayers?.isha === false ? 'off' : 'full',
+            },
+      adhanHistoryLog: Array.isArray(saved.adhanHistoryLog)
+        ? saved.adhanHistoryLog.slice(0, 10)
+        : [],
+      adhanSubPanel: 'main',
+      mushafReciterId: QURAN_AUDIO_RECITERS.some((r) => r.id === saved.mushafReciterId)
+        ? saved.mushafReciterId
+        : QURAN_AUDIO_RECITERS[0].id,
+      mushafAutoNext: typeof saved.mushafAutoNext === 'boolean' ? saved.mushafAutoNext : true,
+      mushafBookmarkSurah:
+        typeof saved.mushafBookmarkSurah === 'number' &&
+        saved.mushafBookmarkSurah >= 1 &&
+        saved.mushafBookmarkSurah <= 114
+          ? saved.mushafBookmarkSurah
+          : 1,
+      mushafBookmarkAyah:
+        typeof saved.mushafBookmarkAyah === 'number' && saved.mushafBookmarkAyah >= 1
+          ? saved.mushafBookmarkAyah
+          : 1,
+      favoriteHadithIds: Array.isArray(saved.favoriteHadithIds)
+        ? saved.favoriteHadithIds.filter((/** @type {any} */ id) => typeof id === 'string')
+        : [],
+      screensaverEnabled: typeof saved.screensaverEnabled === 'boolean' ? saved.screensaverEnabled : true,
+      screensaverTimeout: typeof saved.screensaverTimeout === 'number' ? saved.screensaverTimeout : 5,
+      screensaverSleepTimeout: typeof saved.screensaverSleepTimeout === 'number' ? saved.screensaverSleepTimeout : 0,
+      screensaverOledProtection: typeof saved.screensaverOledProtection === 'boolean' ? saved.screensaverOledProtection : true,
+      screensaverRotateSeconds: typeof saved.screensaverRotateSeconds === 'number' ? saved.screensaverRotateSeconds : 10,
+      screensaverFontSize: typeof saved.screensaverFontSize === 'number' ? saved.screensaverFontSize : 1,
+      screensaverCardAlpha: typeof saved.screensaverCardAlpha === 'number' ? saved.screensaverCardAlpha : 0.8,
+      screensaverClockStyle: saved.screensaverClockStyle || 'analog-simple',
+      screensaverClockScale: typeof saved.screensaverClockScale === 'number' ? saved.screensaverClockScale : 1.1,
+      screensaverClockAlpha: typeof saved.screensaverClockAlpha === 'number' ? saved.screensaverClockAlpha : 0,
+      screensaverTickerMode: saved.screensaverTickerMode || 'all',
+      screensaverShowInfobar: typeof saved.screensaverShowInfobar === 'boolean' ? saved.screensaverShowInfobar : true,
+      screensaverTabs: Array.isArray(saved.screensaverTabs) ? saved.screensaverTabs : [...validTabs],
+      matchesFilterMode: saved.matchesFilterMode === 'fav' ? 'fav' : 'all',
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function savePreferences() {
+  try {
+    const allCustom = Array.isArray(state.customWallpapers) ? state.customWallpapers : [];
+    const persistableRemote = allCustom
+      .filter((/** @type {any} */ w) => w && typeof w.url === 'string' && /^https?:/i.test(w.url))
+      .slice(-80);
+    const persistableLocal = allCustom
+      .filter((/** @type {any} */ w) => w && typeof w.url === 'string' && w.url.startsWith('data:') && w.url.length < 400000)
+      .slice(-8);
+    const persistableWps = [...persistableLocal, ...persistableRemote];
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        cityId: state.cityId,
+        location: state.location,
+        wallpaperIdx: state.wallpaperIdx,
+        wallpaperRotateMinutes: state.wallpaperRotateMinutes,
+        autoRotateWallpapers: Number(state.wallpaperRotateMinutes ?? 5) > 0,
+        customWallpapers: persistableWps,
+        themeColorMode: state.themeColorMode,
+        customColorHex: state.customColorHex,
+        clockNumerals: state.clockNumerals,
+        clockStyle: state.clockStyle,
+        tabOrder: state.tabOrder,
+        enabledTabs: state.enabledTabs,
+        cardRotateSeconds: state.cardRotateSeconds,
+        cardScale: state.cardScale,
+        cardAlpha: state.cardAlpha,
+        cardNoBlur: state.cardNoBlur,
+        showMainCard: state.showMainCard,
+        swapCenterStage: state.swapCenterStage,
+        notesTasks: state.notesTasks,
+        birthdays: state.birthdays,
+        selectedNewsSources: state.selectedNewsSources,
+        leagueId: state.leagueId,
+        favoriteTeam: state.favoriteTeam,
+        autoRotate: state.autoRotate,
+        tickerMode: state.tickerMode,
+        tickerSpeed: state.tickerSpeed,
+        tickerAlpha: state.tickerAlpha,
+        tickerScale: state.tickerScale,
+        tickerNoBlur: state.tickerNoBlur,
+        tickerSections: state.tickerSections,
+        forexItems: state.forexItems,
+        draftForexBase: state.draftForexBase,
+        draftForexQuote: state.draftForexQuote,
+        screenDim: state.screenDim,
+        use24HourClock: state.use24HourClock,
+        showWifiBadge: state.showWifiBadge,
+        showTopWeather: state.showTopWeather,
+        topbarAlpha: state.topbarAlpha,
+        topbarScale: state.topbarScale,
+        toolsPinnedOpen: state.toolsPinnedOpen,
+        topbarCircularMode: state.topbarCircularMode,
+        topbarSwappedSides: state.topbarSwappedSides,
+        topBarOrder: state.topBarOrder,
+        toolsOrder: state.toolsOrder,
+        hiddenTopIds: state.hiddenTopIds,
+        modalVeilMode: state.modalVeilMode,
+        modalAutoRotate: state.modalAutoRotate,
+        modalRotateSeconds: state.modalRotateSeconds,
+        modalOrder: state.modalOrder,
+        hiddenModalIds: state.hiddenModalIds,
+        showNavHints: state.showNavHints,
+        showAppDock: state.showAppDock,
+        customApps: state.customApps,
+        enabledAppIds: state.enabledAppIds,
+        dockOrder: state.dockOrder,
+        dockScale: state.dockScale,
+        dockFocusScale: state.dockFocusScale,
+        dockGlow: state.dockGlow,
+        dockGlowColorMode: state.dockGlowColorMode,
+        dockGlowColorHex: state.dockGlowColorHex,
+        dockBgAlpha: state.dockBgAlpha,
+        dockShape: state.dockShape,
+        dockRoundness: state.dockRoundness,
+        showCompactBar: state.showCompactBar,
+        compactBarSlots: state.compactBarSlots,
+        showCompactPrayer: state.showCompactPrayer,
+        showCompactOccasion: state.showCompactOccasion,
+        showCompactMatch: state.showCompactMatch,
+        showTickerBar: state.showTickerBar,
+        fontUi: state.fontUi,
+        fontSacred: state.fontSacred,
+        fontClock: state.fontClock,
+        fontScale: state.fontScale,
+        fontWeightMode: state.fontWeightMode,
+        radioStationId: state.radioStationId,
+        radioVolume: state.radioVolume,
+        radioPlaybackScope: state.radioPlaybackScope,
+        radioCatalogTab: state.radioCatalogTab,
+        favoriteRadioIds: state.favoriteRadioIds,
+        customRadioStations: state.customRadioStations,
+        adhanEnabled: state.adhanEnabled,
+        adhanScope: state.adhanScope,
+        adhanPlayMode: state.adhanPlayMode,
+        adhanSnippetSeconds: state.adhanSnippetSeconds,
+        adhanReminderEnabled: state.adhanReminderEnabled,
+        adhanReminderMinutes: state.adhanReminderMinutes,
+        adhanReminderSound: state.adhanReminderSound,
+        adhanDuaEnabled: state.adhanDuaEnabled,
+        adhanVolume: state.adhanVolume,
+        adhanDuckLevel: state.adhanDuckLevel,
+        selectedAdhanId: state.selectedAdhanId,
+        selectedFajrAdhanId: state.selectedFajrAdhanId,
+        prayerMethod: state.prayerMethod,
+        prayerOffsets: state.prayerOffsets,
+        adhanPrayers: state.adhanPrayers,
+        adhanPrayerModes: state.adhanPrayerModes,
+        adhanHistoryLog: state.adhanHistoryLog,
+        mushafReciterId: state.mushafReciterId,
+        mushafAutoNext: state.mushafAutoNext,
+        mushafBookmarkSurah: state.mushafBookmarkSurah,
+        mushafBookmarkAyah: state.mushafBookmarkAyah,
+        favoriteHadithIds: state.favoriteHadithIds,
+        screensaverEnabled: state.screensaverEnabled,
+        screensaverTimeout: state.screensaverTimeout,
+        screensaverSleepTimeout: state.screensaverSleepTimeout,
+        screensaverOledProtection: state.screensaverOledProtection,
+        screensaverRotateSeconds: state.screensaverRotateSeconds,
+        screensaverFontSize: state.screensaverFontSize,
+        screensaverCardAlpha: state.screensaverCardAlpha,
+        screensaverClockStyle: state.screensaverClockStyle,
+        screensaverClockScale: state.screensaverClockScale,
+        screensaverClockAlpha: state.screensaverClockAlpha,
+        screensaverTickerMode: state.screensaverTickerMode,
+        screensaverShowInfobar: state.screensaverShowInfobar,
+        screensaverTabs: state.screensaverTabs,
+        matchesFilterMode: state.matchesFilterMode,
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function getActiveTabOrder() {
+  const ordered = normalizeOrderList(state.tabOrder, TAB_ORDER);
+  const list = ordered.filter((t) => state.enabledTabs.includes(t));
+  return list.length > 0 ? list : [ordered[0] || 'prayer'];
+}
+
+function getAllAvailableApps() {
+  const custom = Array.isArray(state.customApps) ? state.customApps : [];
+  return [...TV_APPS, ...custom];
+}
+
+function getOrderedActiveDockIds() {
+  const allApps = getAllAvailableApps();
+  const idSet = new Set(allApps.map((a) => a.id));
+  const enabled = (Array.isArray(state.enabledAppIds) ? state.enabledAppIds : DEFAULT_DOCK_APP_IDS).filter(
+    (/** @type {string} */ id) => idSet.has(id)
+  );
+  const ordered = (Array.isArray(state.dockOrder) ? state.dockOrder : []).filter(
+    (/** @type {string} */ id) => enabled.includes(id)
+  );
+  for (const id of enabled) {
+    if (!ordered.includes(id)) ordered.push(id);
+  }
+  return ordered;
+}
+
+function getVisibleExpandedModals() {
+  const ordered = normalizeOrderList(state.modalOrder, DEFAULT_MODAL_ORDER);
+  const hidden = Array.isArray(state.hiddenModalIds) ? state.hiddenModalIds : [];
+  return ordered.filter((id) => !hidden.includes(id));
+}
+
+function getCardRotateMs() {
+  return Number(state.cardRotateSeconds || 10) * 1000;
+}
+
+function applyLayoutVisibilityPrefs() {
+  const topBar = document.getElementById('top-bar');
+  const topActions = document.getElementById('top-actions');
+  const inlineBar = document.getElementById('tools-inline-bar');
+  const hiddenIds = Array.isArray(state.hiddenTopIds) ? state.hiddenTopIds : [];
+
+  state.showWifiBadge = !hiddenIds.includes('wifi');
+  state.showTopWeather = !hiddenIds.includes('weather');
+
+  if (topBar) {
+    topBar.style.setProperty('--topbar-bg-alpha', String(state.topbarAlpha ?? 0.62));
+    topBar.style.setProperty('--topbar-scale', String(state.topbarScale ?? 1));
+    topBar.classList.toggle('is-circular-mode', Boolean(state.topbarCircularMode));
+    topBar.classList.toggle('is-swapped', Boolean(state.topbarSwappedSides));
+  }
+
+  /** @type {Record<string, HTMLElement | null>} */
+  const topNodes = {
+    settings: document.getElementById('btn-settings'),
+    apps: document.getElementById('btn-apps'),
+    tools: document.getElementById('btn-tools'),
+    wifi: document.getElementById('wifi-badge'),
+  };
+  const weather = document.getElementById('btn-weather');
+
+  if (topActions) {
+    const order = normalizeOrderList(state.topBarOrder, TOP_BAR_DEFAULT_ORDER);
+    for (const id of order) {
+      const node = topNodes[id];
+      if (node) topActions.appendChild(node);
+      if (id === 'tools' && inlineBar) {
+        topActions.appendChild(inlineBar);
+      }
+    }
+  }
+
+  /** @type {Record<string, HTMLElement | null>} */
+  const toolNodes = {
+    mushaf: document.getElementById('tool-btn-mushaf'),
+    hadith: document.getElementById('tool-btn-hadith'),
+    radio: document.getElementById('tool-btn-radio'),
+    device: document.getElementById('tool-btn-device'),
+  };
+
+  if (inlineBar) {
+    const tOrder = normalizeOrderList(state.toolsOrder, TOOLS_DEFAULT_ORDER);
+    for (const id of tOrder) {
+      const node = toolNodes[id];
+      if (node) inlineBar.appendChild(node);
+    }
+  }
+
+  if (topNodes.settings) topNodes.settings.hidden = false;
+  if (topNodes.apps) topNodes.apps.hidden = hiddenIds.includes('apps');
+  if (topNodes.tools) topNodes.tools.hidden = hiddenIds.includes('tools');
+  if (topNodes.wifi) topNodes.wifi.hidden = hiddenIds.includes('wifi');
+  if (weather) weather.hidden = hiddenIds.includes('weather');
+
+  for (const [id, node] of Object.entries(toolNodes)) {
+    if (node) node.hidden = hiddenIds.includes(id);
+  }
+
+  if (state.toolsPinnedOpen) {
+    state.toolsOpen = true;
+  }
+  renderToolsInlineBar(false);
+
+  const centerStage = document.getElementById('center-stage');
+  const cardColumn = document.getElementById('card-column');
+  const mainCard = document.getElementById('main-info-card');
+  const dockWrap = document.getElementById('dock-wrapper');
+  const compactBar = document.getElementById('compact-info-bar');
+  const tickerBar = document.getElementById('ticker-bar');
+
+  const isCardVisible = state.showMainCard !== false;
+  if (cardColumn) cardColumn.hidden = !isCardVisible;
+  if (centerStage) {
+    centerStage.classList.toggle('is-card-hidden', !isCardVisible);
+    centerStage.classList.toggle('is-swapped', Boolean(state.swapCenterStage));
+  }
+  if (mainCard) {
+    mainCard.classList.toggle('is-no-blur', Boolean(state.cardNoBlur));
+  }
+
+  if (dockWrap) dockWrap.hidden = state.showAppDock === false;
+  if (compactBar) compactBar.hidden = state.showCompactBar === false;
+  if (tickerBar) {
+    tickerBar.hidden = state.showTickerBar === false;
+    tickerBar.classList.toggle('is-no-blur', Boolean(state.tickerNoBlur));
+  }
+
+  const veilMap = /** @type {Record<string, string>} */ ({
+    light: '0.50',
+    balanced: '0.68',
+    deep: '0.82',
+  });
+  document.documentElement.style.setProperty(
+    '--modal-veil-alpha',
+    veilMap[state.modalVeilMode] || '0.68'
+  );
+  document.documentElement.style.setProperty('--screen-dim', String(state.screenDim || 0));
+  document.documentElement.style.setProperty('--card-scale', String(state.cardScale ?? 1));
+  document.documentElement.style.setProperty(
+    '--card-bg-alpha',
+    state.cardNoBlur ? '0' : String(state.cardAlpha ?? 0.78)
+  );
+  document.documentElement.style.setProperty('--ticker-scale', String(state.tickerScale ?? 1));
+  document.documentElement.style.setProperty(
+    '--ticker-bg-alpha',
+    state.tickerNoBlur ? '0' : String(state.tickerAlpha ?? 0.76)
+  );
+
+  // Favorite Apps Dock Scale, Focus Scale, Adaptive Glow & Geometric / Gradual Shape
+  const dockScale = Math.min(DOCK_MAX_SCALE, Math.max(DOCK_MIN_SCALE, Number(state.dockScale ?? 1)));
+  const dockFocusScale = Math.min(
+    DOCK_MAX_FOCUS,
+    Math.max(DOCK_MIN_FOCUS, Number(state.dockFocusScale ?? 1.06))
+  );
+  const dockGlow = Math.min(DOCK_MAX_GLOW, Math.max(DOCK_MIN_GLOW, Number(state.dockGlow ?? 0.45)));
+  const dockShape = state.dockShape || 'rounded';
+  const dockRoundness = Math.min(100, Math.max(0, Number(state.dockRoundness ?? 25)));
+
+  const borderAlpha = dockGlow === 0 ? 0.14 : Math.min(0.95, 0.14 + dockGlow * 0.48);
+  const glowPx = Math.round(dockGlow * 18);
+  const glowAlpha = Math.min(0.85, dockGlow * 0.45);
+  const insetPx = Number((dockGlow * 10).toFixed(1));
+  const insetAlpha = Math.min(0.42, dockGlow * 0.14);
+  const focusBorderAlpha = Math.min(1, 0.45 + dockGlow * 0.75);
+  const focusRingAlpha = Math.min(1, 0.35 + dockGlow * 0.62);
+  const focusGlowPx = Math.round(14 + dockGlow * 32);
+  const focusGlowAlpha = Math.min(0.95, 0.22 + dockGlow * 0.54);
+  const dropPx = Number((dockGlow * 8).toFixed(1));
+
+  let dockRadius = `calc(12px * ${dockScale})`;
+  let dockCircleMix = 0;
+  if (dockShape === 'sharp') {
+    dockRadius = '2px';
+  } else if (dockShape === 'rounded') {
+    dockRadius = `calc(12px * ${dockScale})`;
+  } else if (dockShape === 'pill') {
+    dockRadius = '999px';
+  } else if (dockShape === 'circle') {
+    dockRadius = '50%';
+    dockCircleMix = 1;
+  } else if (dockShape === 'custom') {
+    if (dockRoundness <= 60) {
+      dockRadius = `${(2 + (dockRoundness / 60) * 40).toFixed(1)}px`;
+      dockCircleMix = 0;
+    } else {
+      dockRadius = dockRoundness >= 98 ? '50%' : '999px';
+      dockCircleMix = Number(((dockRoundness - 60) / 40).toFixed(3));
+    }
+  }
+
+  const dockGlowColorMode = ['app', 'custom'].includes(state.dockGlowColorMode)
+    ? state.dockGlowColorMode
+    : 'adaptive';
+  const dockBgAlpha = Math.min(1, Math.max(0, Number(state.dockBgAlpha ?? 0)));
+
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--dock-scale', String(dockScale));
+  rootStyle.setProperty('--dock-focus-scale', String(dockFocusScale));
+  rootStyle.setProperty('--dock-glow', String(dockGlow));
+  rootStyle.setProperty('--dock-border-alpha', borderAlpha.toFixed(2));
+  rootStyle.setProperty('--dock-glow-px', `${glowPx}px`);
+  rootStyle.setProperty('--dock-glow-alpha', glowAlpha.toFixed(2));
+  rootStyle.setProperty('--dock-inset-px', `${insetPx}px`);
+  rootStyle.setProperty('--dock-inset-alpha', insetAlpha.toFixed(2));
+  rootStyle.setProperty('--dock-focus-border-alpha', focusBorderAlpha.toFixed(2));
+  rootStyle.setProperty('--dock-focus-ring-alpha', focusRingAlpha.toFixed(2));
+  rootStyle.setProperty('--dock-focus-glow-px', `${focusGlowPx}px`);
+  rootStyle.setProperty('--dock-focus-glow-alpha', focusGlowAlpha.toFixed(2));
+  rootStyle.setProperty('--dock-drop-px', `${dropPx}px`);
+  rootStyle.setProperty('--dock-radius', dockRadius);
+  rootStyle.setProperty('--dock-circle-mix', String(dockCircleMix));
+  rootStyle.setProperty('--dock-bg-alpha', dockBgAlpha.toFixed(2));
+  rootStyle.setProperty('--dock-bg-blur', dockBgAlpha > 0.01 ? '16px' : '0px');
+  rootStyle.setProperty(
+    '--dock-bg-border-alpha',
+    dockBgAlpha > 0.01 ? Math.min(0.24, dockBgAlpha * 0.28).toFixed(2) : '0'
+  );
+  if (dockGlowColorMode === 'custom') {
+    const [gr, gg, gb] = hexToRgb(state.dockGlowColorHex || '#38bdf8');
+    rootStyle.setProperty('--dock-glow-rgb', `${gr}, ${gg}, ${gb}`);
+  } else {
+    rootStyle.removeProperty('--dock-glow-rgb');
+  }
+
+  const dockEl = document.getElementById('app-dock');
+  if (dockEl) {
+    dockEl.classList.toggle('is-dynamic-app-glow', dockGlowColorMode === 'app');
+    dockEl.classList.toggle('is-bg-transparent', dockBgAlpha <= 0.01);
+  }
+
+  const modalOverlay = document.getElementById('modal-overlay');
+  if (modalOverlay) {
+    modalOverlay.classList.toggle('hide-modal-hints', state.showNavHints === false);
+  }
+
+  // Apply customized Fonts (UI, Sacred Texts, Clock), Scale & Weight
+  const uiFontObj = FONT_FAMILIES_UI.find((f) => f.id === (state.fontUi || 'tajawal')) || FONT_FAMILIES_UI[0];
+  const sacredFontObj =
+    FONT_FAMILIES_SACRED.find((f) => f.id === (state.fontSacred || 'amiri')) || FONT_FAMILIES_SACRED[0];
+  const clockFontObj =
+    FONT_FAMILIES_CLOCK.find((f) => f.id === (state.fontClock || 'tajawal')) || FONT_FAMILIES_CLOCK[0];
+  const fontScaleVal = Math.min(FONT_MAX_SCALE, Math.max(FONT_MIN_SCALE, Number(state.fontScale ?? 1)));
+  const fontWeightVal = [400, 500, 700].includes(Number(state.fontWeightMode))
+    ? Number(state.fontWeightMode)
+    : 400;
+
+  rootStyle.setProperty('--font-ui', uiFontObj.css);
+  rootStyle.setProperty('--font-sacred', sacredFontObj.css);
+  rootStyle.setProperty('--font-clock', clockFontObj.css);
+  rootStyle.setProperty('--font-scale', fontScaleVal.toFixed(2));
+  rootStyle.setProperty('--font-weight-base', String(fontWeightVal));
+}
+
+/** @param {string} elementId */
+function highlightMainSection(elementId) {
+  const el = document.getElementById(elementId);
+  if (!el) return;
+  el.classList.add('is-section-highlighted');
+  window.setTimeout(() => {
+    el.classList.remove('is-section-highlighted');
+  }, 2000);
+}
+
+/** Live data store initialized with realistic sample defaults, updated asynchronously by live APIs */
+const liveStore = {
+  /** @type {Record<string, any>} */
+  cities: structuredClone(CITIES),
+  /** @type {Record<string, any>} */
+  locationCache: {},
+  /** @type {string} */
+  hijriDate: '',
+  /** @type {any[]} */
+  markets: [...TICKER_MARKETS],
+  /** @type {string[]} */
+  headlines: [...TICKER_HEADLINES],
+  /** @type {any[]} */
+  newsCategories: structuredClone(NEWS_CATEGORIES),
+  /** @type {Record<'worldNews' | 'localNews' | 'techNews', any[]>} */
+  sourceNews: {
+    worldNews: [],
+    localNews: [],
+    techNews: [],
+  },
+  /** @type {Record<string, any>} */
+  leagues: structuredClone(LEAGUES),
+  /** @type {any[]} */
+  matches: [...MATCHES],
+  /** @type {any[]} */
+  sacredItems: structuredClone(VERSES_AND_HADITHS),
+  /** @type {any[]} */
+  sessionWallpapers: [],
+  wallpaperLoading: false,
+  /** @type {Record<string, any[]>} */
+  liveLocalRadiosByCountry: {},
+  /** @type {any[]} */
+  liveReciters: [],
+  adhanPlaying: false,
+  adhanStatus: 'جاهز',
+  lastTriggeredAdhanKey: '',
+  lastTriggeredReminderKey: '',
+  /** @type {number | null} */
+  activeAdhanTimerId: null,
+  /** @type {number | null} */
+  activeAdhanBannerTimerId: null,
+};
+
+function getActiveLocation() {
+  if (state.location && typeof state.location.lat === 'number') {
+    return state.location;
+  }
+  return buildDefaultLocation(state.cityId || 'jericho');
+}
+
+/** @param {any} loc */
+function getLocationCacheKey(loc) {
+  return `${loc.cityId || 'custom'}:${Number(loc.lat).toFixed(2)},${Number(loc.lon).toFixed(2)}`;
+}
+
+/**
+ * Resolve clock hour (0-23), minute (0-59), and YYYY-MM-DD local date in the selected location's IANA timeZone.
+ * @param {string} [timeZone]
+ */
+function getNowPartsInTimeZone(timeZone) {
+  const now = new Date();
+  const fallbackYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+  if (!timeZone || timeZone === 'auto') {
+    return { hour24: now.getHours(), minute: now.getMinutes(), ymd: fallbackYmd, now };
+  }
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const rawH = Number(parts.find((p) => p.type === 'hour')?.value ?? now.getHours());
+    const rawM = Number(parts.find((p) => p.type === 'minute')?.value ?? now.getMinutes());
+    const ymd = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+    return { hour24: rawH === 24 ? 0 : rawH, minute: rawM, ymd, now };
+  } catch {
+    return { hour24: now.getHours(), minute: now.getMinutes(), ymd: fallbackYmd, now };
+  }
+}
+
+/**
+ * Format short local time string (e.g. "12:45 م" or "14:20") for modal summaries.
+ * @param {string} [timeZone]
+ */
+function getFormattedLocalTimeLabel(timeZone) {
+  const { hour24, minute } = getNowPartsInTimeZone(timeZone);
+  const mm = String(minute).padStart(2, '0');
+  if (state.use24HourClock) {
+    return formatClockDigits(`${String(hour24).padStart(2, '0')}:${mm}`);
+  }
+  const period = hour24 >= 12 ? 'م' : 'ص';
+  const h12 = hour24 % 12 || 12;
+  return `${formatClockDigits(`${h12}:${mm}`)} ${period}`;
+}
+
+/**
+ * Apply a newly chosen location (country/city dropdown, GPS auto-detection, or manual search)
+ * and synchronize Clock, Dates, Prayer Times, Weather, Local News, and National Occasions.
+ * @param {any} nextLoc
+ * @param {boolean} [showNotice]
+ */
+function applySelectedLocation(nextLoc, showNotice = true) {
+  const prevCountryCode = state.location?.countryCode || 'PS';
+  const cMeta = getCountryByCode(nextLoc.countryCode || 'PS');
+  const resolved = {
+    countryCode: String(nextLoc.countryCode || cMeta.code).toUpperCase(),
+    countryName: String(nextLoc.countryName || cMeta.name),
+    cityId: String(nextLoc.cityId || nextLoc.id || 'custom'),
+    cityName: String(nextLoc.cityName || nextLoc.name || cMeta.cities[0]?.name || 'أريحا'),
+    lat: Number(nextLoc.lat ?? 31.8611),
+    lon: Number(nextLoc.lon ?? 35.4618),
+    timeZone: String(nextLoc.timeZone || cMeta.timeZone || 'auto'),
+    method: Number(nextLoc.method ?? cMeta.method ?? 3),
+    gl: String(nextLoc.gl || cMeta.gl || 'PS'),
+    ceid: String(nextLoc.ceid || cMeta.ceid || 'PS:ar'),
+    source: nextLoc.source || 'catalog',
+    accuracyMeters:
+      typeof nextLoc.accuracyMeters === 'number' ? nextLoc.accuracyMeters : null,
+  };
+
+  state.location = resolved;
+  state.cityId = resolved.cityId;
+  state.draftCountryCode = resolved.countryCode;
+  liveStore.sourceNews.localNews = [];
+  liveStore.hijriDate = '';
+
+  if (prevCountryCode !== resolved.countryCode) {
+    state.draftForexQuote = cMeta.currencyCode || 'USD';
+    const currentForex = Array.isArray(state.forexItems) ? state.forexItems : [];
+    const customOnly = currentForex.filter((/** @type {any} */ x) => !x.isAutoLocal);
+    if (currentForex.some((/** @type {any} */ x) => x.isAutoLocal)) {
+      const nextShort =
+        FOREX_CURRENCIES_AR.find((c) => c.code === cMeta.currencyCode)?.shortName ||
+        cMeta.currencyName;
+      const nextAutoPairs = buildLocalCurrencyForexPairs(
+        cMeta.currencyCode || 'USD',
+        nextShort,
+        cMeta.currencySymbol,
+        ['USD', 'EUR', 'GBP', 'SAR']
+      );
+      state.forexItems = [...nextAutoPairs, ...customOnly];
+      liveStore.markets = structuredClone(state.forexItems);
+      refreshMarketsLive();
+    }
+  }
+
+  savePreferences();
+  updateTopWeatherBadge();
+  updateClockAndDates();
+  renderMarqueeTicker();
+  switchCardTab(state.activeTabIdx, false);
+  if (state.modalType) {
+    openModal(state.modalType);
+  }
+  refreshCityLiveFeeds(resolved);
+  refreshLocalCountryRadios(resolved.countryCode, false);
+  if (showNotice) {
+    showToast(`تم اعتماد الموقع: ${resolved.cityName} · ${resolved.countryName}`);
+  }
+}
+
+/**
+ * Resolve displayed headlines for worldNews / localNews / techNews strictly from selected sources.
+ * @param {'worldNews' | 'localNews' | 'techNews'} group
+ */
+function getActiveNewsByGroup(group) {
+  const loc = getActiveLocation();
+  const selectedIds = Array.isArray(state.selectedNewsSources?.[group])
+    ? state.selectedNewsSources[group]
+    : DEFAULT_SELECTED_NEWS_SOURCES[group];
+  const liveItems = (liveStore.sourceNews[group] || []).filter((item) =>
+    selectedIds.includes(item.sourceId)
+  );
+  if (liveItems.length > 0) return liveItems;
+
+  const isPalestine = loc.countryCode === 'PS';
+  const fallback = (NEWS_SOURCE_FALLBACK_ITEMS[group] || [])
+    .filter((item) => selectedIds.includes(item.sourceId))
+    .map((item) => {
+      if (group !== 'localNews') return item;
+      if (item.sourceId === 'city_local') {
+        return {
+          ...item,
+          source: `أخبار ${loc.cityName}`,
+          headline: isPalestine
+            ? item.headline
+            : `متابعة المستجدات الخدمية والبلدية اليوم في ${loc.cityName} (${loc.countryName})`,
+          summary: isPalestine
+            ? item.summary
+            : `ملخص الأخبار المحلية والفعاليات اليومية في ${loc.cityName} — اضغط تحديث البيانات الآن لجلب أحدث العناوين المباشرة.`,
+        };
+      }
+      if (!isPalestine) {
+        return {
+          ...item,
+          source: `أخبار ${loc.countryName}`,
+          headline: `أبرز العناوين والأخبار المحلية في ${loc.countryName} ومدينة ${loc.cityName}`,
+          summary: `تغطية إخبارية مخصصة لـ ${loc.countryName} تُحدّث مباشرة عبر خلاصات الأخبار المحلية.`,
+        };
+      }
+      return item;
+    });
+  return fallback;
+}
+
+/**
+ * Format 24-hour total minutes into Arabic 12h display string (e.g. "11:36 ص").
+ * @param {number} totalMins
+ */
+function formatMinutesToArabic12h(totalMins) {
+  const norm = ((Math.round(totalMins) % 1440) + 1440) % 1440;
+  const hh = Math.floor(norm / 60);
+  const mm = norm % 60;
+  const period = hh >= 12 ? 'م' : 'ص';
+  const h12 = hh % 12 || 12;
+  return `${h12}:${String(mm).padStart(2, '0')} ${period}`;
+}
+
+/**
+ * Recompute each prayer's active `minutes`, `adhan`, and `iqama` using stored `baseMinutes` + user `prayerOffsets`.
+ * @param {any} entry
+ */
+function applyPrayerOffsetsToEntry(entry) {
+  if (!entry || !Array.isArray(entry.prayers)) return entry;
+  const offsets =
+    state.prayerOffsets && typeof state.prayerOffsets === 'object' ? state.prayerOffsets : {};
+  entry.prayers = entry.prayers.map((/** @type {any} */ p) => {
+    const base = typeof p.baseMinutes === 'number' ? p.baseMinutes : Number(p.minutes || 0);
+    const delta = Number(offsets[p.id] || 0);
+    const adjusted = ((base + delta) % 1440 + 1440) % 1440;
+    const adhan = formatMinutesToArabic12h(adjusted);
+    const iqama = p.iqamaDelay > 0 ? formatMinutesToArabic12h(adjusted + Number(p.iqamaDelay)) : '—';
+    return {
+      ...p,
+      baseMinutes: base,
+      minutes: adjusted,
+      adhan,
+      iqama,
+    };
+  });
+  return entry;
+}
+
+function getCityData() {
+  const loc = getActiveLocation();
+  const key = getLocationCacheKey(loc);
+  if (!liveStore.locationCache[key]) {
+    const base =
+      /** @type {Record<string, any>} */ (liveStore.cities)[loc.cityId] ||
+      liveStore.cities.jericho;
+    liveStore.locationCache[key] = structuredClone(base);
+  }
+  const entry = liveStore.locationCache[key];
+  entry.id = loc.cityId;
+  entry.name = loc.cityName;
+  applyPrayerOffsetsToEntry(entry);
+  return entry;
+}
+
+/**
+ * Compute upcoming prayer & remaining time relative to the active location's local wall-clock time.
+ */
+function getNextPrayerInfo() {
+  const loc = getActiveLocation();
+  const city = getCityData();
+  const { hour24, minute } = getNowPartsInTimeZone(loc.timeZone);
+  const nowMinutes = hour24 * 60 + minute;
+
+  for (const p of city.prayers) {
+    if (p.minutes >= nowMinutes) {
+      const diffMin = p.minutes - nowMinutes;
+      const isIqamaPhase = diffMin === 0 && p.iqamaDelay > 0;
+      const remainingLabel =
+        diffMin >= 60
+          ? `${Math.floor(diffMin / 60)} س ${diffMin % 60} د`
+          : `${diffMin} د`;
+      return {
+        prayer: p,
+        nowMinutes,
+        isIqamaPhase,
+        remainingLabel,
+        countdownSummary:
+          p.iqamaDelay > 0
+            ? `${p.name} ${p.adhan} · الإقامة بعد ${diffMin + p.iqamaDelay} د`
+            : `${p.name} ${p.adhan} · بعد ${remainingLabel}`,
+      };
+    }
+  }
+
+  const fajr = city.prayers[0];
+  const minsUntilMidnight = 24 * 60 - nowMinutes;
+  const diffMin = minsUntilMidnight + fajr.minutes;
+  const hrs = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  return {
+    prayer: fajr,
+    nowMinutes,
+    isIqamaPhase: false,
+    remainingLabel: `${hrs} س ${mins} د`,
+    countdownSummary: `${fajr.name} ${fajr.adhan} · بعد ${hrs} س ${mins} د`,
+  };
+}
+
+/* ==========================================================================
+   Wallpaper Crossfade, Canvas Color Extraction & Adaptive/Custom Theme
+   ========================================================================== */
+
+function getWallpaperList() {
+  const custom = Array.isArray(state.customWallpapers) ? state.customWallpapers : [];
+  const session = Array.isArray(liveStore.sessionWallpapers) ? liveStore.sessionWallpapers : [];
+  return [...WALLPAPERS, ...custom, ...session];
+}
+
+function applyActiveThemeColors() {
+  if (state.themeColorMode === 'custom') {
+    const rgb = hexToRgb(state.customColorHex || '#38bdf8');
+    const accent = normalizeAccentForDarkGlass(rgb);
+    applyAdaptiveTheme(rgb, accent);
+    return;
+  }
+  applyAdaptiveTheme(lastExtractedColors.dominantRgb, lastExtractedColors.accentRgb);
+}
+
+function resetWallpaperTimer() {
+  if (wallpaperRotateTimerId !== null) {
+    window.clearInterval(wallpaperRotateTimerId);
+    wallpaperRotateTimerId = null;
+  }
+  const mins = Number(state.wallpaperRotateMinutes ?? 5);
+  if (mins <= 0) return;
+  wallpaperRotateTimerId = window.setInterval(() => {
+    if (!state.modalType && !state.screensaver) {
+      loadWallpaper(state.wallpaperIdx + 1);
+    }
+  }, mins * 60 * 1000);
+}
+
+/**
+ * @param {number} index
+ * @param {boolean} [instant]
+ */
+function loadWallpaper(index, instant = false) {
+  const wpList = getWallpaperList();
+  if (wpList.length === 0) return;
+  state.wallpaperIdx = ((index % wpList.length) + wpList.length) % wpList.length;
+  const wp = wpList[state.wallpaperIdx];
+  const fallbackRgb = /** @type {[number, number, number]} */ (wp.fallbackAccent || [68, 152, 210]);
+  const imgA = /** @type {HTMLImageElement} */ (document.getElementById('wallpaper-a'));
+  const imgB = /** @type {HTMLImageElement} */ (document.getElementById('wallpaper-b'));
+  const incoming = activeWallpaperLayer === 'a' ? imgB : imgA;
+  const outgoing = activeWallpaperLayer === 'a' ? imgA : imgB;
+
+  /** @param {HTMLImageElement} imgEl */
+  const applyFromImage = (imgEl) => {
+    lastExtractedColors = extractDominantColors(imgEl, fallbackRgb);
+    applyActiveThemeColors();
+  };
+
+  const target = instant ? imgA : incoming;
+  let retriedNoCors = false;
+  target.referrerPolicy = 'no-referrer';
+  if (/^https?:/i.test(wp.url)) {
+    target.crossOrigin = 'anonymous';
+  } else {
+    target.removeAttribute('crossorigin');
+  }
+
+  target.onload = () => {
+    // Reject corrupted or tiny upscaled placeholder images when loading remote URLs
+    if (
+      /^https?:/i.test(wp.url) &&
+      target.naturalWidth > 0 &&
+      (target.naturalWidth < 1000 || target.naturalHeight < 560)
+    ) {
+      if (Array.isArray(state.customWallpapers)) {
+        state.customWallpapers = state.customWallpapers.filter((/** @type {any} */ c) => c.url !== wp.url);
+        savePreferences();
+      }
+      window.setTimeout(() => loadWallpaper(index + 1, instant), 0);
+      return;
+    }
+    applyFromImage(target);
+    if (!instant) {
+      incoming.classList.add('is-active');
+      outgoing.classList.remove('is-active');
+      activeWallpaperLayer = activeWallpaperLayer === 'a' ? 'b' : 'a';
+    } else {
+      imgA.classList.add('is-active');
+      imgB.classList.remove('is-active');
+      activeWallpaperLayer = 'a';
+    }
+  };
+  target.onerror = () => {
+    if (!retriedNoCors && /^https?:/i.test(wp.url)) {
+      retriedNoCors = true;
+      target.removeAttribute('crossorigin');
+      target.referrerPolicy = 'no-referrer';
+      target.src = wp.url;
+      return;
+    }
+    // Prune unreachable remote wallpaper from pool so it never appears again
+    if (/^https?:/i.test(wp.url) && Array.isArray(state.customWallpapers)) {
+      const beforeLen = state.customWallpapers.length;
+      state.customWallpapers = state.customWallpapers.filter((/** @type {any} */ c) => c.url !== wp.url);
+      if (state.customWallpapers.length !== beforeLen) {
+        savePreferences();
+        window.setTimeout(() => loadWallpaper(index, instant), 0);
+        return;
+      }
+    }
+    lastExtractedColors = {
+      dominantRgb: fallbackRgb,
+      accentRgb: normalizeAccentForDarkGlass(fallbackRgb),
+    };
+    applyActiveThemeColors();
+  };
+  target.src = wp.url;
+  savePreferences();
+}
+
+/** @param {string} val */
+function formatClockDigits(val) {
+  if (state.clockNumerals !== 'ar') return val;
+  const arNums = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return String(val).replace(/[0-9]/g, (d) => arNums[Number(d)] || d);
+}
+
+/**
+ * Render SVG Analog Clock Dial matching the TV screensaver photo reference.
+ * @param {number} hours
+ * @param {number} minutes
+ * @param {number} seconds
+ * @param {boolean} isClassic
+ * @param {number} [scale]
+ * @param {number} [alpha]
+ * @returns {string}
+ */
+function getAnalogClockSvg(hours, minutes, seconds, isClassic, scale = 1, alpha = 0) {
+  const hAngle = ((hours % 12) + minutes / 60) * 30;
+  const mAngle = (minutes + seconds / 60) * 6;
+  const sAngle = seconds * 6;
+
+  let ticksHtml = '';
+  for (let i = 0; i < 12; i++) {
+    const angleRad = (i * 30 * Math.PI) / 180;
+    const x1 = Math.round(100 + 74 * Math.sin(angleRad));
+    const y1 = Math.round(100 - 74 * Math.cos(angleRad));
+    const x2 = Math.round(100 + 86 * Math.sin(angleRad));
+    const y2 = Math.round(100 - 86 * Math.cos(angleRad));
+    ticksHtml += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="analog-tick-hour" />`;
+  }
+  for (let m = 0; m < 60; m++) {
+    if (m % 5 === 0) continue;
+    const angleRad = (m * 6 * Math.PI) / 180;
+    const x1 = Math.round(100 + 80 * Math.sin(angleRad));
+    const y1 = Math.round(100 - 80 * Math.cos(angleRad));
+    const x2 = Math.round(100 + 86 * Math.sin(angleRad));
+    const y2 = Math.round(100 - 86 * Math.cos(angleRad));
+    ticksHtml += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="analog-tick-min" />`;
+  }
+
+  let numbersHtml = '';
+  if (isClassic) {
+    const numLabels = ['١٢', '٣', '٦', '٩'];
+    const positions = [
+      { x: 100, y: 38 },
+      { x: 166, y: 105 },
+      { x: 100, y: 172 },
+      { x: 34, y: 105 },
+    ];
+    numbersHtml = numLabels
+      .map(
+        (lbl, idx) =>
+          `<text x="${positions[idx].x}" y="${positions[idx].y}" font-family="var(--font-ui)" font-size="14" font-weight="700" fill="rgba(255,255,255,0.85)" text-anchor="middle" dominant-baseline="middle">${lbl}</text>`
+      )
+      .join('');
+  }
+
+  return `
+    <div class="analog-clock-container" style="transform:scale(${scale}); opacity:${1 - alpha};">
+      <svg class="analog-clock-svg" width="160" height="160" viewBox="0 0 200 200" aria-label="ساعة عقارب">
+        <circle cx="100" cy="100" r="92" class="analog-clock-dial" />
+        ${ticksHtml}
+        ${numbersHtml}
+        <line x1="100" y1="100" x2="100" y2="48" class="analog-hand-hour" style="transform:rotate(${hAngle}deg);" />
+        <line x1="100" y1="100" x2="100" y2="30" class="analog-hand-min" style="transform:rotate(${mAngle}deg);" />
+        <line x1="100" y1="116" x2="100" y2="24" class="analog-hand-sec" style="transform:rotate(${sAngle}deg);" />
+        <circle cx="100" cy="100" r="4.5" class="analog-center-cap" />
+      </svg>
+    </div>
+  `;
+}
+
+/* ==========================================================================
+   Clock, Hijri & Gregorian Date, Weather Badge & Compact Info Bar
+   ========================================================================== */
+
+function updateClockAndDates() {
+  const loc = getActiveLocation();
+  const tzOpt = loc.timeZone && loc.timeZone !== 'auto' ? loc.timeZone : undefined;
+  const { hour24: rawHours, minute: rawMinutes, now } = getNowPartsInTimeZone(loc.timeZone);
+  const minutes = String(rawMinutes).padStart(2, '0');
+  const period = state.use24HourClock ? '' : rawHours >= 12 ? 'م' : 'ص';
+  const displayHours = state.use24HourClock
+    ? String(rawHours).padStart(2, '0')
+    : String(rawHours % 12 || 12);
+
+  const formattedClock = formatClockDigits(`${displayHours}:${minutes}`);
+
+  const clockWrap = document.getElementById('digital-clock');
+  const activeClockStyle = state.screensaver
+    ? state.screensaverClockStyle || 'analog-simple'
+    : state.clockStyle || 'classic';
+
+  if (activeClockStyle === 'analog-simple' || activeClockStyle === 'analog-classic') {
+    if (clockWrap) {
+      const scale = state.screensaver ? Number(state.screensaverClockScale ?? 1.1) : 1;
+      const alpha = state.screensaver ? Number(state.screensaverClockAlpha ?? 0) : 0;
+      const secVal = now.getSeconds ? now.getSeconds() : 0;
+      clockWrap.innerHTML = getAnalogClockSvg(
+        rawHours,
+        rawMinutes,
+        secVal,
+        activeClockStyle === 'analog-classic',
+        scale,
+        alpha
+      );
+      clockWrap.className = 'digital-clock is-analog-mode';
+    }
+  } else {
+    if (clockWrap) {
+      const scale = state.screensaver ? Number(state.screensaverClockScale ?? 1.1) : 1;
+      const alpha = state.screensaver ? Number(state.screensaverClockAlpha ?? 0) : 0;
+      clockWrap.innerHTML = `
+        <span class="clock-time" id="clock-time">${formattedClock}</span>
+        <span class="clock-period" id="clock-period" ${state.use24HourClock ? 'hidden' : ''}>${period}</span>
+      `;
+      clockWrap.style.transform = scale !== 1 ? `scale(${scale})` : '';
+      clockWrap.style.opacity = alpha > 0 ? String(1 - alpha) : '';
+      clockWrap.className = 'digital-clock';
+      clockWrap.classList.add(`clock-style-${activeClockStyle || 'classic'}`);
+    }
+  }
+
+  const ssTime = document.getElementById('screensaver-time');
+  if (ssTime) ssTime.textContent = period ? `${formattedClock} ${period}` : formattedClock;
+
+  let hijriText = liveStore.hijriDate;
+  if (!hijriText) {
+    try {
+      hijriText = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', {
+        timeZone: tzOpt,
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(now);
+    } catch {
+      hijriText = 'الجمعة · جمادى الآخرة 1448 هـ';
+    }
+  }
+
+  let gregText = '';
+  try {
+    gregText = new Intl.DateTimeFormat('ar-EG', {
+      timeZone: tzOpt,
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(now);
+  } catch {
+    gregText = '5 ديسمبر 2026';
+  }
+
+  const hijriEl = document.getElementById('date-hijri');
+  const gregEl = document.getElementById('date-gregorian');
+  const ssDate = document.getElementById('screensaver-date');
+  if (hijriEl) hijriEl.textContent = hijriText;
+  if (gregEl) gregEl.textContent = gregText;
+  if (ssDate) ssDate.textContent = `${hijriText} · ${gregText}`;
+
+  // Update Adhkar morning/evening label & remaining count synced to location hour
+  const isEvening = rawHours >= 15 || rawHours < 4;
+  const adhkarLabel = document.getElementById('adhkar-label');
+  const adhkarMeta = document.getElementById('adhkar-meta');
+  const totalRem = Object.values(state.adhkarRemaining).reduce((acc, n) => acc + Number(n), 0);
+  if (adhkarLabel) adhkarLabel.textContent = isEvening ? 'أذكار المساء' : 'أذكار الصباح';
+  if (adhkarMeta) adhkarMeta.textContent = `${totalRem} ذكراً · اضغط موافق`;
+
+  renderCompactInfoBar();
+  updateScreensaverWorshipStatus();
+  checkAdhanSchedule();
+}
+
+/**
+ * Render the 3 customizable Compact Info Bar slots with live data & matching icons.
+ */
+function renderCompactInfoBar() {
+  const barEl = document.getElementById('compact-info-bar');
+  if (!barEl) return;
+
+  const loc = getActiveLocation();
+  const city = getCityData();
+  const slots =
+    Array.isArray(state.compactBarSlots) && state.compactBarSlots.length === 3
+      ? state.compactBarSlots
+      : DEFAULT_COMPACT_SLOTS;
+
+  /** @param {string} type */
+  const resolveSlot = (type) => {
+    if (type === 'prayer') {
+      return {
+        icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v2"/><path d="M12 14l4-4"/><circle cx="12" cy="14" r="8"/></svg>',
+        text: getNextPrayerInfo().countdownSummary,
+      };
+    }
+    if (type === 'islamicEvents') {
+      const nextEv = getUpcomingIslamicEvents(loc.timeZone)[0];
+      return {
+        icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+        text: nextEv ? `${nextEv.name} · ${nextEv.countdownLabel}` : 'المناسبات الدينية',
+      };
+    }
+    if (type === 'match') {
+      const leadMatch = liveStore.matches[0];
+      return {
+        icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="12 7 16 10 14.5 15 9.5 15 8 10"/></svg>',
+        text: leadMatch
+          ? `${leadMatch.home} × ${leadMatch.away} · ${leadMatch.scoreOrTime}`
+          : 'لا توجد مباريات حالياً',
+      };
+    }
+    if (type === 'notes') {
+      const notes = Array.isArray(state.notesTasks) ? state.notesTasks : [];
+      const pending = notes.filter((/** @type {any} */ n) => !n.done);
+      return {
+        icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11"/><path d="M9 12h11"/><path d="M9 18h11"/><path d="M5 6h.01"/><path d="M5 12h.01"/><path d="M5 18h.01"/></svg>',
+        text:
+          pending.length > 0
+            ? `المهام (${pending.length}): ${pending[0].text}`
+            : 'المذكرة: لا توجد مهام معلقة',
+      };
+    }
+    if (type === 'birthdays') {
+      const bds = getUpcomingBirthdays(state.birthdays || [], loc.timeZone);
+      const nearest = bds[0];
+      return {
+        icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13"/><path d="M3 12h18"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C9 3 12 8 12 8s3-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>',
+        text: nearest
+          ? `عيد ميلاد ${nearest.name} · ${nearest.countdownLabel}`
+          : 'أعياد الميلاد: أضف مناسبة',
+      };
+    }
+    if (type === 'nationalEvents') {
+      const ev = getUpcomingNationalEvents(loc.countryCode, loc.countryName, loc.timeZone)[0];
+      return {
+        icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>',
+        text: ev ? `${ev.name} · ${ev.countdownLabel}` : `مناسبات ${loc.countryName}`,
+      };
+    }
+    if (type === 'globalEvents') {
+      const ev = getUpcomingGlobalEvents(loc.timeZone)[0];
+      return {
+        icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+        text: ev ? `${ev.name} · ${ev.countdownLabel}` : 'المناسبات العالمية',
+      };
+    }
+    return {
+      icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+      text: `${loc.cityName}: ${city.weather.currentTemp}° · ${city.weather.condition}`,
+    };
+  };
+
+  const visibleSlots = slots.filter((/** @type {any} */ s) => s.visible !== false);
+  barEl.innerHTML = visibleSlots
+    .map((/** @type {any} */ slot) => {
+      const data = resolveSlot(slot.type);
+      return `
+        <div class="compact-info-item">
+          ${data.icon}
+          <span>${escapePlain(data.text)}</span>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function updateTopWeatherBadge() {
+  const loc = getActiveLocation();
+  const city = getCityData();
+  const w = city.weather;
+  const tempEl = document.getElementById('top-weather-temp');
+  const condEl = document.getElementById('top-weather-cond');
+  const subEl = document.getElementById('top-weather-sub');
+  if (tempEl) tempEl.textContent = `${w.currentTemp}°`;
+  if (condEl) condEl.textContent = w.condition;
+  if (subEl) subEl.textContent = `${loc.cityName} · ${w.high}° / ${w.low}°`;
+}
+
+/* ==========================================================================
+   Adaptive Main Info Card (6 Auto-Rotating Tabs + Smooth Height Transition)
+   ========================================================================== */
+
+/** @param {string} tabKey */
+function renderCardTabMarkup(tabKey) {
+  const city = getCityData();
+  const nextInfo = getNextPrayerInfo();
+
+  if (tabKey === 'prayer') {
+    const rows = city.prayers
+      .map((/** @type {any} */ p) => {
+        const isNext = p.id === nextInfo.prayer.id;
+        return `
+          <div class="card-row ${isNext ? 'is-accented' : ''}">
+            <span class="card-row-label">${p.name}</span>
+            <span class="card-row-value">${p.adhan}</span>
+          </div>
+        `;
+      })
+      .join('');
+    return {
+      title: TAB_TITLES.prayer,
+      subtitle: `${city.name} · ${nextInfo.prayer.name} القادمة`,
+      html: `<div class="card-rows">${rows}</div>`,
+    };
+  }
+
+  if (tabKey === 'weather') {
+    const rows = city.weather.fiveDay
+      .map(
+        (/** @type {any} */ d) => `
+        <div class="card-row">
+          <span class="card-row-label">
+            ${renderWeatherIcon(d.icon, 'row-icon')}
+            <span>${d.day}</span>
+            <span class="row-muted-note">${d.condition}</span>
+          </span>
+          <span class="card-row-value">${d.high}° / ${d.low}°</span>
+        </div>
+      `
+      )
+      .join('');
+    return {
+      title: TAB_TITLES.weather,
+      subtitle: `طقس ${city.name} · 5 أيام`,
+      html: `<div class="card-rows">${rows}</div>`,
+    };
+  }
+
+  if (tabKey === 'news') {
+    const cat = liveStore.newsCategories[state.newsCategoryIdx] || liveStore.newsCategories[0];
+    const items = cat.items
+      .slice(0, 3)
+      .map(
+        (/** @type {any} */ item) => `
+        <div class="news-row">
+          <div class="news-headline">${item.headline}</div>
+          <div class="news-meta">${item.source} · ${item.time}</div>
+        </div>
+      `
+      )
+      .join('');
+    return {
+      title: cat.label,
+      subtitle: 'اضغط OK لقراءة التفاصيل',
+      html: `<div class="card-rows">${items}</div>`,
+    };
+  }
+
+  if (tabKey === 'standings') {
+    const league = liveStore.leagues[state.leagueId] || liveStore.leagues.laliga;
+    const rows = league.standings
+      .slice(0, 5)
+      .map((/** @type {any} */ r) => {
+        const isFav = r.team === state.favoriteTeam;
+        return `
+          <div class="card-row ${isFav ? 'is-accented' : ''}">
+            <span class="card-row-label">
+              <span class="row-rank">${r.rank}.</span>
+              <span>${r.team}</span>
+              <span class="row-muted-note">${r.played} مباراة</span>
+            </span>
+            <span class="card-row-value">${r.points} نقطة</span>
+          </div>
+        `;
+      })
+      .join('');
+    return {
+      title: league.name,
+      subtitle: `الفريق المفضل: ${state.favoriteTeam}`,
+      html: `<div class="card-rows">${rows}</div>`,
+    };
+  }
+
+  if (tabKey === 'matches') {
+    const rows = liveStore.matches.slice(0, 5)
+      .map(
+        (m) => `
+        <div class="card-row">
+          <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
+            <span class="match-row-title">${m.home} × ${m.away}</span>
+            <span class="match-row-sub">${m.channel} · ${m.commentator}</span>
+          </div>
+          <span class="card-row-value ${m.status === 'مباشر' ? 'match-live-tag' : ''}">${m.scoreOrTime}</span>
+        </div>
+      `
+      )
+      .join('');
+    return {
+      title: TAB_TITLES.matches,
+      subtitle: 'بث مباشر وجدول اليوم',
+      html: `<div class="card-rows">${rows}</div>`,
+    };
+  }
+
+  if (tabKey === 'notes') {
+    const notes = Array.isArray(state.notesTasks) ? state.notesTasks : [];
+    const sortedNotes = [...notes].sort((a, b) => Number(Boolean(a.done)) - Number(Boolean(b.done)));
+    const pendingCount = notes.filter((/** @type {any} */ n) => !n.done).length;
+    const rows =
+      sortedNotes.length === 0
+        ? `<div class="card-row"><span class="card-row-label" style="color:var(--text-muted);">لا توجد مذكرات أو مهام مضافة بعد</span><span class="card-row-value">اضغط OK للإضافة</span></div>`
+        : sortedNotes
+            .slice(0, 5)
+            .map(
+              (/** @type {any} */ n, /** @type {number} */ idx) => `
+              <div class="card-row ${!n.done && idx === 0 ? 'is-accented' : ''}">
+                <span class="card-row-label ${n.done ? 'note-done-text' : ''}">
+                  <span class="row-muted-note" style="margin-inline-start:0;">${escapePlain(n.kind || 'مهمة')} ·</span>
+                  <span>${escapePlain(n.text)}</span>
+                </span>
+                <span class="card-row-value">${n.done ? 'تم ✓' : 'قيد الانتظار'}</span>
+              </div>
+            `
+            )
+            .join('');
+    return {
+      title: TAB_TITLES.notes,
+      subtitle: `${pendingCount} قيد الانتظار · اضغط OK للإضافة والإدارة`,
+      html: `<div class="card-rows">${rows}</div>`,
+    };
+  }
+
+  if (tabKey === 'birthdays') {
+    const loc = getActiveLocation();
+    const sorted = getUpcomingBirthdays(state.birthdays || [], loc.timeZone);
+    const rows =
+      sorted.length === 0
+        ? `<div class="card-row"><span class="card-row-label" style="color:var(--text-muted);">لا توجد أعياد ميلاد مسجّلة</span><span class="card-row-value">اضغط OK للإضافة</span></div>`
+        : sorted
+            .slice(0, 5)
+            .map(
+              (b, idx) => `
+              <div class="card-row ${idx === 0 ? 'is-accented' : ''}">
+                <span class="card-row-label">
+                  <span>${escapePlain(b.name)}</span>
+                  <span class="row-muted-note">${b.dateLabel}</span>
+                </span>
+                <span class="card-row-value">${b.countdownLabel}</span>
+              </div>
+            `
+            )
+            .join('');
+    return {
+      title: TAB_TITLES.birthdays,
+      subtitle: sorted[0] ? `الأقرب: ${sorted[0].name} (${sorted[0].countdownLabel})` : 'اضغط OK لإضافة عيد ميلاد',
+      html: `<div class="card-rows">${rows}</div>`,
+    };
+  }
+
+  if (tabKey === 'islamicEvents') {
+    const loc = getActiveLocation();
+    const events = getUpcomingIslamicEvents(loc.timeZone);
+    const rows = events
+      .slice(0, 5)
+      .map(
+        (ev, idx) => `
+        <div class="card-row ${idx === 0 ? 'is-accented' : ''}">
+          <span class="card-row-label">
+            <span>${ev.name}</span>
+            <span class="row-muted-note">${ev.hijriDateLabel}</span>
+          </span>
+          <span class="card-row-value">${ev.countdownLabel}</span>
+        </div>
+      `
+      )
+      .join('');
+    return {
+      title: TAB_TITLES.islamicEvents,
+      subtitle: 'مربوط بالتقويم الهجري · اضغط OK للجدول الكامل',
+      html: `<div class="card-rows">${rows}</div>`,
+    };
+  }
+
+  if (tabKey === 'nationalEvents') {
+    const loc = getActiveLocation();
+    const events = getUpcomingNationalEvents(loc.countryCode, loc.countryName, loc.timeZone);
+    const rows = events
+      .slice(0, 5)
+      .map(
+        (ev, idx) => `
+        <div class="card-row ${idx === 0 ? 'is-accented' : ''}">
+          <span class="card-row-label">
+            <span>${escapePlain(ev.name)}</span>
+            <span class="row-muted-note">${escapePlain(ev.gregDateLabel)}</span>
+          </span>
+          <span class="card-row-value">${escapePlain(ev.countdownLabel)}</span>
+        </div>
+      `
+      )
+      .join('');
+    return {
+      title: `${TAB_TITLES.nationalEvents} · ${loc.countryName}`,
+      subtitle: 'مرتبطة بالبلد المختار · اضغط OK للجدول الكامل',
+      html: `<div class="card-rows">${rows}</div>`,
+    };
+  }
+
+  if (tabKey === 'globalEvents') {
+    const loc = getActiveLocation();
+    const events = getUpcomingGlobalEvents(loc.timeZone);
+    const rows = events
+      .slice(0, 5)
+      .map(
+        (ev, idx) => `
+        <div class="card-row ${idx === 0 ? 'is-accented' : ''}">
+          <span class="card-row-label">
+            <span>${ev.name}</span>
+            <span class="row-muted-note">${ev.gregDateLabel}</span>
+          </span>
+          <span class="card-row-value">${ev.countdownLabel}</span>
+        </div>
+      `
+      )
+      .join('');
+    return {
+      title: TAB_TITLES.globalEvents,
+      subtitle: 'مربوط بالتقويم الميلادي · اضغط OK للجدول الكامل',
+      html: `<div class="card-rows">${rows}</div>`,
+    };
+  }
+
+  if (tabKey === 'worldNews' || tabKey === 'localNews' || tabKey === 'techNews') {
+    const loc = getActiveLocation();
+    const items = getActiveNewsByGroup(/** @type {any} */ (tabKey));
+    const activeIds = state.selectedNewsSources?.[tabKey] || [];
+    const subtitleLabel =
+      tabKey === 'localNews'
+        ? `${loc.cityName} · ${loc.countryName} (${activeIds.length} مصادر)`
+        : `${activeIds.length} مصادر مختارة · اضغط OK للتفاصيل`;
+    const rows =
+      items.length === 0
+        ? `<div class="news-row"><div class="news-headline">اختر مصدراً واحداً على الأقل من الإعدادات</div></div>`
+        : items
+            .slice(0, 3)
+            .map(
+              (/** @type {any} */ item) => `
+              <div class="news-row">
+                <div class="news-headline">${escapePlain(item.headline)}</div>
+                <div class="news-meta">${escapePlain(item.source)} · ${escapePlain(item.time)}</div>
+              </div>
+            `
+            )
+            .join('');
+    return {
+      title: TAB_TITLES[tabKey],
+      subtitle: subtitleLabel,
+      html: `<div class="card-rows">${rows}</div>`,
+    };
+  }
+
+  // sacred
+  const item = liveStore.sacredItems[state.sacredIdx % liveStore.sacredItems.length];
+  return {
+    title: TAB_TITLES.sacred,
+    subtitle: 'اضغط OK للتفسير والشرح',
+    html: `
+      <div class="verse-hadith-wrap">
+        <div class="sacred-block">
+          <div class="quran-text">${formatQuranVerseHtml(item.verse)}</div>
+          <div class="sacred-ref">${escapePlain(item.surah)}</div>
+        </div>
+        <div class="sacred-block">
+          <div class="hadith-text">${escapePlain(item.hadith)}</div>
+          <div class="sacred-ref">${escapePlain(item.hadithSource)}</div>
+        </div>
+      </div>
+    `,
+  };
+}
+
+function renderCardDots() {
+  const dotsEl = document.getElementById('card-dots');
+  if (!dotsEl) return;
+  const activeOrder = getActiveTabOrder();
+  dotsEl.innerHTML = activeOrder.map(
+    (key, idx) => `
+      <button
+        type="button"
+        class="card-dot ${idx === state.activeTabIdx ? 'is-active' : ''}"
+        aria-label="${TAB_TITLES[key]}"
+        aria-selected="${idx === state.activeTabIdx ? 'true' : 'false'}"
+        data-tab-idx="${idx}"
+      ></button>
+    `
+  ).join('');
+}
+
+/**
+ * @param {number} nextIdx
+ * @param {boolean} [resetTimer]
+ */
+function switchCardTab(nextIdx, resetTimer = true) {
+  const activeOrder = getActiveTabOrder();
+  const normalized = (nextIdx + activeOrder.length) % activeOrder.length;
+  // Cycle news category gently each time we arrive at the news tab via rotation
+  if (normalized === activeOrder.indexOf('news') && normalized !== state.activeTabIdx) {
+    state.newsCategoryIdx = (state.newsCategoryIdx + 1) % liveStore.newsCategories.length;
+  }
+  state.activeTabIdx = normalized;
+
+  const viewport = document.getElementById('card-body-viewport');
+  const contentEl = document.getElementById('card-body-content');
+  const titleEl = document.getElementById('card-tab-title');
+  const subtitleEl = document.getElementById('card-tab-subtitle');
+  if (!viewport || !contentEl || !titleEl || !subtitleEl) return;
+
+  const prevHeight = viewport.getBoundingClientRect().height;
+  const tabKey = activeOrder[state.activeTabIdx];
+  const { title, subtitle, html } = renderCardTabMarkup(tabKey);
+
+  titleEl.textContent = title;
+  subtitleEl.textContent = subtitle;
+
+  // Measure target height cleanly for smooth expansion/contraction
+  viewport.style.height = prevHeight ? `${prevHeight}px` : 'auto';
+  contentEl.classList.remove('is-sliding-in');
+  contentEl.innerHTML = html;
+  void contentEl.offsetWidth;
+  const nextHeight = contentEl.scrollHeight;
+  viewport.style.height = `${nextHeight}px`;
+  contentEl.classList.add('is-sliding-in');
+
+  window.setTimeout(() => {
+    if (viewport) viewport.style.height = 'auto';
+  }, 330);
+
+  renderCardDots();
+  if (resetTimer) {
+    cardElapsedMs = 0;
+  }
+}
+
+/* ==========================================================================
+   Bottom App Dock & Continuous Marquee Ticker
+   ========================================================================== */
+
+function renderAppDock() {
+  const dockEl = document.getElementById('app-dock');
+  if (!dockEl) return;
+  const allApps = getAllAvailableApps();
+  const appMap = new Map(allApps.map((a) => [a.id, a]));
+  const orderedIds = getOrderedActiveDockIds();
+  const visibleApps = orderedIds
+    .map((/** @type {string} */ id) => appMap.get(id))
+    .filter(Boolean);
+
+  const dockShape = state.dockShape || 'rounded';
+  const dockRoundness = Number(state.dockRoundness ?? 25);
+  const isCompactShape =
+    dockShape === 'circle' || (dockShape === 'custom' && dockRoundness >= 82);
+  const shapeClass =
+    dockShape === 'leaf' || dockShape === 'chamfer' || dockShape === 'hexagon'
+      ? `shape-${dockShape}`
+      : '';
+
+  dockEl.classList.toggle('is-dynamic-app-glow', state.dockGlowColorMode === 'app');
+  dockEl.classList.toggle('is-bg-transparent', Number(state.dockBgAlpha ?? 0) <= 0.01);
+
+  dockEl.innerHTML = visibleApps
+    .map(
+      (/** @type {any} */ app) => `
+      <button
+        type="button"
+        class="app-card focusable ${shapeClass} ${isCompactShape ? 'is-compact-shape' : ''}"
+        data-zone="dock"
+        data-action="launch-app"
+        data-app-name="${escapePlain(app.name)}"
+        style="background:${escapePlain(app.bg)};color:${escapePlain(app.color)};--card-glow-rgb:${escapePlain(app.glowRgb || '96, 178, 224')};"
+        role="listitem"
+      >
+        ${renderAppIcon(app.iconType)}
+        <span class="app-card-label">${escapePlain(app.badgeText)}</span>
+      </button>
+    `
+    )
+    .join('');
+}
+
+function renderMarqueeTicker() {
+  const track = document.getElementById('ticker-track');
+  if (!track) return;
+
+  const sections = state.tickerSections || DEFAULT_TICKER_SECTIONS;
+  let groupHtml = '';
+
+  if (sections.markets) {
+    const marketSource =
+      Array.isArray(liveStore.markets) && liveStore.markets.length > 0
+        ? liveStore.markets
+        : Array.isArray(state.forexItems)
+          ? state.forexItems
+          : [];
+    groupHtml += marketSource
+      .map(
+        (/** @type {any} */ m) => `
+          <span class="ticker-item">
+            <span>${escapePlain(m.label)}</span>
+            <span class="ticker-val">${escapePlain(m.value || 'مباشر')}</span>
+            ${
+              m.delta
+                ? `<span class="ticker-delta ${m.trend === 'down' ? 'is-down' : 'is-up'}">${m.trend === 'down' ? '▼' : '▲'} ${escapePlain(m.delta)}</span>`
+                : ''
+            }
+          </span>
+          <span class="ticker-dot" aria-hidden="true"></span>
+        `
+      )
+      .join('');
+  }
+
+  /**
+   * @param {string} badge
+   * @param {string[]} lines
+   */
+  const appendNewsSection = (badge, lines) => {
+    groupHtml += lines
+      .filter(Boolean)
+      .slice(0, 5)
+      .map(
+        (line) => `
+          <span class="ticker-item">
+            <span style="color:var(--accent-color);font-weight:700;">[${badge}]</span>
+            <span>${escapePlain(line)}</span>
+          </span>
+          <span class="ticker-dot" aria-hidden="true"></span>
+        `
+      )
+      .join('');
+  };
+
+  if (sections.localNews) {
+    const localItems = getActiveNewsByGroup('localNews').map((/** @type {any} */ i) => i.headline);
+    appendNewsSection('محلي', localItems);
+  }
+  if (sections.worldNews) {
+    const worldItems = getActiveNewsByGroup('worldNews').map((/** @type {any} */ i) => i.headline);
+    appendNewsSection('عالمي', worldItems);
+  }
+  if (sections.techNews) {
+    const techItems = getActiveNewsByGroup('techNews').map((/** @type {any} */ i) => i.headline);
+    appendNewsSection('تقنية', techItems);
+  }
+  if (sections.sportsNews) {
+    const sportsCat = liveStore.newsCategories.find((c) => c.id === 'sports');
+    const sportsItems = (sportsCat?.items || []).map((/** @type {any} */ i) => i.headline);
+    appendNewsSection('رياضة', sportsItems.length > 0 ? sportsItems : liveStore.headlines);
+  }
+
+  if (!groupHtml) {
+    groupHtml = `
+      <span class="ticker-item">
+        <span>اختر قسم محتوى من إعدادات الشريط المتحرك لعرض الأخبار والأسعار المباشرة</span>
+      </span>
+      <span class="ticker-dot" aria-hidden="true"></span>
+    `;
+  }
+
+  track.innerHTML = `
+    <div class="ticker-group">${groupHtml}</div>
+    <div class="ticker-group" aria-hidden="true">${groupHtml}</div>
+  `;
+
+  // Continuous scroll with customizable pixels/sec speed
+  const speedPxPerSec = Number(state.tickerSpeed || 45);
+  requestAnimationFrame(() => {
+    const firstGroup = track.querySelector('.ticker-group');
+    if (firstGroup) {
+      const width = firstGroup.getBoundingClientRect().width;
+      const durationSec = Math.max(8, width / speedPxPerSec);
+      track.style.setProperty('--ticker-duration', `${durationSec.toFixed(2)}s`);
+    }
+  });
+}
+
+/* ==========================================================================
+   Horizontal Inline Tools Strip, Radio Audio, Modals, Screensaver & Toast
+   ========================================================================== */
+
+/** @param {string} message */
+function showToast(message) {
+  const toast = document.getElementById('launch-toast');
+  if (!toast) return;
+  toast.textContent = message;
+  toast.hidden = false;
+  if (toastTimer) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toast.hidden = true;
+  }, 2600);
+}
+
+function getAllRadioStations() {
+  const loc = getActiveLocation();
+  const code = String(loc.countryCode || 'PS').toUpperCase();
+  const curatedLocal = LOCAL_RADIO_BY_COUNTRY[code] || [];
+  const liveLocal = liveStore.liveLocalRadiosByCountry[code] || [];
+  const liveReciters = Array.isArray(liveStore.liveReciters) ? liveStore.liveReciters : [];
+  const custom = Array.isArray(state.customRadioStations) ? state.customRadioStations : [];
+
+  const merged = [
+    ...RADIO_STATIONS,
+    ...curatedLocal,
+    ...liveLocal,
+    ...QURAN_RECITERS_CATALOG,
+    ...liveReciters,
+    ...custom,
+  ];
+
+  const seenIds = new Set();
+  const seenUrls = new Set();
+  /** @type {any[]} */
+  const out = [];
+  for (const st of merged) {
+    if (!st || !st.id || !st.streamUrl) continue;
+    if (seenIds.has(st.id) || seenUrls.has(st.streamUrl)) continue;
+    seenIds.add(st.id);
+    seenUrls.add(st.streamUrl);
+    out.push(st);
+  }
+  return out;
+}
+
+/**
+ * @param {string} countryCode
+ * @param {boolean} [openTabAfter]
+ */
+async function refreshLocalCountryRadios(countryCode, openTabAfter = false) {
+  const code = String(countryCode || 'PS').trim().toUpperCase();
+  try {
+    const stations = await fetchLiveLocalRadios(code);
+    if (Array.isArray(stations) && stations.length > 0) {
+      liveStore.liveLocalRadiosByCountry[code] = stations;
+      if (openTabAfter) {
+        state.radioCatalogTab = 'local';
+        state.radioSearchQuery = '';
+        showToast(`تم جلب ${stations.length} إذاعة محلية مباشرة لـ ${getActiveLocation().countryName}`);
+      }
+      if (state.modalType === 'settings') openModal('settings');
+    } else if (openTabAfter) {
+      showToast('الإذاعات المحلية الأساسية جاهزة في القائمة');
+    }
+  } catch {
+    if (openTabAfter) showToast('تعذّر جلب محطات إضافية حالياً');
+  }
+}
+
+async function loadExpandedQuranReciters() {
+  showToast('جاري تحميل قائمة قراء القرآن الكريم المشهورين...');
+  try {
+    const list = await fetchLiveQuranReciters();
+    if (Array.isArray(list) && list.length > 0) {
+      liveStore.liveReciters = list;
+      state.radioCatalogTab = 'reciters';
+      state.radioSearchQuery = '';
+      showToast(`تمت إضافة ${list.length} قارئ قرآن مباشر`);
+      if (state.modalType === 'settings') openModal('settings');
+    } else {
+      showToast('تعذّر توسيع القائمة الآن — المحطات المختارة متوفرة');
+    }
+  } catch {
+    showToast('تعذّر الاتصال بخدمة القراء حالياً');
+  }
+}
+
+function updateScreensaverWorshipStatus() {
+  const el = document.getElementById('screensaver-worship-status');
+  if (!el) return;
+  const loc = getActiveLocation();
+  const nextPrayer = getNextPrayerInfo();
+  const station =
+    getAllRadioStations().find((s) => s.id === state.radioStationId) || RADIO_STATIONS[0];
+  const radioSnippet = state.radioPlaying
+    ? ` · الإذاعة: ${escapePlain(station.name)}`
+    : '';
+  el.innerHTML = `<span>${escapePlain(loc.cityName)} · ${escapePlain(nextPrayer.countdownSummary)}${radioSnippet}</span>`;
+  el.hidden = false;
+}
+
+const SILENT_UNLOCK_WAV =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function getSharedAudioContext() {
+  const AudioCtx = window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new AudioCtx();
+  }
+  return sharedAudioCtx;
+}
+
+/**
+ * Unlock HTML5 Audio + WebAudio on the earliest user interaction so scheduled Adhan plays reliably later.
+ */
+function unlockAudioPlaybackOnce() {
+  try {
+    const ctx = getSharedAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+  } catch {
+    // ignore AudioContext resume error
+  }
+
+  if (audioAutoplayUnlocked) {
+    if (pendingAutoplayPrayer) {
+      const pending = pendingAutoplayPrayer;
+      pendingAutoplayPrayer = null;
+      playAdhanForPrayer(pending.prayerObj, pending.opts || {});
+    }
+    return;
+  }
+
+  const audio = ensureAdhanAudio();
+  const dua = ensureAdhanDuaAudio();
+  const finishUnlock = () => {
+    if (audioAutoplayUnlocked) return;
+    audioAutoplayUnlocked = true;
+    if (pendingAutoplayPrayer) {
+      const pending = pendingAutoplayPrayer;
+      pendingAutoplayPrayer = null;
+      playAdhanForPrayer(pending.prayerObj, pending.opts || {});
+    } else if (state.modalType === 'settings' && state.settingsSection === 'worship') {
+      openModal('settings');
+    }
+  };
+
+  try {
+    if (!audio.src && !liveStore.adhanPlaying) {
+      audio.muted = true;
+      audio.src = SILENT_UNLOCK_WAV;
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          audio.pause();
+          audio.currentTime = 0;
+          audio.muted = false;
+          finishUnlock();
+        }).catch(() => {
+          audio.muted = false;
+        });
+      }
+    }
+    if (!dua.src) {
+      dua.muted = true;
+      dua.src = SILENT_UNLOCK_WAV;
+      const pd = dua.play();
+      if (pd && typeof pd.then === 'function') {
+        pd.then(() => {
+          dua.pause();
+          dua.currentTime = 0;
+          dua.muted = false;
+          finishUnlock();
+        }).catch(() => {
+          dua.muted = false;
+        });
+      }
+    }
+  } catch {
+    audio.muted = false;
+    dua.muted = false;
+  }
+}
+
+function playNotificationChime() {
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.16);
+      gain.gain.setValueAtTime(0.001, now + i * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.16 + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.16 + 0.55);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.16);
+      osc.stop(now + i * 0.16 + 0.6);
+    });
+  } catch {
+    // Ignore autoplay restriction before user interaction
+  }
+}
+
+/**
+ * Append an entry to the 10-item persisted Adhan log.
+ * @param {{ prayerName: string, scheduledTime: string, cityName: string, modeLabel: string, voiceName: string, statusText: string }} entry
+ */
+function recordAdhanLog(entry) {
+  const loc = getActiveLocation();
+  const timeLabel = getFormattedLocalTimeLabel(loc.timeZone);
+  const existing = Array.isArray(state.adhanHistoryLog) ? state.adhanHistoryLog : [];
+  state.adhanHistoryLog = [
+    {
+      timeLabel,
+      prayerName: entry.prayerName,
+      scheduledTime: entry.scheduledTime,
+      cityName: entry.cityName,
+      modeLabel: entry.modeLabel,
+      voiceName: entry.voiceName,
+      statusText: entry.statusText,
+    },
+    ...existing,
+  ].slice(0, 10);
+  savePreferences();
+}
+
+function applyAdhanAudioDucking() {
+  if (adhanDuckedActive) return;
+  adhanDuckedActive = true;
+  const duckLevel = Math.max(0, Math.min(0.5, Number(state.adhanDuckLevel ?? 0.1)));
+
+  if (radioAudio && !radioAudio.paused) {
+    savedRadioVolBeforeAdhan = radioAudio.volume;
+    if (duckLevel === 0) {
+      wasRadioPlayingBeforeAdhan = true;
+      radioAudio.pause();
+    } else {
+      wasRadioPlayingBeforeAdhan = false;
+      radioAudio.volume = Math.min(savedRadioVolBeforeAdhan, duckLevel);
+    }
+  } else {
+    wasRadioPlayingBeforeAdhan = false;
+  }
+
+  if (mushafAudio && !mushafAudio.paused) {
+    savedMushafVolBeforeAdhan = mushafAudio.volume;
+    if (duckLevel === 0) {
+      wasMushafPlayingBeforeAdhan = true;
+      mushafAudio.pause();
+    } else {
+      wasMushafPlayingBeforeAdhan = false;
+      mushafAudio.volume = Math.min(savedMushafVolBeforeAdhan, duckLevel);
+    }
+  } else {
+    wasMushafPlayingBeforeAdhan = false;
+  }
+}
+
+function restoreAdhanAudioDucking() {
+  if (!adhanDuckedActive) return;
+  adhanDuckedActive = false;
+
+  if (radioAudio) {
+    radioAudio.volume = savedRadioVolBeforeAdhan || Number(state.radioVolume ?? 0.8);
+    if (wasRadioPlayingBeforeAdhan) {
+      wasRadioPlayingBeforeAdhan = false;
+      playRadioStation(state.radioStationId);
+    }
+  }
+  if (mushafAudio) {
+    mushafAudio.volume = savedMushafVolBeforeAdhan || 0.85;
+    if (wasMushafPlayingBeforeAdhan) {
+      wasMushafPlayingBeforeAdhan = false;
+      mushafAudio.play().catch(() => {});
+    }
+  }
+}
+
+function hideAdhanBanner() {
+  if (liveStore.activeAdhanBannerTimerId !== null) {
+    window.clearTimeout(liveStore.activeAdhanBannerTimerId);
+    liveStore.activeAdhanBannerTimerId = null;
+  }
+  const banner = document.getElementById('adhan-banner');
+  if (banner) {
+    banner.hidden = true;
+    banner.innerHTML = '';
+  }
+}
+
+/**
+ * @param {{ title: string, sub: string, showStopButton?: boolean, showRetryPlayButton?: boolean, autoHideMs?: number }} opts
+ */
+function showAdhanBanner({
+  title,
+  sub,
+  showStopButton = false,
+  showRetryPlayButton = false,
+  autoHideMs = 15000,
+}) {
+  const banner = document.getElementById('adhan-banner');
+  if (!banner) return;
+  if (liveStore.activeAdhanBannerTimerId !== null) {
+    window.clearTimeout(liveStore.activeAdhanBannerTimerId);
+    liveStore.activeAdhanBannerTimerId = null;
+  }
+
+  banner.innerHTML = `
+    <div class="adhan-banner-body">
+      <div class="adhan-banner-title">${escapePlain(title)}</div>
+      <div class="adhan-banner-sub">${escapePlain(sub)}</div>
+    </div>
+    <div class="adhan-banner-actions">
+      ${
+        showRetryPlayButton
+          ? `<button type="button" class="modal-tab-btn is-active focusable" data-modal-action="play-pending-adhan">▶ تشغيل الأذان الآن</button>`
+          : ''
+      }
+      ${
+        showStopButton
+          ? `<button type="button" class="modal-tab-btn is-active focusable" data-modal-action="stop-adhan">إيقاف الأذان</button>`
+          : ''
+      }
+      <button type="button" class="modal-tab-btn focusable" data-modal-action="dismiss-adhan-banner">إغلاق</button>
+    </div>
+  `;
+  banner.hidden = false;
+
+  if (showRetryPlayButton) {
+    const retryBtn = /** @type {HTMLElement | null} */ (
+      banner.querySelector('[data-modal-action="play-pending-adhan"]')
+    );
+    if (retryBtn) setFocusElement(retryBtn);
+  }
+
+  if (autoHideMs > 0) {
+    liveStore.activeAdhanBannerTimerId = window.setTimeout(() => {
+      hideAdhanBanner();
+    }, autoHideMs);
+  }
+}
+
+function playDuaAfterAdhanIfEnabled() {
+  if (!state.adhanDuaEnabled) {
+    stopAdhanPlayback(false);
+    return;
+  }
+
+  const duaAudio = ensureAdhanDuaAudio();
+  duaAudio.volume = Math.max(0.1, Math.min(1, Number(state.adhanVolume ?? 0.8)));
+  if (duaAudio.src !== ADHAN_DUA_AUDIO_URL) {
+    duaAudio.src = ADHAN_DUA_AUDIO_URL;
+  }
+  duaAudio.currentTime = 0;
+
+  liveStore.adhanPlaying = true;
+  liveStore.adhanStatus = 'دعاء بعد الأذان';
+  showAdhanBanner({
+    title: 'دعاء بعد الأذان',
+    sub: ADHAN_DUA_TEXT,
+    showStopButton: true,
+    autoHideMs: 45000,
+  });
+  if (state.modalType === 'settings') openModal('settings');
+
+  duaAudio.play().catch(() => {
+    stopAdhanPlayback(false);
+  });
+}
+
+function ensureAdhanDuaAudio() {
+  if (adhanDuaAudio) return adhanDuaAudio;
+  adhanDuaAudio = new Audio();
+  adhanDuaAudio.preload = 'none';
+  adhanDuaAudio.addEventListener('ended', () => {
+    stopAdhanPlayback(true);
+  });
+  adhanDuaAudio.addEventListener('error', () => {
+    stopAdhanPlayback(false);
+  });
+  return adhanDuaAudio;
+}
+
+function ensureAdhanAudio() {
+  if (adhanAudio) return adhanAudio;
+  adhanAudio = new Audio();
+  adhanAudio.preload = 'auto';
+
+  adhanAudio.addEventListener('playing', () => {
+    audioAutoplayUnlocked = true;
+    liveStore.adhanPlaying = true;
+    liveStore.adhanStatus = activeAdhanUsedFallback
+      ? 'يُرفع الأذان (المصدر البديل)'
+      : 'يُرفع الأذان الآن';
+    if (activeAdhanSessionMeta && !activeAdhanSessionMeta.loggedSuccess) {
+      activeAdhanSessionMeta.loggedSuccess = true;
+      recordAdhanLog({
+        prayerName: activeAdhanSessionMeta.prayerName,
+        scheduledTime: activeAdhanSessionMeta.scheduledTime,
+        cityName: activeAdhanSessionMeta.cityName,
+        modeLabel: activeAdhanSessionMeta.modeLabel,
+        voiceName: activeAdhanSessionMeta.voiceName,
+        statusText: activeAdhanUsedFallback ? 'تم التشغيل (مصدر بديل)' : 'تم التشغيل بنجاح',
+      });
+    }
+    if (state.modalType === 'settings') openModal('settings');
+  });
+
+  adhanAudio.addEventListener('ended', () => {
+    if (!liveStore.adhanPlaying) return;
+    playDuaAfterAdhanIfEnabled();
+  });
+
+  adhanAudio.addEventListener('error', () => {
+    if (adhanAudio && adhanAudio.muted) return;
+    if (activeAdhanFallbackUrl && !activeAdhanUsedFallback && adhanAudio) {
+      activeAdhanUsedFallback = true;
+      adhanAudio.src = activeAdhanFallbackUrl;
+      adhanAudio.currentTime = 0;
+      adhanAudio.play().catch(() => {
+        if (activeAdhanSessionMeta) {
+          recordAdhanLog({
+            prayerName: activeAdhanSessionMeta.prayerName,
+            scheduledTime: activeAdhanSessionMeta.scheduledTime,
+            cityName: activeAdhanSessionMeta.cityName,
+            modeLabel: activeAdhanSessionMeta.modeLabel,
+            voiceName: activeAdhanSessionMeta.voiceName,
+            statusText: 'تعذّر تحميل الصوت',
+          });
+        }
+        stopAdhanPlayback(false);
+      });
+      return;
+    }
+
+    liveStore.adhanPlaying = false;
+    liveStore.adhanStatus = 'تعذّر التشغيل';
+    if (liveStore.activeAdhanTimerId !== null) {
+      window.clearTimeout(liveStore.activeAdhanTimerId);
+      liveStore.activeAdhanTimerId = null;
+    }
+    restoreAdhanAudioDucking();
+    if (activeAdhanSessionMeta && !activeAdhanSessionMeta.loggedError) {
+      activeAdhanSessionMeta.loggedError = true;
+      recordAdhanLog({
+        prayerName: activeAdhanSessionMeta.prayerName,
+        scheduledTime: activeAdhanSessionMeta.scheduledTime,
+        cityName: activeAdhanSessionMeta.cityName,
+        modeLabel: activeAdhanSessionMeta.modeLabel,
+        voiceName: activeAdhanSessionMeta.voiceName,
+        statusText: 'فشل تحميل الصوت',
+      });
+    }
+    showToast('تعذّر تحميل ملف الأذان — جرّب صوت مؤذن آخر');
+    if (state.modalType === 'settings') openModal('settings');
+  });
+
+  return adhanAudio;
+}
+
+/** @param {boolean} [hideBannerFlag] */
+function stopAdhanPlayback(hideBannerFlag = true) {
+  if (liveStore.activeAdhanTimerId !== null) {
+    window.clearTimeout(liveStore.activeAdhanTimerId);
+    liveStore.activeAdhanTimerId = null;
+  }
+  if (adhanAudio && !adhanAudio.paused) {
+    adhanAudio.pause();
+    adhanAudio.currentTime = 0;
+  }
+  if (adhanDuaAudio && !adhanDuaAudio.paused) {
+    adhanDuaAudio.pause();
+    adhanDuaAudio.currentTime = 0;
+  }
+  pendingAutoplayPrayer = null;
+  activeAdhanSessionMeta = null;
+  liveStore.adhanPlaying = false;
+  liveStore.adhanStatus = 'جاهز';
+  if (hideBannerFlag) hideAdhanBanner();
+  restoreAdhanAudioDucking();
+  if (state.modalType === 'settings') openModal('settings');
+}
+
+/**
+ * Pick primary vs fallback audio URL taking browser OGG Vorbis support into account.
+ * @param {{ audioUrl: string, fallbackAudioUrl?: string }} voice
+ * @param {HTMLAudioElement} audioEl
+ */
+function resolveAdhanUrls(voice, audioEl) {
+  const primary = String(voice.audioUrl || '').trim();
+  const fallback = String(
+    voice.fallbackAudioUrl || 'https://archive.org/download/Islamic_Tape-34_uP_bY_mUSLEm/136_uP_bY_mUSLEm.Ettounssi.mp3'
+  ).trim();
+  const isOgg = /\.(ogg|oga)(\?|$)/i.test(primary);
+  if (isOgg && audioEl.canPlayType('audio/ogg; codecs="vorbis"') === '' && fallback) {
+    return { primaryUrl: fallback, fallbackUrl: FAMOUS_ADHANS[2]?.audioUrl || fallback };
+  }
+  return { primaryUrl: primary, fallbackUrl: fallback };
+}
+
+/**
+ * @param {{ id: string, name: string, adhan: string }} prayerObj
+ * @param {{ isTest?: boolean, forceFajrVoice?: boolean, modeOverride?: string }} [opts]
+ */
+function playAdhanForPrayer(prayerObj, opts = {}) {
+  const isTest = Boolean(opts.isTest);
+  const loc = getActiveLocation();
+
+  const generalVoice =
+    FAMOUS_ADHANS.find((a) => a.id === state.selectedAdhanId) || FAMOUS_ADHANS[0];
+  let voice = generalVoice;
+  if (opts.forceFajrVoice || prayerObj.id === 'fajr') {
+    const fajrVoice = FAJR_ADHANS.find((f) => f.id === state.selectedFajrAdhanId);
+    if (fajrVoice && fajrVoice.audioUrl) {
+      voice = fajrVoice;
+    }
+  }
+
+  const prayerMode =
+    opts.modeOverride ||
+    (!isTest && state.adhanPrayerModes?.[prayerObj.id]) ||
+    (state.adhanPlayMode === 'snippet' ? 'snippet' : 'full');
+
+  const isSnippet = prayerMode === 'snippet' || (prayerMode !== 'full' && state.adhanPlayMode === 'snippet');
+  const snippetSec = Number(state.adhanSnippetSeconds ?? 25);
+  const modeLabel =
+    prayerMode === 'silent'
+      ? 'تنبيه صامت'
+      : isSnippet
+        ? `مقطع (${snippetSec} ث)`
+        : 'الأذان كاملاً';
+
+  if (prayerMode === 'silent' && !isTest) {
+    showAdhanBanner({
+      title: `حان الآن موعد صلاة ${prayerObj.name} · ${loc.cityName}`,
+      sub: `تنبيه صامت · ${prayerObj.adhan}`,
+      showStopButton: false,
+      autoHideMs: 30000,
+    });
+    recordAdhanLog({
+      prayerName: prayerObj.name,
+      scheduledTime: prayerObj.adhan,
+      cityName: loc.cityName,
+      modeLabel: 'تنبيه صامت',
+      voiceName: voice.name,
+      statusText: 'تنبيه صامت',
+    });
+    return;
+  }
+
+  if (liveStore.activeAdhanTimerId !== null) {
+    window.clearTimeout(liveStore.activeAdhanTimerId);
+    liveStore.activeAdhanTimerId = null;
+  }
+
+  applyAdhanAudioDucking();
+
+  const audio = ensureAdhanAudio();
+  if (adhanDuaAudio && !adhanDuaAudio.paused) {
+    adhanDuaAudio.pause();
+    adhanDuaAudio.currentTime = 0;
+  }
+
+  const { primaryUrl, fallbackUrl } = resolveAdhanUrls(voice, audio);
+  activeAdhanFallbackUrl = fallbackUrl;
+  activeAdhanUsedFallback = false;
+  activeAdhanSessionMeta = {
+    prayerName: isTest ? `تجربة · ${prayerObj.name}` : prayerObj.name,
+    scheduledTime: prayerObj.adhan,
+    cityName: loc.cityName,
+    modeLabel,
+    voiceName: voice.name,
+    loggedSuccess: false,
+    loggedError: false,
+  };
+
+  audio.muted = false;
+  if (audio.src !== primaryUrl) {
+    audio.src = primaryUrl;
+  }
+  audio.currentTime = 0;
+  audio.volume = Math.max(0.1, Math.min(1, Number(state.adhanVolume ?? 0.8)));
+
+  liveStore.adhanPlaying = true;
+  liveStore.adhanStatus = isSnippet ? `مقطع (${snippetSec} ث)` : 'أذان كامل';
+  pendingAutoplayPrayer = null;
+
+  const titlePrefix = isTest ? 'تجربة الأذان' : `حان الآن موعد أذان ${prayerObj.name}`;
+  showAdhanBanner({
+    title: `${titlePrefix} · ${loc.cityName}`,
+    sub: `${voice.name} (${voice.muezzin}) · ${modeLabel}`,
+    showStopButton: true,
+    autoHideMs: isSnippet ? (snippetSec + 6) * 1000 : 240000,
+  });
+
+  if (isSnippet) {
+    liveStore.activeAdhanTimerId = window.setTimeout(() => {
+      if (state.adhanDuaEnabled) {
+        if (adhanAudio && !adhanAudio.paused) {
+          adhanAudio.pause();
+          adhanAudio.currentTime = 0;
+        }
+        playDuaAfterAdhanIfEnabled();
+      } else {
+        stopAdhanPlayback(true);
+      }
+    }, snippetSec * 1000);
+  }
+
+  audio.play().catch(() => {
+    if (liveStore.activeAdhanTimerId !== null) {
+      window.clearTimeout(liveStore.activeAdhanTimerId);
+      liveStore.activeAdhanTimerId = null;
+    }
+    liveStore.adhanPlaying = false;
+    liveStore.adhanStatus = 'بانتظار التفاعل';
+    pendingAutoplayPrayer = { prayerObj, opts };
+    playNotificationChime();
+    recordAdhanLog({
+      prayerName: activeAdhanSessionMeta.prayerName,
+      scheduledTime: prayerObj.adhan,
+      cityName: loc.cityName,
+      modeLabel,
+      voiceName: voice.name,
+      statusText: 'حُظر التشغيل التلقائي — اضغط لتشغيله',
+    });
+    showAdhanBanner({
+      title: `حان الآن موعد أذان ${prayerObj.name} · ${loc.cityName}`,
+      sub: `اضغط «تشغيل الأذان الآن» للسماع (${voice.name})`,
+      showStopButton: false,
+      showRetryPlayButton: true,
+      autoHideMs: 180000,
+    });
+    if (state.modalType === 'settings') openModal('settings');
+  });
+
+  if (state.modalType === 'settings') openModal('settings');
+}
+
+function checkAdhanSchedule() {
+  const loc = getActiveLocation();
+  const city = getCityData();
+  const { hour24, minute, ymd } = getNowPartsInTimeZone(loc.timeZone);
+  const nowMinutes = hour24 * 60 + minute;
+
+  // Refresh Aladhan prayer timetable automatically if clock crossed midnight in location timezone
+  if (lastPrayerFetchYmd && ymd !== lastPrayerFetchYmd) {
+    lastPrayerFetchYmd = ymd;
+    refreshCityLiveFeeds(loc);
+  }
+
+  const cityKey = getLocationCacheKey(loc);
+  const prevState = lastAdhanMinuteByCity[cityKey];
+  const prevMinute =
+    prevState && prevState.ymd === ymd ? prevState.minute : nowMinutes;
+  lastAdhanMinuteByCity[cityKey] = { ymd, minute: nowMinutes };
+
+  const scope = state.adhanEnabled === false ? 'off' : state.adhanScope || 'both';
+  if (scope === 'off') return;
+
+  const allowedIds = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+  const prayerConf =
+    state.adhanPrayers && typeof state.adhanPrayers === 'object' ? state.adhanPrayers : {};
+  const prayerModes =
+    state.adhanPrayerModes && typeof state.adhanPrayerModes === 'object'
+      ? state.adhanPrayerModes
+      : {};
+
+  const prayers = Array.isArray(city?.prayers) ? city.prayers : [];
+  for (const p of prayers) {
+    if (!allowedIds.includes(p.id)) continue;
+    const pMode = prayerModes[p.id] || (prayerConf[p.id] === false ? 'off' : 'full');
+    if (pMode === 'off') continue;
+
+    // 1. Pre-Adhan Reminder Notification
+    if (state.adhanReminderEnabled) {
+      const remMin = Number(state.adhanReminderMinutes ?? 10);
+      const targetRemMinute = p.minutes - remMin;
+      const crossedReminder =
+        nowMinutes === targetRemMinute ||
+        (prevMinute < targetRemMinute && nowMinutes >= targetRemMinute && nowMinutes < p.minutes);
+      if (crossedReminder) {
+        const remKey = `${ymd}:${cityKey}:${p.id}:rem:${remMin}`;
+        if (liveStore.lastTriggeredReminderKey !== remKey) {
+          liveStore.lastTriggeredReminderKey = remKey;
+          if (state.adhanReminderSound) playNotificationChime();
+          const remainingNow = Math.max(1, p.minutes - nowMinutes);
+          showAdhanBanner({
+            title: `تذكير قبل الأذان · اقتربت صلاة ${p.name}`,
+            sub: `المتبقي ${remainingNow} دقيقة (${p.adhan}) حسب توقيت ${loc.cityName} · ${loc.countryName}`,
+            showStopButton: false,
+            autoHideMs: 14000,
+          });
+        }
+      }
+    }
+
+    // 2. Exact Adhan Time Trigger (handles timer sleep/throttle up to +2 minutes cleanly)
+    const crossedExact =
+      nowMinutes === p.minutes ||
+      (prevMinute < p.minutes && nowMinutes >= p.minutes && nowMinutes <= p.minutes + 2);
+    if (crossedExact) {
+      const scopeMatches =
+        scope === 'both' ||
+        (scope === 'screensaver' && Boolean(state.screensaver)) ||
+        (scope === 'main' && !state.screensaver);
+      const adhanKey = `${ymd}:${cityKey}:${p.id}`;
+      if (liveStore.lastTriggeredAdhanKey !== adhanKey) {
+        liveStore.lastTriggeredAdhanKey = adhanKey;
+        if (!scopeMatches) {
+          recordAdhanLog({
+            prayerName: p.name,
+            scheduledTime: p.adhan,
+            cityName: loc.cityName,
+            modeLabel: scope === 'screensaver' ? 'شاشة التوقف فقط' : 'الرئيسية فقط',
+            voiceName: '—',
+            statusText: 'متخطى (خارج النطاق المختار)',
+          });
+          continue;
+        }
+        playAdhanForPrayer(p, { isTest: false, modeOverride: pMode });
+      }
+    }
+  }
+}
+
+function ensureRadioAudio() {
+  if (radioAudio) return radioAudio;
+  radioAudio = new Audio();
+  radioAudio.preload = 'none';
+  radioAudio.volume = state.radioVolume ?? 0.8;
+
+  radioAudio.addEventListener('playing', () => {
+    state.radioPlaying = true;
+    radioStatusText = 'يبث الآن';
+    renderToolsInlineBar(false);
+    updateScreensaverWorshipStatus();
+    if (state.modalType === 'radio' || state.modalType === 'settings') openModal(state.modalType);
+  });
+  radioAudio.addEventListener('waiting', () => {
+    radioStatusText = 'جاري التحميل...';
+    if (state.modalType === 'radio' || state.modalType === 'settings') openModal(state.modalType);
+  });
+  radioAudio.addEventListener('pause', () => {
+    state.radioPlaying = false;
+    radioStatusText = 'متوقف';
+    renderToolsInlineBar(false);
+    updateScreensaverWorshipStatus();
+    if (state.modalType === 'radio' || state.modalType === 'settings') openModal(state.modalType);
+  });
+  radioAudio.addEventListener('error', () => {
+    state.radioPlaying = false;
+    radioStatusText = 'تعذّر الاتصال بالبث';
+    renderToolsInlineBar(false);
+    updateScreensaverWorshipStatus();
+    showToast('تعذّر تشغيل البث المباشر حالياً — جرّب محطة أخرى');
+    if (state.modalType === 'radio' || state.modalType === 'settings') openModal(state.modalType);
+  });
+  return radioAudio;
+}
+
+/** @param {string} stationId */
+function playRadioStation(stationId) {
+  const all = getAllRadioStations();
+  const station = all.find((s) => s.id === stationId) || RADIO_STATIONS[0];
+  state.radioStationId = station.id;
+  savePreferences();
+  const audio = ensureRadioAudio();
+  if (audio.src !== station.streamUrl) {
+    audio.src = station.streamUrl;
+  }
+  audio.volume = state.radioVolume ?? 0.8;
+  radioStatusText = 'جاري الاتصال...';
+  state.radioPlaying = true;
+  renderToolsInlineBar(false);
+  updateScreensaverWorshipStatus();
+  audio.play().catch(() => {
+    state.radioPlaying = false;
+    radioStatusText = 'اضغط تشغيل لبدء البث';
+    renderToolsInlineBar(false);
+    updateScreensaverWorshipStatus();
+  });
+}
+
+function toggleRadioPlayback() {
+  const audio = ensureRadioAudio();
+  if (state.radioPlaying && !audio.paused) {
+    wasPlayingMainBeforeScreensaver = false;
+    audio.pause();
+    showToast('تم إيقاف الإذاعة');
+  } else {
+    if (state.radioPlaybackScope === 'off') {
+      state.radioPlaybackScope = 'both';
+      savePreferences();
+    }
+    const station =
+      getAllRadioStations().find((s) => s.id === state.radioStationId) || RADIO_STATIONS[0];
+    playRadioStation(station.id);
+    showToast(`جاري تشغيل: ${station.name}`);
+  }
+}
+
+/** @param {number} totalSeconds */
+function formatMushafClock(totalSeconds) {
+  const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const rem = sec % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function updateMushafPlayerUiDom() {
+  const rangeEl = /** @type {HTMLInputElement | null} */ (document.getElementById('mushaf-progress-range'));
+  const timeEl = document.getElementById('mushaf-time-label');
+  if (rangeEl) {
+    if (mushafDuration > 0) {
+      rangeEl.disabled = false;
+      rangeEl.max = String(Math.ceil(mushafDuration));
+      rangeEl.value = String(Math.min(Math.ceil(mushafDuration), Math.floor(mushafCurrentTime)));
+    } else {
+      rangeEl.disabled = true;
+      rangeEl.value = '0';
+    }
+  }
+  if (timeEl) {
+    timeEl.textContent = `${formatMushafClock(mushafCurrentTime)} / ${
+      mushafDuration > 0 ? formatMushafClock(mushafDuration) : '--:--'
+    }`;
+  }
+}
+
+function ensureMushafAudio() {
+  if (mushafAudio) return mushafAudio;
+  mushafAudio = new Audio();
+  mushafAudio.preload = 'metadata';
+
+  mushafAudio.addEventListener('loadedmetadata', () => {
+    mushafDuration = Number.isFinite(mushafAudio?.duration) ? Number(mushafAudio?.duration) : 0;
+    updateMushafPlayerUiDom();
+  });
+
+  mushafAudio.addEventListener('timeupdate', () => {
+    mushafCurrentTime = Number(mushafAudio?.currentTime || 0);
+    mushafDuration = Number.isFinite(mushafAudio?.duration) ? Number(mushafAudio?.duration) : mushafDuration;
+    updateMushafPlayerUiDom();
+  });
+
+  mushafAudio.addEventListener('playing', () => {
+    mushafAudioPlaying = true;
+    mushafAudioStatus = 'يتلو الآن';
+    if (state.modalType === 'mushaf') openModal('mushaf');
+  });
+
+  mushafAudio.addEventListener('waiting', () => {
+    mushafAudioStatus = 'جاري التحميل...';
+  });
+
+  mushafAudio.addEventListener('pause', () => {
+    mushafAudioPlaying = false;
+    if (mushafAudioStatus === 'يتلو الآن') mushafAudioStatus = 'متوقف مؤقتاً';
+    if (state.modalType === 'mushaf') openModal('mushaf');
+  });
+
+  mushafAudio.addEventListener('ended', () => {
+    mushafAudioPlaying = false;
+    mushafCurrentTime = 0;
+    const curNum = Number(state.activeSurahNum || 1);
+    if (state.mushafAutoNext !== false && curNum < 114) {
+      const nextNum = curNum + 1;
+      selectMushafSurah(nextNum, true);
+    } else {
+      mushafAudioStatus = 'اكتملت السورة';
+      if (state.modalType === 'mushaf') openModal('mushaf');
+    }
+  });
+
+  mushafAudio.addEventListener('error', () => {
+    mushafAudioPlaying = false;
+    mushafAudioStatus = 'تعذّر التحميل';
+    showToast('تعذّر تشغيل تلاوة السورة بهذا القارئ — جرّب قارئاً آخر');
+    if (state.modalType === 'mushaf') openModal('mushaf');
+  });
+
+  return mushafAudio;
+}
+
+/**
+ * @param {number} surahNumber
+ * @param {string} [reciterId]
+ */
+function playMushafSurahAudio(surahNumber, reciterId) {
+  const reciter =
+    QURAN_AUDIO_RECITERS.find((r) => r.id === (reciterId || state.mushafReciterId)) ||
+    QURAN_AUDIO_RECITERS[0];
+  state.mushafReciterId = reciter.id;
+
+  // Pause radio or adhan if playing so audio streams never overlap
+  if (radioAudio && state.radioPlaying && !radioAudio.paused) {
+    radioAudio.pause();
+  }
+  if (liveStore.adhanPlaying) {
+    stopAdhanPlayback(true);
+  }
+
+  const padded = String(Math.max(1, Math.min(114, Number(surahNumber) || 1))).padStart(3, '0');
+  const streamUrl = `${reciter.baseUrl}/${padded}.mp3`;
+  const audio = ensureMushafAudio();
+  if (audio.src !== streamUrl) {
+    mushafCurrentTime = 0;
+    mushafDuration = 0;
+    audio.src = streamUrl;
+  }
+  audio.volume = Math.max(0.25, Math.min(1, Number(state.radioVolume ?? 0.85)));
+  mushafAudioStatus = 'جاري الاتصال...';
+  mushafAudioPlaying = true;
+  savePreferences();
+  audio.play().catch(() => {
+    mushafAudioPlaying = false;
+    mushafAudioStatus = 'اضغط تشغيل';
+    if (state.modalType === 'mushaf') openModal('mushaf');
+  });
+}
+
+function toggleMushafAudio() {
+  const audio = ensureMushafAudio();
+  if (mushafAudioPlaying && !audio.paused) {
+    audio.pause();
+  } else {
+    playMushafSurahAudio(Number(state.activeSurahNum || 1), state.mushafReciterId);
+  }
+}
+
+/**
+ * @param {number} surahNumber
+ * @param {boolean} [autoPlayAudio]
+ */
+async function selectMushafSurah(surahNumber, autoPlayAudio = false) {
+  const clamped = Math.max(1, Math.min(114, Number(surahNumber) || 1));
+  const shouldKeepPlaying = autoPlayAudio || mushafAudioPlaying;
+  state.activeSurahNum = clamped;
+  state.mushafBookmarkSurah = clamped;
+  state.mushafBookmarkAyah = 1;
+  state.mushafSelectedAyah = null;
+  mushafCurrentTime = 0;
+  mushafDuration = 0;
+  savePreferences();
+  if (state.modalType === 'mushaf') openModal('mushaf');
+  if (shouldKeepPlaying) {
+    playMushafSurahAudio(clamped, state.mushafReciterId);
+  }
+  if (!surahCache[clamped]) {
+    try {
+      const liveSurah = await fetchLiveSurah(clamped);
+      surahCache[clamped] = liveSurah;
+      if (state.modalType === 'mushaf' && Number(state.activeSurahNum) === clamped) {
+        openModal('mushaf');
+      }
+    } catch {
+      // Keep offline fallback verses smoothly
+    }
+  }
+}
+
+function getMergedHadithList() {
+  const liveEntries = liveStore.sacredItems
+    .filter((s) => s.hadith)
+    .map((s, idx) => ({
+      id: `live-h-${idx}`,
+      topic: 'الحديث اليومي',
+      sourceGroup: 'الموسوعة',
+      title: 'حديث نبوي مختار',
+      hadith: s.hadith,
+      source: s.hadithSource || 'الموسوعة الحديثية',
+      narrator: '',
+      sharh: s.hadithSharh || '',
+      benefits: [],
+    }));
+  return [...liveEntries, ...HADITH_COLLECTION];
+}
+
+/**
+ * Toggle the horizontal inline tool pills right next to the Tools button
+ * and focus the first option ('المصحف') automatically when expanded.
+ * @param {boolean} [focusFirst]
+ */
+function renderToolsInlineBar(focusFirst = true) {
+  const inlineBar = document.getElementById('tools-inline-bar');
+  const toolsBtn = document.getElementById('btn-tools');
+  const radioBtn = document.getElementById('tool-btn-radio');
+  if (!inlineBar || !toolsBtn) return;
+
+  const isExpanded = Boolean(state.toolsOpen || state.toolsPinnedOpen);
+  const visibleToolPills = Array.from(inlineBar.querySelectorAll('.tools-inline-pill')).filter(
+    (node) => !(/** @type {HTMLElement} */ (node)).hidden
+  );
+
+  toolsBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+  toolsBtn.classList.toggle('is-tools-active', isExpanded);
+  if (radioBtn) {
+    radioBtn.classList.toggle('is-playing', Boolean(state.radioPlaying));
+    const lbl = radioBtn.querySelector('.pill-label');
+    if (lbl) {
+      lbl.textContent = state.radioPlaying ? 'إيقاف الإذاعة' : 'إذاعة';
+    }
+    radioBtn.setAttribute('aria-pressed', state.radioPlaying ? 'true' : 'false');
+  }
+
+  if (!isExpanded || visibleToolPills.length === 0) {
+    inlineBar.hidden = true;
+    return;
+  }
+
+  inlineBar.hidden = false;
+  if (focusFirst) {
+    const firstPill = /** @type {HTMLElement | null} */ (visibleToolPills[0] || null);
+    if (firstPill) {
+      requestAnimationFrame(() => setFocusElement(firstPill));
+    }
+  }
+}
+
+/** @param {string} modalType */
+function openModal(modalType) {
+  const prevModalType = state.modalType;
+  if (prevModalType !== modalType) {
+    modalElapsedMs = 0;
+  }
+  const overlay = document.getElementById('modal-overlay');
+  const container = document.getElementById('modal-container');
+  if (!overlay || !container) return;
+
+  // Capture focused control attributes when refreshing the same modal so D-pad focus stays put
+  let focusMatchSelector = '';
+  if (prevModalType === modalType && activeFocusEl && container.contains(activeFocusEl)) {
+    const action = activeFocusEl.dataset.modalAction;
+    if (action) {
+      const extraAttrs = [
+        ['data-idx', activeFocusEl.dataset.idx],
+        ['data-city', activeFocusEl.dataset.city],
+        ['data-tab-key', activeFocusEl.dataset.tabKey],
+        ['data-app-id', activeFocusEl.dataset.appId],
+        ['data-item', activeFocusEl.dataset.item],
+        ['data-mode', activeFocusEl.dataset.mode],
+        ['data-speed', activeFocusEl.dataset.speed],
+        ['data-sec', activeFocusEl.dataset.sec],
+        ['data-veil', activeFocusEl.dataset.veil],
+        ['data-dim', activeFocusEl.dataset.dim],
+        ['data-alpha', activeFocusEl.dataset.alpha],
+        ['data-group', activeFocusEl.dataset.group],
+        ['data-btn-id', activeFocusEl.dataset.btnId],
+        ['data-dir', activeFocusEl.dataset.dir],
+        ['data-source-id', activeFocusEl.dataset.sourceId],
+        ['data-note-id', activeFocusEl.dataset.noteId],
+        ['data-bd-id', activeFocusEl.dataset.bdId],
+        ['data-team', activeFocusEl.dataset.team],
+        ['data-league', activeFocusEl.dataset.league],
+        ['data-surah-num', activeFocusEl.dataset.surahNum],
+        ['data-ayah-num', activeFocusEl.dataset.ayahNum],
+        ['data-hadith-id', activeFocusEl.dataset.hadithId],
+        ['data-station-id', activeFocusEl.dataset.stationId],
+        ['data-dhikr-id', activeFocusEl.dataset.dhikrId],
+        ['data-min', activeFocusEl.dataset.min],
+        ['data-style', activeFocusEl.dataset.style],
+        ['data-numerals', activeFocusEl.dataset.numerals],
+        ['data-color-hex', activeFocusEl.dataset.colorHex],
+        ['data-modal-id', activeFocusEl.dataset.modalId],
+        ['data-slot-idx', activeFocusEl.dataset.slotIdx],
+        ['data-section', activeFocusEl.dataset.section],
+        ['data-item-id', activeFocusEl.dataset.itemId],
+        ['data-shape', activeFocusEl.dataset.shape],
+        ['data-glow', activeFocusEl.dataset.glow],
+        ['data-font-id', activeFocusEl.dataset.fontId],
+        ['data-weight', activeFocusEl.dataset.weight],
+        ['data-scope', activeFocusEl.dataset.scope],
+        ['data-tab', activeFocusEl.dataset.tab],
+        ['data-prayer-id', activeFocusEl.dataset.prayerId],
+        ['data-adhan-id', activeFocusEl.dataset.adhanId],
+        ['data-subpanel', activeFocusEl.dataset.subpanel],
+        ['data-method-id', activeFocusEl.dataset.methodId],
+        ['data-delta', activeFocusEl.dataset.delta],
+        ['data-pct', activeFocusEl.dataset.pct],
+      ]
+        .filter(([, v]) => v !== undefined)
+        .map(([k, v]) => `[${k}="${v}"]`)
+        .join('');
+      focusMatchSelector = `[data-modal-action="${action}"]${extraAttrs}`;
+    }
+  }
+
+  if (!state.toolsPinnedOpen) {
+    state.toolsOpen = false;
+    renderToolsInlineBar(false);
+  }
+  state.modalType = modalType;
+  container.classList.toggle(
+    'is-mushaf-fullscreen',
+    modalType === 'mushaf' && Boolean(state.mushafFullscreen)
+  );
+
+  const activeLoc = getActiveLocation();
+  container.innerHTML = renderModalContent({
+    modalType,
+    state,
+    cityData: getCityData(),
+    nextPrayerInfo: getNextPrayerInfo(),
+    tabOrder: getActiveTabOrder(),
+    newsCategories: liveStore.newsCategories,
+    sourceNewsMap: {
+      worldNews: getActiveNewsByGroup('worldNews'),
+      localNews: getActiveNewsByGroup('localNews'),
+      techNews: getActiveNewsByGroup('techNews'),
+    },
+    leagues: liveStore.leagues,
+    matches: liveStore.matches,
+    sacredItems: liveStore.sacredItems,
+    hadithList: getMergedHadithList(),
+    tvApps: getAllAvailableApps(),
+    surahCache,
+    mushafAudioPlaying,
+    mushafCurrentTime,
+    mushafDuration,
+    mushafAudioStatus,
+    radioStatus: radioStatusText,
+    allStations: getAllRadioStations(),
+    adhanPlaying: liveStore.adhanPlaying,
+    adhanStatus: liveStore.adhanStatus,
+    audioAutoplayUnlocked,
+    wallpapers: getWallpaperList(),
+    wallpaperLoading: liveStore.wallpaperLoading,
+    activeLocation: activeLoc,
+    localTimeLabel: getFormattedLocalTimeLabel(activeLoc.timeZone),
+    markets: liveStore.markets,
+  });
+  overlay.hidden = false;
+
+  const restored = focusMatchSelector
+    ? /** @type {HTMLElement | null} */ (container.querySelector(focusMatchSelector))
+    : null;
+  const firstFocusable =
+    restored ||
+    /** @type {HTMLElement | null} */ (
+      container.querySelector('.focusable.is-active, .focusable.is-selected, .focusable')
+    );
+  if (firstFocusable) setFocusElement(firstFocusable);
+}
+
+function getDefaultHomeFocusElement() {
+  if (state.showMainCard !== false) {
+    const card = document.getElementById('main-info-card');
+    if (card) return card;
+  }
+  return document.getElementById('btn-adhkar') || document.getElementById('btn-settings');
+}
+
+function closeModal() {
+  if (mushafAudio && !mushafAudio.paused) {
+    mushafAudio.pause();
+  }
+  modalElapsedMs = 0;
+  state.modalType = null;
+  const container = document.getElementById('modal-container');
+  if (container) container.classList.remove('is-mushaf-fullscreen');
+  const overlay = document.getElementById('modal-overlay');
+  if (overlay) overlay.hidden = true;
+  const fallbackFocus = getDefaultHomeFocusElement();
+  if (fallbackFocus) setFocusElement(fallbackFocus);
+}
+
+/** @param {boolean} enabled */
+function setScreensaver(enabled) {
+  state.screensaver = enabled;
+  const scope = state.radioPlaybackScope || 'both';
+  if (enabled) {
+    state.toolsOpen = false;
+    renderToolsInlineBar(false);
+    closeModal();
+    if (scope === 'screensaver' && !state.radioPlaying) {
+      playRadioStation(state.radioStationId);
+    } else if (scope === 'main' && state.radioPlaying && radioAudio && !radioAudio.paused) {
+      wasPlayingMainBeforeScreensaver = true;
+      radioAudio.pause();
+    } else if (scope === 'off' && state.radioPlaying && radioAudio && !radioAudio.paused) {
+      radioAudio.pause();
+    }
+  } else {
+    if (scope === 'screensaver' && state.radioPlaying && radioAudio && !radioAudio.paused) {
+      radioAudio.pause();
+    } else if (scope === 'main' && wasPlayingMainBeforeScreensaver) {
+      wasPlayingMainBeforeScreensaver = false;
+      playRadioStation(state.radioStationId);
+    }
+  }
+  updateScreensaverWorshipStatus();
+  const ssEl = document.getElementById('screensaver-overlay');
+  const ambientEl = document.getElementById('screensaver-bottom-ambient');
+  const rootEl = document.getElementById('app');
+  if (ssEl) ssEl.hidden = !enabled;
+  if (ambientEl) {
+    ambientEl.hidden = !enabled;
+    if (enabled) {
+      const pText = document.getElementById('compact-prayer-text')?.textContent || 'الصلاة القادمة';
+      const cName = getActiveLocation()?.cityName || 'القدس';
+      const pEl = document.getElementById('screensaver-bottom-prayer');
+      const cEl = document.getElementById('screensaver-bottom-city');
+      if (pEl) pEl.textContent = `الصلاة: ${pText}`;
+      if (cEl) cEl.textContent = `المدينة: ${cName}`;
+    }
+  }
+  if (rootEl) rootEl.setAttribute('data-screensaver', enabled ? 'true' : 'false');
+}
+
+/* ==========================================================================
+   TV Remote D-Pad Spatial Navigation
+   ========================================================================== */
+
+/** @param {HTMLElement | null} el */
+function setFocusElement(el) {
+  if (!el) return;
+  if (activeFocusEl) activeFocusEl.classList.remove('is-focused');
+  activeFocusEl = el;
+  el.classList.add('is-focused');
+  if (typeof el.focus === 'function') {
+    el.focus({ preventScroll: true });
+  }
+  if (el.dataset.zone === 'dock' || el.dataset.zone === 'topBar') {
+    el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }
+}
+
+/** @param {string} zone */
+function getZoneElements(zone) {
+  return /** @type {HTMLElement[]} */ (
+    Array.from(document.querySelectorAll(`.focusable[data-zone="${zone}"]`)).filter(
+      (el) => !el.closest('[hidden]')
+    )
+  );
+}
+
+/**
+ * Spatial geometric nearest-element lookup inside modals or across launcher zones.
+ * @param {HTMLElement[]} candidates
+ * @param {HTMLElement} current
+ * @param {'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'} dir
+ */
+function findNearestInDirection(candidates, current, dir) {
+  const curRect = current.getBoundingClientRect();
+  const cx = curRect.left + curRect.width / 2;
+  const cy = curRect.top + curRect.height / 2;
+
+  let best = null;
+  let bestScore = Infinity;
+
+  for (const el of candidates) {
+    if (el === current) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    const ex = r.left + r.width / 2;
+    const ey = r.top + r.height / 2;
+    const dx = ex - cx;
+    const dy = ey - cy;
+
+    if (dir === 'ArrowLeft' && dx >= -6) continue;
+    if (dir === 'ArrowRight' && dx <= 6) continue;
+    if (dir === 'ArrowUp' && dy >= -6) continue;
+    if (dir === 'ArrowDown' && dy <= 6) continue;
+
+    const primaryDist = dir === 'ArrowLeft' || dir === 'ArrowRight' ? Math.abs(dx) : Math.abs(dy);
+    const crossDist = dir === 'ArrowLeft' || dir === 'ArrowRight' ? Math.abs(dy) : Math.abs(dx);
+    const score = primaryDist + crossDist * 2.2;
+    if (score < bestScore) {
+      bestScore = score;
+      best = el;
+    }
+  }
+  return best;
+}
+
+/** @param {HTMLElement | null} el */
+function handleActionElement(el) {
+  if (!el) return;
+
+  const action = el.dataset.action;
+  if (action === 'expand-active-tab') {
+    const activeOrder = getActiveTabOrder();
+    const targetTab = activeOrder[state.activeTabIdx] || 'prayer';
+    const hiddenModals = Array.isArray(state.hiddenModalIds) ? state.hiddenModalIds : [];
+    if (hiddenModals.includes(targetTab)) {
+      showToast('تم إخفاء نافذة التوسعة لهذا القسم من الإعدادات');
+      return;
+    }
+    openModal(targetTab);
+    return;
+  }
+  if (action === 'open-settings') {
+    openModal('settings');
+    return;
+  }
+  if (action === 'open-apps') {
+    openModal('apps');
+    return;
+  }
+  if (action === 'open-tools') {
+    if (state.toolsPinnedOpen) {
+      const firstVisibleTool = /** @type {HTMLElement | null} */ (
+        Array.from(document.querySelectorAll('#tools-inline-bar .tools-inline-pill')).find(
+          (node) => !(/** @type {HTMLElement} */ (node)).hidden
+        ) || null
+      );
+      if (firstVisibleTool) setFocusElement(firstVisibleTool);
+      return;
+    }
+    state.toolsOpen = !state.toolsOpen;
+    renderToolsInlineBar(true);
+    if (!state.toolsOpen) {
+      const toolsBtn = document.getElementById('btn-tools');
+      if (toolsBtn) setFocusElement(toolsBtn);
+    }
+    return;
+  }
+  if (action === 'open-weather-modal') {
+    openModal('weather');
+    return;
+  }
+  if (action === 'open-adhkar') {
+    openModal('adhkar');
+    return;
+  }
+  if (action === 'launch-app') {
+    showToast(`جاري تشغيل تطبيق ${el.dataset.appName || ''}...`);
+    return;
+  }
+
+  const toolAction = el.dataset.toolAction;
+  if (toolAction === 'open-mushaf') {
+    openModal('mushaf');
+    selectMushafSurah(state.activeSurahNum || 1);
+    return;
+  }
+  if (toolAction === 'open-hadith') {
+    openModal('hadith');
+    return;
+  }
+  if (toolAction === 'open-radio') {
+    toggleRadioPlayback();
+    return;
+  }
+  if (toolAction === 'open-device-settings') {
+    openModal('device-settings');
+    return;
+  }
+
+  const modalAction = el.dataset.modalAction;
+  if (!modalAction) return;
+  if (modalAction === 'close') {
+    closeModal();
+  } else if (modalAction === 'set-city' && el.dataset.city) {
+    applySelectedLocation(buildDefaultLocation(el.dataset.city));
+  } else if (modalAction === 'set-catalog-city' && el.dataset.country && el.dataset.cityId) {
+    const cMeta = getCountryByCode(el.dataset.country);
+    const cityObj = cMeta.cities.find((c) => c.id === el.dataset.cityId) || cMeta.cities[0];
+    if (cityObj) {
+      applySelectedLocation({
+        countryCode: cMeta.code,
+        countryName: cMeta.name,
+        cityId: cityObj.id,
+        cityName: cityObj.name,
+        lat: cityObj.lat,
+        lon: cityObj.lon,
+        timeZone: cityObj.timeZone || cMeta.timeZone,
+        method: cMeta.method,
+        gl: cMeta.gl,
+        ceid: cMeta.ceid,
+        source: 'catalog',
+      });
+    }
+  } else if (modalAction === 'open-location-settings') {
+    state.settingsSectionIdx = 0;
+    state.draftCountryCode = getActiveLocation().countryCode;
+    openModal('settings');
+  } else if (modalAction === 'detect-device-location') {
+    detectPreciseDeviceLocation();
+  } else if (modalAction === 'search-location') {
+    const input = /** @type {HTMLInputElement | null} */ (
+      document.getElementById('location-search-input')
+    );
+    const query = (input ? input.value : state.locationSearchQuery || '').trim();
+    state.locationSearchQuery = query;
+    if (!query) {
+      showToast('يرجى كتابة اسم المدينة أو المنطقة للبحث');
+      input?.focus();
+      return;
+    }
+    runManualLocationSearch(query);
+  } else if (modalAction === 'select-searched-location' && el.dataset.resultIdx !== undefined) {
+    const idx = Number(el.dataset.resultIdx);
+    const picked = Array.isArray(state.locationSearchResults)
+      ? state.locationSearchResults[idx]
+      : null;
+    if (picked) {
+      state.locationStatusText = `تم تحديد الموقع بالبحث اليدوي: ${picked.cityName} · ${picked.countryName}`;
+      applySelectedLocation({ ...picked, cityId: picked.id, source: 'search' });
+    }
+  } else if (modalAction === 'set-news-cat') {
+    state.newsCategoryIdx = Number(el.dataset.idx || 0);
+    state.newsArticleIdx = 0;
+    openModal('news');
+  } else if (modalAction === 'select-article') {
+    state.newsArticleIdx = Number(el.dataset.idx || 0);
+    openModal(state.modalType || 'news');
+  } else if (modalAction === 'open-card-settings') {
+    state.settingsSectionIdx = 3;
+    openModal('settings');
+  } else if (modalAction === 'set-league' && el.dataset.league) {
+    state.leagueId = el.dataset.league;
+    openModal('standings');
+  } else if (modalAction === 'prev-sacred') {
+    state.sacredIdx = (state.sacredIdx - 1 + liveStore.sacredItems.length) % liveStore.sacredItems.length;
+    switchCardTab(getActiveTabOrder().indexOf('sacred'), false);
+    openModal('sacred');
+  } else if (modalAction === 'next-sacred') {
+    state.sacredIdx = (state.sacredIdx + 1) % liveStore.sacredItems.length;
+    switchCardTab(getActiveTabOrder().indexOf('sacred'), false);
+    openModal('sacred');
+  } else if (modalAction === 'select-surah') {
+    selectMushafSurah(Number(el.dataset.surahNum || 1));
+  } else if (modalAction === 'mushaf-toggle-tafsir') {
+    state.mushafSidebarMode = state.mushafSidebarMode === 'tafsir' ? 'surahs' : 'tafsir';
+    openModal('mushaf');
+    const cur = Number(state.activeSurahNum || 1);
+    if (state.mushafSidebarMode === 'tafsir' && !surahCache[cur]) {
+      selectMushafSurah(cur);
+    }
+  } else if (modalAction === 'mushaf-toggle-fullscreen') {
+    state.mushafFullscreen = !state.mushafFullscreen;
+    openModal('mushaf');
+  } else if (modalAction === 'mushaf-toggle-search') {
+    state.mushafSearchOpen = !state.mushafSearchOpen;
+    if (!state.mushafSearchOpen) state.mushafSearchQuery = '';
+    openModal('mushaf');
+    if (state.mushafSearchOpen) {
+      requestAnimationFrame(() => {
+        const inp = document.getElementById('mushaf-search-input');
+        if (inp) setFocusElement(inp);
+      });
+    }
+  } else if (modalAction === 'mushaf-select-ayah' && el.dataset.ayahNum) {
+    state.mushafBookmarkSurah = Number(state.activeSurahNum || 1);
+    state.mushafBookmarkAyah = Number(el.dataset.ayahNum || 1);
+    state.mushafSelectedAyah = Number(el.dataset.ayahNum || 1);
+    savePreferences();
+    openModal('mushaf');
+  } else if (modalAction === 'mushaf-focus-verse' && el.dataset.ayahNum) {
+    state.mushafSelectedAyah = Number(el.dataset.ayahNum || 1);
+    savePreferences();
+    openModal('mushaf');
+  } else if (modalAction === 'mushaf-clear-single-tafsir') {
+    state.mushafSelectedAyah = null;
+    savePreferences();
+    openModal('mushaf');
+  } else if (modalAction === 'mushaf-prev-ayah' && el.dataset.ayahNum) {
+    state.mushafSelectedAyah = Number(el.dataset.ayahNum || 1);
+    savePreferences();
+    openModal('mushaf');
+  } else if (modalAction === 'mushaf-next-ayah' && el.dataset.ayahNum) {
+    state.mushafSelectedAyah = Number(el.dataset.ayahNum || 1);
+    savePreferences();
+    openModal('mushaf');
+  } else if (modalAction === 'mushaf-resume-bookmark') {
+    const targetSurah = Number(state.mushafBookmarkSurah || state.activeSurahNum || 1);
+    const keepAyah = Number(state.mushafBookmarkAyah || 1);
+    selectMushafSurah(targetSurah).then(() => {
+      state.mushafBookmarkAyah = keepAyah;
+      savePreferences();
+      if (state.modalType === 'mushaf') openModal('mushaf');
+    });
+  } else if (modalAction === 'mushaf-toggle-play') {
+    toggleMushafAudio();
+  } else if (modalAction === 'mushaf-prev-surah') {
+    const cur = Number(state.activeSurahNum || 1);
+    if (cur > 1) selectMushafSurah(cur - 1, mushafAudioPlaying);
+  } else if (modalAction === 'mushaf-next-surah') {
+    const cur = Number(state.activeSurahNum || 1);
+    if (cur < 114) selectMushafSurah(cur + 1, mushafAudioPlaying);
+  } else if (modalAction === 'mushaf-toggle-autonext') {
+    state.mushafAutoNext = state.mushafAutoNext === false;
+    savePreferences();
+    openModal('mushaf');
+  } else if (modalAction === 'hadith-select' && el.dataset.hadithId) {
+    state.selectedHadithId = el.dataset.hadithId;
+    openModal('hadith');
+  } else if (modalAction === 'hadith-cycle-topic') {
+    const allTopics = ['الكل', ...new Set(getMergedHadithList().map((h) => h.topic).filter(Boolean))];
+    const curIdx = allTopics.indexOf(state.hadithTopicFilter || 'الكل');
+    state.hadithTopicFilter = allTopics[(curIdx + 1) % allTopics.length];
+    openModal('hadith');
+  } else if (modalAction === 'hadith-cycle-source') {
+    const allSources = ['الكل', 'متفق عليه', 'البخاري', 'مسلم', 'السنن', 'الموسوعة'];
+    const curIdx = allSources.indexOf(state.hadithSourceFilter || 'الكل');
+    state.hadithSourceFilter = allSources[(curIdx + 1) % allSources.length];
+    openModal('hadith');
+  } else if (modalAction === 'hadith-toggle-favorites-only') {
+    state.hadithFavoritesOnly = !state.hadithFavoritesOnly;
+    openModal('hadith');
+  } else if (modalAction === 'hadith-toggle-favorite' && el.dataset.hadithId) {
+    const hid = el.dataset.hadithId;
+    const favs = Array.isArray(state.favoriteHadithIds) ? [...state.favoriteHadithIds] : [];
+    const exists = favs.includes(hid);
+    state.favoriteHadithIds = exists
+      ? favs.filter((/** @type {string} */ id) => id !== hid)
+      : [...favs, hid];
+    savePreferences();
+    openModal('hadith');
+  } else if (modalAction === 'hadith-toggle-search') {
+    state.hadithSearchOpen = !state.hadithSearchOpen;
+    if (!state.hadithSearchOpen) state.hadithSearchQuery = '';
+    openModal('hadith');
+    if (state.hadithSearchOpen) {
+      requestAnimationFrame(() => {
+        const inp = document.getElementById('hadith-search-input');
+        if (inp) setFocusElement(inp);
+      });
+    }
+  } else if (modalAction === 'prev-hadith') {
+    state.hadithModalIdx = (state.hadithModalIdx || 0) - 1;
+    openModal('hadith');
+  } else if (modalAction === 'next-hadith') {
+    state.hadithModalIdx = (state.hadithModalIdx || 0) + 1;
+    openModal('hadith');
+  } else if (modalAction === 'open-radio-worship-settings') {
+    state.settingsSectionIdx = 9;
+    openModal('settings');
+  } else if (modalAction === 'select-radio-station' && el.dataset.stationId) {
+    if (state.radioPlaybackScope === 'off') {
+      state.radioPlaybackScope = 'both';
+    }
+    playRadioStation(el.dataset.stationId);
+    openModal(state.modalType || 'settings');
+  } else if (modalAction === 'toggle-radio') {
+    toggleRadioPlayback();
+    openModal(state.modalType || 'settings');
+  } else if (modalAction === 'radio-vol-down') {
+    state.radioVolume = Math.max(0, Number(((state.radioVolume ?? 0.8) - 0.15).toFixed(2)));
+    if (radioAudio) radioAudio.volume = state.radioVolume;
+    savePreferences();
+    openModal(state.modalType);
+  } else if (modalAction === 'radio-vol-up') {
+    state.radioVolume = Math.min(1, Number(((state.radioVolume ?? 0.8) + 0.15).toFixed(2)));
+    if (radioAudio) radioAudio.volume = state.radioVolume;
+    savePreferences();
+    openModal(state.modalType);
+  } else if (modalAction === 'set-screen-dim') {
+    state.screenDim = Number(el.dataset.dim || 0);
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal(state.modalType);
+  } else if (modalAction === 'start-screensaver' || modalAction === 'start-screensaver-preview') {
+    closeModal();
+    setScreensaver(true);
+  } else if (modalAction === 'toggle-clock-format') {
+    state.use24HourClock = !state.use24HourClock;
+    savePreferences();
+    updateClockAndDates();
+    openModal(state.modalType);
+  } else if (modalAction === 'open-launcher-settings') {
+    openModal('settings');
+  } else if (modalAction === 'refresh-live-data') {
+    clearLiveNewsCache();
+    refreshCityLiveFeeds(getActiveLocation());
+    refreshGlobalLiveFeeds(true);
+    showToast('جاري تحديث الطقس والمواقيت وأحدث الأخبار الآن...');
+  } else if (modalAction === 'select-settings-section') {
+    state.settingsSectionIdx = Number(el.dataset.idx || 0);
+    openModal('settings');
+  } else if (modalAction === 'toggle-wallpaper-rotate') {
+    state.wallpaperRotateMinutes = Number(state.wallpaperRotateMinutes ?? 5) > 0 ? 0 : 5;
+    state.autoRotateWallpapers = state.wallpaperRotateMinutes > 0;
+    resetWallpaperTimer();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-wallpaper-rotate-min') {
+    const mins = Number(el.dataset.min ?? 5);
+    state.wallpaperRotateMinutes = mins;
+    state.autoRotateWallpapers = mins > 0;
+    resetWallpaperTimer();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'pick-wallpaper-file') {
+    const fileInput = /** @type {HTMLInputElement | null} */ (document.getElementById('wallpaper-file-input'));
+    if (fileInput) fileInput.click();
+  } else if (modalAction === 'pick-wallpaper-folder') {
+    const folderInput = /** @type {HTMLInputElement | null} */ (document.getElementById('wallpaper-folder-input'));
+    if (folderInput) folderInput.click();
+  } else if (
+    modalAction === 'fetch-wp-reddit' ||
+    modalAction === 'fetch-wp-bing' ||
+    modalAction === 'fetch-wp-wiki' ||
+    modalAction === 'fetch-wp-unsplash' ||
+    modalAction === 'fetch-wp-nasa' ||
+    modalAction === 'fetch-wp-all'
+  ) {
+    /** @type {Record<string, 'reddit' | 'bing' | 'wikipedia' | 'unsplash' | 'nasa' | 'all'>} */
+    const srcMap = {
+      'fetch-wp-reddit': 'reddit',
+      'fetch-wp-bing': 'bing',
+      'fetch-wp-wiki': 'wikipedia',
+      'fetch-wp-unsplash': 'unsplash',
+      'fetch-wp-nasa': 'nasa',
+      'fetch-wp-all': 'all',
+    };
+    handleFetchOnlineWallpapers(srcMap[modalAction]);
+  } else if (modalAction === 'reset-wallpapers') {
+    state.customWallpapers = [];
+    liveStore.sessionWallpapers = [];
+    loadWallpaper(0);
+    openModal('settings');
+    showToast('تمت استعادة الخلفيات الافتراضية');
+  } else if (modalAction === 'set-theme-color-mode' && el.dataset.mode) {
+    state.themeColorMode = el.dataset.mode === 'custom' ? 'custom' : 'adaptive';
+    applyActiveThemeColors();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-theme-color' && el.dataset.colorHex) {
+    state.themeColorMode = 'custom';
+    state.customColorHex = el.dataset.colorHex;
+    applyActiveThemeColors();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-clock-numerals' && el.dataset.numerals) {
+    state.clockNumerals = el.dataset.numerals === 'ar' ? 'ar' : 'en';
+    updateClockAndDates();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-clock-style' && el.dataset.style) {
+    state.clockStyle = el.dataset.style;
+    updateClockAndDates();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-main-card') {
+    state.showMainCard = state.showMainCard === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-center-swap') {
+    state.swapCenterStage = !state.swapCenterStage;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-card-noblur') {
+    state.cardNoBlur = !state.cardNoBlur;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'topbar-alpha-down') {
+    state.topbarAlpha = Math.max(
+      TOPBAR_MIN_ALPHA,
+      Number(((state.topbarAlpha ?? 0.62) - 0.1).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'topbar-alpha-up') {
+    state.topbarAlpha = Math.min(
+      TOPBAR_MAX_ALPHA,
+      Number(((state.topbarAlpha ?? 0.62) + 0.1).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'topbar-alpha-set' && el.dataset.alpha) {
+    state.topbarAlpha = Math.min(
+      TOPBAR_MAX_ALPHA,
+      Math.max(TOPBAR_MIN_ALPHA, Number(el.dataset.alpha || 0.62))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'topbar-scale-down') {
+    state.topbarScale = Math.max(
+      TOPBAR_MIN_SCALE,
+      Number(((state.topbarScale ?? 1) - 0.05).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'topbar-scale-up') {
+    const nextScale = Number(((state.topbarScale ?? 1) + 0.05).toFixed(2));
+    if (nextScale > TOPBAR_MAX_SCALE) {
+      showToast('تم الوصول للحد الأقصى الآمن للحجم (115%) لمنع التداخل');
+      return;
+    }
+    state.topbarScale = nextScale;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'topbar-scale-reset') {
+    state.topbarScale = 1;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-topbar-circular') {
+    state.topbarCircularMode = !state.topbarCircularMode;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-tools-pinned') {
+    state.toolsPinnedOpen = !state.toolsPinnedOpen;
+    state.toolsOpen = state.toolsPinnedOpen;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-topbar-swap-sides') {
+    state.topbarSwappedSides = !state.topbarSwappedSides;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'move-top-item' && el.dataset.btnId && el.dataset.dir) {
+    const isTool = el.dataset.group === 'tool';
+    const arr = isTool
+      ? [...normalizeOrderList(state.toolsOrder, TOOLS_DEFAULT_ORDER)]
+      : [...normalizeOrderList(state.topBarOrder, TOP_BAR_DEFAULT_ORDER)];
+    const idx = arr.indexOf(el.dataset.btnId);
+    const delta = el.dataset.dir === 'prev' ? -1 : 1;
+    const targetIdx = idx + delta;
+    if (idx >= 0 && targetIdx >= 0 && targetIdx < arr.length) {
+      [arr[idx], arr[targetIdx]] = [arr[targetIdx], arr[idx]];
+      if (isTool) {
+        state.toolsOrder = arr;
+      } else {
+        state.topBarOrder = arr;
+      }
+      applyLayoutVisibilityPrefs();
+      savePreferences();
+      openModal('settings');
+    }
+  } else if (modalAction === 'toggle-top-visibility' && el.dataset.btnId) {
+    const id = el.dataset.btnId;
+    if (id === 'settings') return;
+    const hiddenIds = Array.isArray(state.hiddenTopIds) ? [...state.hiddenTopIds] : [];
+    const exists = hiddenIds.includes(id);
+    state.hiddenTopIds = exists ? hiddenIds.filter((/** @type {string} */ item) => item !== id) : [...hiddenIds, id];
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-scale-down') {
+    state.cardScale = Math.max(
+      CARD_MIN_SCALE,
+      Number(((state.cardScale ?? 1) - 0.04).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-scale-up') {
+    const nextScale = Number(((state.cardScale ?? 1) + 0.04).toFixed(2));
+    if (nextScale > CARD_MAX_SCALE) {
+      showToast('تم الوصول للحد الأقصى الآمن لحجم البطاقة (112%)');
+      return;
+    }
+    state.cardScale = nextScale;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-scale-reset') {
+    state.cardScale = 1;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-alpha-down') {
+    state.cardNoBlur = false;
+    state.cardAlpha = Math.max(
+      CARD_MIN_ALPHA,
+      Number(((state.cardAlpha ?? 0.78) - 0.1).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-alpha-up') {
+    state.cardNoBlur = false;
+    state.cardAlpha = Math.min(
+      CARD_MAX_ALPHA,
+      Number(((state.cardAlpha ?? 0.78) + 0.1).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-alpha-set' && el.dataset.alpha) {
+    state.cardNoBlur = false;
+    state.cardAlpha = Math.min(
+      CARD_MAX_ALPHA,
+      Math.max(CARD_MIN_ALPHA, Number(el.dataset.alpha || 0.78))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-card-duration') {
+    state.cardRotateSeconds = Number(el.dataset.sec || 10);
+    cardElapsedMs = 0;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'move-card-tab' && el.dataset.tabKey && el.dataset.dir) {
+    const arr = [...normalizeOrderList(state.tabOrder, TAB_ORDER)];
+    const idx = arr.indexOf(el.dataset.tabKey);
+    const delta = el.dataset.dir === 'prev' ? -1 : 1;
+    const targetIdx = idx + delta;
+    if (idx >= 0 && targetIdx >= 0 && targetIdx < arr.length) {
+      [arr[idx], arr[targetIdx]] = [arr[targetIdx], arr[idx]];
+      state.tabOrder = arr;
+      savePreferences();
+      switchCardTab(state.activeTabIdx, false);
+      openModal('settings');
+    }
+  } else if (modalAction === 'toggle-card-tab' && el.dataset.tabKey) {
+    const key = el.dataset.tabKey;
+    const has = state.enabledTabs.includes(key);
+    if (has && state.enabledTabs.length <= 1) {
+      showToast('يجب إبقاء تبويب واحد على الأقل مفعّلاً');
+      return;
+    }
+    state.enabledTabs = has
+      ? state.enabledTabs.filter((/** @type {string} */ k) => k !== key)
+      : [...state.enabledTabs, key];
+    savePreferences();
+    switchCardTab(0, true);
+    openModal('settings');
+  } else if (modalAction === 'toggle-add-note-form') {
+    state.showAddNoteForm = !state.showAddNoteForm;
+    openModal('settings');
+    if (state.showAddNoteForm) {
+      requestAnimationFrame(() => document.getElementById('settings-note-input')?.focus());
+    }
+  } else if (modalAction === 'save-new-note') {
+    const prefix = el.dataset.formPrefix === 'modal' ? 'modal' : 'settings';
+    const inputEl = /** @type {HTMLInputElement | null} */ (
+      document.getElementById(`${prefix}-note-input`)
+    );
+    const kindEl = /** @type {HTMLSelectElement | null} */ (
+      document.getElementById(`${prefix}-note-kind`)
+    );
+    const text = (inputEl ? inputEl.value : state.draftNoteText || '').trim();
+    const kind = kindEl ? kindEl.value : state.draftNoteKind || 'مهمة';
+    if (!text) {
+      showToast('يرجى كتابة نص المذكرة أو المهمة أولاً');
+      inputEl?.focus();
+      return;
+    }
+    const curNotes = Array.isArray(state.notesTasks) ? state.notesTasks : [];
+    state.notesTasks = [{ id: `note-${Date.now()}`, text, kind, done: false }, ...curNotes];
+    state.draftNoteText = '';
+    state.showAddNoteForm = false;
+    savePreferences();
+    const activeTabKey = getActiveTabOrder()[state.activeTabIdx];
+    if (activeTabKey === 'notes') switchCardTab(state.activeTabIdx, false);
+    showToast('تمت إضافة المذكرة بنجاح');
+    openModal(state.modalType || 'notes');
+  } else if (modalAction === 'toggle-note-done' && el.dataset.noteId) {
+    const id = el.dataset.noteId;
+    state.notesTasks = (state.notesTasks || []).map((/** @type {any} */ n) =>
+      n.id === id ? { ...n, done: !n.done } : n
+    );
+    savePreferences();
+    if (getActiveTabOrder()[state.activeTabIdx] === 'notes') {
+      switchCardTab(state.activeTabIdx, false);
+    }
+    openModal(state.modalType || 'notes');
+  } else if (modalAction === 'delete-note' && el.dataset.noteId) {
+    const id = el.dataset.noteId;
+    state.notesTasks = (state.notesTasks || []).filter((/** @type {any} */ n) => n.id !== id);
+    savePreferences();
+    if (getActiveTabOrder()[state.activeTabIdx] === 'notes') {
+      switchCardTab(state.activeTabIdx, false);
+    }
+    openModal(state.modalType || 'notes');
+  } else if (modalAction === 'toggle-add-birthday-form') {
+    state.showAddBirthdayForm = !state.showAddBirthdayForm;
+    openModal('settings');
+    if (state.showAddBirthdayForm) {
+      requestAnimationFrame(() => document.getElementById('settings-bd-name')?.focus());
+    }
+  } else if (modalAction === 'save-new-birthday') {
+    const prefix = el.dataset.formPrefix === 'modal' ? 'modal' : 'settings';
+    const nameEl = /** @type {HTMLInputElement | null} */ (
+      document.getElementById(`${prefix}-bd-name`)
+    );
+    const dayEl = /** @type {HTMLSelectElement | null} */ (
+      document.getElementById(`${prefix}-bd-day`)
+    );
+    const monthEl = /** @type {HTMLSelectElement | null} */ (
+      document.getElementById(`${prefix}-bd-month`)
+    );
+    const name = (nameEl ? nameEl.value : state.draftBdName || '').trim();
+    const day = Number(dayEl ? dayEl.value : state.draftBdDay || 1);
+    const month = Number(monthEl ? monthEl.value : state.draftBdMonth || 1);
+    if (!name) {
+      showToast('يرجى إدخال الاسم أو المناسبة');
+      nameEl?.focus();
+      return;
+    }
+    const curList = Array.isArray(state.birthdays) ? state.birthdays : [];
+    state.birthdays = [...curList, { id: `bd-${Date.now()}`, name, day, month }];
+    state.draftBdName = '';
+    state.showAddBirthdayForm = false;
+    savePreferences();
+    if (getActiveTabOrder()[state.activeTabIdx] === 'birthdays') {
+      switchCardTab(state.activeTabIdx, false);
+    }
+    showToast('تمت إضافة عيد الميلاد وحساب العد التنازلي');
+    openModal(state.modalType || 'birthdays');
+  } else if (modalAction === 'delete-birthday' && el.dataset.bdId) {
+    const id = el.dataset.bdId;
+    state.birthdays = (state.birthdays || []).filter((/** @type {any} */ b) => b.id !== id);
+    savePreferences();
+    if (getActiveTabOrder()[state.activeTabIdx] === 'birthdays') {
+      switchCardTab(state.activeTabIdx, false);
+    }
+    openModal(state.modalType || 'birthdays');
+  } else if (modalAction === 'toggle-news-source' && el.dataset.group && el.dataset.sourceId) {
+    const group = /** @type {'worldNews' | 'localNews' | 'techNews'} */ (el.dataset.group);
+    const sourceId = el.dataset.sourceId;
+    const current = Array.isArray(state.selectedNewsSources?.[group])
+      ? state.selectedNewsSources[group]
+      : DEFAULT_SELECTED_NEWS_SOURCES[group];
+    const has = current.includes(sourceId);
+    if (has && current.length <= 1) {
+      showToast('يجب إبقاء مصدر واحد على الأقل مفعّلاً لهذا التبويب');
+      return;
+    }
+    state.selectedNewsSources[group] = has
+      ? current.filter((/** @type {string} */ id) => id !== sourceId)
+      : [...current, sourceId];
+    savePreferences();
+    refreshSourceNewsGroup(group);
+    if (getActiveTabOrder()[state.activeTabIdx] === group) {
+      switchCardTab(state.activeTabIdx, false);
+    }
+    openModal('settings');
+  } else if (modalAction === 'set-league-pref' && el.dataset.league) {
+    state.leagueId = el.dataset.league;
+    savePreferences();
+    switchCardTab(state.activeTabIdx, false);
+    openModal('settings');
+  } else if (modalAction === 'toggle-modal-autorotate') {
+    state.modalAutoRotate = state.modalAutoRotate === false;
+    modalElapsedMs = 0;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-modal-rotate-sec' && el.dataset.sec) {
+    state.modalAutoRotate = true;
+    state.modalRotateSeconds = Number(el.dataset.sec || 12);
+    modalElapsedMs = 0;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-modal-veil' && el.dataset.veil) {
+    state.modalVeilMode = el.dataset.veil;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-nav-hints') {
+    state.showNavHints = state.showNavHints === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'move-modal-window' && el.dataset.modalId && el.dataset.dir) {
+    const arr = [...normalizeOrderList(state.modalOrder, DEFAULT_MODAL_ORDER)];
+    const idx = arr.indexOf(el.dataset.modalId);
+    const delta = el.dataset.dir === 'prev' ? -1 : 1;
+    const targetIdx = idx + delta;
+    if (idx >= 0 && targetIdx >= 0 && targetIdx < arr.length) {
+      [arr[idx], arr[targetIdx]] = [arr[targetIdx], arr[idx]];
+      state.modalOrder = arr;
+      savePreferences();
+      openModal('settings');
+    }
+  } else if (modalAction === 'toggle-modal-visibility' && el.dataset.modalId) {
+    const mId = el.dataset.modalId;
+    const hidden = Array.isArray(state.hiddenModalIds) ? [...state.hiddenModalIds] : [];
+    const exists = hidden.includes(mId);
+    if (!exists && DEFAULT_MODAL_ORDER.length - hidden.length <= 1) {
+      showToast('يجب إبقاء نافذة توسعة واحدة على الأقل ظاهرة');
+      return;
+    }
+    state.hiddenModalIds = exists
+      ? hidden.filter((/** @type {string} */ id) => id !== mId)
+      : [...hidden, mId];
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'open-target-modal' && el.dataset.target) {
+    openModal(el.dataset.target);
+  } else if (modalAction === 'toggle-app-dock') {
+    state.showAppDock = state.showAppDock === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-scale-down') {
+    state.dockScale = Math.max(
+      DOCK_MIN_SCALE,
+      Number(((state.dockScale ?? 1) - 0.05).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-scale-up') {
+    const nextScale = Number(((state.dockScale ?? 1) + 0.05).toFixed(2));
+    if (nextScale > DOCK_MAX_SCALE) {
+      showToast('تم الوصول للحد الأقصى لحجم التطبيقات (130%)');
+      return;
+    }
+    state.dockScale = nextScale;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-scale-reset') {
+    state.dockScale = 1;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-focus-down') {
+    state.dockFocusScale = Math.max(
+      DOCK_MIN_FOCUS,
+      Number(((state.dockFocusScale ?? 1.06) - 0.02).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-focus-up') {
+    const nextFocus = Number(((state.dockFocusScale ?? 1.06) + 0.02).toFixed(2));
+    if (nextFocus > DOCK_MAX_FOCUS) {
+      showToast('تم الوصول للحد الأقصى لتكبير التركيز (124%)');
+      return;
+    }
+    state.dockFocusScale = nextFocus;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-focus-reset') {
+    state.dockFocusScale = 1.06;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-glow-down') {
+    state.dockGlow = Math.max(
+      DOCK_MIN_GLOW,
+      Number(((state.dockGlow ?? 0.45) - 0.2).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-glow-up') {
+    const nextGlow = Number(((state.dockGlow ?? 0.45) + 0.2).toFixed(2));
+    if (nextGlow > DOCK_MAX_GLOW) {
+      state.dockGlow = DOCK_MAX_GLOW;
+    } else {
+      state.dockGlow = nextGlow;
+    }
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-glow-set' && el.dataset.glow !== undefined) {
+    state.dockGlow = Math.min(
+      DOCK_MAX_GLOW,
+      Math.max(DOCK_MIN_GLOW, Number(el.dataset.glow || 0))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-dock-glow-mode' && el.dataset.mode) {
+    state.dockGlowColorMode = ['app', 'custom'].includes(el.dataset.mode)
+      ? el.dataset.mode
+      : 'adaptive';
+    if (Number(state.dockGlow ?? 0) === 0) {
+      state.dockGlow = 0.65;
+    }
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-dock-glow-color' && el.dataset.colorHex) {
+    state.dockGlowColorMode = 'custom';
+    state.dockGlowColorHex = el.dataset.colorHex;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-bg-alpha-down') {
+    state.dockBgAlpha = Math.max(
+      0,
+      Number(((state.dockBgAlpha ?? 0) - 0.1).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-bg-alpha-up') {
+    state.dockBgAlpha = Math.min(
+      1,
+      Number(((state.dockBgAlpha ?? 0) + 0.1).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-bg-alpha-set' && el.dataset.alpha !== undefined) {
+    state.dockBgAlpha = Math.min(
+      1,
+      Math.max(0, Number(el.dataset.alpha || 0))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-round-down') {
+    const cur = Number(state.dockRoundness ?? 25);
+    state.dockShape = 'custom';
+    state.dockRoundness = Math.max(0, cur - 15);
+    applyLayoutVisibilityPrefs();
+    renderAppDock();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'dock-round-up') {
+    const cur = Number(state.dockRoundness ?? 25);
+    state.dockShape = 'custom';
+    state.dockRoundness = Math.min(100, cur + 15);
+    applyLayoutVisibilityPrefs();
+    renderAppDock();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-dock-shape' && el.dataset.shape) {
+    const shape = el.dataset.shape;
+    state.dockShape = shape;
+    if (shape in DOCK_PRESET_ROUNDNESS) {
+      state.dockRoundness = DOCK_PRESET_ROUNDNESS[shape];
+    }
+    applyLayoutVisibilityPrefs();
+    renderAppDock();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'move-dock-app' && el.dataset.appId && el.dataset.dir) {
+    const orderedActive = getOrderedActiveDockIds();
+    const idx = orderedActive.indexOf(el.dataset.appId);
+    const delta = el.dataset.dir === 'prev' ? -1 : 1;
+    const targetIdx = idx + delta;
+    if (idx >= 0 && targetIdx >= 0 && targetIdx < orderedActive.length) {
+      [orderedActive[idx], orderedActive[targetIdx]] = [
+        orderedActive[targetIdx],
+        orderedActive[idx],
+      ];
+      const allIds = getAllAvailableApps().map((a) => a.id);
+      const rest = allIds.filter((id) => !orderedActive.includes(id));
+      state.dockOrder = [...orderedActive, ...rest];
+      renderAppDock();
+      savePreferences();
+      openModal('settings');
+    }
+  } else if (modalAction === 'remove-dock-app' && el.dataset.appId) {
+    const appId = el.dataset.appId;
+    if (state.enabledAppIds.length <= 1) {
+      showToast('يجب إبقاء تطبيق واحد على الأقل في شريط المفضلة');
+      return;
+    }
+    state.enabledAppIds = state.enabledAppIds.filter((/** @type {string} */ id) => id !== appId);
+    renderAppDock();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'add-dock-app' && el.dataset.appId) {
+    const appId = el.dataset.appId;
+    if (!state.enabledAppIds.includes(appId)) {
+      state.enabledAppIds = [...state.enabledAppIds, appId];
+    }
+    if (!Array.isArray(state.dockOrder) || !state.dockOrder.includes(appId)) {
+      state.dockOrder = [...(state.dockOrder || []), appId];
+    }
+    renderAppDock();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'add-custom-dock-app') {
+    const nameInput = /** @type {HTMLInputElement | null} */ (
+      document.getElementById('custom-app-name-input')
+    );
+    const iconSelect = /** @type {HTMLSelectElement | null} */ (
+      document.getElementById('custom-app-icon-select')
+    );
+    const colorSelect = /** @type {HTMLSelectElement | null} */ (
+      document.getElementById('custom-app-color-select')
+    );
+    const rawName = (nameInput ? nameInput.value : state.draftCustomAppName || '').trim();
+    if (!rawName) {
+      showToast('يرجى إدخال اسم التطبيق المراد إضافته أولاً');
+      nameInput?.focus();
+      return;
+    }
+    const iconType = iconSelect ? iconSelect.value : state.draftCustomAppIcon || 'play';
+    const colorKey = colorSelect ? colorSelect.value : state.draftCustomAppColor || 'blue';
+    const palette = CUSTOM_APP_PALETTES[colorKey] || CUSTOM_APP_PALETTES.blue;
+    const newId = `custom-${Date.now()}`;
+    const newApp = {
+      id: newId,
+      name: rawName,
+      category: 'مفضلة مخصصة',
+      bg: palette.bg,
+      color: palette.color,
+      glowRgb: palette.glowRgb,
+      badgeText: rawName.length > 14 ? `${rawName.slice(0, 14)}..` : rawName,
+      iconType,
+    };
+    state.customApps = [...(Array.isArray(state.customApps) ? state.customApps : []), newApp];
+    state.enabledAppIds = [...state.enabledAppIds, newId];
+    state.dockOrder = [...(Array.isArray(state.dockOrder) ? state.dockOrder : []), newId];
+    state.draftCustomAppName = '';
+    renderAppDock();
+    savePreferences();
+    showToast(`تمت إضافة "${rawName}" إلى شريط التطبيقات المفضلة`);
+    openModal('settings');
+  } else if (modalAction === 'toggle-dock-app' && el.dataset.appId) {
+    const appId = el.dataset.appId;
+    const has = state.enabledAppIds.includes(appId);
+    if (has && state.enabledAppIds.length <= 1) {
+      showToast('يجب إبقاء تطبيق واحد على الأقل في الشريط');
+      return;
+    }
+    state.enabledAppIds = has
+      ? state.enabledAppIds.filter((/** @type {string} */ id) => id !== appId)
+      : [...state.enabledAppIds, appId];
+    if (!has && (!Array.isArray(state.dockOrder) || !state.dockOrder.includes(appId))) {
+      state.dockOrder = [...(state.dockOrder || []), appId];
+    }
+    renderAppDock();
+    savePreferences();
+    openModal(state.modalType || 'settings');
+  } else if (modalAction === 'toggle-compact-bar') {
+    state.showCompactBar = state.showCompactBar === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'move-info-slot' && el.dataset.slotIdx !== undefined && el.dataset.dir) {
+    const slots = Array.isArray(state.compactBarSlots)
+      ? [...state.compactBarSlots]
+      : structuredClone(DEFAULT_COMPACT_SLOTS);
+    const idx = Number(el.dataset.slotIdx);
+    const delta = el.dataset.dir === 'prev' ? -1 : 1;
+    const targetIdx = idx + delta;
+    if (idx >= 0 && targetIdx >= 0 && targetIdx < slots.length) {
+      [slots[idx], slots[targetIdx]] = [slots[targetIdx], slots[idx]];
+      state.compactBarSlots = slots;
+      renderCompactInfoBar();
+      savePreferences();
+      openModal('settings');
+    }
+  } else if (modalAction === 'toggle-info-slot-visibility' && el.dataset.slotIdx !== undefined) {
+    const slots = Array.isArray(state.compactBarSlots)
+      ? [...state.compactBarSlots]
+      : structuredClone(DEFAULT_COMPACT_SLOTS);
+    const idx = Number(el.dataset.slotIdx);
+    if (slots[idx]) {
+      slots[idx] = { ...slots[idx], visible: slots[idx].visible === false };
+      state.compactBarSlots = slots;
+      renderCompactInfoBar();
+      savePreferences();
+      openModal('settings');
+    }
+  } else if (modalAction === 'toggle-ticker-bar') {
+    state.showTickerBar = state.showTickerBar === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-ticker-speed') {
+    state.tickerSpeed = Number(el.dataset.speed || 45);
+    savePreferences();
+    renderMarqueeTicker();
+    openModal('settings');
+  } else if (modalAction === 'ticker-scale-down') {
+    state.tickerScale = Math.max(
+      TICKER_MIN_SCALE,
+      Number(((state.tickerScale ?? 1) - 0.05).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'ticker-scale-up') {
+    const nextScale = Number(((state.tickerScale ?? 1) + 0.05).toFixed(2));
+    if (nextScale > TICKER_MAX_SCALE) {
+      showToast('تم الوصول للحد الأقصى لحجم الشريط المتحرك (135%)');
+      return;
+    }
+    state.tickerScale = nextScale;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'ticker-scale-reset') {
+    state.tickerScale = 1;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'ticker-alpha-down') {
+    state.tickerNoBlur = false;
+    state.tickerAlpha = Math.max(
+      TICKER_MIN_ALPHA,
+      Number(((state.tickerAlpha ?? 0.76) - 0.1).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'ticker-alpha-up') {
+    state.tickerNoBlur = false;
+    state.tickerAlpha = Math.min(
+      TICKER_MAX_ALPHA,
+      Number(((state.tickerAlpha ?? 0.76) + 0.1).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'ticker-alpha-set' && el.dataset.alpha) {
+    state.tickerNoBlur = false;
+    state.tickerAlpha = Math.min(
+      TICKER_MAX_ALPHA,
+      Math.max(TICKER_MIN_ALPHA, Number(el.dataset.alpha || 0.76))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-ticker-noblur') {
+    state.tickerNoBlur = !state.tickerNoBlur;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-ticker-section' && el.dataset.section) {
+    const secKey = /** @type {keyof typeof DEFAULT_TICKER_SECTIONS} */ (el.dataset.section);
+    const cur = { ...(state.tickerSections || DEFAULT_TICKER_SECTIONS) };
+    const enabledCount = Object.values(cur).filter(Boolean).length;
+    if (cur[secKey] && enabledCount <= 1) {
+      showToast('يجب إبقاء قسم واحد على الأقل مفعّلاً في الشريط المتحرك');
+      return;
+    }
+    cur[secKey] = !cur[secKey];
+    state.tickerSections = cur;
+    savePreferences();
+    renderMarqueeTicker();
+    openModal('settings');
+  } else if (modalAction === 'add-local-forex-pairs') {
+    const cMeta = getCountryByCode(getActiveLocation().countryCode || 'PS');
+    const localCode = cMeta.currencyCode || 'ILS';
+    const localShort =
+      FOREX_CURRENCIES_AR.find((c) => c.code === localCode)?.shortName || cMeta.currencyName;
+    const localPairs = buildLocalCurrencyForexPairs(
+      localCode,
+      localShort,
+      cMeta.currencySymbol
+    );
+    const existing = Array.isArray(state.forexItems) ? [...state.forexItems] : [];
+    const existingIds = new Set(existing.map((/** @type {any} */ x) => x.id));
+    const added = localPairs.filter((p) => !existingIds.has(p.id));
+    if (added.length === 0) {
+      showToast(`جميع أزواج ${cMeta.currencyName} المشهورة مضافة بالفعل`);
+      return;
+    }
+    state.forexItems = [...added, ...existing];
+    liveStore.markets = [...added, ...(liveStore.markets || [])];
+    savePreferences();
+    renderMarqueeTicker();
+    refreshMarketsLive();
+    showToast(`تمت إضافة ${added.length} أزواج لعملة ${cMeta.currencyName} بالعربية`);
+    openModal('settings');
+  } else if (modalAction === 'add-custom-forex-pair') {
+    const baseSel = /** @type {HTMLSelectElement | null} */ (document.getElementById('forex-base-select'));
+    const quoteSel = /** @type {HTMLSelectElement | null} */ (document.getElementById('forex-quote-select'));
+    const baseCode = baseSel ? baseSel.value : state.draftForexBase || 'USD';
+    const quoteCode = quoteSel ? quoteSel.value : state.draftForexQuote || 'ILS';
+    if (baseCode === quoteCode) {
+      showToast('يرجى اختيار عملتين مختلفتين لتكوين الزوج');
+      return;
+    }
+    const id = `fx-${baseCode}-${quoteCode}`;
+    const existing = Array.isArray(state.forexItems) ? [...state.forexItems] : [];
+    if (existing.some((/** @type {any} */ x) => x.id === id)) {
+      showToast('هذا الزوج مضاف بالفعل في القائمة');
+      return;
+    }
+    const bMeta = FOREX_CURRENCIES_AR.find((c) => c.code === baseCode);
+    const qMeta = FOREX_CURRENCIES_AR.find((c) => c.code === quoteCode);
+    const newPair = {
+      id,
+      kind: 'forex',
+      base: baseCode,
+      quote: quoteCode,
+      label: `${bMeta?.shortName || baseCode} / ${qMeta?.shortName || quoteCode}`,
+      symbol: qMeta?.symbol || quoteCode,
+      value: 'جاري الجلب...',
+      delta: 'مباشر',
+      trend: 'up',
+    };
+    state.forexItems = [newPair, ...existing];
+    liveStore.markets = [newPair, ...(liveStore.markets || [])];
+    savePreferences();
+    renderMarqueeTicker();
+    refreshMarketsLive();
+    showToast(`تمت إضافة زوج: ${newPair.label}`);
+    openModal('settings');
+  } else if (modalAction === 'toggle-forex-commodity' && el.dataset.itemId) {
+    const itemId = el.dataset.itemId;
+    const existing = Array.isArray(state.forexItems) ? [...state.forexItems] : [];
+    const exists = existing.some((/** @type {any} */ x) => x.id === itemId);
+    if (exists) {
+      if (existing.length <= 1) {
+        showToast('يجب إبقاء عنصر واحد على الأقل في قائمة الفوركس');
+        return;
+      }
+      state.forexItems = existing.filter((/** @type {any} */ x) => x.id !== itemId);
+      liveStore.markets = (liveStore.markets || []).filter((/** @type {any} */ x) => x.id !== itemId);
+    } else {
+      const cmd = FOREX_COMMODITIES_CATALOG.find((c) => c.id === itemId);
+      if (cmd) {
+        state.forexItems = [...existing, { ...cmd }];
+        liveStore.markets = [...(liveStore.markets || []), { ...cmd }];
+      }
+    }
+    savePreferences();
+    renderMarqueeTicker();
+    refreshMarketsLive();
+    openModal('settings');
+  } else if (modalAction === 'remove-forex-item' && el.dataset.itemId) {
+    const itemId = el.dataset.itemId;
+    const existing = Array.isArray(state.forexItems) ? [...state.forexItems] : [];
+    if (existing.length <= 1) {
+      showToast('يجب إبقاء زوج أو عنصر واحد على الأقل');
+      return;
+    }
+    state.forexItems = existing.filter((/** @type {any} */ x) => x.id !== itemId);
+    liveStore.markets = (liveStore.markets || []).filter((/** @type {any} */ x) => x.id !== itemId);
+    savePreferences();
+    renderMarqueeTicker();
+    openModal('settings');
+  } else if (modalAction === 'focus-linked-section' && el.dataset.sectionId) {
+    const secId = el.dataset.sectionId;
+    if (secId === 'modals') {
+      const visibleModals = getVisibleExpandedModals();
+      const activeTab = getActiveTabOrder()[state.activeTabIdx];
+      const targetModal = visibleModals.includes(activeTab)
+        ? activeTab
+        : visibleModals[0] || 'prayer';
+      openModal(targetModal);
+      return;
+    }
+    closeModal();
+    if (secId === 'location') {
+      const target = document.getElementById('btn-weather');
+      if (target && !target.hidden) setFocusElement(target);
+      highlightMainSection('btn-weather');
+    } else if (secId === 'appearance') {
+      const wpList = getWallpaperList();
+      const curWp = wpList[state.wallpaperIdx] || wpList[0];
+      showToast(`الخلفية الحالية: ${curWp?.name || ''}`);
+    } else if (secId === 'topbar') {
+      const btn = document.getElementById('btn-settings');
+      if (btn) setFocusElement(btn);
+      highlightMainSection('top-bar');
+    } else if (secId === 'card') {
+      if (state.showMainCard === false) {
+        showToast('البطاقة الرئيسية مخفية حالياً');
+        return;
+      }
+      const card = document.getElementById('main-info-card');
+      if (card) setFocusElement(card);
+      highlightMainSection('main-info-card');
+    } else if (secId === 'dock') {
+      const firstDock = /** @type {HTMLElement | null} */ (
+        document.querySelector('#app-dock .app-card')
+      );
+      if (firstDock) setFocusElement(firstDock);
+      highlightMainSection('dock-wrapper');
+    } else if (secId === 'infobar') {
+      highlightMainSection('compact-info-bar');
+    } else if (secId === 'ticker') {
+      highlightMainSection('ticker-bar');
+    } else if (secId === 'fonts') {
+      showToast('تُطبق الخطوط المختارة على الساعة والبطاقة والنصوص مباشرة');
+      highlightMainSection('digital-clock');
+      const card = document.getElementById('main-info-card');
+      if (card && state.showMainCard !== false) {
+        setFocusElement(card);
+        highlightMainSection('main-info-card');
+      }
+    } else if (secId === 'radioWorship') {
+      if (!state.toolsPinnedOpen) {
+        state.toolsOpen = true;
+        renderToolsInlineBar(false);
+      }
+      const radioBtn = document.getElementById('tool-btn-radio');
+      if (radioBtn && !radioBtn.hidden) {
+        setFocusElement(radioBtn);
+        highlightMainSection('tool-btn-radio');
+      } else {
+        highlightMainSection('top-bar');
+      }
+    }
+  } else if (modalAction === 'set-font-ui' && el.dataset.fontId) {
+    state.fontUi = el.dataset.fontId;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-font-sacred' && el.dataset.fontId) {
+    state.fontSacred = el.dataset.fontId;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-font-clock' && el.dataset.fontId) {
+    state.fontClock = el.dataset.fontId;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'font-scale-down') {
+    state.fontScale = Math.max(FONT_MIN_SCALE, Number(((state.fontScale ?? 1) - 0.05).toFixed(2)));
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'font-scale-up') {
+    const nextFontScale = Number(((state.fontScale ?? 1) + 0.05).toFixed(2));
+    if (nextFontScale > FONT_MAX_SCALE) {
+      showToast('تم الوصول للحد الأقصى لحجم الخط (125%)');
+      return;
+    }
+    state.fontScale = nextFontScale;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'font-scale-reset') {
+    state.fontScale = 1;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-font-weight' && el.dataset.weight) {
+    const w = Number(el.dataset.weight || 400);
+    state.fontWeightMode = [400, 500, 700].includes(w) ? w : 400;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'reset-fonts') {
+    state.fontUi = 'tajawal';
+    state.fontSacred = 'amiri';
+    state.fontClock = 'tajawal';
+    state.fontScale = 1;
+    state.fontWeightMode = 400;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    showToast('تمت استعادة الخطوط الافتراضية');
+    openModal('settings');
+  } else if (modalAction === 'set-radio-scope' && el.dataset.scope) {
+    const nextScope = el.dataset.scope;
+    state.radioPlaybackScope = nextScope;
+    if (nextScope === 'off' && state.radioPlaying && radioAudio && !radioAudio.paused) {
+      wasPlayingMainBeforeScreensaver = false;
+      radioAudio.pause();
+    } else if (nextScope === 'main' && state.screensaver && state.radioPlaying && radioAudio) {
+      radioAudio.pause();
+    } else if (nextScope === 'screensaver' && !state.screensaver && state.radioPlaying && radioAudio) {
+      radioAudio.pause();
+    }
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-radio-catalog-tab' && el.dataset.tab) {
+    state.radioCatalogTab = el.dataset.tab;
+    state.radioSearchQuery = '';
+    openModal('settings');
+  } else if (modalAction === 'toggle-radio-favorite' && el.dataset.stationId) {
+    const id = el.dataset.stationId;
+    const favs = Array.isArray(state.favoriteRadioIds) ? [...state.favoriteRadioIds] : [];
+    const has = favs.includes(id);
+    state.favoriteRadioIds = has ? favs.filter((/** @type {string} */ x) => x !== id) : [...favs, id];
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'load-more-local-radios') {
+    refreshLocalCountryRadios(getActiveLocation().countryCode, true);
+  } else if (modalAction === 'load-all-reciters') {
+    loadExpandedQuranReciters();
+  } else if (modalAction === 'add-custom-radio') {
+    const nameIn = /** @type {HTMLInputElement | null} */ (document.getElementById('custom-radio-name-input'));
+    const urlIn = /** @type {HTMLInputElement | null} */ (document.getElementById('custom-radio-url-input'));
+    const name = (nameIn ? nameIn.value : state.draftCustomRadioName || '').trim();
+    const streamUrl = (urlIn ? urlIn.value : state.draftCustomRadioUrl || '').trim();
+    if (!name || !/^https?:\/\//i.test(streamUrl)) {
+      showToast('يرجى إدخال اسم الإذاعة ورابط بث مباشر صحيح يبدأ بـ https://');
+      if (!name) nameIn?.focus();
+      else urlIn?.focus();
+      return;
+    }
+    const newStation = {
+      id: `custom-rad-${Date.now()}`,
+      name,
+      city: 'إذاعة مضافة يدوياً',
+      category: 'بث مباشر مخصص',
+      group: 'custom',
+      streamUrl,
+    };
+    state.customRadioStations = [newStation, ...(Array.isArray(state.customRadioStations) ? state.customRadioStations : [])];
+    state.favoriteRadioIds = [...new Set([newStation.id, ...(state.favoriteRadioIds || [])])];
+    state.draftCustomRadioName = '';
+    state.draftCustomRadioUrl = '';
+    state.radioCatalogTab = 'favorites';
+    savePreferences();
+    playRadioStation(newStation.id);
+    showToast(`تمت إضافة "${name}" وتشغيلها`);
+    openModal('settings');
+  } else if (modalAction === 'set-adhan-subpanel' && el.dataset.subpanel) {
+    state.adhanSubPanel = el.dataset.subpanel;
+    openModal('settings');
+  } else if (modalAction === 'set-adhan-scope' && el.dataset.scope) {
+    const nextScope = el.dataset.scope;
+    state.adhanScope = nextScope;
+    state.adhanEnabled = nextScope !== 'off';
+    if (nextScope === 'off' && liveStore.adhanPlaying) {
+      stopAdhanPlayback(true);
+    }
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-adhan-play-mode' && el.dataset.mode) {
+    state.adhanPlayMode = el.dataset.mode === 'snippet' ? 'snippet' : 'full';
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-adhan-snippet-sec' && el.dataset.sec) {
+    state.adhanSnippetSeconds = Number(el.dataset.sec || 25);
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'adhan-vol-down' || modalAction === 'adhan-vol-up') {
+    const step = modalAction === 'adhan-vol-up' ? 0.1 : -0.1;
+    const next = Math.max(0.1, Math.min(1, Math.round((Number(state.adhanVolume ?? 0.8) + step) * 10) / 10));
+    state.adhanVolume = next;
+    if (adhanAudio) adhanAudio.volume = next;
+    if (adhanDuaAudio) adhanDuaAudio.volume = next;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-adhan-duck' && el.dataset.pct !== undefined) {
+    state.adhanDuckLevel = Math.max(0, Math.min(0.5, Number(el.dataset.pct) / 100));
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-adhan-reminder') {
+    state.adhanReminderEnabled = !state.adhanReminderEnabled;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-adhan-reminder-min' && el.dataset.min) {
+    state.adhanReminderMinutes = Number(el.dataset.min || 10);
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-adhan-reminder-sound') {
+    state.adhanReminderSound = !state.adhanReminderSound;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-adhan-dua') {
+    state.adhanDuaEnabled = !state.adhanDuaEnabled;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'cycle-adhan-prayer-mode' && el.dataset.prayerId) {
+    const pid = el.dataset.prayerId;
+    const modes = ['full', 'snippet', 'silent', 'off'];
+    const curModes = { ...(state.adhanPrayerModes || { fajr: 'full', dhuhr: 'full', asr: 'full', maghrib: 'full', isha: 'full' }) };
+    const curM = curModes[pid] || 'full';
+    const nextM = modes[(modes.indexOf(curM) + 1) % modes.length];
+    curModes[pid] = nextM;
+    state.adhanPrayerModes = curModes;
+    state.adhanPrayers = { ...(state.adhanPrayers || {}), [pid]: nextM !== 'off' };
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-all-prayers-full') {
+    state.adhanPrayerModes = { fajr: 'full', dhuhr: 'full', asr: 'full', maghrib: 'full', isha: 'full' };
+    state.adhanPrayers = { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true };
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'select-adhan-voice' && el.dataset.adhanId) {
+    state.selectedAdhanId = el.dataset.adhanId;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'select-fajr-adhan-voice' && el.dataset.adhanId) {
+    state.selectedFajrAdhanId = el.dataset.adhanId;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-prayer-method' && el.dataset.methodId) {
+    state.prayerMethod = el.dataset.methodId;
+    savePreferences();
+    refreshCityLiveFeeds(getActiveLocation());
+    openModal('settings');
+  } else if (modalAction === 'adjust-prayer-offset' && el.dataset.prayerId) {
+    const pid = el.dataset.prayerId;
+    const delta = Number(el.dataset.delta || 0);
+    const curOffsets = { ...(state.prayerOffsets || { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }) };
+    curOffsets[pid] = Math.max(-15, Math.min(15, Number(curOffsets[pid] || 0) + delta));
+    state.prayerOffsets = curOffsets;
+    savePreferences();
+    updateClockAndDates();
+    switchCardTab(state.activeTabIdx, false);
+    openModal('settings');
+  } else if (modalAction === 'reset-prayer-offsets') {
+    state.prayerOffsets = { fajr: 0, sunrise: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 };
+    savePreferences();
+    updateClockAndDates();
+    switchCardTab(state.activeTabIdx, false);
+    openModal('settings');
+  } else if (modalAction === 'clear-adhan-log') {
+    state.adhanHistoryLog = [];
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'test-adhan') {
+    const nextPrayer = getNextPrayerInfo().prayer;
+    playAdhanForPrayer(nextPrayer, { isTest: true });
+  } else if (modalAction === 'test-fajr-adhan') {
+    const city = getCityData();
+    const fajrPrayer = (city?.prayers || []).find((/** @type {any} */ p) => p.id === 'fajr') || {
+      id: 'fajr',
+      name: 'الفجر',
+      adhan: '5:04 ص',
+    };
+    playAdhanForPrayer(fajrPrayer, { isTest: true, forceFajrVoice: true });
+  } else if (modalAction === 'play-pending-adhan') {
+    if (pendingAutoplayPrayer) {
+      const p = pendingAutoplayPrayer;
+      pendingAutoplayPrayer = null;
+      playAdhanForPrayer(p.prayerObj, p.opts || {});
+    } else {
+      playAdhanForPrayer(getNextPrayerInfo().prayer, { isTest: true });
+    }
+  } else if (modalAction === 'stop-adhan') {
+    stopAdhanPlayback(true);
+  } else if (modalAction === 'test-adhan-reminder') {
+    const loc = getActiveLocation();
+    const nextPrayer = getNextPrayerInfo().prayer;
+    const remMin = Number(state.adhanReminderMinutes ?? 10);
+    if (state.adhanReminderSound) playNotificationChime();
+    showAdhanBanner({
+      title: `تجربة تذكير قبل الأذان · ${nextPrayer.name}`,
+      sub: `سوف ينبّهك الجهاز قبل الأذان بـ ${remMin} دقائق حسب توقيت ${loc.cityName} (${nextPrayer.adhan})`,
+      showStopButton: false,
+      autoHideMs: 10000,
+    });
+  } else if (modalAction === 'dismiss-adhan-banner') {
+    hideAdhanBanner();
+  } else if (modalAction === 'tap-dhikr' && el.dataset.dhikrId) {
+    const id = el.dataset.dhikrId;
+    if ((state.adhkarRemaining[id] ?? 0) > 0) {
+      state.adhkarRemaining[id] -= 1;
+      updateClockAndDates();
+      openModal('adhkar');
+    }
+  } else if (modalAction === 'reset-adhkar') {
+    state.adhkarRemaining = Object.fromEntries(ADHKAR_LIST.map((d) => [d.id, d.count]));
+    updateClockAndDates();
+    openModal('adhkar');
+  } else if (modalAction === 'set-wallpaper') {
+    loadWallpaper(Number(el.dataset.idx || 0));
+    openModal('settings');
+  } else if (modalAction === 'set-fav-team' && el.dataset.team) {
+    state.favoriteTeam = el.dataset.team;
+    savePreferences();
+    switchCardTab(state.activeTabIdx, false);
+    openModal('settings');
+  } else if (modalAction === 'toggle-autorotate') {
+    state.autoRotate = !state.autoRotate;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'cycle-ticker') {
+    const modes = ['all', 'markets', 'news'];
+    state.tickerMode = modes[(modes.indexOf(state.tickerMode) + 1) % modes.length];
+    savePreferences();
+    renderMarqueeTicker();
+    openModal('settings');
+  } else if (modalAction === 'launch-app') {
+    closeModal();
+    showToast(`جاري تشغيل تطبيق ${el.dataset.appName || ''}...`);
+  }
+}
+
+/** @param {KeyboardEvent} e */
+function handleKeyDown(e) {
+  if (state.screensaver) {
+    e.preventDefault();
+    setScreensaver(false);
+    return;
+  }
+
+  const targetEl = /** @type {HTMLElement | null} */ (e.target);
+  if (
+    targetEl &&
+    (targetEl.tagName === 'INPUT' || targetEl.tagName === 'TEXTAREA' || targetEl.tagName === 'SELECT')
+  ) {
+    if (e.key === 'Escape') {
+      targetEl.blur();
+      return;
+    }
+    if (e.key === 'Enter' && targetEl.tagName === 'INPUT') {
+      e.preventDefault();
+      if (targetEl.id === 'settings-note-input' || targetEl.id === 'modal-note-input') {
+        const prefix = targetEl.id.startsWith('modal-') ? 'modal' : 'settings';
+        const btn = /** @type {HTMLElement | null} */ (
+          document.querySelector(`[data-modal-action="save-new-note"][data-form-prefix="${prefix}"]`)
+        );
+        if (btn) handleActionElement(btn);
+      } else if (targetEl.id === 'settings-bd-name' || targetEl.id === 'modal-bd-name') {
+        const prefix = targetEl.id.startsWith('modal-') ? 'modal' : 'settings';
+        const btn = /** @type {HTMLElement | null} */ (
+          document.querySelector(`[data-modal-action="save-new-birthday"][data-form-prefix="${prefix}"]`)
+        );
+        if (btn) handleActionElement(btn);
+      } else if (targetEl.id === 'location-search-input') {
+        const btn = /** @type {HTMLElement | null} */ (
+          document.querySelector('[data-modal-action="search-location"]')
+        );
+        if (btn) handleActionElement(btn);
+      } else if (targetEl.id === 'custom-app-name-input') {
+        const btn = /** @type {HTMLElement | null} */ (
+          document.querySelector('[data-modal-action="add-custom-dock-app"]')
+        );
+        if (btn) handleActionElement(btn);
+      } else if (targetEl.id === 'custom-radio-name-input' || targetEl.id === 'custom-radio-url-input') {
+        const btn = /** @type {HTMLElement | null} */ (
+          document.querySelector('[data-modal-action="add-custom-radio"]')
+        );
+        if (btn) handleActionElement(btn);
+      }
+    }
+    return;
+  }
+
+  const key = e.key;
+  if (state.modalType) modalElapsedMs = 0;
+
+  if (key === 'Escape' || key === 'Backspace') {
+    if (state.modalType === 'mushaf' && state.mushafFullscreen) {
+      e.preventDefault();
+      state.mushafFullscreen = false;
+      openModal('mushaf');
+      return;
+    }
+    if (state.modalType) {
+      e.preventDefault();
+      closeModal();
+      return;
+    }
+    if (state.toolsOpen && !state.toolsPinnedOpen) {
+      e.preventDefault();
+      state.toolsOpen = false;
+      renderToolsInlineBar(false);
+      const toolsBtn = document.getElementById('btn-tools');
+      if (toolsBtn) setFocusElement(toolsBtn);
+      return;
+    }
+    return;
+  }
+
+  if (key === 'Enter' || key === ' ') {
+    if (activeFocusEl) {
+      e.preventDefault();
+      handleActionElement(activeFocusEl);
+    }
+    return;
+  }
+
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return;
+  e.preventDefault();
+
+  // Modal D-pad navigation (including ◄ ► switching between visible expanded modals in user-defined order)
+  if (state.modalType) {
+    const visibleModalOrder = getVisibleExpandedModals();
+    const modalIdx = visibleModalOrder.indexOf(state.modalType);
+    const container = document.getElementById('modal-container');
+    if (!container) return;
+    const modalFocusables = /** @type {HTMLElement[]} */ (
+      Array.from(container.querySelectorAll('.focusable'))
+    );
+    const current = activeFocusEl && container.contains(activeFocusEl) ? activeFocusEl : modalFocusables[0];
+    const nextEl = current ? findNearestInDirection(modalFocusables, current, /** @type {any} */ (key)) : null;
+
+    if (nextEl) {
+      setFocusElement(nextEl);
+      if (
+        nextEl.dataset.modalAction === 'select-article' ||
+        nextEl.dataset.modalAction === 'select-settings-section'
+      ) {
+        handleActionElement(nextEl);
+      }
+      return;
+    }
+
+    // If at edge with ArrowLeft / ArrowRight inside an expanded window, cycle through visible expanded windows
+    if (modalIdx !== -1 && visibleModalOrder.length > 1 && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+      const delta = key === 'ArrowLeft' ? 1 : -1;
+      const nextModalId =
+        visibleModalOrder[(modalIdx + delta + visibleModalOrder.length) % visibleModalOrder.length];
+      const activeTabOrder = getActiveTabOrder();
+      const syncedTabIdx = activeTabOrder.indexOf(nextModalId);
+      if (syncedTabIdx !== -1) {
+        switchCardTab(syncedTabIdx);
+      }
+      openModal(nextModalId);
+    }
+    return;
+  }
+
+  // Main Launcher Spatial Navigation
+  const current = activeFocusEl || getDefaultHomeFocusElement();
+  if (!current) return;
+
+  if (current.id === 'main-info-card') {
+    if (key === 'ArrowLeft') {
+      switchCardTab(state.activeTabIdx + 1);
+      return;
+    }
+    if (key === 'ArrowRight') {
+      switchCardTab(state.activeTabIdx - 1);
+      return;
+    }
+    if (key === 'ArrowUp') {
+      const topItems = getZoneElements('topBar');
+      const targetBtn = topItems[0] || document.getElementById('btn-settings');
+      if (targetBtn) setFocusElement(targetBtn);
+      return;
+    }
+    if (key === 'ArrowDown') {
+      const dockItems = getZoneElements('dock');
+      if (dockItems[0]) setFocusElement(dockItems[0]);
+      return;
+    }
+  }
+
+  if (current.id === 'btn-adhkar') {
+    const cardTargetDir = state.swapCenterStage ? 'ArrowLeft' : 'ArrowRight';
+    if (key === cardTargetDir && state.showMainCard !== false) {
+      const card = document.getElementById('main-info-card');
+      if (card) setFocusElement(card);
+      return;
+    }
+    if (key === 'ArrowUp') {
+      const weatherBtn = document.getElementById('btn-weather');
+      if (weatherBtn && !weatherBtn.hidden) {
+        setFocusElement(weatherBtn);
+      } else {
+        const topItems = getZoneElements('topBar');
+        if (topItems[0]) setFocusElement(topItems[0]);
+      }
+      return;
+    }
+    if (key === 'ArrowDown') {
+      const dockItems = getZoneElements('dock');
+      if (dockItems[dockItems.length - 1]) setFocusElement(dockItems[dockItems.length - 1]);
+      return;
+    }
+  }
+
+  const zone = current.dataset.zone;
+  if (zone === 'topBar') {
+    const topItems = getZoneElements('topBar');
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const nextEl = findNearestInDirection(topItems, current, /** @type {any} */ (key));
+      if (nextEl) setFocusElement(nextEl);
+      return;
+    }
+    if (key === 'ArrowDown') {
+      if (current.id === 'btn-weather' || state.showMainCard === false) {
+        const adhkarBtn = document.getElementById('btn-adhkar');
+        if (adhkarBtn) setFocusElement(adhkarBtn);
+      } else {
+        const card = document.getElementById('main-info-card');
+        if (card) setFocusElement(card);
+      }
+      return;
+    }
+  }
+
+  if (zone === 'dock') {
+    const dockItems = getZoneElements('dock');
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const nextEl = findNearestInDirection(dockItems, current, /** @type {any} */ (key));
+      if (nextEl) setFocusElement(nextEl);
+      return;
+    }
+    if (key === 'ArrowUp') {
+      const target = getDefaultHomeFocusElement();
+      if (target) setFocusElement(target);
+    }
+  }
+}
+
+/* ==========================================================================
+   Device File/Folder & Online Wallpaper Loaders
+   ========================================================================== */
+
+/**
+ * Downscale a local File object on canvas so single local wallpapers persist cleanly.
+ * @param {File} file
+ * @returns {Promise<string | null>}
+ */
+function resizeLocalImageToDataUrl(file) {
+  return new Promise((resolve) => {
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxW = 1600;
+        const scale = img.naturalWidth > maxW ? maxW / img.naturalWidth : 1;
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objUrl);
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+        URL.revokeObjectURL(objUrl);
+        resolve(dataUrl.length < 390000 ? dataUrl : null);
+      } catch {
+        URL.revokeObjectURL(objUrl);
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      resolve(null);
+    };
+    img.src = objUrl;
+  });
+}
+
+/** @param {FileList | null} fileList */
+async function handlePickedDeviceFiles(fileList) {
+  if (!fileList || fileList.length === 0) return;
+  const imgFiles = Array.from(fileList).filter(
+    (f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|avif|bmp)$/i.test(f.name)
+  );
+  if (imgFiles.length === 0) {
+    showToast('لم يتم العثور على صور صالحة في الاختيار');
+    return;
+  }
+
+  const startIdx = getWallpaperList().length;
+  if (imgFiles.length === 1) {
+    const file = imgFiles[0];
+    const dataUrl = await resizeLocalImageToDataUrl(file);
+    const cleanName = file.name.replace(/\.[^.]+$/, '');
+    const wpObj = {
+      id: `local-${Date.now()}`,
+      name: cleanName.length > 30 ? `${cleanName.slice(0, 30)}...` : cleanName || 'صورة من الجهاز',
+      location: 'من الجهاز',
+      url: dataUrl || URL.createObjectURL(file),
+      fallbackAccent: [96, 178, 224],
+    };
+    if (dataUrl) {
+      state.customWallpapers = [...(state.customWallpapers || []), wpObj].slice(-14);
+    } else {
+      liveStore.sessionWallpapers.push(wpObj);
+    }
+    loadWallpaper(getWallpaperList().length - 1);
+  } else {
+    for (const file of imgFiles.slice(0, 30)) {
+      const cleanName = file.name.replace(/\.[^.]+$/, '');
+      liveStore.sessionWallpapers.push({
+        id: `folder-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanName.length > 30 ? `${cleanName.slice(0, 30)}...` : cleanName || 'صورة',
+        location: 'مجلد الجهاز',
+        url: URL.createObjectURL(file),
+        fallbackAccent: [96, 178, 224],
+      });
+    }
+    loadWallpaper(startIdx);
+  }
+
+  showToast(`تمت إضافة ${Math.min(imgFiles.length, 30)} صورة من الجهاز`);
+  if (state.modalType === 'settings') openModal('settings');
+}
+
+/**
+ * Preload & strictly verify a remote wallpaper image in browser so broken, missing,
+ * portrait, or low-resolution blurry images (< 1280x720) are discarded before entering the pool.
+ * @param {any} wp
+ * @returns {Promise<any | null>}
+ */
+function verifyWallpaperImage(wp) {
+  return new Promise((resolve) => {
+    if (!wp || !wp.url) {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    let done = false;
+    const timer = window.setTimeout(() => {
+      if (done) return;
+      done = true;
+      resolve(null);
+    }, 6500);
+
+    img.onload = () => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      const w = Number(img.naturalWidth || 0);
+      const h = Number(img.naturalHeight || 0);
+      if (w >= 1280 && h >= 720 && w >= h * 1.15) {
+        resolve(wp);
+      } else {
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = wp.url;
+  });
+}
+
+/** @param {'reddit' | 'bing' | 'wikipedia' | 'unsplash' | 'nasa' | 'all'} source */
+async function handleFetchOnlineWallpapers(source) {
+  if (liveStore.wallpaperLoading) return;
+  liveStore.wallpaperLoading = true;
+  if (state.modalType === 'settings') openModal('settings');
+  try {
+    const fetched = await fetchOnlineWallpapers(source);
+    if (!fetched || fetched.length === 0) {
+      showToast('تعذّر جلب صور جديدة من هذا المصدر حالياً');
+      return;
+    }
+    const existingUrls = new Set(getWallpaperList().map((w) => w.url));
+    const candidates = fetched.filter((item) => item?.url && !existingUrls.has(item.url));
+    const verifiedRes = await Promise.allSettled(
+      candidates.slice(0, 32).map((wp) => verifyWallpaperImage(wp))
+    );
+    const verifiedFresh = verifiedRes
+      .filter((r) => r.status === 'fulfilled' && r.value)
+      .map((r) => /** @type {PromiseFulfilledResult<any>} */ (r).value);
+
+    if (verifiedFresh.length === 0) {
+      showToast('لم تجتز الصور الجديدة فحص الدقة العالية (HD+) — جرّب مصدراً آخر');
+      return;
+    }
+
+    const existing = Array.isArray(state.customWallpapers) ? [...state.customWallpapers] : [];
+    const merged = [...existing, ...verifiedFresh].slice(-80);
+    state.customWallpapers = merged;
+    const newFirstIdx = getWallpaperList().indexOf(verifiedFresh[0]);
+    loadWallpaper(newFirstIdx >= 0 ? newFirstIdx : getWallpaperList().length - 1);
+    showToast(`تم جلب وفحص ${verifiedFresh.length} خلفية عالية الدقة خالية من التلف والغباش`);
+  } catch {
+    showToast('حدث خطأ أثناء جلب الخلفيات من الإنترنت');
+  } finally {
+    liveStore.wallpaperLoading = false;
+    if (state.modalType === 'settings') openModal('settings');
+  }
+}
+
+/* ==========================================================================
+   Animation Loop (RTL Progress Bar + Auto-Rotation) & Event Wiring
+   ========================================================================== */
+
+/** @param {number} nowTs */
+function animationTick(nowTs) {
+  const delta = Math.min(100, nowTs - lastFrameTs);
+  lastFrameTs = nowTs;
+
+  const rotateMs = getCardRotateMs();
+  const progressFill = document.getElementById('card-progress-fill');
+  if (
+    state.showMainCard !== false &&
+    state.autoRotate &&
+    !state.modalType &&
+    !state.screensaver &&
+    (!state.toolsOpen || state.toolsPinnedOpen)
+  ) {
+    cardElapsedMs += delta;
+    if (cardElapsedMs >= rotateMs) {
+      switchCardTab(state.activeTabIdx + 1, true);
+    }
+  }
+
+  if (progressFill) {
+    const pct = Math.min(1, Math.max(0, cardElapsedMs / rotateMs));
+    progressFill.style.transform = `scaleX(${pct.toFixed(4)})`;
+  }
+
+  // Expanded Modals Auto-Rotation (enabled by default, paused while typing)
+  const modalTrack = document.getElementById('modal-progress-track');
+  const modalFill = document.getElementById('modal-progress-fill');
+  const visibleModalOrder = getVisibleExpandedModals();
+  const modalIdx = state.modalType ? visibleModalOrder.indexOf(state.modalType) : -1;
+  const activeTag = document.activeElement?.tagName || '';
+  const isTypingInModal = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+  const canAutoRotateModal =
+    Boolean(state.modalType) &&
+    state.modalAutoRotate !== false &&
+    !state.screensaver &&
+    !isTypingInModal &&
+    modalIdx !== -1 &&
+    visibleModalOrder.length > 1;
+
+  if (modalTrack) {
+    modalTrack.hidden = !canAutoRotateModal;
+  }
+  if (canAutoRotateModal) {
+    const modalRotateMs = Number(state.modalRotateSeconds || 12) * 1000;
+    modalElapsedMs += delta;
+    if (modalElapsedMs >= modalRotateMs) {
+      modalElapsedMs = 0;
+      const nextModalId = visibleModalOrder[(modalIdx + 1) % visibleModalOrder.length];
+      const activeTabOrder = getActiveTabOrder();
+      const syncedTabIdx = activeTabOrder.indexOf(nextModalId);
+      if (syncedTabIdx !== -1) {
+        switchCardTab(syncedTabIdx, false);
+      }
+      openModal(nextModalId);
+    } else if (modalFill) {
+      const mPct = Math.min(1, Math.max(0, modalElapsedMs / modalRotateMs));
+      modalFill.style.transform = `scaleX(${mPct.toFixed(4)})`;
+    }
+  }
+
+  requestAnimationFrame(animationTick);
+}
+
+function wireEvents() {
+  document.addEventListener('keydown', handleKeyDown);
+
+  const wpFileInput = /** @type {HTMLInputElement | null} */ (document.getElementById('wallpaper-file-input'));
+  if (wpFileInput) {
+    wpFileInput.addEventListener('change', () => {
+      handlePickedDeviceFiles(wpFileInput.files);
+      wpFileInput.value = '';
+    });
+  }
+
+  const wpFolderInput = /** @type {HTMLInputElement | null} */ (document.getElementById('wallpaper-folder-input'));
+  if (wpFolderInput) {
+    wpFolderInput.addEventListener('change', () => {
+      handlePickedDeviceFiles(wpFolderInput.files);
+      wpFolderInput.value = '';
+    });
+  }
+
+  document.addEventListener('input', (e) => {
+    const t = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (e.target);
+    if (!t) return;
+    if (t.id === 'settings-note-input' || t.id === 'modal-note-input') {
+      state.draftNoteText = t.value;
+    } else if (t.id === 'settings-note-kind' || t.id === 'modal-note-kind') {
+      state.draftNoteKind = t.value;
+    } else if (t.id === 'settings-bd-name' || t.id === 'modal-bd-name') {
+      state.draftBdName = t.value;
+    } else if (t.id === 'settings-bd-day' || t.id === 'modal-bd-day') {
+      state.draftBdDay = Number(t.value || 1);
+    } else if (t.id === 'settings-bd-month' || t.id === 'modal-bd-month') {
+      state.draftBdMonth = Number(t.value || 1);
+    } else if (t.id === 'location-search-input') {
+      state.locationSearchQuery = t.value;
+      state.locationSearchDone = false;
+    } else if (t.id === 'custom-app-name-input') {
+      state.draftCustomAppName = t.value;
+    } else if (t.id === 'radio-search-input') {
+      const searchEl = /** @type {HTMLInputElement} */ (t);
+      state.radioSearchQuery = searchEl.value;
+      if (state.modalType === 'settings') {
+        const prevPos = searchEl.selectionStart || searchEl.value.length;
+        openModal('settings');
+        const reFocus = /** @type {HTMLInputElement | null} */ (document.getElementById('radio-search-input'));
+        if (reFocus) {
+          setFocusElement(reFocus);
+          reFocus.setSelectionRange(prevPos, prevPos);
+        }
+      }
+    } else if (t.id === 'custom-radio-name-input') {
+      state.draftCustomRadioName = t.value;
+    } else if (t.id === 'custom-radio-url-input') {
+      state.draftCustomRadioUrl = t.value;
+    } else if (t.id === 'custom-theme-color-picker') {
+      state.themeColorMode = 'custom';
+      state.customColorHex = t.value;
+      applyActiveThemeColors();
+    } else if (t.id === 'dock-glow-color-picker') {
+      state.dockGlowColorMode = 'custom';
+      state.dockGlowColorHex = t.value;
+      applyLayoutVisibilityPrefs();
+    } else if (t.id === 'mushaf-search-input') {
+      const searchEl = /** @type {HTMLInputElement} */ (t);
+      state.mushafSearchQuery = searchEl.value;
+      if (state.modalType === 'mushaf') {
+        const prevPos = searchEl.selectionStart || searchEl.value.length;
+        openModal('mushaf');
+        const reFocus = /** @type {HTMLInputElement | null} */ (document.getElementById('mushaf-search-input'));
+        if (reFocus) {
+          setFocusElement(reFocus);
+          reFocus.setSelectionRange(prevPos, prevPos);
+        }
+      }
+    } else if (t.id === 'hadith-search-input') {
+      const searchEl = /** @type {HTMLInputElement} */ (t);
+      state.hadithSearchQuery = searchEl.value;
+      if (state.modalType === 'hadith') {
+        const prevPos = searchEl.selectionStart || searchEl.value.length;
+        openModal('hadith');
+        const reFocus = /** @type {HTMLInputElement | null} */ (document.getElementById('hadith-search-input'));
+        if (reFocus) {
+          setFocusElement(reFocus);
+          reFocus.setSelectionRange(prevPos, prevPos);
+        }
+      }
+    } else if (t.id === 'mushaf-progress-range' && mushafAudio && mushafDuration > 0) {
+      mushafAudio.currentTime = Math.min(mushafDuration, Math.max(0, Number(t.value || 0)));
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    const t = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (e.target);
+    if (!t) return;
+    if (t.id === 'settings-note-kind' || t.id === 'modal-note-kind') {
+      state.draftNoteKind = t.value;
+    } else if (t.id === 'settings-bd-day' || t.id === 'modal-bd-day') {
+      state.draftBdDay = Number(t.value || 1);
+    } else if (t.id === 'settings-bd-month' || t.id === 'modal-bd-month') {
+      state.draftBdMonth = Number(t.value || 1);
+    } else if (t.id === 'location-country-select') {
+      const nextCode = t.value || 'PS';
+      const countryMeta = getCountryByCode(nextCode);
+      const firstCity = countryMeta.cities[0];
+      state.draftCountryCode = countryMeta.code;
+      if (firstCity) {
+        state.locationStatusText = `اختر مدينة من قائمة مدن ${countryMeta.name} الآن.`;
+        applySelectedLocation(
+          {
+            countryCode: countryMeta.code,
+            countryName: countryMeta.name,
+            cityId: firstCity.id,
+            cityName: firstCity.name,
+            lat: firstCity.lat,
+            lon: firstCity.lon,
+            timeZone: firstCity.timeZone || countryMeta.timeZone,
+            method: countryMeta.method,
+            gl: countryMeta.gl,
+            ceid: countryMeta.ceid,
+            source: 'catalog',
+          },
+          false
+        );
+      } else if (state.modalType === 'settings') {
+        openModal('settings');
+      }
+      requestAnimationFrame(() => {
+        const citySel = /** @type {HTMLElement | null} */ (
+          document.getElementById('location-city-select')
+        );
+        if (citySel) setFocusElement(citySel);
+      });
+    } else if (t.id === 'location-city-select') {
+      const countryCode = state.draftCountryCode || getActiveLocation().countryCode || 'PS';
+      const countryMeta = getCountryByCode(countryCode);
+      const cityObj = countryMeta.cities.find((c) => c.id === t.value) || countryMeta.cities[0];
+      if (cityObj) {
+        state.locationStatusText = `تم ربط ${cityObj.name} (${countryMeta.name}) بالصلاة والوقت والطقس والأخبار والمناسبات.`;
+        applySelectedLocation({
+          countryCode: countryMeta.code,
+          countryName: countryMeta.name,
+          cityId: cityObj.id,
+          cityName: cityObj.name,
+          lat: cityObj.lat,
+          lon: cityObj.lon,
+          timeZone: cityObj.timeZone || countryMeta.timeZone,
+          method: countryMeta.method,
+          gl: countryMeta.gl,
+          ceid: countryMeta.ceid,
+          source: 'catalog',
+        });
+      }
+    } else if (t.id === 'custom-theme-color-picker') {
+      state.themeColorMode = 'custom';
+      state.customColorHex = t.value;
+      applyActiveThemeColors();
+      savePreferences();
+    } else if (t.id === 'dock-glow-color-picker') {
+      state.dockGlowColorMode = 'custom';
+      state.dockGlowColorHex = t.value;
+      applyLayoutVisibilityPrefs();
+      savePreferences();
+    } else if (t.classList.contains('info-slot-select')) {
+      const slotIdx = Number(t.dataset.slotIdx ?? -1);
+      const slots = Array.isArray(state.compactBarSlots)
+        ? [...state.compactBarSlots]
+        : structuredClone(DEFAULT_COMPACT_SLOTS);
+      if (slotIdx >= 0 && slotIdx < slots.length && ALLOWED_INFO_TYPES.includes(t.value)) {
+        slots[slotIdx] = { ...slots[slotIdx], type: t.value };
+        state.compactBarSlots = slots;
+        renderCompactInfoBar();
+        savePreferences();
+        if (state.modalType === 'settings') openModal('settings');
+      }
+    } else if (t.id === 'forex-base-select') {
+      state.draftForexBase = t.value;
+      savePreferences();
+    } else if (t.id === 'forex-quote-select') {
+      state.draftForexQuote = t.value;
+      savePreferences();
+    } else if (t.id === 'custom-app-icon-select') {
+      state.draftCustomAppIcon = t.value;
+    } else if (t.id === 'custom-app-color-select') {
+      state.draftCustomAppColor = t.value;
+    } else if (t.id === 'mushaf-reciter-select') {
+      state.mushafReciterId = t.value || QURAN_AUDIO_RECITERS[0].id;
+      savePreferences();
+      if (mushafAudioPlaying) {
+        playMushafSurahAudio(Number(state.activeSurahNum || 1), state.mushafReciterId);
+      } else if (state.modalType === 'mushaf') {
+        openModal('mushaf');
+      }
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    const target = /** @type {HTMLElement | null} */ (e.target);
+    if (!target) return;
+
+    const adhanBannerBtn = /** @type {HTMLElement | null} */ (
+      target.closest('#adhan-banner [data-modal-action]')
+    );
+    if (adhanBannerBtn) {
+      e.stopPropagation();
+      handleActionElement(adhanBannerBtn);
+      return;
+    }
+
+    if (state.screensaver) {
+      setScreensaver(false);
+      return;
+    }
+
+    const dotBtn = /** @type {HTMLElement | null} */ (target.closest('.card-dot[data-tab-idx]'));
+    if (dotBtn) {
+      e.stopPropagation();
+      switchCardTab(Number(dotBtn.dataset.tabIdx || 0));
+      return;
+    }
+
+    const focusTarget = /** @type {HTMLElement | null} */ (
+      target.closest('[data-action], [data-tool-action], [data-modal-action]')
+    );
+    if (focusTarget) {
+      setFocusElement(focusTarget);
+      handleActionElement(focusTarget);
+      return;
+    }
+
+    // Close inline tools bar when clicking outside tools button & inline bar (unless pinned open)
+    if (
+      state.toolsOpen &&
+      !state.toolsPinnedOpen &&
+      !target.closest('#tools-inline-bar') &&
+      !target.closest('#btn-tools')
+    ) {
+      state.toolsOpen = false;
+      renderToolsInlineBar(false);
+    }
+
+    // Close modal when clicking translucent veil
+    if (state.modalType && target.classList.contains('modal-veil')) {
+      closeModal();
+    }
+  });
+
+  // Unlock browser audio playback on any early pointer/key gesture so scheduled Adhan plays automatically
+  const earlyUnlockHandler = () => {
+    unlockAudioPlaybackOnce();
+  };
+  document.addEventListener('pointerdown', earlyUnlockHandler, { capture: true, passive: true });
+  document.addEventListener('keydown', earlyUnlockHandler, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      updateClockAndDates();
+      checkAdhanSchedule();
+    }
+  });
+}
+
+/**
+ * Search Arab catalog + Open-Meteo geocoding API for manual location entry.
+ * @param {string} query
+ */
+async function runManualLocationSearch(query) {
+  if (state.locationSearching) return;
+  state.locationSearching = true;
+  state.locationSearchDone = false;
+  if (state.modalType === 'settings') openModal('settings');
+  try {
+    const results = await searchLocationsOnline(query);
+    state.locationSearchResults = results;
+    state.locationSearchDone = true;
+  } catch {
+    state.locationSearchResults = [];
+    state.locationSearchDone = true;
+  } finally {
+    state.locationSearching = false;
+    if (state.modalType === 'settings') openModal('settings');
+  }
+}
+
+/**
+ * Detect exact device location using high-accuracy HTML5 Geolocation API + Arabic reverse geocoding.
+ */
+function detectPreciseDeviceLocation() {
+  if (!navigator.geolocation) {
+    state.locationStatusText = 'متصفح الجهاز لا يدعم خدمة تحديد الموقع (Geolocation) — استخدم القوائم أو البحث اليدوي.';
+    if (state.modalType === 'settings') openModal('settings');
+    showToast('تحديد الموقع عبر المتصفح غير مدعوم على هذا الجهاز');
+    return;
+  }
+  if (state.locationDetecting) return;
+  state.locationDetecting = true;
+  state.locationStatusText = 'جاري قراءة الإحداثيات الدقيقة من الجهاز (GPS)...';
+  if (state.modalType === 'settings') openModal('settings');
+
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      try {
+        const lat = Number(pos.coords.latitude);
+        const lon = Number(pos.coords.longitude);
+        const acc = Number(pos.coords.accuracy || 0);
+        const detected = await reverseGeocodeLocation(lat, lon);
+        state.locationDetecting = false;
+        state.locationStatusText = `تم تحديد الموقع بدقة (${detected.cityName}، ${detected.countryName})${acc ? ` — دقة الإحداثيات ±${Math.round(acc)} متر` : ''}.`;
+        applySelectedLocation({
+          ...detected,
+          accuracyMeters: acc > 0 ? acc : null,
+          source: 'gps',
+        });
+      } catch {
+        state.locationDetecting = false;
+        state.locationStatusText = 'تم التقاط الإحداثيات لكن تعذّر مطابقة اسم المدينة عبر الشبكة.';
+        if (state.modalType === 'settings') openModal('settings');
+      }
+    },
+    (err) => {
+      state.locationDetecting = false;
+      state.locationStatusText =
+        err.code === 1
+          ? 'تم رفض إذن الوصول للموقع من المتصفح — يمكنك اختيار الدولة والمدينة أو البحث يدوياً.'
+          : err.code === 3
+            ? 'انتهت مهلة تحديد الموقع بدقة — تأكد من تفعيل خدمة الموقع أو استخدم البحث اليدوي.'
+            : 'تعذّر تحديد الموقع من الجهاز حالياً — يرجى الاختيار من القوائم أو البحث اليدوي.';
+      if (state.modalType === 'settings') openModal('settings');
+      showToast(state.locationStatusText);
+    },
+    {
+      enableHighAccuracy: true,
+      timeout: 15000,
+      maximumAge: 0,
+    }
+  );
+}
+
+/**
+ * Fetch live headlines for a single configurable news group (worldNews / localNews / techNews).
+ * @param {'worldNews' | 'localNews' | 'techNews'} group
+ * @param {boolean} [forceRefresh]
+ */
+async function refreshSourceNewsGroup(group, forceRefresh = false) {
+  const loc = getActiveLocation();
+  const activeIds = state.selectedNewsSources?.[group] || DEFAULT_SELECTED_NEWS_SOURCES[group];
+  try {
+    const items = await fetchLiveNewsBySources(group, activeIds, loc, forceRefresh);
+    if (items.length > 0) {
+      liveStore.sourceNews[group] = items;
+      if (getActiveTabOrder()[state.activeTabIdx] === group) {
+        switchCardTab(state.activeTabIdx, false);
+      }
+      if (state.modalType === group) {
+        openModal(group);
+      }
+    }
+  } catch {
+    // Keep source-filtered sample fallback smoothly
+  }
+}
+
+/**
+ * Refresh live weather & prayer times for the active location (coordinates + country method + timezone).
+ * @param {any} [locParam]
+ */
+async function refreshCityLiveFeeds(locParam) {
+  const loc =
+    locParam && typeof locParam === 'object'
+      ? locParam
+      : typeof locParam === 'string'
+        ? buildDefaultLocation(locParam)
+        : getActiveLocation();
+  const cacheKey = getLocationCacheKey(loc);
+
+  const [weatherRes, prayerRes] = await Promise.allSettled([
+    fetchLiveWeather(loc),
+    fetchLivePrayers(loc, state.prayerMethod || 'auto'),
+  ]);
+
+  let changed = false;
+  if (!liveStore.locationCache[cacheKey]) {
+    const base =
+      /** @type {Record<string, any>} */ (liveStore.cities)[loc.cityId] ||
+      liveStore.cities.jericho;
+    liveStore.locationCache[cacheKey] = structuredClone(base);
+  }
+  const targetEntry = liveStore.locationCache[cacheKey];
+  targetEntry.id = loc.cityId;
+  targetEntry.name = loc.cityName;
+
+  if (weatherRes.status === 'fulfilled') {
+    targetEntry.weather = weatherRes.value;
+    if (
+      weatherRes.value.resolvedTimeZone &&
+      (!state.location.timeZone || state.location.timeZone === 'auto') &&
+      cacheKey === getLocationCacheKey(getActiveLocation())
+    ) {
+      state.location.timeZone = weatherRes.value.resolvedTimeZone;
+      savePreferences();
+    }
+    changed = true;
+  }
+  if (prayerRes.status === 'fulfilled') {
+    targetEntry.prayers = prayerRes.value.prayers;
+    applyPrayerOffsetsToEntry(targetEntry);
+    lastPrayerFetchYmd = getNowPartsInTimeZone(loc.timeZone).ymd;
+    if (prayerRes.value.hijriFormatted) {
+      liveStore.hijriDate = prayerRes.value.hijriFormatted;
+    }
+    if (
+      prayerRes.value.metaTimezone &&
+      (!state.location.timeZone || state.location.timeZone === 'auto') &&
+      cacheKey === getLocationCacheKey(getActiveLocation())
+    ) {
+      state.location.timeZone = prayerRes.value.metaTimezone;
+      savePreferences();
+    }
+    changed = true;
+  }
+
+  if (changed && cacheKey === getLocationCacheKey(getActiveLocation())) {
+    updateTopWeatherBadge();
+    updateClockAndDates();
+    const curTab = getActiveTabOrder()[state.activeTabIdx];
+    if (curTab === 'prayer' || curTab === 'weather') {
+      switchCardTab(state.activeTabIdx, false);
+    }
+    if (state.modalType === 'prayer' || state.modalType === 'weather' || state.modalType === 'settings') {
+      openModal(state.modalType);
+    }
+    refreshSourceNewsGroup('localNews');
+  }
+}
+
+/**
+ * Refresh markets, sports, Quran/Hadith, and Arabic RSS news in parallel
+ * with zero blocking on initial render and smooth fallback to sample data.
+ */
+async function refreshMarketsLive() {
+  try {
+    const items = await fetchLiveMarkets(state.forexItems);
+    if (Array.isArray(items) && items.length > 0) {
+      liveStore.markets = items;
+      renderMarqueeTicker();
+      if (state.modalType === 'settings') {
+        openModal('settings');
+      }
+    }
+  } catch {
+    // Keep configured values smoothly
+  }
+}
+
+/**
+ * Refresh markets, sports, Quran/Hadith, and Arabic RSS news in parallel
+ * with zero blocking on initial render and smooth fallback to sample data.
+ * @param {boolean} [forceRefresh]
+ */
+async function refreshGlobalLiveFeeds(forceRefresh = false) {
+  const [marketsRes, sportsRes, sacredRes, newsRes] = await Promise.allSettled([
+    fetchLiveMarkets(state.forexItems),
+    fetchLiveSports(),
+    fetchLiveSacred(),
+    fetchLiveNewsCategories(forceRefresh),
+  ]);
+
+  // Hydrate source-selectable news tabs in background
+  refreshSourceNewsGroup('worldNews', forceRefresh);
+  refreshSourceNewsGroup('localNews', forceRefresh);
+  refreshSourceNewsGroup('techNews', forceRefresh);
+
+  if (marketsRes.status === 'fulfilled' && marketsRes.value.length > 0) {
+    liveStore.markets = marketsRes.value;
+    renderMarqueeTicker();
+  }
+
+  if (sportsRes.status === 'fulfilled') {
+    const { standings, matches } = sportsRes.value;
+    if (standings.laliga) liveStore.leagues.laliga.standings = standings.laliga;
+    if (standings.epl) liveStore.leagues.epl.standings = standings.epl;
+    if (matches && matches.length > 0) {
+      liveStore.matches = matches;
+      updateClockAndDates();
+    }
+    const curTab = getActiveTabOrder()[state.activeTabIdx];
+    if (curTab === 'standings' || curTab === 'matches') {
+      switchCardTab(state.activeTabIdx, false);
+    }
+  }
+
+  if (sacredRes.status === 'fulfilled') {
+    const s = sacredRes.value;
+    if (s.verse || s.hadith) {
+      const base = VERSES_AND_HADITHS[0];
+      liveStore.sacredItems.unshift({
+        verse: s.verse || base.verse,
+        surah: s.surah || base.surah,
+        tafsir: s.tafsir || base.tafsir,
+        hadith: s.hadith || base.hadith,
+        hadithSource: s.hadithSource || base.hadithSource,
+        hadithSharh: s.hadithSharh || base.hadithSharh,
+      });
+      state.sacredIdx = 0;
+      if (getActiveTabOrder()[state.activeTabIdx] === 'sacred') {
+        switchCardTab(state.activeTabIdx, false);
+      }
+    }
+  }
+
+  if (newsRes.status === 'fulfilled') {
+    const updates = newsRes.value;
+    let anyNews = false;
+    for (const cat of liveStore.newsCategories) {
+      if (updates[cat.id] && updates[cat.id].length > 0) {
+        cat.items = updates[cat.id];
+        anyNews = true;
+      }
+    }
+    if (anyNews) {
+      const freshHeadlines = liveStore.newsCategories
+        .flatMap((c) => c.items.slice(0, 2).map((/** @type {any} */ i) => i.headline))
+        .filter(Boolean);
+      if (freshHeadlines.length > 0) {
+        liveStore.headlines = freshHeadlines;
+        renderMarqueeTicker();
+      }
+      if (getActiveTabOrder()[state.activeTabIdx] === 'news') {
+        switchCardTab(state.activeTabIdx, false);
+      }
+    }
+  }
+}
+
+function init() {
+  if (Array.isArray(state.forexItems) && state.forexItems.length > 0) {
+    liveStore.markets = structuredClone(state.forexItems);
+  }
+  applyLayoutVisibilityPrefs();
+  renderAppDock();
+  renderMarqueeTicker();
+  renderToolsInlineBar(false);
+  updateTopWeatherBadge();
+  updateClockAndDates();
+  loadWallpaper(state.wallpaperIdx, true);
+  resetWallpaperTimer();
+  switchCardTab(0, true);
+  wireEvents();
+
+  const initialFocus = getDefaultHomeFocusElement();
+  if (initialFocus) setFocusElement(initialFocus);
+
+  // Kick off non-blocking live API hydration
+  refreshCityLiveFeeds(getActiveLocation());
+  refreshLocalCountryRadios(getActiveLocation().countryCode, false);
+  refreshGlobalLiveFeeds();
+
+  window.setInterval(updateClockAndDates, 5000);
+  window.setInterval(checkAdhanSchedule, 2000);
+  window.setInterval(() => refreshCityLiveFeeds(getActiveLocation()), 10 * 60 * 1000);
+  window.setInterval(() => refreshGlobalLiveFeeds(), 5 * 60 * 1000);
+
+  lastFrameTs = performance.now();
+  requestAnimationFrame(animationTick);
+}
+
+init();

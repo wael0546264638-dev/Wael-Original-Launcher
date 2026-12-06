@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>مِحور TV — واجهة التلفاز الذكي</title>
+    <meta name="description" content="واجهة مشغّل تلفاز ذكي عربية بتصميم زجاجي متكيّف مع ألوان الخلفية ودعم كامل للتحكم عن بُعد." />
+    <meta property="og:title" content="مِحور TV — واجهة التلفاز الذكي" />
+    <meta property="og:description" content="واجهة مشغّل تلفاز ذكي عربية بتصميم زجاجي متكيّف مع ألوان الخلفية ودعم كامل للتحكم عن بُعد." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=Noto+Kufi+Arabic:wght@400;600;700&family=Readex+Pro:wght@400;500;700&family=Rubik:wght@400;500;700;800&family=Scheherazade+New:wght@400;700&family=Tajawal:wght@400;500;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="launcher-root" data-screensaver="false">
+      <!-- Full-screen crossfading wallpaper layers -->
+      <div class="wallpaper-stage" aria-hidden="true">
+        <img id="wallpaper-a" class="wallpaper-img is-active" alt="" />
+        <img id="wallpaper-b" class="wallpaper-img" alt="" />
+        <div class="wallpaper-scrim"></div>
+      </div>
+
+      <!-- Top Header Bar -->
+      <header class="top-bar" id="top-bar" role="banner">
+        <!-- Top-Right (RTL Start): Pill navigation controls + Wi-Fi badge -->
+        <nav class="top-actions" id="top-actions" aria-label="أدوات الشاشة الرئيسية">
+          <button
+            type="button"
+            class="pill-btn focusable"
+            data-zone="topBar"
+            data-action="open-settings"
+            data-top-id="settings"
+            id="btn-settings"
+          >
+            <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            <span class="pill-label">الإعدادات</span>
+          </button>
+
+          <button
+            type="button"
+            class="pill-btn focusable"
+            data-zone="topBar"
+            data-action="open-apps"
+            data-top-id="apps"
+            id="btn-apps"
+          >
+            <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            <span class="pill-label">التطبيقات</span>
+          </button>
+
+          <button
+            type="button"
+            class="pill-btn focusable"
+            data-zone="topBar"
+            data-action="open-tools"
+            data-top-id="tools"
+            aria-expanded="false"
+            aria-controls="tools-inline-bar"
+            id="btn-tools"
+          >
+            <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="1" />
+              <circle cx="19" cy="12" r="1" />
+              <circle cx="5" cy="12" r="1" />
+            </svg>
+            <span class="pill-label">الأدوات</span>
+          </button>
+
+          <div
+            id="tools-inline-bar"
+            class="tools-inline-bar"
+            hidden
+            role="toolbar"
+            aria-label="خيارات الأدوات السريعة"
+          >
+            <button
+              type="button"
+              class="pill-btn tools-inline-pill focusable"
+              data-zone="topBar"
+              data-tool-action="open-mushaf"
+              data-tool-id="mushaf"
+              id="tool-btn-mushaf"
+            >
+              <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+              </svg>
+              <span class="pill-label">المصحف</span>
+            </button>
+
+            <button
+              type="button"
+              class="pill-btn tools-inline-pill focusable"
+              data-zone="topBar"
+              data-tool-action="open-hadith"
+              data-tool-id="hadith"
+              id="tool-btn-hadith"
+            >
+              <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                <path d="M8 7h8" />
+                <path d="M8 11h6" />
+              </svg>
+              <span class="pill-label">الحديث الشريف</span>
+            </button>
+
+            <button
+              type="button"
+              class="pill-btn tools-inline-pill focusable"
+              data-zone="topBar"
+              data-tool-action="open-radio"
+              data-tool-id="radio"
+              id="tool-btn-radio"
+            >
+              <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9" />
+                <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5" />
+                <circle cx="12" cy="12" r="2" />
+                <path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5" />
+                <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19" />
+              </svg>
+              <span class="pill-label">إذاعة</span>
+            </button>
+
+            <button
+              type="button"
+              class="pill-btn tools-inline-pill focusable"
+              data-zone="topBar"
+              data-tool-action="open-device-settings"
+              data-tool-id="device"
+              id="tool-btn-device"
+            >
+              <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="4" width="20" height="14" rx="2" />
+                <path d="M8 21h8" />
+                <path d="M12 18v3" />
+              </svg>
+              <span class="pill-label">إعدادات الجهاز</span>
+            </button>
+          </div>
+
+          <div class="wifi-badge" id="wifi-badge" data-top-id="wifi" aria-label="حالة الاتصال بالشبكة">
+            <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+              <path d="M1.42 9a16 16 0 0 1 21.16 0" />
+              <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+              <line x1="12" y1="20" x2="12.01" y2="20" />
+            </svg>
+            <span class="pill-label">wael · متصل</span>
+          </div>
+        </nav>
+
+        <!-- Top-Left (Visual Left): Weather Badge -->
+        <div class="top-left-cluster">
+          <button
+            type="button"
+            class="weather-badge focusable"
+            data-zone="topBar"
+            data-action="open-weather-modal"
+            id="btn-weather"
+            aria-label="عرض تفاصيل الطقس"
+          >
+            <div class="weather-badge-main">
+              <span class="weather-temp" id="top-weather-temp">19°</span>
+              <span class="weather-cond" id="top-weather-cond">غائم</span>
+              <svg class="weather-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+              </svg>
+            </div>
+            <div class="weather-badge-sub" id="top-weather-sub">أريحا · 19° / 14°</div>
+          </button>
+        </div>
+      </header>
+
+      <!-- Center Split Stage: Visual Right = Adaptive Info Card | Visual Left = Clock, Date & Adhkar -->
+      <main class="center-stage" id="center-stage" role="main">
+        <!-- Visual Right (RTL First Column): Vertically Centered Adaptive Main Info Card -->
+        <section class="card-column" id="card-column" aria-label="بطاقة المعلومات الرئيسية">
+          <div
+            id="main-info-card"
+            class="main-info-card focusable"
+            tabindex="0"
+            data-zone="hero"
+            data-action="expand-active-tab"
+            role="region"
+            aria-live="polite"
+          >
+            <div class="card-header">
+              <h2 class="card-title" id="card-tab-title">مواقيت اليوم</h2>
+              <span class="card-subtitle" id="card-tab-subtitle">أريحا · اضغط OK للتفاصيل</span>
+            </div>
+            <div class="card-header-divider" aria-hidden="true"></div>
+
+            <!-- Dynamic height-adaptive content viewport -->
+            <div class="card-body-viewport" id="card-body-viewport">
+              <div class="card-body-content" id="card-body-content"></div>
+            </div>
+
+            <!-- Persistent Card Footer -->
+            <footer class="card-footer">
+              <div class="card-dots" id="card-dots" role="tablist" aria-label="تبويبات بطاقة المعلومات"></div>
+              <div class="card-progress-track" aria-hidden="true">
+                <div class="card-progress-fill" id="card-progress-fill"></div>
+              </div>
+            </footer>
+          </div>
+        </section>
+
+        <!-- Visual Left (RTL Second Column): Clock, Hijri & Gregorian Date, Quick Adhkar Pill -->
+        <section class="hero-clock-column" aria-label="الساعة والتاريخ والأذكار">
+          <div class="clock-hero">
+            <div class="digital-clock" id="digital-clock">
+              <span class="clock-time" id="clock-time">2:15</span>
+              <span class="clock-period" id="clock-period">م</span>
+            </div>
+            <div class="date-stack">
+              <div class="date-hijri" id="date-hijri">الجمعة · 25 جمادى الآخرة 1448 هـ</div>
+              <div class="date-gregorian" id="date-gregorian">5 ديسمبر 2026 م</div>
+            </div>
+            <button
+              type="button"
+              class="adhkar-pill focusable"
+              data-zone="hero"
+              data-action="open-adhkar"
+              id="btn-adhkar"
+            >
+              <svg class="adhkar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+              <div class="adhkar-pill-text">
+                <span class="adhkar-title" id="adhkar-label">أذكار المساء</span>
+                <span class="adhkar-meta" id="adhkar-meta">23 ذكراً · اضغط موافق</span>
+              </div>
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <!-- Bottom Section: App Dock + Compact Info Bar + Continuous Marquee Ticker -->
+      <section class="bottom-chrome" aria-label="التطبيقات وشريط المعلومات">
+        <!-- App Dock -->
+        <div class="dock-wrapper" id="dock-wrapper">
+          <div class="app-dock" id="app-dock" role="list" aria-label="التطبيقات المفضلة"></div>
+        </div>
+
+        <!-- Compact Info Bar (34px) -->
+        <div class="compact-info-bar" id="compact-info-bar">
+          <div class="compact-info-item" id="info-next-prayer">
+            <svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2v2" />
+              <path d="M12 14l4-4" />
+              <circle cx="12" cy="14" r="8" />
+            </svg>
+            <span id="compact-prayer-text">العصر 2:15 م · الإقامة بعد 20 د</span>
+          </div>
+
+          <div class="compact-info-item" id="info-occasion">
+            <svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+            <span id="compact-occasion-text">رمضان بعد 65 يوم</span>
+          </div>
+
+          <div class="compact-info-item" id="info-match">
+            <svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <polygon points="12 7 16 10 14.5 15 9.5 15 8 10" />
+            </svg>
+            <span id="compact-match-text">أتلتيك بلباو × ريال مدريد · الأحد 5:15 م</span>
+          </div>
+        </div>
+
+        <!-- Continuous Bottom Marquee Ticker (36px) -->
+        <div class="ticker-bar" id="ticker-bar" aria-label="شريط الأسعار والأخبار العاجلة">
+          <div class="ticker-viewport" id="ticker-viewport">
+            <div class="ticker-track" id="ticker-track"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Full-Screen Translucent Expanded Modal Backdrop -->
+      <div id="modal-overlay" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-veil"></div>
+        <div class="modal-container" id="modal-container"></div>
+      </div>
+
+      <!-- Ambient Screensaver Hint Overlay (shown only when screensaver is active) -->
+      <div id="screensaver-overlay" class="screensaver-overlay" hidden>
+        <div class="screensaver-clock">
+          <div class="screensaver-time" id="screensaver-time">2:15 م</div>
+          <div class="screensaver-date" id="screensaver-date">الجمعة · 25 جمادى الآخرة 1448 هـ</div>
+          <div class="screensaver-worship-status" id="screensaver-worship-status" hidden></div>
+          <div class="screensaver-hint">اضغط أي زر للعودة إلى الشاشة الرئيسية</div>
+        </div>
+      </div>
+
+      <!-- Ambient Screensaver Bottom Bar (utilizing empty space of app dock) -->
+      <div id="screensaver-bottom-ambient" class="screensaver-bottom-ambient" hidden>
+        <div class="screensaver-bottom-content">
+          <span class="screensaver-bottom-item">✨ مِحور TV المحيطي</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item" id="screensaver-bottom-prayer">الصلاة القادمة: —</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item" id="screensaver-bottom-city">المدينة: —</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item">📺 حماية OLED نشطة</span>
+        </div>
+      </div>
+
+      <!-- Adhan & Pre-Adhan Floating Alert Banner (Home + Screensaver) -->
+      <div id="adhan-banner" class="adhan-banner" hidden role="alert" aria-live="assertive"></div>
+
+      <!-- App Launch Toast Feedback -->
+      <div id="launch-toast" class="launch-toast" hidden role="status" aria-live="polite"></div>
+
+      <!-- Hidden Device Wallpaper & Folder Pickers -->
+      <input type="file" id="wallpaper-file-input" accept="image/*" multiple hidden />
+      <input type="file" id="wallpaper-folder-input" webkitdirectory accept="image/*" multiple hidden />
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
