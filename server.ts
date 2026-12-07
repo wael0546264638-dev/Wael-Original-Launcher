@@ -142,7 +142,11 @@ async function createApp() {
             Number(item.dimension_x || 0) >= 1920 &&
             Number(item.dimension_y || 0) >= 1080 &&
             Number(item.dimension_x || 0) > Number(item.dimension_y || 0) * 1.2 &&
-            Number(item.file_size || 0) > 140000
+            // Cap resolution/size: 5K+ originals take several MB and stall TV decoders.
+            Number(item.dimension_x || 0) <= 3840 &&
+            Number(item.file_size || 0) > 140000 &&
+            Number(item.file_size || 0) <= 4500000 &&
+            /\.jpe?g$/i.test(String(item.path || ''))
         )
         .map((item) => ({
           id: String(item.id || ''),

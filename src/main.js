@@ -238,6 +238,8 @@ const state = loadPreferences();
 
 /** @type {HTMLElement | null} */
 let activeFocusEl = null;
+// The card tabs only accept ◄ ► after the user enters the card with OK.
+let cardTabsActive = false;
 let cardElapsedMs = 0;
 let modalElapsedMs = 0;
 let lastFrameTs = performance.now();
@@ -425,6 +427,7 @@ function loadPreferences() {
     showAppDock: true,
     /** @type {any[]} */
     customApps: [],
+    appOptionsId: '',
     enabledAppIds: [...DEFAULT_DOCK_APP_IDS],
     dockOrder: TV_APPS.map((a) => a.id),
     dockScale: 1,
@@ -1052,6 +1055,26 @@ function getAllAvailableApps() {
   return [...TV_APPS, ...custom];
 }
 
+/**
+ * Read the TV's installed apps through the Android wrapper bridge. The browser preview
+ * has no bridge, so the static app catalog remains the fallback grid.
+ * @returns {any[]}
+ */
+function readDeviceApps() {
+  const bridge = /** @type {any} */ (window).AndroidTV;
+  if (!bridge || typeof bridge.getInstalledApps !== 'function') return [];
+  try {
+    const parsed = JSON.parse(bridge.getInstalledApps());
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (/** @type {any} */ app) =>
+        app && typeof app.packageName === 'string' && typeof app.name === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
 function getOrderedActiveDockIds() {
   const allApps = getAllAvailableApps();
   const idSet = new Set(allApps.map((a) => a.id));
@@ -1168,10 +1191,12 @@ function applyLayoutVisibilityPrefs() {
     tickerBar.classList.toggle('is-no-blur', Boolean(state.tickerNoBlur));
   }
 
+  // Sub-menus (settings, hadith, mushaf…) need an isolated dark backdrop so wallpaper
+  // colours and brightness never bleed through their text.
   const veilMap = /** @type {Record<string, string>} */ ({
-    light: '0.50',
-    balanced: '0.68',
-    deep: '0.82',
+    light: '0.86',
+    balanced: '0.92',
+    deep: '0.96',
   });
   document.documentElement.style.setProperty(
     '--modal-veil-alpha',
@@ -1199,15 +1224,17 @@ function applyLayoutVisibilityPrefs() {
   const dockShape = state.dockShape || 'rounded';
   const dockRoundness = Math.min(100, Math.max(0, Number(state.dockRoundness ?? 25)));
 
-  const borderAlpha = dockGlow === 0 ? 0.14 : Math.min(0.95, 0.14 + dockGlow * 0.48);
-  const glowPx = Math.round(dockGlow * 18);
-  const glowAlpha = Math.min(0.85, dockGlow * 0.45);
-  const insetPx = Number((dockGlow * 10).toFixed(1));
-  const insetAlpha = Math.min(0.42, dockGlow * 0.14);
-  const focusBorderAlpha = Math.min(1, 0.45 + dockGlow * 0.75);
-  const focusRingAlpha = Math.min(1, 0.35 + dockGlow * 0.62);
-  const focusGlowPx = Math.round(14 + dockGlow * 32);
-  const focusGlowAlpha = Math.min(0.95, 0.22 + dockGlow * 0.54);
+  // Keep the adaptive glow as a thin rim: wide halos blur into the wallpaper and
+  // make the focus ring look heavy (and costly to repaint) on TV panels.
+  const borderAlpha = dockGlow === 0 ? 0.12 : Math.min(0.7, 0.1 + dockGlow * 0.3);
+  const glowPx = Math.round(dockGlow * 8);
+  const glowAlpha = Math.min(0.5, dockGlow * 0.26);
+  const insetPx = Number((dockGlow * 5).toFixed(1));
+  const insetAlpha = Math.min(0.24, dockGlow * 0.08);
+  const focusBorderAlpha = Math.min(0.8, 0.35 + dockGlow * 0.45);
+  const focusRingAlpha = Math.min(0.8, 0.2 + dockGlow * 0.35);
+  const focusGlowPx = Math.round(6 + dockGlow * 12);
+  const focusGlowAlpha = Math.min(0.6, 0.12 + dockGlow * 0.28);
   const dropPx = Number((dockGlow * 8).toFixed(1));
 
   let dockRadius = `calc(12px * ${dockScale})`;
@@ -1337,6 +1364,8 @@ const liveStore = {
   liveLocalRadiosByCountry: {},
   /** @type {any[]} */
   liveReciters: [],
+  /** @type {any[]} */
+  deviceApps: [],
   adhanPlaying: false,
   adhanStatus: 'جاهز',
   lastTriggeredAdhanKey: '',
@@ -2399,6 +2428,7 @@ function renderAppDock() {
         class="app-card focusable ${shapeClass} ${isCompactShape ? 'is-compact-shape' : ''}"
         data-zone="dock"
         data-action="launch-app"
+        data-app-id="${escapePlain(app.id)}"
         data-app-name="${escapePlain(app.name)}"
         style="background:${escapePlain(app.bg)};color:${escapePlain(app.color)};--card-glow-rgb:${escapePlain(app.glowRgb || '96, 178, 224')};"
         role="listitem"
@@ -3615,11 +3645,17 @@ function openModal(modalType) {
     state.toolsOpen = false;
     renderToolsInlineBar(false);
   }
+  setCardTabsActive(false);
   state.modalType = modalType;
   container.classList.toggle(
     'is-mushaf-fullscreen',
     modalType === 'mushaf' && Boolean(state.mushafFullscreen)
   );
+
+  if (modalType === 'apps') {
+    const fetchedApps = readDeviceApps();
+    if (fetchedApps.length > 0) liveStore.deviceApps = fetchedApps;
+  }
 
   const activeLoc = getActiveLocation();
   container.innerHTML = renderModalContent({
@@ -3639,6 +3675,7 @@ function openModal(modalType) {
     sacredItems: liveStore.sacredItems,
     hadithList: getMergedHadithList(),
     tvApps: getAllAvailableApps(),
+    deviceApps: liveStore.deviceApps,
     surahCache,
     mushafAudioPlaying,
     mushafCurrentTime,
@@ -3737,9 +3774,21 @@ function setScreensaver(enabled) {
    TV Remote D-Pad Spatial Navigation
    ========================================================================== */
 
+/**
+ * Toggle the card's tab-editing mode. While active, ◄ ► switch the card tabs; leaving
+ * the card (or pressing Back) restores plain spatial navigation on the home screen.
+ * @param {boolean} active
+ */
+function setCardTabsActive(active) {
+  const card = document.getElementById('main-info-card');
+  cardTabsActive = Boolean(active) && Boolean(card);
+  if (card) card.classList.toggle('is-tabs-active', cardTabsActive);
+}
+
 /** @param {HTMLElement | null} el */
 function setFocusElement(el) {
   if (!el) return;
+  if (el.id !== 'main-info-card') setCardTabsActive(false);
   if (activeFocusEl) activeFocusEl.classList.remove('is-focused');
   activeFocusEl = el;
   el.classList.add('is-focused');
@@ -3748,6 +3797,27 @@ function setFocusElement(el) {
   }
   if (el.dataset.zone === 'dock' || el.dataset.zone === 'topBar') {
     el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    return;
+  }
+  // Keep the focused row visible inside a scrollable pane (settings sections/details,
+  // hadith list, mushaf sidebar, long modal content). Without this the D-pad can move
+  // onto items below the fold while the pane never scrolls, so the end of a list is
+  // unreachable on a TV.
+  const scroller = /** @type {HTMLElement | null} */ (
+    el.closest(
+      '.settings-nav-pane, .settings-detail-pane, .modal-glass-panel, .hadith-sidebar-list, ' +
+        '.hadith-detail-panel, .mushaf-sidebar-scroll, .mushaf-page-panel, .modal-container'
+    )
+  );
+  if (scroller) {
+    const elRect = el.getBoundingClientRect();
+    const scRect = scroller.getBoundingClientRect();
+    const margin = 10;
+    if (elRect.top < scRect.top + margin) {
+      scroller.scrollTop -= scRect.top + margin - elRect.top;
+    } else if (elRect.bottom > scRect.bottom - margin) {
+      scroller.scrollTop += elRect.bottom - (scRect.bottom - margin);
+    }
   }
 }
 
@@ -4666,7 +4736,7 @@ function handleActionElement(el) {
       state.dockOrder = [...orderedActive, ...rest];
       renderAppDock();
       savePreferences();
-      openModal('settings');
+      openModal(state.modalType === 'app-options' ? 'app-options' : 'settings');
     }
   } else if (modalAction === 'remove-dock-app' && el.dataset.appId) {
     const appId = el.dataset.appId;
@@ -4677,7 +4747,27 @@ function handleActionElement(el) {
     state.enabledAppIds = state.enabledAppIds.filter((/** @type {string} */ id) => id !== appId);
     renderAppDock();
     savePreferences();
-    openModal('settings');
+    if (state.modalType === 'app-options') {
+      state.appOptionsId = '';
+      closeModal();
+      showToast('تمت إزالة التطبيق من شريط المفضلة');
+    } else {
+      openModal('settings');
+    }
+  } else if (modalAction === 'uninstall-custom-app' && el.dataset.appId) {
+    const appId = el.dataset.appId;
+    state.customApps = (Array.isArray(state.customApps) ? state.customApps : []).filter(
+      (/** @type {any} */ app) => app.id !== appId
+    );
+    state.enabledAppIds = state.enabledAppIds.filter((/** @type {string} */ id) => id !== appId);
+    state.dockOrder = (Array.isArray(state.dockOrder) ? state.dockOrder : []).filter(
+      (/** @type {string} */ id) => id !== appId
+    );
+    state.appOptionsId = '';
+    renderAppDock();
+    savePreferences();
+    closeModal();
+    showToast('تم إلغاء تثبيت التطبيق وحذفه من الشبكة');
   } else if (modalAction === 'add-dock-app' && el.dataset.appId) {
     const appId = el.dataset.appId;
     if (!state.enabledAppIds.includes(appId)) {
@@ -5278,7 +5368,117 @@ function handleActionElement(el) {
   } else if (modalAction === 'launch-app') {
     closeModal();
     showToast(`جاري تشغيل تطبيق ${el.dataset.appName || ''}...`);
+  } else if (modalAction === 'launch-device-app' && el.dataset.devicePackage) {
+    const bridge = /** @type {any} */ (window).AndroidTV;
+    const pkg = el.dataset.devicePackage;
+    let launched = false;
+    if (bridge && typeof bridge.launchApp === 'function') {
+      try {
+        launched = Boolean(bridge.launchApp(pkg));
+      } catch {
+        launched = false;
+      }
+    }
+    closeModal();
+    showToast(
+      launched
+        ? `جاري تشغيل ${el.dataset.appName || 'التطبيق'}...`
+        : 'تعذّر تشغيل التطبيق على هذا الجهاز'
+    );
   }
+}
+
+/**
+ * Detect the Back button of a TV remote or Smart TV browser.
+ * Android KEYCODE_BACK is 4, LG 461, Samsung Tizen 10009, plus the plain Esc/Backspace keys.
+ * @param {KeyboardEvent} e
+ */
+function isBackKey(e) {
+  const key = e.key;
+  if (
+    key === 'Escape' ||
+    key === 'Esc' ||
+    key === 'Backspace' ||
+    key === 'GoBack' ||
+    key === 'BrowserBack' ||
+    key === 'XF86Back'
+  ) {
+    return true;
+  }
+  const code = e.keyCode || e.which || 0;
+  return code === 4 || code === 8 || code === 27 || code === 461 || code === 10009;
+}
+
+/**
+ * Perform one Back action: dismiss the screensaver, leave Mushaf fullscreen,
+ * close an open modal, then collapse the inline tools bar.
+ * Native TV wrappers call this through `window.__tvBack()`.
+ * @returns {boolean} true when the back press was consumed by the app
+ */
+function handleBackRequest() {
+  if (state.screensaver) {
+    setScreensaver(false);
+    return true;
+  }
+  if (cardTabsActive) {
+    setCardTabsActive(false);
+    return true;
+  }
+  if (state.modalType === 'mushaf' && state.mushafFullscreen) {
+    state.mushafFullscreen = false;
+    openModal('mushaf');
+    return true;
+  }
+  if (state.modalType) {
+    closeModal();
+    return true;
+  }
+  if (state.toolsOpen && !state.toolsPinnedOpen) {
+    state.toolsOpen = false;
+    renderToolsInlineBar(false);
+    const toolsBtn = document.getElementById('btn-tools');
+    if (toolsBtn) setFocusElement(toolsBtn);
+    return true;
+  }
+  return false;
+}
+
+/** @type {number | null} */
+let dockHoldTimerId = null;
+/** @type {HTMLElement | null} */
+let dockHoldTarget = null;
+let dockHoldTriggered = false;
+
+/** @param {HTMLElement} el */
+function beginDockLongPress(el) {
+  if (dockHoldTimerId) window.clearTimeout(dockHoldTimerId);
+  dockHoldTarget = el;
+  dockHoldTriggered = false;
+  dockHoldTimerId = window.setTimeout(() => {
+    dockHoldTimerId = null;
+    if (dockHoldTarget !== el) return;
+    dockHoldTriggered = true;
+    const appId = el.dataset.appId || '';
+    const app = getAllAvailableApps().find((a) => a.id === appId);
+    if (!app) return;
+    state.appOptionsId = appId;
+    openModal('app-options');
+  }, 650);
+}
+
+/** @param {KeyboardEvent} e */
+function handleKeyUp(e) {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  if (!dockHoldTarget) return;
+  const target = dockHoldTarget;
+  const triggered = dockHoldTriggered;
+  if (dockHoldTimerId) {
+    window.clearTimeout(dockHoldTimerId);
+    dockHoldTimerId = null;
+  }
+  dockHoldTarget = null;
+  dockHoldTriggered = false;
+  if (!triggered) handleActionElement(target);
 }
 
 /** @param {KeyboardEvent} e */
@@ -5294,7 +5494,8 @@ function handleKeyDown(e) {
     targetEl &&
     (targetEl.tagName === 'INPUT' || targetEl.tagName === 'TEXTAREA' || targetEl.tagName === 'SELECT')
   ) {
-    if (e.key === 'Escape') {
+    if (isBackKey(e)) {
+      e.preventDefault();
       targetEl.blur();
       return;
     }
@@ -5335,32 +5536,24 @@ function handleKeyDown(e) {
   const key = e.key;
   if (state.modalType) modalElapsedMs = 0;
 
-  if (key === 'Escape' || key === 'Backspace') {
-    if (state.modalType === 'mushaf' && state.mushafFullscreen) {
-      e.preventDefault();
-      state.mushafFullscreen = false;
-      openModal('mushaf');
-      return;
-    }
-    if (state.modalType) {
-      e.preventDefault();
-      closeModal();
-      return;
-    }
-    if (state.toolsOpen && !state.toolsPinnedOpen) {
-      e.preventDefault();
-      state.toolsOpen = false;
-      renderToolsInlineBar(false);
-      const toolsBtn = document.getElementById('btn-tools');
-      if (toolsBtn) setFocusElement(toolsBtn);
-      return;
-    }
+  if (isBackKey(e)) {
+    e.preventDefault();
+    handleBackRequest();
     return;
   }
 
   if (key === 'Enter' || key === ' ') {
     if (activeFocusEl) {
       e.preventDefault();
+      if (activeFocusEl.id === 'main-info-card' && !cardTabsActive) {
+        setCardTabsActive(true);
+        showToast('اختر التبويب بـ ◄ ► ثم اضغط OK لعرض التفاصيل');
+        return;
+      }
+      if (activeFocusEl.dataset.zone === 'dock' && activeFocusEl.dataset.action === 'launch-app') {
+        if (!e.repeat) beginDockLongPress(activeFocusEl);
+        return;
+      }
       handleActionElement(activeFocusEl);
     }
     return;
@@ -5378,17 +5571,44 @@ function handleKeyDown(e) {
     const modalFocusables = /** @type {HTMLElement[]} */ (
       Array.from(container.querySelectorAll('.focusable'))
     );
+    // Settings has a fixed two-pane layout (sections right, details left). Pure geometric
+    // navigation can strand focus on the wrong pane and skip the end of the section list,
+    // so navigate it with explicit pane-aware arrows. OK is what opens a section; merely
+    // moving over an item never changes the view.
+    if (state.modalType === 'settings') {
+      const navPane = /** @type {HTMLElement | null} */ (container.querySelector('.settings-nav-pane'));
+      const detailPane = /** @type {HTMLElement | null} */ (container.querySelector('.settings-detail-pane'));
+      if (navPane && detailPane) {
+        const navItems = /** @type {HTMLElement[]} */ (Array.from(navPane.querySelectorAll('.focusable')));
+        const detailItems = /** @type {HTMLElement[]} */ (Array.from(detailPane.querySelectorAll('.focusable')));
+        const inNav = Boolean(activeFocusEl && navPane.contains(activeFocusEl));
+        if (inNav && (key === 'ArrowUp' || key === 'ArrowDown')) {
+          const navIdx = navItems.indexOf(/** @type {HTMLElement} */ (activeFocusEl));
+          const nextNav = navItems[navIdx + (key === 'ArrowDown' ? 1 : -1)];
+          if (nextNav) setFocusElement(nextNav);
+          return;
+        }
+        if (inNav && key === 'ArrowLeft') {
+          if (detailItems[0]) setFocusElement(detailItems[0]);
+          return;
+        }
+        if (!inNav && key === 'ArrowRight') {
+          const activeNav =
+            /** @type {HTMLElement | null} */ (navPane.querySelector('.settings-nav-item.is-active')) ||
+            navItems[0];
+          if (activeNav) setFocusElement(activeNav);
+          return;
+        }
+      }
+    }
+
     const current = activeFocusEl && container.contains(activeFocusEl) ? activeFocusEl : modalFocusables[0];
     const nextEl = current ? findNearestInDirection(modalFocusables, current, /** @type {any} */ (key)) : null;
 
     if (nextEl) {
+      // Only move the highlight. Opening a section or an article needs an explicit OK
+      // press, so passing over an item doesn't reload the pane underneath the user.
       setFocusElement(nextEl);
-      if (
-        nextEl.dataset.modalAction === 'select-article' ||
-        nextEl.dataset.modalAction === 'select-settings-section'
-      ) {
-        handleActionElement(nextEl);
-      }
       return;
     }
 
@@ -5412,21 +5632,34 @@ function handleKeyDown(e) {
   if (!current) return;
 
   if (current.id === 'main-info-card') {
-    if (key === 'ArrowLeft') {
-      switchCardTab(state.activeTabIdx + 1);
+    // Card tabs are only reachable after an explicit OK press. Merely passing over the
+    // card keeps ◄ ► free so the highlight can travel across the home screen.
+    if (cardTabsActive && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+      switchCardTab(state.activeTabIdx + (key === 'ArrowLeft' ? 1 : -1));
       return;
     }
-    if (key === 'ArrowRight') {
-      switchCardTab(state.activeTabIdx - 1);
+    if (!cardTabsActive && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+      // Move across the upper home surface only; the dock stays a separate row below.
+      const adhkarBtn = document.getElementById('btn-adhkar');
+      const towardClock = state.swapCenterStage ? 'ArrowRight' : 'ArrowLeft';
+      if (key === towardClock && adhkarBtn && !adhkarBtn.hidden) {
+        setFocusElement(adhkarBtn);
+        return;
+      }
+      const homeSurface = [...getZoneElements('topBar'), ...getZoneElements('hero')];
+      const nextEl = findNearestInDirection(homeSurface, current, /** @type {any} */ (key));
+      if (nextEl) setFocusElement(nextEl);
       return;
     }
     if (key === 'ArrowUp') {
+      setCardTabsActive(false);
       const topItems = getZoneElements('topBar');
       const targetBtn = topItems[0] || document.getElementById('btn-settings');
       if (targetBtn) setFocusElement(targetBtn);
       return;
     }
     if (key === 'ArrowDown') {
+      setCardTabsActive(false);
       const dockItems = getZoneElements('dock');
       if (dockItems[0]) setFocusElement(dockItems[0]);
       return;
@@ -5487,6 +5720,15 @@ function handleKeyDown(e) {
     if (key === 'ArrowUp') {
       const target = getDefaultHomeFocusElement();
       if (target) setFocusElement(target);
+    }
+    if (key === 'ArrowDown') {
+      // Moving down from the favorite dock unfolds the installed-apps grid.
+      openModal('apps');
+      const firstApp = /** @type {HTMLElement | null} */ (
+        document.querySelector('#modal-container .apps-drawer-item')
+      );
+      if (firstApp) setFocusElement(firstApp);
+      return;
     }
   }
 }
@@ -5676,6 +5918,8 @@ function animationTick(nowTs) {
 
   const rotateMs = getCardRotateMs();
   const progressFill = document.getElementById('card-progress-fill');
+  // The card keeps auto-rotating exactly as before; the home screen no longer pauses
+  // it just because the card holds the highlight.
   if (
     state.showMainCard !== false &&
     state.autoRotate &&
@@ -5734,7 +5978,12 @@ function animationTick(nowTs) {
 }
 
 function wireEvents() {
-  document.addEventListener('keydown', handleKeyDown);
+  // Capture on window so keys also reach the launcher when a TV browser or a native
+  // WebView wrapper dispatches them straight to window with bubbles: false.
+  window.addEventListener('keydown', handleKeyDown, { capture: true });
+  window.addEventListener('keyup', handleKeyUp, { capture: true });
+  // Entry point used by the Android TV wrapper's Back key bridge.
+  /** @type {any} */ (window).__tvBack = handleBackRequest;
 
   const wpFileInput = /** @type {HTMLInputElement | null} */ (document.getElementById('wallpaper-file-input'));
   if (wpFileInput) {

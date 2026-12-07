@@ -205,6 +205,7 @@ function renderModalHeader(title, activeTabIdx = -1, totalTabs = 6, showNavHints
  *   sacredItems: any[],
  *   hadithList?: any[],
  *   tvApps: any[],
+ *   deviceApps?: any[],
  *   surahCache?: Record<number, any>,
  *   mushafAudioPlaying?: boolean,
  *   mushafCurrentTime?: number,
@@ -237,6 +238,7 @@ export function renderModalContent(ctx) {
     sacredItems,
     hadithList = [],
     tvApps,
+    deviceApps = [],
     surahCache = {},
     mushafAudioPlaying = false,
     mushafCurrentTime = 0,
@@ -872,7 +874,82 @@ export function renderModalContent(ctx) {
     `;
   }
 
+  if (modalType === 'app-options') {
+    const app = (Array.isArray(tvApps) ? tvApps : []).find((a) => a.id === state.appOptionsId);
+    if (!app) {
+      return `
+        ${renderModalHeader('خيارات التطبيق', -1, 6, state.showNavHints !== false)}
+        <div class="modal-glass-panel">
+          <div style="font-size:14px;color:var(--text-secondary);">لم يعد هذا التطبيق موجوداً في الشبكة.</div>
+        </div>
+      `;
+    }
+    const isCustomApp = String(app.id).startsWith('custom-');
+    return `
+      ${renderModalHeader(`خيارات ${escapeHtml(app.name)}`, -1, 6, state.showNavHints !== false)}
+      <div class="modal-glass-panel">
+        <div
+          class="app-options-hero"
+          style="background:${app.bg};color:${app.color};"
+        >
+          ${renderAppIcon(app.iconType)}
+          <div style="display:flex;flex-direction:column;align-items:flex-start;">
+            <span style="font-size:19px;font-weight:700;">${escapeHtml(app.name)}</span>
+            <span style="font-size:12.5px;opacity:0.82;">${escapeHtml(app.category || '')}</span>
+          </div>
+        </div>
+
+        <div class="settings-group-title">إعادة الترتيب داخل الشريط</div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="move-dock-app" data-app-id="${escapeHtml(app.id)}" data-dir="prev">تحريك يمين ▲</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="move-dock-app" data-app-id="${escapeHtml(app.id)}" data-dir="next">تحريك يسار ▼</button>
+        </div>
+
+        <div class="settings-group-title">إدارة التطبيق</div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="remove-dock-app" data-app-id="${escapeHtml(app.id)}">الإزالة من الشريط العادي (إلغاء التثبيت)</button>
+          ${
+            isCustomApp
+              ? `<button type="button" class="modal-tab-btn focusable" data-modal-action="uninstall-custom-app" data-app-id="${escapeHtml(app.id)}">إلغاء التثبيت نهائياً وحذف التطبيق</button>`
+              : ''
+          }
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="close">رجوع</button>
+        </div>
+      </div>
+    `;
+  }
+
   if (modalType === 'apps') {
+    const installedApps = Array.isArray(deviceApps) ? deviceApps : [];
+    if (installedApps.length > 0) {
+      const deviceGrid = installedApps
+        .map(
+          (app) => `
+        <button
+          type="button"
+          class="apps-drawer-item focusable"
+          data-modal-action="launch-device-app"
+          data-device-package="${escapeHtml(app.packageName)}"
+          data-app-name="${escapeHtml(app.name)}"
+        >
+          <img class="apps-drawer-icon" src="${escapeHtml(app.icon || '')}" alt="" />
+          <div style="display:flex;flex-direction:column;align-items:flex-start;min-width:0;">
+            <span style="font-size:16px;font-weight:700;">${escapeHtml(app.name)}</span>
+            <span style="font-size:11.5px;opacity:0.7;direction:ltr;">${escapeHtml(app.packageName)}</span>
+          </div>
+        </button>
+      `
+        )
+        .join('');
+
+      return `
+        ${renderModalHeader(`تطبيقات الجهاز (${installedApps.length})`, -1, 6, state.showNavHints !== false)}
+        <div class="modal-glass-panel">
+          <div class="apps-drawer-grid">${deviceGrid}</div>
+        </div>
+      `;
+    }
+
     const grid = tvApps.map(
       (app) => `
       <button
@@ -880,12 +957,12 @@ export function renderModalContent(ctx) {
         class="apps-drawer-item focusable"
         style="background:${app.bg};color:${app.color};"
         data-modal-action="launch-app"
-        data-app-name="${app.name}"
+        data-app-name="${escapeHtml(app.name)}"
       >
         ${renderAppIcon(app.iconType)}
         <div style="display:flex;flex-direction:column;align-items:flex-start;">
-          <span style="font-size:16px;font-weight:700;">${app.name}</span>
-          <span style="font-size:12px;opacity:0.82;">${app.category}</span>
+          <span style="font-size:16px;font-weight:700;">${escapeHtml(app.name)}</span>
+          <span style="font-size:12px;opacity:0.82;">${escapeHtml(app.category || '')}</span>
         </div>
       </button>
     `

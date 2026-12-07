@@ -178,12 +178,38 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            webView.evaluateJavascript("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));", null)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Catch the remote's Back key before the WebView consumes it and forward it to
+        // the web app instead of letting the Activity finish (launcher must stay open).
+        if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            if (event.action == KeyEvent.ACTION_DOWN) dispatchBackToWeb()
             return true
         }
-        return super.onKeyDown(keyCode, event)
+        return super.dispatchKeyEvent(event)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        dispatchBackToWeb()
+    }
+
+    private fun dispatchBackToWeb() {
+        // Prefer the JS entry point; fall back to a real bubbling Escape keydown for older builds.
+        val script = """
+            (function () {
+              try {
+                if (typeof window.__tvBack === 'function') { window.__tvBack(); return; }
+              } catch (err) {}
+              try {
+                var target = document.activeElement || document.body || document;
+                target.dispatchEvent(new KeyboardEvent('keydown', {
+                  key: 'Escape', code: 'Escape', keyCode: 27, which: 27,
+                  bubbles: true, cancelable: true
+                }));
+              } catch (err) {}
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(script, null)
     }
 
     inner class TVBridge {

@@ -17,16 +17,16 @@
   --ticker-glass-bg: rgba(var(--card-glass-rgb), var(--ticker-bg-alpha));
   --dock-scale: 1;
   --dock-glow: 0.45;
-  --dock-border-alpha: 0.36;
-  --dock-glow-px: 8px;
-  --dock-glow-alpha: 0.2;
-  --dock-inset-px: 4.5px;
-  --dock-inset-alpha: 0.06;
-  --dock-focus-scale: 1.06;
-  --dock-focus-border-alpha: 0.8;
-  --dock-focus-ring-alpha: 0.63;
-  --dock-focus-glow-px: 28px;
-  --dock-focus-glow-alpha: 0.46;
+  --dock-border-alpha: 0.24;
+  --dock-glow-px: 3px;
+  --dock-glow-alpha: 0.12;
+  --dock-inset-px: 2px;
+  --dock-inset-alpha: 0.04;
+  --dock-focus-scale: 1.05;
+  --dock-focus-border-alpha: 0.55;
+  --dock-focus-ring-alpha: 0.35;
+  --dock-focus-glow-px: 10px;
+  --dock-focus-glow-alpha: 0.2;
   --dock-drop-px: 3.6px;
   --dock-radius: 12px;
   --dock-circle-mix: 0;
@@ -34,7 +34,7 @@
   --dock-bg-alpha: 0;
   --dock-bg-blur: 0px;
   --dock-bg-border-alpha: 0;
-  --pill-glass-bg: rgba(22, 28, 42, 0.62);
+  --pill-glass-bg: rgba(16, 21, 32, 0.88);
   --row-divider: rgba(114, 118, 128, 0.65);
 
   --text-primary: #f8fafc;
@@ -149,9 +149,9 @@ button {
 .focusable:focus-visible {
   border-color: rgba(var(--accent-rgb), 0.92) !important;
   box-shadow:
-    0 0 0 2px rgba(var(--accent-rgb), 0.72),
-    0 0 22px rgba(var(--accent-rgb), 0.42),
-    0 10px 24px rgba(0, 0, 0, 0.42) !important;
+    0 0 0 1.5px rgba(var(--accent-rgb), 0.62),
+    0 0 10px rgba(var(--accent-rgb), 0.22),
+    0 6px 16px rgba(0, 0, 0, 0.34) !important;
 }
 
 /* ==========================================================================
@@ -160,7 +160,7 @@ button {
 
 .top-bar {
   --topbar-scale: 1;
-  --topbar-bg-alpha: 0.62;
+  --topbar-bg-alpha: 0.8;
   --pill-h: calc(clamp(30px, 4.4vh, 38px) * var(--topbar-scale));
   --pill-icon-size: calc(clamp(14px, 1.3vw, 16px) * var(--topbar-scale));
   --pill-px: calc(clamp(10px, 1.3vw, 18px) * var(--topbar-scale));
@@ -213,8 +213,8 @@ button {
   padding: 0 var(--pill-px);
   border-radius: 999px;
   background: rgba(22, 28, 42, var(--topbar-bg-alpha));
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, calc(0.08 + var(--topbar-bg-alpha) * 0.14));
   font-size: calc(clamp(12px, 1.05vw, 14px) * var(--topbar-scale));
   font-weight: 500;
@@ -270,9 +270,9 @@ button {
   min-width: var(--pill-h);
   padding: 0 calc(clamp(10px, 1.1vw, 15px) * var(--topbar-scale));
   border-radius: 999px;
-  background: rgba(22, 28, 42, calc(var(--topbar-bg-alpha) * 0.85));
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(22, 28, 42, calc(var(--topbar-bg-alpha) * 0.92));
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   border: 1px solid rgba(255, 255, 255, calc(0.06 + var(--topbar-bg-alpha) * 0.12));
   font-size: calc(clamp(11.5px, 1vw, 13px) * var(--topbar-scale));
   font-weight: 500;
@@ -339,8 +339,8 @@ button {
   padding: calc(clamp(5px, 0.8vh, 8px) * var(--topbar-scale)) calc(clamp(10px, 1.2vw, 16px) * var(--topbar-scale));
   border-radius: 12px;
   background: rgba(22, 28, 42, var(--topbar-bg-alpha));
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, calc(0.08 + var(--topbar-bg-alpha) * 0.14));
   text-shadow: var(--text-shadow);
   white-space: nowrap;
@@ -524,12 +524,12 @@ button {
     calc(clamp(8px, 1.4vh, 14px) * var(--card-scale, 1));
   border-radius: var(--card-radius);
   background: var(--card-glass-bg);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  border: 1px solid rgba(var(--accent-rgb), 0.24);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(var(--accent-rgb), 0.16);
   box-shadow:
-    0 20px 50px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 12px 28px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
   text-shadow: var(--text-shadow);
   cursor: pointer;
   transition:
@@ -558,6 +558,19 @@ button {
 
 .main-info-card.is-focused {
   transform: translateY(-2px);
+}
+
+/* Entered with OK: ◄ ► now switch the card tabs instead of moving across the home screen */
+.main-info-card.is-tabs-active {
+  border-color: rgba(var(--accent-rgb), 0.62);
+  box-shadow:
+    0 0 0 2px rgba(var(--accent-rgb), 0.38),
+    0 12px 28px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.main-info-card.is-tabs-active .card-subtitle {
+  color: var(--accent-color);
 }
 
 .card-header {
@@ -928,11 +941,11 @@ button {
   border-radius: 20px;
   background: linear-gradient(
     145deg,
-    rgba(var(--dominant-rgb), 0.22),
-    rgba(16, 22, 36, 0.66)
+    rgba(var(--dominant-rgb), 0.16),
+    rgba(16, 22, 36, 0.86)
   );
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.24);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
 }
@@ -979,8 +992,8 @@ button {
   padding: clamp(6px, 1vh, 10px) clamp(12px, 1.4vw, 18px);
   border-radius: 14px;
   background: var(--pill-glass-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, 0.14);
   text-align: right;
   text-shadow: var(--text-shadow);
@@ -1085,7 +1098,7 @@ button {
   justify-content: center;
   gap: calc(8px * (1 - var(--dock-circle-mix, 0)));
   padding: 0 calc(12px * (1 - var(--dock-circle-mix, 0)));
-  border: 1.5px solid rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-border-alpha, 0.36));
+  border: 1px solid rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-border-alpha, 0.24));
   box-shadow:
     0 8px 22px rgba(0, 0, 0, 0.36),
     0 0 var(--dock-glow-px, 8px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-glow-alpha, 0.2)),
@@ -1105,9 +1118,9 @@ button {
   transform: scale(var(--dock-focus-scale, 1.06)) translateY(-3px);
   border-color: rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-border-alpha, 0.8)) !important;
   box-shadow:
-    0 0 0 2px rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-ring-alpha, 0.63)),
-    0 0 var(--dock-focus-glow-px, 28px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-glow-alpha, 0.46)),
-    0 12px 26px rgba(0, 0, 0, 0.46) !important;
+    0 0 0 1.5px rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-ring-alpha, 0.35)),
+    0 0 var(--dock-focus-glow-px, 10px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-glow-alpha, 0.2)),
+    0 8px 18px rgba(0, 0, 0, 0.4) !important;
 }
 
 .app-card.is-compact-shape .app-card-label {
@@ -1169,9 +1182,9 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  background: rgba(14, 18, 28, 0.45);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(14, 18, 28, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   font-size: clamp(11.5px, 1vw, 13.5px);
   font-weight: 500;
@@ -1209,8 +1222,8 @@ button {
   min-width: 0;
   max-width: 100%;
   background: rgba(var(--card-glass-rgb, 22, 28, 42), var(--ticker-bg-alpha, 0.76));
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   display: flex;
   align-items: center;
@@ -1378,14 +1391,14 @@ button {
 .modal-veil {
   position: absolute;
   inset: 0;
+  /* Fully dark, isolated backdrop: sub-menus must never let wallpaper colours
+     or brightness bleed through the text. */
   background: linear-gradient(
     180deg,
-    rgba(var(--dominant-rgb), 0.14) 0%,
-    rgba(14, 19, 30, var(--modal-veil-alpha, 0.72)) 52%,
-    rgba(10, 14, 22, calc(var(--modal-veil-alpha, 0.72) + 0.1)) 100%
+    rgba(12, 17, 27, calc(var(--modal-veil-alpha, 0.9) + 0.02)) 0%,
+    rgba(10, 14, 22, var(--modal-veil-alpha, 0.9)) 45%,
+    rgba(8, 12, 20, calc(var(--modal-veil-alpha, 0.9) + 0.05)) 100%
   );
-  backdrop-filter: blur(11px);
-  -webkit-backdrop-filter: blur(11px);
   transition: background 320ms ease;
 }
 
@@ -1481,10 +1494,8 @@ button {
 
 .modal-glass-panel {
   border-radius: 14px;
-  background: var(--card-glass-bg);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  border: 1px solid rgba(var(--accent-rgb), 0.24);
+  background: rgba(13, 18, 28, 0.97);
+  border: 1px solid rgba(var(--accent-rgb), 0.16);
   padding: 18px 22px;
   overflow: auto;
   transition: background-color 0.5s ease, border-color 0.35s ease;
@@ -1759,6 +1770,23 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.18);
 }
 
+.apps-drawer-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+
+.app-options-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  margin-bottom: 14px;
+}
+
 /* Adhkar Modal */
 .adhkar-list {
   display: flex;
@@ -1823,10 +1851,10 @@ button {
   border-radius: 14px;
   background: linear-gradient(
     165deg,
-    rgba(var(--dominant-rgb), 0.22) 0%,
-    rgba(14, 20, 32, 0.88) 100%
+    rgba(30, 36, 52, 0.98) 0%,
+    rgba(12, 17, 27, 0.99) 100%
   );
-  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  border: 1px solid rgba(var(--accent-rgb), 0.18);
   min-height: 0;
   overflow: hidden;
 }
@@ -1977,20 +2005,20 @@ button {
   border-radius: 14px;
   background: linear-gradient(
     180deg,
-    rgba(20, 26, 40, 0.9) 0%,
-    rgba(13, 18, 28, 0.94) 100%
+    rgba(22, 28, 42, 0.98) 0%,
+    rgba(12, 17, 27, 0.99) 100%
   );
-  border: 1px solid rgba(var(--accent-rgb), 0.3);
+  border: 1px solid rgba(var(--accent-rgb), 0.18);
   padding: 16px;
 }
 
 .mushaf-page-frame {
   position: relative;
   border-radius: 12px;
-  border: 2px solid rgba(var(--accent-rgb), 0.45);
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
   padding: 20px 26px;
   background: rgba(255, 255, 255, 0.02);
-  box-shadow: inset 0 0 0 4px rgba(10, 14, 22, 0.6), inset 0 0 0 5px rgba(var(--accent-rgb), 0.25);
+  box-shadow: inset 0 0 0 2px rgba(10, 14, 22, 0.55), inset 0 0 0 3px rgba(var(--accent-rgb), 0.14);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -2173,10 +2201,10 @@ button {
   border-radius: 14px;
   background: linear-gradient(
     165deg,
-    rgba(var(--dominant-rgb), 0.22) 0%,
-    rgba(14, 20, 32, 0.88) 100%
+    rgba(30, 36, 52, 0.98) 0%,
+    rgba(12, 17, 27, 0.99) 100%
   );
-  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  border: 1px solid rgba(var(--accent-rgb), 0.18);
   min-height: 0;
   overflow: hidden;
 }
@@ -2274,10 +2302,18 @@ button {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 16px;
   padding: 24px 28px;
+  border-radius: 14px;
+  background: linear-gradient(
+    180deg,
+    rgba(22, 28, 42, 0.98) 0%,
+    rgba(12, 17, 27, 0.99) 100%
+  );
+  border: 1px solid rgba(var(--accent-rgb), 0.18);
 }
 
 .hadith-topic-badge {
@@ -2387,7 +2423,7 @@ button {
   grid-template-columns: minmax(230px, 34fr) minmax(0, 66fr);
   gap: 18px;
   min-height: 410px;
-  max-height: 66vh;
+  max-height: 74vh;
 }
 
 .settings-nav-pane {
@@ -2398,13 +2434,12 @@ button {
   border-radius: 14px;
   background: linear-gradient(
     160deg,
-    rgba(var(--dominant-rgb), 0.18) 0%,
-    rgba(16, 22, 34, 0.84) 100%
+    rgba(30, 36, 52, 0.98) 0%,
+    rgba(12, 17, 27, 0.99) 100%
   );
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(var(--accent-rgb), 0.3);
+  border: 1px solid rgba(var(--accent-rgb), 0.16);
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
   transition: background 0.5s ease, border-color 0.35s ease;
 }
@@ -2434,10 +2469,10 @@ button {
 .settings-nav-item.is-active {
   background: linear-gradient(
     to left,
-    rgba(var(--accent-rgb), 0.28),
-    rgba(var(--dominant-rgb), 0.14)
+    rgba(var(--accent-rgb), 0.24),
+    rgba(var(--dominant-rgb), 0.1)
   );
-  border-color: rgba(var(--accent-rgb), 0.85);
+  border-color: rgba(var(--accent-rgb), 0.5);
 }
 
 .settings-nav-label {
@@ -2463,13 +2498,12 @@ button {
   border-radius: 14px;
   background: linear-gradient(
     160deg,
-    rgba(var(--dominant-rgb), 0.15) 0%,
-    rgba(18, 24, 38, 0.86) 100%
+    rgba(28, 34, 50, 0.97) 0%,
+    rgba(12, 17, 27, 0.99) 100%
   );
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(var(--accent-rgb), 0.3);
+  border: 1px solid rgba(var(--accent-rgb), 0.16);
   overflow-y: auto;
+  overscroll-behavior: contain;
   transition: background 0.5s ease, border-color 0.35s ease;
 }
 
