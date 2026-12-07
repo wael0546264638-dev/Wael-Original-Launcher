@@ -211,10 +211,10 @@ body,
 .top-bar {
   --topbar-scale: 1;
   --topbar-bg-alpha: 0.8;
-  --pill-h: calc(clamp(30px, 4.4vh, 38px) * var(--topbar-scale));
-  --pill-icon-size: calc(clamp(14px, 1.3vw, 16px) * var(--topbar-scale));
-  --pill-px: calc(clamp(10px, 1.3vw, 18px) * var(--topbar-scale));
-  --pill-gap: calc(clamp(5px, 0.7vw, 9px) * var(--topbar-scale));
+  --pill-h: calc(clamp(26px, 4vh, 34px) * var(--topbar-scale));
+  --pill-icon-size: calc(clamp(12px, 1.2vw, 14px) * var(--topbar-scale));
+  --pill-px: calc(clamp(8px, 1.1vw, 14px) * var(--topbar-scale));
+  --pill-gap: calc(clamp(4px, 0.6vw, 7px) * var(--topbar-scale));
   position: relative;
   z-index: 10;
   display: flex;

@@ -2067,6 +2067,19 @@ export function renderModalContent(ctx) {
         <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:8px;">
           (الوضع الافتراضي مفعّل). لإيقافه اضغط OK.
         </div>
+        <div class="settings-group-block" style="margin-top:10px;">
+          <div class="settings-group-title">واجهة النظام (Launcher)</div>
+          <button
+            type="button"
+            class="modal-tab-btn focusable"
+            data-modal-action="set-default-launcher"
+          >
+            تعيين كلانشر رئيسي للجهاز
+          </button>
+          <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
+            يفتح إعدادات النظام لاختيار «مِحور TV» كواجهة رئيسية دائمة (زر Home).
+          </div>
+        </div>
       </div>
     `;
   } else if (activeSec.id === 'location') {

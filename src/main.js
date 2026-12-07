@@ -4902,6 +4902,19 @@ function handleActionElement(el) {
   } else if (modalAction === 'toggle-custom-perf') {
     state.customPerf = state.customPerf !== true;
     applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
+  } else if (modalAction === 'set-default-launcher') {
+    try {
+      const androidTV = /** @type {any} */ (window).AndroidTV;
+      if (androidTV && typeof androidTV.openHomeSettings === 'function') {
+        androidTV.openHomeSettings();
+        showToast('تم فتح إعدادات النظام لاختيار Launcher رئيسي');
+      } else {
+        showToast('هذه الميزة متاحة في تطبيق Android (APK)');
+      }
+    } catch (e) {
+      showToast('تعذر فتح إعدادات النظام');
+    }
+    openModal('settings');
   } else if (modalAction === 'toggle-card-noblur') {
     state.cardNoBlur = !state.cardNoBlur;
     applyLayoutVisibilityPrefs();
@@ -7735,3 +7748,21 @@ function init() {
 }
 
 init();
+
+// Back key handling for Android TV wrapper: never exit launcher on Home screen.
+/** @type {any} */ (window).__tvBack = function () {
+  try {
+    if (state && state.modalType) {
+      closeModal();
+      return;
+    }
+    if (state && state.toolsOpen && !state.toolsPinnedOpen) {
+      state.toolsOpen = false;
+      if (typeof renderToolsInlineBar === 'function') renderToolsInlineBar(false);
+      return;
+    }
+    // Otherwise: do nothing (stay on launcher home).
+  } catch (e) {
+    // swallow
+  }
+};

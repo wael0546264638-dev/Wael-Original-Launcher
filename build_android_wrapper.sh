@@ -346,6 +346,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        @JavascriptInterface
+        fun openHomeSettings(): Boolean {
+            return try {
+                val intent = Intent(android.provider.Settings.ACTION_HOME_SETTINGS)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            } catch (t: Throwable) {
+                try {
+                    val intent = Intent("android.settings.HOME_SETTINGS")
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    true
+                } catch (t2: Throwable) {
+                    false
+                }
+            }
+        }
+
         private fun toBase64(d: Drawable?): String {
             if (d == null) return ""
             return try {
