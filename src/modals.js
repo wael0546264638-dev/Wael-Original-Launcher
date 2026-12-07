@@ -1847,7 +1847,7 @@ export function renderModalContent(ctx) {
           <div class="sacred-modal-title">الواجهة والشاشة (النظام)</div>
           <div class="device-info-row">
             <span>تعيين مِحور TV كواجهة أساسية</span>
-            <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-launcher">فتح إعدادات تسهيلات الوصول</button>
+            <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-launcher">فتح إعدادات الواجهة الأساسية</button>
           </div>
           <div class="device-info-row">
             <span>تعيين مِحور TV كشاشة توقف</span>
@@ -1960,6 +1960,14 @@ export function renderModalContent(ctx) {
       : 5;
 
   const sections = [
+    {
+      id: 'modes',
+      label: 'الأوضاع',
+      meta: state.ultraSmoothMode !== false ? 'السلاسة الفائقة: مُفعّل' : (state.balancedSmoothMode === true ? 'متوسط السلاسة: مُفعّل' : (state.proMode === true ? 'برو: مُفعّل' : (state.customMode === true ? 'مخصص: مُفعّل' : 'الأوضاع: متوقف'))),
+
+      linkedArea: 'الأوضاع (السلاسة الفائقة · الأداء · الحركات)',
+      jumpLabel: 'الانتقال إلى الأوضاع',
+    },
     {
       id: 'location',
       label: 'الموقع',
@@ -2087,7 +2095,94 @@ export function renderModalContent(ctx) {
 
   let detailBodyHtml = '';
 
-  if (activeSec.id === 'location') {
+  if (activeSec.id === 'modes') {
+    detailBodyHtml = `
+      <div class="settings-group-block">
+        <div class="settings-group-title">الأوضاع (Modes)</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.9;">
+          اختر الوضع (الأول هو الافتراضي). وضع السلاسة الفائقة يوقف الظلال الكثيفة والتمويه الضبابي
+          والإضاءة المتوهجة والحركات الانتقالية الطويلة لتحقيق أقصى سرعة استجابة على الأجهزة الضعيفة.
+        </div>
+        <div class="modal-tabs-strip">
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.ultraSmoothMode !== false ? 'is-active' : ''}"
+            data-modal-action="toggle-ultra-smooth"
+          >
+            وضع السلاسة الفائقة (Ultra Smooth): ${state.ultraSmoothMode !== false ? 'مُفعّل' : 'متوقف'}
+          </button>
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.balancedSmoothMode === true ? 'is-active' : ''}"
+            data-modal-action="toggle-balanced-smooth"
+          >
+            وضع متوسط السلاسة (Balanced Mode): ${state.balancedSmoothMode === true ? 'مُفعّل' : 'متوقف'}
+          </button>
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.proMode === true ? 'is-active' : ''}"
+            data-modal-action="toggle-pro-mode"
+          >
+            وضع برو (Pro Mode): ${state.proMode === true ? 'مُفعّل' : 'متوقف'}
+          </button>
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.customMode === true ? 'is-active' : ''}"
+            data-modal-action="toggle-custom-mode"
+          >
+            الوضع المخصص (Custom Mode): ${state.customMode === true ? 'مُفعّل' : 'متوقف'}
+          </button>
+        </div>
+        ${state.customMode === true ? `
+        <div class="modal-tabs-strip" style="margin-top:8px;flex-wrap:wrap;">
+          <button type="button" class="modal-tab-btn focusable ${state.customShadows !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-shadows">الظلال: ${state.customShadows !== false ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.customGlow !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-glow">التوهج: ${state.customGlow !== false ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.customBlur !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-blur">التمويه: ${state.customBlur !== false ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.customMotion !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-motion">الحركات: ${state.customMotion !== false ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.customTickerFast === true ? 'is-active' : ''}" data-modal-action="toggle-custom-ticker-fast">تمرير سريع: ${state.customTickerFast === true ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.customPerf !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-perf">تحسينات الأداء: ${state.customPerf !== false ? 'مُفعّل' : 'متوقف'}</button>
+        </div>` : ''}
+        <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:8px;">
+          (الوضع الافتراضي مفعّل). لإيقافه اضغط OK.
+        </div>
+        <div class="settings-group-block" style="margin-top:10px;">
+          <div class="settings-group-title">واجهة النظام (Launcher)</div>
+          <button
+            type="button"
+            class="modal-tab-btn focusable"
+            data-modal-action="set-default-launcher"
+          >
+            تعيين كلانشر رئيسي للجهاز
+          </button>
+          <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
+            يفتح إعدادات النظام لاختيار «مِحور TV» كواجهة رئيسية دائمة (زر Home).
+          </div>
+          <button
+            type="button"
+            class="modal-tab-btn focusable"
+            data-modal-action="set-default-screensaver"
+            style="margin-top:8px;"
+          >
+            تعيين كشاشة توقف للجهاز
+          </button>
+          <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
+            يفتح إعدادات شاشة التوقف في النظام لاختيار «مِحور TV» كشاشة توقف (Daydream).
+          </div>
+          <button
+            type="button"
+            class="modal-tab-btn focusable"
+            data-modal-action="set-accessibility-launcher"
+            style="margin-top:8px;"
+          >
+            تثبيت إجباري عبر تسهيلات الوصول (بديل)
+          </button>
+          <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
+            يفتح إعدادات تسهيلات الوصول لتفعيل «خدمة تثبيت الواجهة الرئيسية» (للأجهزة التي تقيد التغيير المباشر).
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (activeSec.id === 'location') {
     const selectedCountryCode = state.draftCountryCode || loc.countryCode || 'PS';
     const selectedCountryMeta = getCountryByCode(selectedCountryCode);
     const countryOptsHtml = ARAB_COUNTRIES.map(

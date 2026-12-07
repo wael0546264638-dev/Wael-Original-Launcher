@@ -211,10 +211,10 @@ body,
 .top-bar {
   --topbar-scale: 1;
   --topbar-bg-alpha: 0.8;
-  --pill-h: calc(clamp(30px, 4.4vh, 38px) * var(--topbar-scale));
-  --pill-icon-size: calc(clamp(14px, 1.3vw, 16px) * var(--topbar-scale));
-  --pill-px: calc(clamp(10px, 1.3vw, 18px) * var(--topbar-scale));
-  --pill-gap: calc(clamp(5px, 0.7vw, 9px) * var(--topbar-scale));
+  --pill-h: calc(clamp(26px, 4vh, 34px) * var(--topbar-scale));
+  --pill-icon-size: calc(clamp(12px, 1.2vw, 14px) * var(--topbar-scale));
+  --pill-px: calc(clamp(8px, 1.1vw, 14px) * var(--topbar-scale));
+  --pill-gap: calc(clamp(4px, 0.6vw, 7px) * var(--topbar-scale));
   position: relative;
   z-index: 10;
   display: flex;
@@ -915,6 +915,9 @@ body,
   background: linear-gradient(to left, rgba(var(--accent-rgb), 0.55), var(--accent-color));
   transform-origin: right center;
   transform: scaleX(0);
+  /* The fill is a compositor animation driven from JS (syncCardProgress); keeping it on
+     its own layer is what stops it from stalling whenever the main thread is busy. */
+  will-change: transform;
 }
 
 /* ==========================================================================
@@ -1362,6 +1365,15 @@ body,
   color: #f87171;
 }
 
+.ticker-delta[hidden] {
+  display: none;
+}
+
+.ticker-badge {
+  color: var(--accent-color);
+  font-weight: 700;
+}
+
 .ticker-dot {
   width: 4px;
   height: 4px;
@@ -1474,11 +1486,6 @@ body,
   transition: width 220ms var(--ease-tv), max-height 220ms var(--ease-tv);
 }
 
-.modal-container.is-compact-menu {
-  max-width: 520px;
-  width: min(92vw, 520px);
-  max-height: 70vh;
-}
 .modal-container.is-mushaf-fullscreen {
   width: 98vw;
   max-height: 95vh;
@@ -3826,6 +3833,56 @@ html.is-tv-smooth .digital-clock.clock-style-accent .clock-time {
   filter: none !important;
 }
 
+/* Ultra Smooth mode: disable heavy effects for max responsiveness on weak devices */
+html.is-ultra-smooth * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+}
+html.is-ultra-smooth *::before,
+html.is-ultra-smooth *::after {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.is-ultra-smooth * {
+  transition-duration: 60ms !important;
+  transition-delay: 0ms !important;
+  animation-duration: 60ms !important;
+  animation-delay: 0ms !important;
+}
+
+/* Balanced mode: keep light transparency/glow, reduce heavy blur/shadows and simplify transitions */
+html.is-balanced-smooth * {
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18) !important;
+  text-shadow: none !important;
+}
+html.is-balanced-smooth * {
+  transition-duration: 120ms !important;
+  transition-delay: 0ms !important;
+  animation-duration: 120ms !important;
+}
+
+/* Custom mode individual toggles */
+html.custom-no-shadows * { box-shadow: none !important; text-shadow: none !important; }
+html.custom-no-glow * { filter: none !important; }
+html.custom-no-blur * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html.custom-no-motion * { transition-duration: 60ms !important; animation-duration: 60ms !important; }
+
+/* Ultra mode: solid backgrounds for info/forex bars, no heavy blending */
+html.is-ultra-smooth .compact-info-bar,
+html.is-ultra-smooth .ticker-bar {
+  background: rgba(8, 12, 24, 0.92) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 /* ==========================================================================
    App context menu (long-press on a dock or grid app) + TV app grid
    ========================================================================== */
@@ -3935,7 +3992,6 @@ html.is-tv-smooth .digital-clock.clock-style-accent .clock-time {
   height: 100%;
 }
 
-/* TV app grid — large rounded tiles over the wallpaper */
 .modal-overlay.is-apps-grid .modal-veil {
   background: rgba(6, 9, 15, 0.66);
 }
