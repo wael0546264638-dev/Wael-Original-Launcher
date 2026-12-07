@@ -4928,6 +4928,19 @@ function handleActionElement(el) {
       showToast('تعذر فتح إعدادات شاشة التوقف');
     }
     openModal('settings');
+  } else if (modalAction === 'set-accessibility-launcher') {
+    try {
+      const androidTV = /** @type {any} */ (window).AndroidTV;
+      if (androidTV && typeof androidTV.openAccessibilitySettings === 'function') {
+        androidTV.openAccessibilitySettings();
+        showToast('تم فتح إعدادات تسهيلات الوصول لتفعيل الخدمة');
+      } else {
+        showToast('هذه الميزة متاحة في تطبيق Android (APK)');
+      }
+    } catch (e) {
+      showToast('تعذر فتح إعدادات تسهيلات الوصول');
+    }
+    openModal('settings');
   } else if (modalAction === 'toggle-card-noblur') {
     state.cardNoBlur = !state.cardNoBlur;
     applyLayoutVisibilityPrefs();

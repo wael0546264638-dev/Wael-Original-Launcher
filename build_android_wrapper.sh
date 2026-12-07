@@ -159,6 +159,21 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
                 android:name="android.service.dream"
                 android:resource="@xml/dream_info" />
         </service>
+
+        <!-- Accessibility service: optional fallback to force this launcher as
+             the default home screen on devices that restrict direct changes. -->
+        <service
+            android:name=".LauncherAccessibilityService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true"
+            android:label="خدمة تثبيت الواجهة الرئيسية">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
     </application>
 </manifest>
 EOF
@@ -400,6 +415,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        @JavascriptInterface
+        fun openAccessibilitySettings(): Boolean {
+            return try {
+                val intent = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            } catch (t: Throwable) {
+                try {
+                    val intent = Intent("android.settings.ACCESSIBILITY_SETTINGS")
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    true
+                } catch (t2: Throwable) {
+                    false
+                }
+            }
+        }
+
         private fun toBase64(d: Drawable?): String {
             if (d == null) return ""
             return try {
@@ -489,6 +523,65 @@ class ScreensaverDreamService : DreamService() {
         try { webView?.destroy() } catch (t: Throwable) { }
         webView = null
         super.onDetachedFromWindow()
+    }
+}
+EOF
+
+# Accessibility service (optional fallback launcher enforcer).
+cat << 'EOF' > tv-wrapper/app/src/main/java/com/wael/tvlauncher/LauncherAccessibilityService.kt
+package com.wael.tvlauncher
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.view.accessibility.AccessibilityEvent
+
+class LauncherAccessibilityService : AccessibilityService() {
+    private var lastRedirectMs: Long = 0L
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName) return
+        if (!isLauncherPackage(pkg, event.className?.toString())) return
+
+        val now = System.currentTimeMillis()
+        if (now - lastRedirectMs < 1500L) return
+        lastRedirectMs = now
+
+        try {
+            val intent = packageManager.getLaunchIntentForPackage(packageName)
+                ?: return
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            startActivity(intent)
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    override fun onInterrupt() {
+    }
+
+    private fun isLauncherPackage(pkg: String, className: String?): Boolean {
+        val lowerPkg = pkg.lowercase()
+        val lowerCls = (className ?: "").lowercase()
+        if (lowerPkg.contains("launcher") || lowerPkg.contains("home")) return true
+        if (lowerCls.contains("launcher") || lowerCls.contains("home")) return true
+        // Known system launchers / home screens.
+        val known = setOf(
+            "com.google.android.tvlauncher",
+            "com.google.android.leanbacklauncher",
+            "com.android.launcher",
+            "com.android.launcher2",
+            "com.android.launcher3",
+            "com.android.tv.settings",
+            "com.android.settings"
+        )
+        return known.contains(lowerPkg)
     }
 }
 EOF

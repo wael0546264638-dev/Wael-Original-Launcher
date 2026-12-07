@@ -2090,6 +2090,17 @@ export function renderModalContent(ctx) {
           <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
             يفتح إعدادات شاشة التوقف في النظام لاختيار «مِحور TV» كشاشة توقف (Daydream).
           </div>
+          <button
+            type="button"
+            class="modal-tab-btn focusable"
+            data-modal-action="set-accessibility-launcher"
+            style="margin-top:8px;"
+          >
+            تثبيت إجباري عبر تسهيلات الوصول (بديل)
+          </button>
+          <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
+            يفتح إعدادات تسهيلات الوصول لتفعيل «خدمة تثبيت الواجهة الرئيسية» (للأجهزة التي تقيد التغيير المباشر).
+          </div>
         </div>
       </div>
     `;
