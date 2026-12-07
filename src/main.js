@@ -526,6 +526,7 @@ function loadPreferences() {
     screensaverClockAlpha: 0,
     screensaverTickerMode: 'all',
     screensaverShowInfobar: true,
+    screensaverSwapLayout: false,
     screensaverTabs: [...TAB_ORDER],
     mushafSelectedAyah: null,
     matchesFilterMode: 'all',
@@ -1004,6 +1005,7 @@ function loadPreferences() {
       screensaverClockAlpha: typeof saved.screensaverClockAlpha === 'number' ? saved.screensaverClockAlpha : 0,
       screensaverTickerMode: saved.screensaverTickerMode || 'all',
       screensaverShowInfobar: typeof saved.screensaverShowInfobar === 'boolean' ? saved.screensaverShowInfobar : true,
+      screensaverSwapLayout: Boolean(saved.screensaverSwapLayout),
       screensaverTabs: Array.isArray(saved.screensaverTabs) ? saved.screensaverTabs : [...validTabs],
       matchesFilterMode: saved.matchesFilterMode === 'fav' ? 'fav' : 'all',
     };
@@ -1154,6 +1156,7 @@ function savePreferences() {
         screensaverClockAlpha: state.screensaverClockAlpha,
         screensaverTickerMode: state.screensaverTickerMode,
         screensaverShowInfobar: state.screensaverShowInfobar,
+        screensaverSwapLayout: state.screensaverSwapLayout,
         screensaverTabs: state.screensaverTabs,
         matchesFilterMode: state.matchesFilterMode,
         onboardingDone: state.onboardingDone,
@@ -1289,6 +1292,17 @@ function getEffectiveTickerSpeed() {
   return Number(state.tickerSpeed || 45);
 }
 
+/**
+ * Screensaver composition: the analog clock sits on the visual left and the rotating card
+ * on the visual right by default; the setting flips the two sides.
+ */
+function applyScreensaverLayout() {
+  const rootEl = document.getElementById('app');
+  if (rootEl) {
+    rootEl.setAttribute('data-screensaver-swap', state.screensaverSwapLayout ? 'true' : 'false');
+  }
+}
+
 function applyLayoutVisibilityPrefs() {
   // "TV smooth mode": keeps every colour, gradient and transparency value, but drops the
   // expensive per-frame backdrop blur and the heavy focus shadows that stall a TV GPU.
@@ -1308,6 +1322,7 @@ function applyLayoutVisibilityPrefs() {
   document.documentElement.classList.toggle('custom-no-motion', cm && state.customMotion !== true);
   document.documentElement.classList.toggle('custom-ticker-fast', cm && state.customTickerFast === true);
   document.documentElement.classList.toggle('custom-perf', cm && state.customPerf !== false);
+  applyScreensaverLayout();
   const topBar = document.getElementById('top-bar');
   const topActions = document.getElementById('top-actions');
   const inlineBar = document.getElementById('tools-inline-bar');
@@ -2153,9 +2168,6 @@ function updateClockAndDates() {
     }
   }
 
-  const ssTime = document.getElementById('screensaver-time');
-  if (ssTime) ssTime.textContent = period ? `${formattedClock} ${period}` : formattedClock;
-
   let hijriText = liveStore.hijriDate;
   if (!hijriText) {
     try {
@@ -2185,10 +2197,12 @@ function updateClockAndDates() {
 
   const hijriEl = document.getElementById('date-hijri');
   const gregEl = document.getElementById('date-gregorian');
-  const ssDate = document.getElementById('screensaver-date');
+  const ssHijri = document.getElementById('ss-date-hijri');
+  const ssGreg = document.getElementById('ss-date-greg');
   if (hijriEl) hijriEl.textContent = hijriText;
   if (gregEl) gregEl.textContent = gregText;
-  if (ssDate) ssDate.textContent = `${hijriText} · ${gregText}`;
+  if (ssHijri) ssHijri.textContent = hijriText;
+  if (ssGreg) ssGreg.textContent = gregText;
 
   // Update Adhkar morning/evening label & remaining count synced to location hour
   const isEvening = rawHours >= 15 || rawHours < 4;
@@ -2220,9 +2234,13 @@ function renderCompactInfoBar() {
   /** @param {string} type */
   const resolveSlot = (type) => {
     if (type === 'prayer') {
+      const nextInfo = getNextPrayerInfo();
       return {
         icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v2"/><path d="M12 14l4-4"/><circle cx="12" cy="14" r="8"/></svg>',
-        text: getNextPrayerInfo().countdownSummary,
+        text: nextInfo.countdownSummary,
+        label: 'الصلاة القادمة',
+        value: `${nextInfo.prayer.name} ${nextInfo.prayer.adhan}`,
+        sub: `بعد ${nextInfo.remainingLabel}`,
       };
     }
     if (type === 'islamicEvents') {
@@ -2230,6 +2248,9 @@ function renderCompactInfoBar() {
       return {
         icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
         text: nextEv ? `${nextEv.name} · ${nextEv.countdownLabel}` : 'المناسبات الدينية',
+        label: nextEv ? nextEv.name : 'المناسبات الدينية',
+        value: nextEv ? nextEv.countdownLabel : '—',
+        sub: nextEv ? `يبدأ ${nextEv.gregDateLabel}` : 'أضف المناسبات من الإعدادات',
       };
     }
     if (type === 'match') {
@@ -2239,6 +2260,9 @@ function renderCompactInfoBar() {
         text: leadMatch
           ? `${leadMatch.home} × ${leadMatch.away} · ${leadMatch.scoreOrTime}`
           : 'لا توجد مباريات حالياً',
+        label: 'المباريات',
+        value: leadMatch ? `${leadMatch.home} × ${leadMatch.away}` : 'لا توجد مباريات',
+        sub: leadMatch ? leadMatch.scoreOrTime : 'سيظهر الجدول عند توفره',
       };
     }
     if (type === 'notes') {
@@ -2250,6 +2274,9 @@ function renderCompactInfoBar() {
           pending.length > 0
             ? `المهام (${pending.length}): ${pending[0].text}`
             : 'المذكرة: لا توجد مهام معلقة',
+        label: 'المهام',
+        value: pending.length > 0 ? `${pending.length} مهمة` : 'لا مهام',
+        sub: pending.length > 0 ? pending[0].text : 'المذكرة فارغة',
       };
     }
     if (type === 'birthdays') {
@@ -2260,6 +2287,9 @@ function renderCompactInfoBar() {
         text: nearest
           ? `عيد ميلاد ${nearest.name} · ${nearest.countdownLabel}`
           : 'أعياد الميلاد: أضف مناسبة',
+        label: 'أعياد الميلاد',
+        value: nearest ? nearest.countdownLabel : '—',
+        sub: nearest ? `${nearest.name} · ${nearest.dateLabel}` : 'أضف مناسبة',
       };
     }
     if (type === 'nationalEvents') {
@@ -2267,6 +2297,9 @@ function renderCompactInfoBar() {
       return {
         icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>',
         text: ev ? `${ev.name} · ${ev.countdownLabel}` : `مناسبات ${loc.countryName}`,
+        label: ev ? ev.name : `مناسبات ${loc.countryName}`,
+        value: ev ? ev.countdownLabel : '—',
+        sub: ev ? ev.gregDateLabel : '',
       };
     }
     if (type === 'globalEvents') {
@@ -2274,20 +2307,30 @@ function renderCompactInfoBar() {
       return {
         icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
         text: ev ? `${ev.name} · ${ev.countdownLabel}` : 'المناسبات العالمية',
+        label: ev ? ev.name : 'المناسبات العالمية',
+        value: ev ? ev.countdownLabel : '—',
+        sub: ev ? ev.gregDateLabel : '',
       };
     }
     return {
       icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
       text: `${loc.cityName}: ${city.weather.currentTemp}° · ${city.weather.condition}`,
+      label: loc.cityName,
+      value: `${city.weather.currentTemp}° ${city.weather.condition}`,
+      sub: `${city.weather.high}° / ${city.weather.low}°`,
     };
   };
 
   const visibleSlots = slots.filter((/** @type {any} */ s) => s.visible !== false);
+  const isScreensaver = Boolean(state.screensaver);
   setHtmlIfChanged(
     barEl,
     visibleSlots
       .map((/** @type {any} */ slot) => {
         const data = resolveSlot(slot.type);
+        if (isScreensaver) {
+          return `<div class="compact-info-item ss-info-card">${data.icon}<div class="ss-info-text"><span class="ss-info-label">${escapePlain(data.label)}</span><span class="ss-info-value">${escapePlain(data.value)}</span><span class="ss-info-sub">${escapePlain(data.sub)}</span></div></div>`;
+        }
         return `<div class="compact-info-item">${data.icon}<span>${escapePlain(data.text)}</span></div>`;
       })
       .join('')
@@ -2304,6 +2347,13 @@ function updateTopWeatherBadge() {
   if (tempEl) tempEl.textContent = `${w.currentTemp}°`;
   if (condEl) condEl.textContent = w.condition;
   if (subEl) subEl.textContent = `${loc.cityName} · ${w.high}° / ${w.low}°`;
+
+  const ssTemp = document.getElementById('ss-weather-temp');
+  const ssCond = document.getElementById('ss-weather-cond');
+  const ssSub = document.getElementById('ss-weather-sub');
+  if (ssTemp) ssTemp.textContent = `${w.currentTemp}°`;
+  if (ssCond) ssCond.textContent = w.condition;
+  if (ssSub) ssSub.textContent = `${loc.cityName} · ${w.high}° / ${w.low}°`;
 }
 
 /* ==========================================================================
@@ -4419,21 +4469,12 @@ function setScreensaver(enabled) {
   }
   updateScreensaverWorshipStatus();
   const ssEl = document.getElementById('screensaver-overlay');
-  const ambientEl = document.getElementById('screensaver-bottom-ambient');
   const rootEl = document.getElementById('app');
   if (ssEl) ssEl.hidden = !enabled;
-  if (ambientEl) {
-    ambientEl.hidden = !enabled;
-    if (enabled) {
-      const pText = document.getElementById('compact-prayer-text')?.textContent || 'الصلاة القادمة';
-      const cName = getActiveLocation()?.cityName || 'القدس';
-      const pEl = document.getElementById('screensaver-bottom-prayer');
-      const cEl = document.getElementById('screensaver-bottom-city');
-      if (pEl) pEl.textContent = `الصلاة: ${pText}`;
-      if (cEl) cEl.textContent = `المدينة: ${cName}`;
-    }
-  }
   if (rootEl) rootEl.setAttribute('data-screensaver', enabled ? 'true' : 'false');
+  // The compact bar renders as ambient info cards in screensaver mode, so rebuild its
+  // markup right away instead of waiting for the next clock/weather tick.
+  renderCompactInfoBar();
 }
 
 /* ==========================================================================
@@ -4921,6 +4962,11 @@ function handleActionElement(el) {
   } else if (modalAction === 'toggle-main-card') {
     state.showMainCard = state.showMainCard === false;
     applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-screensaver-layout') {
+    state.screensaverSwapLayout = !state.screensaverSwapLayout;
+    applyScreensaverLayout();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'toggle-center-swap') {
@@ -7794,6 +7840,7 @@ function openSystemSettingsPage(page) {
 
 /** Settings sections order; keep in sync with the `sections` array in modals.js. */
 const SETTINGS_SECTION_IDS = [
+  'device',
   'modes',
   'location',
   'appearance',
@@ -7807,7 +7854,6 @@ const SETTINGS_SECTION_IDS = [
   'radioWorship',
   'notifications',
   'screensaver',
-  'device',
 ];
 
 /**

@@ -2875,92 +2875,93 @@ body,
   transition: box-shadow 260ms var(--ease-tv);
 }
 
-/* Screensaver Overlay */
+/* Screensaver Overlay (ambient TV header: weather, date & hint) */
 .screensaver-overlay {
   position: fixed;
-  top: 22px;
-  left: 28px;
+  inset: 0;
   z-index: 80;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 18px;
-  background: rgba(10, 15, 25, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  backdrop-filter: blur(14px);
-  border-radius: 999px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: clamp(16px, 2.4vw, 38px);
+  padding: clamp(14px, 2.4vh, 30px) clamp(18px, 3vw, 44px);
   pointer-events: none;
-  animation: fadeIn 0.3s ease-out;
+  animation: fadeIn 0.35s ease-out;
 }
 
 .screensaver-overlay[hidden] {
   display: none;
 }
 
-.screensaver-bottom-ambient {
-  position: fixed;
-  bottom: 28px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 80;
+.ss-weather {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 0.7vh, 8px);
+  min-width: 0;
+  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.7);
+}
+
+.ss-weather-main {
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 10px 26px;
-  background: rgba(10, 15, 25, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(16px);
-  border-radius: 999px;
-  pointer-events: none;
-  animation: fadeIn 0.4s ease-out;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  gap: clamp(8px, 0.9vw, 12px);
 }
 
-.screensaver-bottom-ambient[hidden] {
-  display: none;
+.ss-weather-icon {
+  width: clamp(20px, 2.5vh, 27px);
+  height: clamp(20px, 2.5vh, 27px);
+  color: #ffffff;
+  opacity: 0.92;
+  flex-shrink: 0;
 }
 
-.screensaver-bottom-content {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 13.5px;
-  color: var(--text-secondary);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.screensaver-bottom-item {
-  color: var(--text-primary);
-}
-
-.screensaver-bottom-dot {
-  color: var(--accent-color);
-  font-weight: 700;
-}
-
-.screensaver-clock {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.screensaver-time,
-.screensaver-date {
-  display: none;
-}
-
-.screensaver-time {
-  font-family: var(--font-clock);
-  font-size: 76px;
-  font-weight: 700;
+.ss-weather-temp {
+  font-size: clamp(26px, 3.7vh, 40px);
+  font-weight: 800;
   line-height: 1;
+  color: #ffffff;
   font-variant-numeric: tabular-nums;
 }
 
-.screensaver-date {
-  font-size: 20px;
-  color: var(--text-secondary);
+.ss-weather-cond {
+  font-size: clamp(13px, 1.9vh, 19px);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.ss-weather-rule {
+  width: clamp(140px, 15vw, 220px);
+  height: 1px;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.ss-weather-sub {
+  font-size: clamp(11px, 1.5vh, 15px);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.78);
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-date {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: clamp(3px, 0.6vh, 6px);
+  min-width: 0;
+  text-align: left;
+  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.7);
+}
+
+.ss-date-hijri {
+  font-size: clamp(15px, 2.2vh, 24px);
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.ss-date-greg {
+  font-size: clamp(11px, 1.5vh, 15px);
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.78);
 }
 
 .screensaver-worship-status {
@@ -2983,9 +2984,14 @@ body,
 }
 
 .screensaver-hint {
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-top: 4px;
+  display: none;
+}
+
+.launcher-root[data-screensaver="true"] .screensaver-hint {
+  display: block;
+  margin-top: clamp(4px, 0.8vh, 8px);
+  font-size: clamp(11px, 1.3vh, 13.5px);
+  color: rgba(255, 255, 255, 0.62);
 }
 
 /* Floating Adhan & Pre-Adhan Notification Banner */
@@ -3296,9 +3302,15 @@ body,
 /* ==========================================================================
    Screensaver Ambient TV Mode & OLED Protection
    ========================================================================== */
+/* The ambient composing hides every launcher control: the header carries the weather and
+   date, the compact bar becomes ambient info cards and the ticker is the only info strip. */
 .launcher-root[data-screensaver="true"] #app-dock,
 .launcher-root[data-screensaver="true"] #tools-inline-bar,
-.launcher-root[data-screensaver="true"] #topbar {
+.launcher-root[data-screensaver="true"] .top-actions,
+.launcher-root[data-screensaver="true"] .weather-badge,
+.launcher-root[data-screensaver="true"] .dock-wrapper,
+.launcher-root[data-screensaver="true"] .date-stack,
+.launcher-root[data-screensaver="true"] .adhkar-pill {
   display: none !important;
 }
 
@@ -3306,8 +3318,149 @@ body,
   cursor: none;
 }
 
+/* Photo-style composition: the analog clock sits on the visual left and the rotating card
+   on the visual right by default; the screensaver setting flips the two sides. */
 .launcher-root[data-screensaver="true"] .center-stage {
-  padding-bottom: 70px;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  padding-top: clamp(2px, 1.4vh, 16px);
+  padding-bottom: clamp(2px, 1vh, 12px);
+}
+
+.launcher-root[data-screensaver="true"] .card-column {
+  order: 1;
+}
+
+.launcher-root[data-screensaver="true"] .hero-clock-column {
+  order: 2;
+  justify-content: flex-end;
+}
+
+.launcher-root[data-screensaver="true"] .clock-hero {
+  align-items: flex-end;
+  text-align: left;
+}
+
+.launcher-root[data-screensaver="true"][data-screensaver-swap="true"] .card-column {
+  order: 2;
+}
+
+.launcher-root[data-screensaver="true"][data-screensaver-swap="true"] .hero-clock-column {
+  order: 1;
+  justify-content: flex-start;
+}
+
+.launcher-root[data-screensaver="true"][data-screensaver-swap="true"] .clock-hero {
+  align-items: flex-start;
+  text-align: right;
+}
+
+.launcher-root[data-screensaver="true"] .analog-clock-svg {
+  width: clamp(170px, 27vh, 300px);
+  height: auto;
+}
+
+/* Compact info bar -> three ambient cards above the market strip. */
+.launcher-root[data-screensaver="true"] .compact-info-bar {
+  height: auto;
+  padding: 0 clamp(16px, 3vw, 44px) clamp(6px, 1.2vh, 14px);
+  gap: clamp(8px, 1.2vw, 18px);
+  justify-content: center;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-top: 0;
+}
+
+.launcher-root[data-screensaver="true"] .compact-info-item.ss-info-card {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 430px;
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1vw, 14px);
+  padding: clamp(7px, 1.1vh, 12px) clamp(12px, 1.4vw, 18px);
+  border-radius: 14px;
+  background: rgba(8, 13, 22, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  overflow: hidden;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.62);
+}
+
+.launcher-root[data-screensaver="true"] .ss-info-card .compact-icon {
+  width: clamp(15px, 1.9vh, 21px);
+  height: clamp(15px, 1.9vh, 21px);
+  opacity: 0.9;
+}
+
+.ss-info-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+  text-align: right;
+}
+
+.ss-info-label {
+  font-size: clamp(10.5px, 1.35vh, 13.5px);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.74);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ss-info-value {
+  font-size: clamp(14px, 2vh, 21px);
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-info-sub {
+  font-size: clamp(10.5px, 1.3vh, 13px);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.68);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Market strip: full-bleed, taller and with larger numbers, like the TV reference. */
+.launcher-root[data-screensaver="true"] .ticker-bar {
+  height: calc(50px * var(--ticker-scale, 1));
+  background: rgba(6, 10, 18, 0.8);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.launcher-root[data-screensaver="true"] .ticker-item {
+  gap: calc(9px * var(--ticker-scale, 1));
+  font-size: calc(16.5px * var(--ticker-scale, 1));
+  font-weight: 600;
+}
+
+.launcher-root[data-screensaver="true"] .ticker-val {
+  font-size: calc(17.5px * var(--ticker-scale, 1));
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.launcher-root[data-screensaver="true"] .ticker-delta {
+  font-size: calc(15.5px * var(--ticker-scale, 1));
+  font-weight: 700;
+}
+
+.launcher-root[data-screensaver="true"] .ticker-dot {
+  width: 5px;
+  height: 5px;
+  margin: 0 calc(20px * var(--ticker-scale, 1));
+  background: rgba(255, 255, 255, 0.35);
 }
 
 .launcher-root[data-screensaver="true"].is-oled-swapped .center-stage {

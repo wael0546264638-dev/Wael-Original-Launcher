@@ -1960,6 +1960,13 @@ export function renderModalContent(ctx) {
 
   const sections = [
     {
+      id: 'device',
+      label: 'إعدادات الجهاز',
+      meta: 'إعدادات التلفاز الفعلية · الشاشة · الصوت · الشبكة',
+      linkedArea: 'إعدادات Android TV الأصلية + الأذونات + الواجهة الأساسية وشاشة التوقف',
+      jumpLabel: 'فتح إعدادات التلفاز الآن',
+    },
+    {
       id: 'modes',
       label: 'الأوضاع',
       meta: state.ultraSmoothMode !== false ? 'السلاسة الفائقة: مُفعّل' : (state.balancedSmoothMode === true ? 'متوسط السلاسة: مُفعّل' : (state.proMode === true ? 'برو: مُفعّل' : (state.customMode === true ? 'مخصص: مُفعّل' : 'الأوضاع: متوقف'))),
@@ -2056,13 +2063,6 @@ export function renderModalContent(ctx) {
       meta: `${state.screensaverEnabled === false ? 'متوقفة' : `${state.screensaverTimeout || 5} د`} · ${state.screensaverClockStyle === 'analog-simple' ? 'عقارب بسيطة' : state.screensaverClockStyle === 'analog-classic' ? 'عقارب كلاسيكية' : 'رقمية'} · ${state.screensaverOledProtection ? 'حماية OLED' : 'عادي'}`,
       linkedArea: 'شاشة التوقف المحيطية + حماية شاشات OLED من التطبيع + إيقاف الشاشة التلقائي',
       jumpLabel: 'معاينة شاشة التوقف الآن',
-    },
-    {
-      id: 'device',
-      label: 'إعدادات الجهاز',
-      meta: 'إعدادات التلفاز الفعلية · الشاشة · الصوت · الشبكة',
-      linkedArea: 'إعدادات Android TV الأصلية + الأذونات + الواجهة الأساسية وشاشة التوقف',
-      jumpLabel: 'فتح إعدادات التلفاز الآن',
     },
   ];
 
@@ -4534,6 +4534,7 @@ export function renderModalContent(ctx) {
     const ssClockAlpha = Number(state.screensaverClockAlpha ?? 0);
     const ssTickerMode = state.screensaverTickerMode || 'all';
     const ssShowInfobar = state.screensaverShowInfobar !== false;
+    const ssSwapLayout = Boolean(state.screensaverSwapLayout);
 
     const clockStyleOptions = [
       { id: 'analog-simple', label: 'عقارب بسيطة (سهم ناعم)' },
@@ -4799,7 +4800,23 @@ export function renderModalContent(ctx) {
       </div>
 
       <div class="settings-group-block">
-        <div class="settings-group-title">8. الشريط السفلي وشريط المعلومات والخلفية في شاشة التوقف</div>
+        <div class="settings-group-title">8. مكان البطاقة والساعة في شاشة التوقف</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.9;">
+          الافتراضي: الساعة يسار الشاشة والبطاقة يمينها. استخدم الزر لعكس المكانين.
+        </div>
+        <div class="modal-tabs-strip" style="margin-top:8px;">
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${ssSwapLayout ? 'is-active' : ''}"
+            data-modal-action="toggle-screensaver-layout"
+          >
+            تبديل مكان البطاقة والساعة: ${ssSwapLayout ? 'البطاقة يسار · الساعة يمين' : 'الساعة يسار · البطاقة يمين'}
+          </button>
+        </div>
+      </div>
+
+      <div class="settings-group-block">
+        <div class="settings-group-title">9. الشريط السفلي وشريط المعلومات والخلفية في شاشة التوقف</div>
         <div style="font-size:12.5px;color:var(--text-secondary);">الشريط السفلي المتحرك في شاشة التوقف:</div>
         <div class="modal-tabs-strip">
           ${[
