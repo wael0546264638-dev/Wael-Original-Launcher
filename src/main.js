@@ -2573,6 +2573,67 @@ let lastTickerMarkup = '';
 let lastCardProgressTransform = '';
 let lastModalProgressTransform = '';
 
+/** @type {Animation | null} */
+let tickerAnimation = null;
+let tickerDurationMs = 0;
+/** @type {ResizeObserver | null} */
+let tickerSizeObserver = null;
+
+/**
+ * Keep the marquee on one long-lived animation. Rebuilding the track on every market
+ * poll used to restart the CSS animation from the first item, which looked on a TV like
+ * "the ticker stops for a moment and then jumps". A Web Animation belongs to the track
+ * element itself, so replacing its children does not restart it.
+ * @param {HTMLElement} track
+ * @param {number} durationMs
+ */
+function applyTickerDuration(track, durationMs) {
+  const next = Math.max(8000, Math.round(durationMs));
+  if (tickerAnimation && Math.abs(next - tickerDurationMs) < 60) return;
+  const previous = tickerDurationMs;
+  tickerDurationMs = next;
+
+  if (typeof track.animate !== 'function') {
+    // Old WebViews without WAAPI keep the CSS keyframes; only the duration changes.
+    track.style.animationDuration = `${next}ms`;
+    return;
+  }
+
+  if (!tickerAnimation) {
+    track.style.animation = 'none';
+    tickerAnimation = track.animate(
+      [
+        { transform: 'translate3d(-50%, 0, 0)' },
+        { transform: 'translate3d(0, 0, 0)' },
+      ],
+      { duration: next, iterations: Infinity, easing: 'linear' }
+    );
+    return;
+  }
+
+  const current = Number(tickerAnimation.currentTime) || 0;
+  const progress = previous > 0 ? (current % previous) / previous : 0;
+  const effect = /** @type {any} */ (tickerAnimation.effect);
+  if (effect && typeof effect.updateTiming === 'function') {
+    effect.updateTiming({ duration: next });
+  }
+  tickerAnimation.currentTime = progress * next;
+}
+
+/** @param {HTMLElement} track */
+function observeTickerSize(track) {
+  if (tickerSizeObserver || typeof ResizeObserver !== 'function') return;
+  tickerSizeObserver = new ResizeObserver(() => {
+    const group = /** @type {HTMLElement | null} */ (track.querySelector('.ticker-group'));
+    if (!group) return;
+    const width = group.getBoundingClientRect().width;
+    if (width < 40) return; // hidden bar or not laid out yet
+    const speedPxPerSec = Math.max(10, Number(state.tickerSpeed || 45));
+    applyTickerDuration(track, (width / speedPxPerSec) * 1000);
+  });
+  tickerSizeObserver.observe(track);
+}
+
 function renderMarqueeTicker() {
   const track = document.getElementById('ticker-track');
   if (!track) return;
@@ -2658,19 +2719,24 @@ function renderMarqueeTicker() {
   `;
   // Re-writing identical markup restarts the scroll animation from zero on every data
   // refresh, which reads as a frozen/jumping ticker on a TV. Only rebuild on a real change.
-  if (markup === lastTickerMarkup) return;
-  lastTickerMarkup = markup;
-  track.innerHTML = markup;
+  if (markup !== lastTickerMarkup) {
+    lastTickerMarkup = markup;
+    // Replacing the children keeps the existing animation running from where it is.
+    track.innerHTML = markup;
+    observeTickerSize(track);
+  }
 
-  // Continuous scroll with customizable pixels/sec speed
-  const speedPxPerSec = Number(state.tickerSpeed || 45);
+  // Continuous scroll with customizable pixels/sec speed. Always re-measure so a speed
+  // change also applies when the text itself did not change.
+  const speedPxPerSec = Math.max(10, Number(state.tickerSpeed || 45));
   requestAnimationFrame(() => {
-    const firstGroup = track.querySelector('.ticker-group');
-    if (firstGroup) {
-      const width = firstGroup.getBoundingClientRect().width;
-      const durationSec = Math.max(8, width / speedPxPerSec);
-      track.style.setProperty('--ticker-duration', `${durationSec.toFixed(2)}s`);
-    }
+    const firstGroup = /** @type {HTMLElement | null} */ (track.querySelector('.ticker-group'));
+    if (!firstGroup) return;
+    const width = firstGroup.getBoundingClientRect().width;
+    if (width < 40) return;
+    const durationSec = Math.max(8, width / speedPxPerSec);
+    track.style.setProperty('--ticker-duration', `${durationSec.toFixed(2)}s`);
+    applyTickerDuration(track, durationSec * 1000);
   });
 }
 
@@ -4162,7 +4228,10 @@ function setFocusElement(el) {
     el.focus({ preventScroll: true });
   }
   if (el.dataset.zone === 'dock' || el.dataset.zone === 'topBar') {
-    el.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
+    // Centering on every key press scrolled (and re-laid-out) the dock even when the
+    // card was already visible, which read as a slow, stuttering row on a TV.
+    // 'nearest' only scrolls when the card really sits outside the visible strip.
+    el.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
     return;
   }
   // Keep the focused row visible inside a scrollable pane (settings sections/details,
@@ -6057,7 +6126,7 @@ function wireAppLongPress() {
   /** @param {Event} event @returns {HTMLElement | null} */
   const cardFromEvent = (event) => {
     const target = event.target instanceof Element ? event.target : null;
-    const card = target ? target.closest('.app-card') : null;
+    const card = target ? target.closest('.app-card, .apps-drawer-item[data-app-id]') : null;
     return /** @type {HTMLElement | null} */ (card);
   };
 
@@ -6093,6 +6162,23 @@ function wireAppLongPress() {
   });
 }
 
+/**
+ * OK on a TV remote arrives as Enter in most browsers, but some WebViews report it as
+ * Select/Accept or only through keyCode 13/23/66, so accept every known form.
+ * @param {KeyboardEvent} e
+ */
+function isConfirmKey(e) {
+  return (
+    e.key === 'Enter' ||
+    e.key === ' ' ||
+    e.key === 'Select' ||
+    e.key === 'Accept' ||
+    e.keyCode === 13 ||
+    e.keyCode === 23 ||
+    e.keyCode === 66
+  );
+}
+
 /** @param {KeyboardEvent} e */
 function handleKeyUp(e) {
   if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -6118,18 +6204,21 @@ function handleKeyDown(e) {
 
   const targetEl = /** @type {HTMLElement | null} */ (e.target);
   const targetTag = targetEl ? targetEl.tagName : '';
-  // ▲▼ on a focused <select> used to be swallowed for good, trapping the D-pad inside the
-  // control. They now leave the select, while ◄ ► and OK still change its value natively.
-  const selectEscape = targetTag === 'SELECT' && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
-  if (selectEscape && targetEl) {
+  // ▲▼ on a focused <select> or text field used to be swallowed for good, trapping the
+  // D-pad inside the control (the settings search box could not be left at all). They now
+  // leave the control, while ◄ ► and OK still work natively inside it.
+  const verticalEscape =
+    (targetTag === 'SELECT' || targetTag === 'INPUT') &&
+    (e.key === 'ArrowUp' || e.key === 'ArrowDown');
+  if (verticalEscape && targetEl) {
     targetEl.blur();
     if (activeFocusEl !== targetEl) setFocusElement(targetEl);
   }
-  if (
-    targetEl &&
-    !selectEscape &&
-    (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT')
-  ) {
+        if (
+        targetEl &&
+        !verticalEscape &&
+        (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT')
+      ) {
     if (isBackKey(e)) {
       e.preventDefault();
       targetEl.blur();
@@ -6178,7 +6267,7 @@ function handleKeyDown(e) {
     return;
   }
 
-  if (key === 'Enter' || key === ' ') {
+  if (isConfirmKey(e)) {
     if (activeFocusEl) {
       e.preventDefault();
       if (activeFocusEl.id === 'main-info-card' && !cardTabsActive) {
@@ -6186,8 +6275,18 @@ function handleKeyDown(e) {
         showToast('اختر التبويب بـ ◄ ► ثم اضغط OK لعرض التفاصيل');
         return;
       }
-      if (activeFocusEl.dataset.zone === 'dock' && activeFocusEl.dataset.action === 'launch-app') {
-        if (!e.repeat) beginDockLongPress(activeFocusEl);
+      // Any launch tile (dock or apps grid) supports press-and-hold for its options.
+      // Starting on the first keydown and tolerating repeat events matters: several
+      // Android TV WebViews mark even the first OK event as repeat, so the old
+      // `!e.repeat` guard never armed the hold timer at all.
+      if (
+        activeFocusEl.dataset.appId &&
+        (activeFocusEl.dataset.action === 'launch-app' ||
+          activeFocusEl.dataset.modalAction === 'launch-app')
+      ) {
+        if (!dockHoldTimerId || dockHoldTarget !== activeFocusEl) {
+          beginDockLongPress(activeFocusEl);
+        }
         return;
       }
       handleActionElement(activeFocusEl);
@@ -6215,24 +6314,109 @@ function handleKeyDown(e) {
       const navPane = /** @type {HTMLElement | null} */ (container.querySelector('.settings-nav-pane'));
       const detailPane = /** @type {HTMLElement | null} */ (container.querySelector('.settings-detail-pane'));
       if (navPane && detailPane) {
-        const navItems = /** @type {HTMLElement[]} */ (Array.from(navPane.querySelectorAll('.focusable')));
-        const detailItems = /** @type {HTMLElement[]} */ (Array.from(detailPane.querySelectorAll('.focusable')));
+        const usable = (/** @type {Element} */ node) =>
+          node.getClientRects().length > 0 &&
+          !(/** @type {any} */ (node)).disabled;
+        const navItems = /** @type {HTMLElement[]} */ (
+          Array.from(navPane.querySelectorAll('.focusable')).filter(usable)
+        );
+        const detailItems = /** @type {HTMLElement[]} */ (
+          Array.from(detailPane.querySelectorAll('.focusable')).filter(usable)
+        );
         const inNav = Boolean(activeFocusEl && navPane.contains(activeFocusEl));
-        if (inNav && (key === 'ArrowUp' || key === 'ArrowDown')) {
-          const navIdx = navItems.indexOf(/** @type {HTMLElement} */ (activeFocusEl));
-          const nextNav = navItems[navIdx + (key === 'ArrowDown' ? 1 : -1)];
-          if (nextNav) setFocusElement(nextNav);
-          return;
+        const inDetail = Boolean(activeFocusEl && detailPane.contains(activeFocusEl));
+
+        if (inNav) {
+          if (key === 'ArrowUp' || key === 'ArrowDown') {
+            const navIdx = navItems.indexOf(/** @type {HTMLElement} */ (activeFocusEl));
+            const nextNav = navItems[navIdx + (key === 'ArrowDown' ? 1 : -1)];
+            if (nextNav) setFocusElement(nextNav);
+            return;
+          }
+          if (key === 'ArrowLeft') {
+            const target =
+              (activeFocusEl && findNearestInDirection(detailItems, activeFocusEl, 'ArrowLeft')) ||
+              detailItems[0];
+            if (target) setFocusElement(target);
+            return;
+          }
+          if (key === 'ArrowRight') return;
         }
-        if (inNav && key === 'ArrowLeft') {
-          if (detailItems[0]) setFocusElement(detailItems[0]);
-          return;
-        }
-        if (!inNav && key === 'ArrowRight') {
-          const activeNav =
-            /** @type {HTMLElement | null} */ (navPane.querySelector('.settings-nav-item.is-active')) ||
-            navItems[0];
-          if (activeNav) setFocusElement(activeNav);
+
+        if (inDetail) {
+          // Group the controls of the open section into visual rows once per key press.
+          // Row-by-row movement guarantees that every control (the GPS button, the
+          // search row, the pills of a strip) is reachable instead of being skipped by
+          // pure geometry, and ◄/► stay inside the row until its right-hand edge.
+          /** @type {{ centerY: number, items: HTMLElement[] }[]} */
+          const rows = [];
+          for (const item of detailItems) {
+            const rect = item.getBoundingClientRect();
+            const centerY = rect.top + rect.height / 2;
+            const row = rows.find(
+              (r) => Math.abs(r.centerY - centerY) <= Math.max(10, rect.height * 0.5)
+            );
+            if (row) {
+              row.items.push(item);
+            } else {
+              rows.push({ centerY, items: [item] });
+            }
+          }
+          rows.sort((a, b) => a.centerY - b.centerY);
+
+          const focusNow = activeFocusEl;
+          const currentRow = focusNow
+            ? rows.find((r) => r.items.includes(focusNow))
+            : rows[0];
+          if (!currentRow) {
+            if (detailItems[0]) setFocusElement(detailItems[0]);
+            return;
+          }
+
+          if (key === 'ArrowLeft' || key === 'ArrowRight') {
+            // RTL rows are laid out right-to-left, so ► is the previous DOM item.
+            const step = key === 'ArrowRight' ? -1 : 1;
+            const pos = focusNow ? currentRow.items.indexOf(focusNow) : 0;
+            const next = currentRow.items[pos + step];
+            if (next) {
+              setFocusElement(next);
+              return;
+            }
+            // Only leaving the right-hand edge of a row goes back to the section list.
+            if (key === 'ArrowRight') {
+              const activeNav =
+                /** @type {HTMLElement | null} */ (navPane.querySelector('.settings-nav-item.is-active')) ||
+                navItems[0];
+              if (activeNav) setFocusElement(activeNav);
+            }
+            return;
+          }
+
+          const rowIdx = rows.indexOf(currentRow);
+          const nextRow = rows[rowIdx + (key === 'ArrowDown' ? 1 : -1)];
+          if (nextRow) {
+            const curRect = focusNow
+              ? focusNow.getBoundingClientRect()
+              : { left: 0, width: 0 };
+            const cx = curRect.left + curRect.width / 2;
+            let best = nextRow.items[0];
+            let bestDist = Infinity;
+            for (const item of nextRow.items) {
+              const rect = item.getBoundingClientRect();
+              const dist = Math.abs(rect.left + rect.width / 2 - cx);
+              if (dist < bestDist) {
+                bestDist = dist;
+                best = item;
+              }
+            }
+            setFocusElement(best);
+          } else {
+            // Last (or first) row: continue in DOM order so a control that shares the
+            // final row, such as the search button next to its input, stays reachable.
+            const idx = focusNow ? detailItems.indexOf(focusNow) : -1;
+            const fallback = idx >= 0 ? detailItems[idx + (key === 'ArrowDown' ? 1 : -1)] : null;
+            if (fallback) setFocusElement(fallback);
+          }
           return;
         }
       }

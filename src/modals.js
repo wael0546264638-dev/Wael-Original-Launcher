@@ -1187,16 +1187,14 @@ export function renderModalContent(ctx) {
           (app) => `
         <button
           type="button"
-          class="apps-drawer-item focusable"
+          class="apps-drawer-item is-device focusable"
           data-modal-action="launch-device-app"
           data-device-package="${escapeHtml(app.packageName)}"
           data-app-name="${escapeHtml(app.name)}"
         >
-          <img class="apps-drawer-icon" src="${escapeHtml(app.icon || '')}" alt="" />
-          <div style="display:flex;flex-direction:column;align-items:flex-start;min-width:0;">
-            <span style="font-size:16px;font-weight:700;">${escapeHtml(app.name)}</span>
-            <span style="font-size:11.5px;opacity:0.7;direction:ltr;">${escapeHtml(app.packageName)}</span>
-          </div>
+          <img class="apps-drawer-icon" src="${escapeHtml(app.icon || '')}" alt="" loading="lazy" />
+          <span class="apps-drawer-name">${escapeHtml(app.name)}</span>
+          <span class="apps-drawer-meta" style="direction:ltr;">${escapeHtml(app.packageName)}</span>
         </button>
       `
         )
@@ -1204,7 +1202,8 @@ export function renderModalContent(ctx) {
 
       return `
         ${renderModalHeader(`تطبيقات الجهاز (${installedApps.length})`, -1, 6, state.showNavHints !== false)}
-        <div class="modal-glass-panel">
+        <div class="modal-glass-panel apps-panel">
+          <div class="apps-hint">اضغط OK للتشغيل · اضغط مطولاً على OK لخيارات التطبيق</div>
           <div class="apps-drawer-grid">${deviceGrid}</div>
         </div>
       `;
@@ -1217,20 +1216,20 @@ export function renderModalContent(ctx) {
         class="apps-drawer-item focusable"
         style="background:${app.bg};color:${app.color};"
         data-modal-action="launch-app"
+        data-app-id="${escapeHtml(app.id)}"
         data-app-name="${escapeHtml(app.name)}"
       >
         ${renderAppIcon(app.iconType)}
-        <div style="display:flex;flex-direction:column;align-items:flex-start;">
-          <span style="font-size:16px;font-weight:700;">${escapeHtml(app.name)}</span>
-          <span style="font-size:12px;opacity:0.82;">${escapeHtml(app.category || '')}</span>
-        </div>
+        <span class="apps-drawer-name">${escapeHtml(app.name)}</span>
+        <span class="apps-drawer-meta">${escapeHtml(app.category || '')}</span>
       </button>
     `
     ).join('');
 
     return `
       ${renderModalHeader('التطبيقات المثبّتة')}
-      <div class="modal-glass-panel">
+      <div class="modal-glass-panel apps-panel">
+        <div class="apps-hint">اضغط OK للتشغيل · اضغط مطولاً على OK لخيارات التطبيق</div>
         <div class="apps-drawer-grid">${grid}</div>
       </div>
     `;

@@ -1319,13 +1319,8 @@ body,
   animation: tickerScroll var(--ticker-duration, 36s) linear infinite;
 }
 
-/* Only a real mouse may pause the marquee. On TV/touch WebViews a stale :hover used to
-   freeze the ticker for good, which looked exactly like "the ticker stopped". */
-@media (hover: hover) and (pointer: fine) {
-  .ticker-bar:hover .ticker-track {
-    animation-play-state: paused;
-  }
-}
+/* The marquee never pauses on hover: TV WebViews report a fine pointer and keep a stale
+   hover on the bottom strip, which froze the ticker at random moments. */
 
 @keyframes tickerScroll {
   from {
@@ -3662,33 +3657,88 @@ body,
 }
 
 /* ==========================================================================
-   Apps Grid — larger real app icons (photo-style, 5 columns on wide screens)
+   Apps Grid — large icon tiles (icon above the name, colourful app gradients)
    The device icon comes from the Android bridge as app.icon; the catalog fallback
-   keeps its inline SVG. Only sizes/spacing change, no colour is touched.
+   keeps its inline SVG. Only layout and sizes change, no app colour is touched.
    ========================================================================== */
 
-.apps-drawer-item {
-  height: 104px;
+.apps-panel {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
+.apps-hint {
+  font-size: 13px;
+  color: var(--text-secondary);
+  padding: 0 6px;
+}
+
+.apps-drawer-grid {
+  padding: 4px;
+  gap: 16px;
+}
+
+.apps-drawer-item {
+  height: clamp(116px, 16vh, 150px);
+  flex-direction: column;
+  justify-content: center;
+  gap: 9px;
+  padding: 14px 10px;
+  border-radius: 18px;
+  text-align: center;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.26);
+}
+
+.apps-drawer-item .app-card-icon,
+.apps-drawer-icon {
+  width: clamp(46px, 6.4vh, 62px);
+  height: clamp(46px, 6.4vh, 62px);
+  flex: 0 0 auto;
+  border-radius: 16px;
 }
 
 .apps-drawer-icon {
-  width: 54px;
-  height: 54px;
-  border-radius: 13px;
-  padding: 3px;
-  background: rgba(255, 255, 255, 0.06);
+  padding: 0;
+  background: transparent;
 }
 
-.apps-drawer-item .app-card-icon {
-  width: 46px;
-  height: 46px;
-  flex: 0 0 auto;
+.apps-drawer-item.is-device {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: var(--text-primary);
+}
+
+.apps-drawer-name {
+  font-size: 16px;
+  font-weight: 700;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.apps-drawer-meta {
+  font-size: 12px;
+  opacity: 0.78;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (min-width: 900px) {
   .apps-drawer-grid {
     grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .apps-drawer-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
