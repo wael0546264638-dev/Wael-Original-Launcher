@@ -65,6 +65,8 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
   background-color: #0b0f17;
   color: var(--text-primary);
   font-family: var(--font-ui);
@@ -152,6 +154,54 @@ button {
     0 0 0 1.5px rgba(var(--accent-rgb), 0.62),
     0 0 10px rgba(var(--accent-rgb), 0.22),
     0 6px 16px rgba(0, 0, 0, 0.34) !important;
+}
+
+/* Only the launcher's own accent ring may draw focus. The browser/WebView
+   default outline is removed from the page and the main containers so no
+   stray frame appears around the screen when the launcher opens; the custom
+   ring on .focusable buttons (and the Mushaf ayah ring) stays untouched. */
+html,
+body,
+#app,
+.launcher-root,
+.launcher-root *:not(.focusable):not(.mushaf-verse-span) {
+  outline: none !important;
+}
+
+/* ==========================================================================
+   GPU Acceleration (compositor-only hints)
+   These properties only move painting to the GPU. No colour, background,
+   opacity or layout value is changed by this section.
+   ========================================================================== */
+
+.app-dock,
+.apps-drawer-grid,
+.card-body-content,
+.modal-container,
+.modal-overlay,
+.ticker-viewport,
+.top-bar,
+.center-stage,
+.bottom-chrome {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.app-dock,
+.app-card,
+.apps-drawer-grid,
+.card-body-content,
+.modal-container,
+.bottom-chrome {
+  will-change: transform;
+}
+
+.app-dock,
+.card-body-viewport,
+.modal-container,
+.apps-drawer-grid {
+  -webkit-overflow-scrolling: touch;
 }
 
 /* ==========================================================================

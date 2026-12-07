@@ -66,12 +66,20 @@ dependencies {
     implementation 'androidx.webkit:webkit:1.10.0'
 }
 EOF
+
 cat << 'EOF' > tv-wrapper/app/src/main/res/values/styles.xml
 <resources>
     <style name="Theme.TVLauncher" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
         <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorBackground">@android:color/black</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 </resources>
 EOF
@@ -81,9 +89,25 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Needed on API 30+ so the launcher can enumerate every installed app. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- Package visibility: query TV apps (LEANBACK_LAUNCHER) and phone-style
+         apps (LAUNCHER) together, so nothing installed on the device is hidden. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:label="Wael TV Launcher"
@@ -95,7 +119,9 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
-            android:stateNotNeeded="true">
+            android:stateNotNeeded="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
+            android:theme="@style/Theme.TVLauncher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
@@ -107,21 +133,28 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
     </application>
 </manifest>
 EOF
+
 cat << 'EOF' > tv-wrapper/app/src/main/java/com/wael/tvlauncher/MainActivity.kt
 package com.wael.tvlauncher
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
 import android.view.KeyEvent
 import android.view.View
 import android.webkit.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
@@ -131,10 +164,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
 
     @SuppressLint("SetJavaScriptEnabled")
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Solid dark window from the very first frame: no white flash, no title bar.
+        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.BLACK
         hideSystemUI()
+
         webView = WebView(this)
+        webView.setBackgroundColor(Color.BLACK)
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         setContentView(webView)
 
         val assetLoader = WebViewAssetLoader.Builder()
@@ -154,7 +196,12 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
         }
 
-        webView.setBackgroundColor(0xFF000000.toInt())
+        // The launcher paints its own focus ring; the WebView's default outer
+        // focus highlight is what framed the whole screen when it opened.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.setDefaultFocusHighlightEnabled(false)
+        }
+
         webView.addJavascriptInterface(TVBridge(), "AndroidTV")
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
@@ -162,6 +209,8 @@ class MainActivity : AppCompatActivity() {
                 assetLoader.shouldInterceptRequest(r.url)
         }
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+        webView.isFocusable = true
+        webView.requestFocus()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -169,8 +218,15 @@ class MainActivity : AppCompatActivity() {
         if (hasFocus) hideSystemUI()
     }
 
+    @Suppress("DEPRECATION")
     private fun hideSystemUI() {
-        @Suppress("DEPRECATION")
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+
+        // Legacy flags keep immersive mode on older TV firmware too.
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
@@ -213,44 +269,114 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class TVBridge {
+        /**
+         * Every installed app the user could launch: TV apps (LEANBACK_LAUNCHER) and
+         * regular apps (LAUNCHER) are both queried and merged by package name.
+         */
         @JavascriptInterface
         fun getInstalledApps(): String {
             val pm = packageManager
-            var list = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0)
-            if (list.isEmpty()) list = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            val arr = JSONArray()
-            val seen = HashSet<String>()
-            for (info in list) {
-                val pkg = info.activityInfo.packageName
-                if (pkg == packageName || !seen.add(pkg)) continue
-                arr.put(JSONObject().apply {
-                    put("name", info.loadLabel(pm).toString())
-                    put("packageName", pkg)
-                    put("icon", toBase64(info.loadIcon(pm)))
-                })
+            val self = packageName
+            val found = LinkedHashMap<String, JSONObject>()
+            val intents = listOf(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            )
+
+            for (intent in intents) {
+                val resolved: List<android.content.pm.ResolveInfo> = try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+                    } else {
+                        pm.queryIntentActivities(intent, 0)
+                    }
+                } catch (t: Throwable) {
+                    emptyList()
+                }
+
+                for (info in resolved) {
+                    val pkg = info.activityInfo?.packageName ?: continue
+                    if (pkg == self || found.containsKey(pkg)) continue
+                    val label = try {
+                        info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+                    } catch (t: Throwable) {
+                        pkg
+                    }
+                    val icon = try {
+                        toBase64(info.loadIcon(pm))
+                    } catch (t: Throwable) {
+                        ""
+                    }
+                    found[pkg] = JSONObject().apply {
+                        put("name", label)
+                        put("packageName", pkg)
+                        put("icon", icon)
+                    }
+                }
             }
+
+            val arr = JSONArray()
+            found.values.sortedBy { it.optString("name") }.forEach { arr.put(it) }
             return arr.toString()
         }
 
         @JavascriptInterface
         fun launchApp(pkg: String): Boolean {
-            val i = packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg) ?: return false
-            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return true
+            return try {
+                val intent = packageManager.getLeanbackLaunchIntentForPackage(pkg)
+                    ?: packageManager.getLaunchIntentForPackage(pkg)
+                    ?: return false
+                startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            } catch (t: Throwable) {
+                false
+            }
         }
 
-        private fun toBase64(d: Drawable): String {
-            val bmp = if (d is BitmapDrawable && d.bitmap != null) d.bitmap else Bitmap.createBitmap(
-                d.intrinsicWidth.coerceAtLeast(96), d.intrinsicHeight.coerceAtLeast(96), Bitmap.Config.ARGB_8888
-            ).also { Canvas(it).let { c -> d.setBounds(0, 0, c.width, c.height); d.draw(c) } }
-            return "data:image/png;base64," + Base64.encodeToString(ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 85, it) }.toByteArray(), Base64.NO_WRAP)
+        private fun toBase64(d: Drawable?): String {
+            if (d == null) return ""
+            return try {
+                val width = d.intrinsicWidth.takeIf { it > 0 } ?: 96
+                val height = d.intrinsicHeight.takeIf { it > 0 } ?: 96
+                val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                d.setBounds(0, 0, canvas.width, canvas.height)
+                d.draw(canvas)
+                val out = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.PNG, 85, out)
+                "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            } catch (t: Throwable) {
+                ""
+            }
         }
     }
 }
 EOF
 
 cd tv-wrapper
-echo "android.useAndroidX=true" > gradle.properties
-gradle wrapper --gradle-version 8.5
-./gradlew assembleDebug
 
+cat << 'EOF' > gradle.properties
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+org.gradle.daemon=false
+kotlin.code.style=official
+EOF
+
+# Point Gradle at the SDK that CI provides, whatever the variable is called.
+if [ -n "${ANDROID_HOME:-}" ]; then
+  echo "sdk.dir=$ANDROID_HOME" > local.properties
+elif [ -n "${ANDROID_SDK_ROOT:-}" ]; then
+  echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+fi
+
+if ! command -v gradle >/dev/null 2>&1 && [ ! -x ./gradlew ]; then
+  echo "error: neither 'gradle' nor './gradlew' is available" >&2
+  exit 1
+fi
+
+if [ ! -x ./gradlew ] && command -v gradle >/dev/null 2>&1; then
+  gradle wrapper --gradle-version 8.5 --no-daemon
+fi
+
+./gradlew assembleDebug --no-daemon --stacktrace
