@@ -99,11 +99,17 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Location for the "detect my position" button (GPS or coarse network fix). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Needed on API 30+ so the launcher can enumerate every installed app. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- Many TVs have no GPS at all; the launcher must stay installable there. -->
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <!-- Package visibility: query TV apps (LEANBACK_LAUNCHER) and phone-style
          apps (LAUNCHER) together, so nothing installed on the device is hidden. -->
@@ -124,6 +130,34 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
         <intent>
             <action android:name="android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS" />
             <data android:scheme="package" />
+        </intent>
+        <!-- Package visibility for the TV system settings pages (API 30+). -->
+        <intent>
+            <action android:name="android.settings.SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.HOME_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_DEFAULT_APPS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.DREAM_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.ACCESSIBILITY_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.DISPLAY_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.SOUND_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.WIFI_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.LOCATION_SOURCE_SETTINGS" />
         </intent>
     </queries>
 
@@ -190,7 +224,9 @@ EOF
 cat << 'EOF' > tv-wrapper/app/src/main/java/com/wael/tvlauncher/MainActivity.kt
 package com.wael.tvlauncher
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -205,6 +241,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.webkit.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -215,6 +253,8 @@ import java.io.ByteArrayOutputStream
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
+    private var pendingGeoOrigin: String? = null
+    private var pendingGeoCallback: GeolocationPermissions.Callback? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     @Suppress("DEPRECATION")
@@ -243,6 +283,7 @@ class MainActivity : AppCompatActivity() {
             allowFileAccess = true
             allowContentAccess = true
             mediaPlaybackRequiresUserGesture = false
+            setGeolocationEnabled(true)
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
             useWideViewPort = true
@@ -256,7 +297,27 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(TVBridge(), "AndroidTV")
-        webView.webChromeClient = WebChromeClient()
+        // WebView only hands out a location fix after this prompt is answered, so the
+        // app requests the Android runtime permission and keeps the callback open.
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String,
+                callback: GeolocationPermissions.Callback
+            ) {
+                if (hasLocationPermission()) {
+                    callback.invoke(origin, true, false)
+                    return
+                }
+                pendingGeoOrigin = origin
+                pendingGeoCallback = callback
+                if (!startLocationPermissionRequest()) {
+                    pendingGeoOrigin = null
+                    pendingGeoCallback = null
+                    callback.invoke(origin, false, false)
+                    notifyJs("window.__tvLocationPermissionResult && window.__tvLocationPermissionResult(false, true);")
+                }
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? =
                 assetLoader.shouldInterceptRequest(r.url)
@@ -285,6 +346,129 @@ class MainActivity : AppCompatActivity() {
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN
         )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_LOCATION_PERMISSION) return
+        val granted = grantResults.isNotEmpty() && grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+        // On a policy block or "don't ask again" the system skips the dialog and
+        // reports DENIED without a rationale; the web app then opens App Info.
+        val permanentlyDenied = !granted &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_FINE_LOCATION) &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val callback = pendingGeoCallback
+        val origin = pendingGeoOrigin ?: "https://appassets.androidplatform.net"
+        pendingGeoCallback = null
+        pendingGeoOrigin = null
+        try {
+            callback?.invoke(origin, granted, false)
+        } catch (t: Throwable) {
+            // The page may already be gone; ignore.
+        }
+        notifyJs(
+            "window.__tvLocationPermissionResult && window.__tvLocationPermissionResult(" +
+                granted + ", " + permanentlyDenied + ");"
+        )
+    }
+
+    /** True when the app already holds a location permission (GPS or coarse). */
+    private fun hasLocationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /** Ask the system for location access; the answer arrives in onRequestPermissionsResult. */
+    private fun startLocationPermissionRequest(): Boolean {
+        if (hasLocationPermission()) return true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+        return try {
+            runOnUiThread {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ),
+                    REQ_LOCATION_PERMISSION
+                )
+            }
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    /** Try each intent in order until one opens; false when none is available. */
+    private fun startFirstAvailable(intents: List<Intent>): Boolean {
+        for (intent in intents) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (intent.resolveActivity(packageManager) != null) {
+                    startActivity(intent)
+                    return true
+                }
+            } catch (t: Throwable) {
+                // Try the next candidate.
+            }
+        }
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                return true
+            } catch (t: Throwable) {
+                // Try the next candidate.
+            }
+        }
+        return false
+    }
+
+    /** Every known Android TV / AOSP settings entry point, most specific first. */
+    private fun settingsIntents(): List<Intent> {
+        val intents = ArrayList<Intent>()
+        intents.add(Intent(android.provider.Settings.ACTION_SETTINGS))
+        intents.add(Intent("android.settings.SETTINGS"))
+        val components = listOf(
+            ComponentName("com.android.tv.settings", "com.android.tv.settings.MainSettings"),
+            ComponentName("com.android.tv.settings", "com.android.tv.settings.RootSettings"),
+            ComponentName("com.android.tv.settings", "com.android.tv.settings.settings.MainSettings"),
+            ComponentName("com.google.android.tv.settings", "com.google.android.tv.settings.MainSettings"),
+            ComponentName("com.android.settings", "com.android.settings.MainSettings")
+        )
+        for (component in components) {
+            intents.add(Intent(android.provider.Settings.ACTION_SETTINGS).setComponent(component))
+        }
+        for (pkg in listOf("com.android.tv.settings", "com.google.android.tv.settings")) {
+            try {
+                val launch = packageManager.getLeanbackLaunchIntentForPackage(pkg)
+                    ?: packageManager.getLaunchIntentForPackage(pkg)
+                if (launch != null) intents.add(launch)
+            } catch (t: Throwable) {
+                // This package is not installed.
+            }
+        }
+        return intents
+    }
+
+    private fun extendedSettingsIntents(): List<Intent> = listOf(
+        Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS),
+        Intent(android.provider.Settings.ACTION_APPLICATION_SETTINGS),
+        Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS)
+    )
+
+    private fun notifyJs(script: String) {
+        runOnUiThread {
+            try {
+                webView.evaluateJavascript(script, null)
+            } catch (t: Throwable) {
+                // Page not ready yet.
+            }
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -386,61 +570,94 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        /**
+         * Every settings entry point returns a status string:
+         * "ok"       the dedicated page opened
+         * "fallback" the TV settings app opened instead (user picks the page there)
+         * "failed"   nothing could be opened
+         */
         @JavascriptInterface
-        fun openHomeSettings(): Boolean {
-            return try {
-                val intent = Intent(android.provider.Settings.ACTION_HOME_SETTINGS)
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(intent)
-                true
-            } catch (t: Throwable) {
-                try {
-                    val intent = Intent("android.settings.HOME_SETTINGS")
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(intent)
-                    true
-                } catch (t2: Throwable) {
-                    false
-                }
-            }
+        fun openDeviceSettings(): String {
+            if (startFirstAvailable(settingsIntents())) return "ok"
+            if (startFirstAvailable(extendedSettingsIntents())) return "ok"
+            return "failed"
         }
 
         @JavascriptInterface
-        fun openDreamSettings(): Boolean {
-            return try {
-                val intent = Intent(android.provider.Settings.ACTION_DREAM_SETTINGS)
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(intent)
-                true
-            } catch (t: Throwable) {
-                try {
-                    val intent = Intent("android.settings.DREAM_SETTINGS")
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(intent)
-                    true
-                } catch (t2: Throwable) {
-                    false
-                }
-            }
+        fun openHomeSettings(): String {
+            val primary = ArrayList<Intent>()
+            primary.add(Intent(android.provider.Settings.ACTION_HOME_SETTINGS))
+            primary.add(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+            primary.add(Intent("android.settings.HOME_SETTINGS"))
+            // Some TV firmwares only expose their own Home entry, not the AOSP one.
+            primary.add(
+                Intent(android.provider.Settings.ACTION_HOME_SETTINGS).setComponent(
+                    ComponentName("com.android.tv.settings", "com.android.tv.settings.system.HomeSettings")
+                )
+            )
+            if (startFirstAvailable(primary)) return "ok"
+            if (startFirstAvailable(settingsIntents())) return "fallback"
+            return "failed"
         }
 
         @JavascriptInterface
-        fun openAccessibilitySettings(): Boolean {
-            return try {
-                val intent = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(intent)
-                true
-            } catch (t: Throwable) {
-                try {
-                    val intent = Intent("android.settings.ACCESSIBILITY_SETTINGS")
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(intent)
-                    true
-                } catch (t2: Throwable) {
-                    false
-                }
-            }
+        fun openDreamSettings(): String {
+            val dreamPages = listOf(
+                Intent(android.provider.Settings.ACTION_DREAM_SETTINGS),
+                Intent("android.settings.DREAM_SETTINGS").setPackage("com.android.tv.settings"),
+                Intent("android.settings.DREAM_SETTINGS")
+            )
+            if (startFirstAvailable(dreamPages)) return "ok"
+            // Some TVs only expose the screen saver inside Display settings.
+            if (startFirstAvailable(listOf(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)))) return "fallback"
+            if (startFirstAvailable(settingsIntents())) return "fallback"
+            return "failed"
+        }
+
+        @JavascriptInterface
+        fun openAccessibilitySettings(): String {
+            if (startFirstAvailable(listOf(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)))) return "ok"
+            if (startFirstAvailable(settingsIntents())) return "fallback"
+            return "failed"
+        }
+
+        @JavascriptInterface
+        fun openDisplaySettings(): String =
+            openOrFallback(listOf(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)))
+
+        @JavascriptInterface
+        fun openSoundSettings(): String =
+            openOrFallback(listOf(Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)))
+
+        @JavascriptInterface
+        fun openNetworkSettings(): String =
+            openOrFallback(
+                listOf(
+                    Intent(android.provider.Settings.ACTION_WIFI_SETTINGS),
+                    Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)
+                )
+            )
+
+        @JavascriptInterface
+        fun openLocationSettings(): String =
+            openOrFallback(listOf(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)))
+
+        /** Ask for the Android location permission before reading coordinates. */
+        @JavascriptInterface
+        fun requestLocationPermission(): String {
+            if (hasLocationPermission()) return "granted"
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return "granted"
+            return if (startLocationPermissionRequest()) "requested" else "failed"
+        }
+
+        /** App Info of this launcher, where the location permission can be enabled. */
+        @JavascriptInterface
+        fun openOwnAppInfo(): String = if (openAppInfo(packageName)) "ok" else "failed"
+
+        private fun openOrFallback(primary: List<Intent>): String {
+            if (startFirstAvailable(primary)) return "ok"
+            if (startFirstAvailable(settingsIntents())) return "fallback"
+            return "failed"
         }
 
         /** Open the system App Info page for an installed package. */
@@ -488,6 +705,10 @@ class MainActivity : AppCompatActivity() {
                 ""
             }
         }
+    }
+
+    private companion object {
+        const val REQ_LOCATION_PERMISSION = 4201
     }
 }
 EOF

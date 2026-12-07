@@ -4638,9 +4638,8 @@ function handleActionElement(el) {
       });
     }
   } else if (modalAction === 'open-location-settings') {
-    state.settingsSectionIdx = 0;
     state.draftCountryCode = getActiveLocation().countryCode;
-    openModal('settings');
+    openSettingsSectionById('location');
   } else if (modalAction === 'detect-device-location') {
     detectPreciseDeviceLocation();
   } else if (modalAction === 'search-location') {
@@ -4672,8 +4671,7 @@ function handleActionElement(el) {
     state.newsArticleIdx = Number(el.dataset.idx || 0);
     openModal(state.modalType || 'news');
   } else if (modalAction === 'open-card-settings') {
-    state.settingsSectionIdx = 3;
-    openModal('settings');
+    openSettingsSectionById('card');
   } else if (modalAction === 'set-league' && el.dataset.league) {
     state.leagueId = el.dataset.league;
     openModal('standings');
@@ -4791,8 +4789,7 @@ function handleActionElement(el) {
     state.hadithModalIdx = (state.hadithModalIdx || 0) + 1;
     openModal('hadith');
   } else if (modalAction === 'open-radio-worship-settings') {
-    state.settingsSectionIdx = 9;
-    openModal('settings');
+    openSettingsSectionById('radioWorship');
   } else if (modalAction === 'select-radio-station' && el.dataset.stationId) {
     if (state.radioPlaybackScope === 'off') {
       state.radioPlaybackScope = 'both';
@@ -4827,53 +4824,28 @@ function handleActionElement(el) {
     openModal(state.modalType);
   } else if (modalAction === 'open-launcher-settings') {
     openModal('settings');
+  } else if (
+    modalAction === 'open-real-device-settings' ||
+    modalAction === 'open-display-settings' ||
+    modalAction === 'open-sound-settings' ||
+    modalAction === 'open-network-settings' ||
+    modalAction === 'open-location-source-settings' ||
+    modalAction === 'open-app-info-settings'
+  ) {
+    /** @type {Record<string, string>} */
+    const systemPageByAction = {
+      'open-real-device-settings': 'device',
+      'open-display-settings': 'display',
+      'open-sound-settings': 'sound',
+      'open-network-settings': 'network',
+      'open-location-source-settings': 'location',
+      'open-app-info-settings': 'appInfo',
+    };
+    openSystemSettingsPage(systemPageByAction[modalAction] || 'device');
   } else if (modalAction === 'set-default-launcher') {
-    const bridge = /** @type {any} */ (window).AndroidTV;
-    let opened = false;
-    if (bridge && typeof bridge.openHomeSettings === 'function') {
-      try {
-        opened = Boolean(bridge.openHomeSettings());
-      } catch {
-        opened = false;
-      }
-    }
-    if (!opened && bridge && typeof bridge.openAccessibilitySettings === 'function') {
-      try {
-        opened = Boolean(bridge.openAccessibilitySettings());
-      } catch {
-        opened = false;
-      }
-    }
-    if (!opened) {
-      if (bridge && typeof bridge.openDeviceSettings === 'function') {
-        try { bridge.openDeviceSettings(); opened = true; } catch {}
-      }
-    }
-    showToast(
-      opened
-        ? 'تم فتح إعدادات الواجهة الأساسية — اختر مِحور TV'
-        : 'تعذّر فتح الإعدادات على هذا الجهاز'
-    );
+    openSystemSettingsPage('home');
   } else if (modalAction === 'set-default-screensaver') {
-    const bridge = /** @type {any} */ (window).AndroidTV;
-    let opened = false;
-    if (bridge && typeof bridge.openDreamSettings === 'function') {
-      try {
-        opened = Boolean(bridge.openDreamSettings());
-      } catch {
-        opened = false;
-      }
-    }
-    if (!opened) {
-      if (bridge && typeof bridge.openDeviceSettings === 'function') {
-        try { bridge.openDeviceSettings(); opened = true; } catch {}
-      }
-    }
-    showToast(
-      opened
-        ? 'تم فتح إعدادات شاشة التوقف — اختر مِحور TV'
-        : 'تعذّر فتح الإعدادات على هذا الجهاز'
-    );
+    openSystemSettingsPage('dream');
   } else if (modalAction === 'refresh-live-data') {
     clearLiveNewsCache();
     refreshCityLiveFeeds(getActiveLocation());
@@ -5026,18 +4998,7 @@ function handleActionElement(el) {
     state.customPerf = state.customPerf !== true;
     applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
   } else if (modalAction === 'set-accessibility-launcher') {
-    try {
-      const androidTV = /** @type {any} */ (window).AndroidTV;
-      if (androidTV && typeof androidTV.openAccessibilitySettings === 'function') {
-        androidTV.openAccessibilitySettings();
-        showToast('تم فتح إعدادات تسهيلات الوصول لتفعيل الخدمة');
-      } else {
-        showToast('هذه الميزة متاحة في تطبيق Android (APK)');
-      }
-    } catch (e) {
-      showToast('تعذر فتح إعدادات تسهيلات الوصول');
-    }
-    openModal('settings');
+    openSystemSettingsPage('accessibility');
   } else if (modalAction === 'toggle-card-noblur') {
     state.cardNoBlur = !state.cardNoBlur;
     applyLayoutVisibilityPrefs();
@@ -5808,10 +5769,8 @@ function handleActionElement(el) {
     closeModal();
     showToast('تم حذف التطبيق من الشبكة');
   } else if (modalAction === 'open-dock-order') {
-    // Settings sections: 0 location, 1 appearance, 2 topbar, 3 card, 4 modals, 5 dock.
-    state.settingsSectionIdx = 5;
     state.appOptionsMoveOpen = false;
-    openModal('settings');
+    openSettingsSectionById('dock');
   } else if (modalAction === 'reset-favorites') {
     state.enabledAppIds = [...DEFAULT_DOCK_APP_IDS];
     state.dockOrder = [
@@ -6166,6 +6125,10 @@ function handleActionElement(el) {
         ? activeTab
         : visibleModals[0] || 'prayer';
       openModal(targetModal);
+      return;
+    }
+    if (secId === 'device') {
+      openSystemSettingsPage('device');
       return;
     }
     closeModal();
@@ -7454,6 +7417,7 @@ function wireEvents() {
   window.addEventListener('keyup', handleKeyUp, { capture: true });
   // Entry point used by the Android TV wrapper's Back key bridge.
   /** @type {any} */ (window).__tvBack = handleBackRequest;
+  /** @type {any} */ (window).__tvLocationPermissionResult = handleNativeLocationPermissionResult;
 
   const wpFileInput = /** @type {HTMLInputElement | null} */ (document.getElementById('wallpaper-file-input'));
   if (wpFileInput) {
@@ -7772,20 +7736,121 @@ async function runManualLocationSearch(query) {
 }
 
 /**
- * Detect exact device location using high-accuracy HTML5 Geolocation API + Arabic reverse geocoding.
+ * System settings pages the native bridge can open, with Arabic labels for the toast.
+ * @type {Record<string, { method: string, label: string }>}
  */
-function detectPreciseDeviceLocation() {
-  if (!navigator.geolocation) {
-    state.locationStatusText = 'متصفح الجهاز لا يدعم خدمة تحديد الموقع (Geolocation) — استخدم القوائم أو البحث اليدوي.';
+const SYSTEM_SETTINGS_PAGES = {
+  device: { method: 'openDeviceSettings', label: 'إعدادات الجهاز' },
+  home: { method: 'openHomeSettings', label: 'إعدادات الواجهة الأساسية' },
+  dream: { method: 'openDreamSettings', label: 'إعدادات شاشة التوقف' },
+  accessibility: { method: 'openAccessibilitySettings', label: 'إعدادات تسهيلات الوصول' },
+  location: { method: 'openLocationSettings', label: 'إعدادات الموقع في النظام' },
+  appInfo: { method: 'openOwnAppInfo', label: 'معلومات التطبيق (الأذونات)' },
+  display: { method: 'openDisplaySettings', label: 'إعدادات الشاشة والعرض' },
+  sound: { method: 'openSoundSettings', label: 'إعدادات الصوت' },
+  network: { method: 'openNetworkSettings', label: 'إعدادات الشبكة' },
+};
+
+/**
+ * Normalize a bridge result: new APKs return 'ok' | 'fallback' | 'failed',
+ * older ones return a boolean. 'fallback' means the TV settings app opened
+ * instead of the dedicated page, so the user must pick it up manually.
+ * @param {any} value
+ * @returns {'ok' | 'fallback' | 'failed'}
+ */
+function normalizeBridgeStatus(value) {
+  if (value === true) return 'ok';
+  if (value === false || value === null || value === undefined) return 'failed';
+  const text = String(value);
+  return text === 'ok' || text === 'fallback' || text === 'failed' ? text : 'ok';
+}
+
+/**
+ * Open a real Android settings page through the native bridge.
+ * @param {string} page key of SYSTEM_SETTINGS_PAGES
+ * @returns {'ok' | 'fallback' | 'failed'}
+ */
+function openSystemSettingsPage(page) {
+  const target = SYSTEM_SETTINGS_PAGES[page] || SYSTEM_SETTINGS_PAGES.device;
+  const bridge = /** @type {any} */ (window).AndroidTV;
+  /** @type {'ok' | 'fallback' | 'failed'} */
+  let status = 'failed';
+  if (bridge && typeof bridge[target.method] === 'function') {
+    try {
+      status = normalizeBridgeStatus(bridge[target.method]());
+    } catch {
+      status = 'failed';
+    }
+  }
+  if (status === 'ok') {
+    showToast(`تم فتح ${target.label}`);
+  } else if (status === 'fallback') {
+    showToast(`تعذّر فتح ${target.label} مباشرة — فُتحت إعدادات التلفاز، اخترها من هناك يدوياً.`);
+  } else {
+    showToast(`تعذّر فتح ${target.label} على هذا الجهاز — افتح إعدادات التلفاز من الريموت.`);
+  }
+  return status;
+}
+
+/** Settings sections order; keep in sync with the `sections` array in modals.js. */
+const SETTINGS_SECTION_IDS = [
+  'modes',
+  'location',
+  'appearance',
+  'topbar',
+  'card',
+  'modals',
+  'dock',
+  'infobar',
+  'ticker',
+  'fonts',
+  'radioWorship',
+  'notifications',
+  'screensaver',
+  'device',
+];
+
+/**
+ * Open the settings modal on a named section (safe against section re-ordering).
+ * @param {string} sectionId
+ */
+function openSettingsSectionById(sectionId) {
+  const idx = SETTINGS_SECTION_IDS.indexOf(sectionId);
+  if (idx >= 0) state.settingsSectionIdx = idx;
+  openModal('settings');
+}
+
+/**
+ * Result of the native runtime permission dialog for location, sent by the
+ * Android bridge through window.__tvLocationPermissionResult.
+ * @param {boolean} granted
+ * @param {boolean} permanentlyDenied
+ */
+function handleNativeLocationPermissionResult(granted, permanentlyDenied) {
+  if (granted) {
+    state.locationStatusText = 'تم منح إذن الموقع — جاري قراءة الإحداثيات...';
     if (state.modalType === 'settings') openModal('settings');
-    showToast('تحديد الموقع عبر المتصفح غير مدعوم على هذا الجهاز');
+    requestDeviceCoordinates();
     return;
   }
-  if (state.locationDetecting) return;
-  state.locationDetecting = true;
-  state.locationStatusText = 'جاري قراءة الإحداثيات الدقيقة من الجهاز (GPS)...';
+  state.locationDetecting = false;
+  state.locationStatusText = permanentlyDenied
+    ? 'رفض النظام إذن الموقع نهائياً — تم فتح صفحة معلومات التطبيق: الأذونات ← الموقع ← السماح.'
+    : 'تم رفض إذن الموقع — أعد المحاولة أو فعّله من معلومات التطبيق ← الأذونات ← الموقع.';
   if (state.modalType === 'settings') openModal('settings');
+  showToast(state.locationStatusText);
+  if (permanentlyDenied) openSystemSettingsPage('appInfo');
+}
 
+/** Read coordinates from the WebView and resolve them to an Arabic city. */
+function requestDeviceCoordinates() {
+  if (!navigator.geolocation) {
+    state.locationDetecting = false;
+    state.locationStatusText = 'هذا الجهاز لا يدعم خدمة تحديد الموقع — استخدم القوائم أو البحث اليدوي.';
+    if (state.modalType === 'settings') openModal('settings');
+    showToast(state.locationStatusText);
+    return;
+  }
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
       try {
@@ -7808,14 +7873,19 @@ function detectPreciseDeviceLocation() {
     },
     (err) => {
       state.locationDetecting = false;
-      state.locationStatusText =
-        err.code === 1
-          ? 'تم رفض إذن الوصول للموقع من المتصفح — يمكنك اختيار الدولة والمدينة أو البحث يدوياً.'
-          : err.code === 3
-            ? 'انتهت مهلة تحديد الموقع بدقة — تأكد من تفعيل خدمة الموقع أو استخدم البحث اليدوي.'
-            : 'تعذّر تحديد الموقع من الجهاز حالياً — يرجى الاختيار من القوائم أو البحث اليدوي.';
+      if (err.code === 1) {
+        state.locationStatusText =
+          'النظام رفض إذن الموقع — افتح معلومات التطبيق ← الأذونات ← الموقع ← السماح، أو استخدم البحث اليدوي.';
+      } else if (err.code === 3) {
+        state.locationStatusText =
+          'انتهت مهلة تحديد الموقع — تأكد من تفعيل خدمات الموقع في النظام أو استخدم البحث اليدوي.';
+      } else {
+        state.locationStatusText =
+          'جهاز التلفاز لا يوفّر مصدر تحديد موقع (لا GPS ولا شبكة) — اختر الدولة والمدينة أو ابحث يدوياً، ويمكنك فتح خدمات الموقع من النظام.';
+      }
       if (state.modalType === 'settings') openModal('settings');
       showToast(state.locationStatusText);
+      if (err.code === 1) openSystemSettingsPage('appInfo');
     },
     {
       enableHighAccuracy: true,
@@ -7823,6 +7893,47 @@ function detectPreciseDeviceLocation() {
       maximumAge: 0,
     }
   );
+}
+
+/**
+ * Detect exact device location: ask the Android runtime permission first,
+ * then read high-accuracy coordinates. When the system silently blocks the
+ * permission the user is sent straight to the app info page to enable it.
+ */
+function detectPreciseDeviceLocation() {
+  if (state.locationDetecting) return;
+  state.locationDetecting = true;
+  state.locationStatusText = 'جاري طلب إذن الموقع من النظام...';
+  if (state.modalType === 'settings') openModal('settings');
+
+  const bridge = /** @type {any} */ (window).AndroidTV;
+  if (bridge && typeof bridge.requestLocationPermission === 'function') {
+    let status = 'failed';
+    try {
+      status = String(bridge.requestLocationPermission());
+    } catch {
+      status = 'failed';
+    }
+    if (status === 'granted') {
+      requestDeviceCoordinates();
+      return;
+    }
+    if (status === 'requested') {
+      state.locationStatusText =
+        'بانتظار موافقة النظام على إذن الموقع... إن لم تظهر نافذة الإذن فسيفتح التطبيق صفحة الأذونات تلقائياً.';
+      if (state.modalType === 'settings') openModal('settings');
+      showToast('بانتظار موافقة النظام على إذن الموقع...');
+      return;
+    }
+    state.locationDetecting = false;
+    state.locationStatusText =
+      'تعذّر طلب إذن الموقع من النظام — تم فتح معلومات التطبيق لتفعيل إذن الموقع يدوياً.';
+    if (state.modalType === 'settings') openModal('settings');
+    showToast(state.locationStatusText);
+    openSystemSettingsPage('appInfo');
+    return;
+  }
+  requestDeviceCoordinates();
 }
 
 /**
