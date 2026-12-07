@@ -4,6 +4,7 @@ set -e
 mkdir -p tv-wrapper/app/src/main/java/com/wael/tvlauncher
 mkdir -p tv-wrapper/app/src/main/assets/www
 mkdir -p tv-wrapper/app/src/main/res/values
+mkdir -p tv-wrapper/app/src/main/res/xml
 cp -r dist/* tv-wrapper/app/src/main/assets/www/
 
 cat << 'EOF' > tv-wrapper/settings.gradle
@@ -84,6 +85,20 @@ cat << 'EOF' > tv-wrapper/app/src/main/res/values/styles.xml
 </resources>
 EOF
 
+cat << 'EOF' > tv-wrapper/app/src/main/res/xml/accessibility_service_config.xml
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/accessibility_service_description"
+    android:accessibilityEventTypes="typeAllMask"
+    android:accessibilityFlags="flagRequestFilterKeyEvents"
+    android:canRequestFilterKeyEvents="true"
+    android:canRetrieveWindowContent="true" />
+EOF
+
+cat << 'EOF' > tv-wrapper/app/src/main/res/xml/dream_info.xml
+<dream xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.wael.tvlauncher/.MainActivity" />
+EOF
+
 cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -105,6 +120,15 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Needed so App Info / uninstall intents resolve for any installed package. -->
+        <intent>
+            <action android:name="android.intent.action.DELETE" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
+            <data android:scheme="package" />
         </intent>
     </queries>
 
@@ -130,6 +154,33 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Accessibility service: captures the remote's Home key and opens the launcher. -->
+        <service
+            android:name=".HomeKeyAccessibilityService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- Dream (screensaver) service: makes the launcher selectable as a system screensaver. -->
+        <service
+            android:name=".LauncherDreamService"
+            android:permission="android.permission.BIND_DREAM_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/dream_info" />
+        </service>
     </application>
 </manifest>
 EOF
@@ -145,6 +196,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Base64
@@ -333,6 +385,86 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        @JavascriptInterface
+        fun openAccessibilitySettings(): Boolean {
+            return try {
+                val intent = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            } catch (t: Throwable) {
+                try {
+                    val fallback = Intent(android.provider.Settings.ACTION_SETTINGS)
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(fallback)
+                    true
+                } catch (t2: Throwable) {
+                    false
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openDreamSettings(): Boolean {
+            return try {
+                val intent = Intent(android.provider.Settings.ACTION_DREAM_SETTINGS)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            } catch (t: Throwable) {
+                try {
+                    val fallback = Intent(android.provider.Settings.ACTION_SETTINGS)
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(fallback)
+                    true
+                } catch (t2: Throwable) {
+                    false
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openDeviceSettings(): Boolean {
+            return try {
+                val intent = Intent(android.provider.Settings.ACTION_SETTINGS)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            } catch (t: Throwable) {
+                false
+            }
+        }
+
+        /** Open the system App Info page so the user can manage permissions, storage
+         *  and defaults for an installed app. */
+        @JavascriptInterface
+        fun openAppInfo(pkg: String): Boolean {
+            return try {
+                val intent = Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + pkg)
+                )
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            } catch (t: Throwable) {
+                false
+            }
+        }
+
+        /** Ask the system to uninstall an installed app (the OS shows its own confirm dialog). */
+        @JavascriptInterface
+        fun uninstallApp(pkg: String): Boolean {
+            return try {
+                val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            } catch (t: Throwable) {
+                false
+            }
+        }
+
         private fun toBase64(d: Drawable?): String {
             if (d == null) return ""
             return try {
@@ -349,6 +481,54 @@ class MainActivity : AppCompatActivity() {
                 ""
             }
         }
+    }
+}
+EOF
+
+cat << 'EOF' > tv-wrapper/app/src/main/java/com/wael/tvlauncher/HomeKeyAccessibilityService.kt
+package com.wael.tvlauncher
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityEvent
+
+class HomeKeyAccessibilityService : AccessibilityService() {
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onInterrupt() {}
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_HOME && event.action == KeyEvent.ACTION_DOWN) {
+            return try {
+                val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                if (intent != null) startActivity(intent)
+                true
+            } catch (t: Throwable) {
+                false
+            }
+        }
+        return super.onKeyEvent(event)
+    }
+}
+EOF
+
+cat << 'EOF' > tv-wrapper/app/src/main/java/com/wael/tvlauncher/LauncherDreamService.kt
+package com.wael.tvlauncher
+
+import android.service.dreams.DreamService
+import android.widget.TextView
+
+class LauncherDreamService : DreamService() {
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        isInteractive = false
+        isFullscreen = true
+        val view = TextView(this)
+        view.text = "مِحور TV"
+        view.textSize = 48f
+        setContentView(view)
     }
 }
 EOF

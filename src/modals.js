@@ -50,6 +50,38 @@ function escapeHtml(raw) {
 }
 
 /**
+ * Small monochrome icons for the app long-press context menu.
+ * @param {string} name
+ * @returns {string}
+ */
+function ctxIcon(name) {
+  const open =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+  switch (name) {
+    case 'play':
+      return `${open}<circle cx="12" cy="12" r="9"></circle><path d="M10 8.5 16 12l-6 3.5z" fill="currentColor" stroke="none"></path></svg>`;
+    case 'star':
+      return `${open}<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3Z"></path></svg>`;
+    case 'move':
+      return `${open}<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"></path></svg>`;
+    case 'info':
+      return `${open}<circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><circle cx="12" cy="7.6" r="1" fill="currentColor" stroke="none"></circle></svg>`;
+    case 'trash':
+      return `${open}<path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5"></path></svg>`;
+    case 'sort':
+      return `${open}<path d="M4 6h16M4 12h11M4 18h7"></path></svg>`;
+    case 'reset':
+      return `${open}<path d="M3 4v6h6"></path><path d="M3.5 13a9 9 0 1 0 2.6-7.4L3 10"></path></svg>`;
+    case 'arrowRight':
+      return `${open}<path d="M5 12h14M13 6l6 6-6 6"></path></svg>`;
+    case 'arrowLeft':
+      return `${open}<path d="M19 12H5M11 6l-6 6 6 6"></path></svg>`;
+    default:
+      return open;
+  }
+}
+
+/**
  * Format Quranic verse text with adaptive wallpaper-colored brackets ﴿ ﴾.
  * @param {string} raw
  * @returns {string}
@@ -1135,102 +1167,136 @@ export function renderModalContent(ctx) {
   }
 
   if (modalType === 'app-options') {
-    const app = (Array.isArray(tvApps) ? tvApps : []).find((a) => a.id === state.appOptionsId);
+    const catalogApps = Array.isArray(tvApps) ? tvApps : [];
+    const installedApps = Array.isArray(deviceApps) ? deviceApps : [];
+    const appId = String(state.appOptionsId || '');
+    let app = /** @type {any} */ (catalogApps.find((a) => a.id === appId) || null);
+    if (!app && appId.startsWith('device:')) {
+      const pkg = appId.slice('device:'.length);
+      const dev = installedApps.find((/** @type {any} */ d) => d.packageName === pkg);
+      if (dev) {
+        app = {
+          id: appId,
+          name: dev.name,
+          packageName: pkg,
+          iconUrl: dev.icon || '',
+          category: 'تطبيق مثبّت',
+          bg: 'rgba(255, 255, 255, 0.08)',
+          color: '#f8fafc',
+        };
+      }
+    }
+
     if (!app) {
       return `
-        ${renderModalHeader('خيارات التطبيق', -1, 6, state.showNavHints !== false)}
-        <div class="modal-glass-panel">
-          <div style="font-size:14px;color:var(--text-secondary);">لم يعد هذا التطبيق موجوداً في الشبكة.</div>
+        <h2 class="visually-hidden" id="modal-title">خيارات التطبيق</h2>
+        <div class="app-ctx-menu">
+          <div class="app-ctx-row" style="cursor:default;">لم يعد هذا التطبيق موجوداً في الشبكة.</div>
         </div>
       `;
     }
+
+    const inDock = Array.isArray(state.enabledAppIds) && state.enabledAppIds.includes(app.id);
+    const isInstalled = Boolean(app.packageName);
     const isCustomApp = String(app.id).startsWith('custom-');
+    const moveOpen = Boolean(state.appOptionsMoveOpen);
+    const escapedId = escapeHtml(app.id);
+    const launchAttrs = isInstalled
+      ? `data-modal-action="launch-device-app" data-package="${escapeHtml(app.packageName)}" data-device-package="${escapeHtml(app.packageName)}" data-app-name="${escapeHtml(app.name)}"`
+      : `data-modal-action="launch-app" data-app-id="${escapedId}" data-app-name="${escapeHtml(app.name)}"`;
+
+    const rows = [
+      `<button type="button" class="app-ctx-row focusable" role="menuitem" ${launchAttrs}><span class="app-ctx-label">فتح</span><span class="app-ctx-icon">${ctxIcon('play')}</span></button>`,
+      `<button type="button" class="app-ctx-row focusable" role="menuitem" data-modal-action="toggle-favorite-app" data-app-id="${escapedId}"><span class="app-ctx-label">${inDock ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة'}</span><span class="app-ctx-icon">${ctxIcon('star')}</span></button>`,
+    ];
+
+    if (inDock) {
+      rows.push(
+        `<button type="button" class="app-ctx-row focusable ${moveOpen ? 'is-open' : ''}" role="menuitem" data-modal-action="toggle-move-menu"><span class="app-ctx-label">نقل</span><span class="app-ctx-icon">${ctxIcon('move')}</span></button>`
+      );
+      if (moveOpen) {
+        rows.push(
+          `<button type="button" class="app-ctx-row app-ctx-sub focusable" role="menuitem" data-modal-action="move-dock-app" data-app-id="${escapedId}" data-dir="prev"><span class="app-ctx-label">تحريك لليمين</span><span class="app-ctx-icon">${ctxIcon('arrowRight')}</span></button>`,
+          `<button type="button" class="app-ctx-row app-ctx-sub focusable" role="menuitem" data-modal-action="move-dock-app" data-app-id="${escapedId}" data-dir="next"><span class="app-ctx-label">تحريك لليسار</span><span class="app-ctx-icon">${ctxIcon('arrowLeft')}</span></button>`
+        );
+      }
+    }
+
+    rows.push(
+      `<button type="button" class="app-ctx-row focusable" role="menuitem" data-modal-action="app-info" data-app-id="${escapedId}"><span class="app-ctx-label">معلومات التطبيق</span><span class="app-ctx-icon">${ctxIcon('info')}</span></button>`
+    );
+
+    if (isInstalled || isCustomApp) {
+      rows.push(
+        `<button type="button" class="app-ctx-row is-danger focusable" role="menuitem" data-modal-action="uninstall-app" data-app-id="${escapedId}"><span class="app-ctx-label">إلغاء التثبيت</span><span class="app-ctx-icon">${ctxIcon('trash')}</span></button>`
+      );
+    }
+
+    rows.push(
+      `<button type="button" class="app-ctx-row focusable" role="menuitem" data-modal-action="open-dock-order"><span class="app-ctx-label">ترتيب المفضلة...</span><span class="app-ctx-icon">${ctxIcon('sort')}</span></button>`,
+      `<button type="button" class="app-ctx-row focusable" role="menuitem" data-modal-action="reset-favorites"><span class="app-ctx-label">إعادة المفضلة الافتراضية</span><span class="app-ctx-icon">${ctxIcon('reset')}</span></button>`
+    );
+
     return `
-      ${renderModalHeader(`خيارات ${escapeHtml(app.name)}`, -1, 6, state.showNavHints !== false)}
-      <div class="modal-glass-panel">
-        <div
-          class="app-options-hero"
-          style="background:${app.bg};color:${app.color};"
-        >
-          ${renderAppIcon(app.iconType)}
-          <div style="display:flex;flex-direction:column;align-items:flex-start;">
-            <span style="font-size:19px;font-weight:700;">${escapeHtml(app.name)}</span>
-            <span style="font-size:12.5px;opacity:0.82;">${escapeHtml(app.category || '')}</span>
-          </div>
-        </div>
-
-        <div class="settings-group-title">إعادة الترتيب داخل الشريط</div>
-        <div class="modal-tabs-strip">
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="move-dock-app" data-app-id="${escapeHtml(app.id)}" data-dir="prev">تحريك يمين ▲</button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="move-dock-app" data-app-id="${escapeHtml(app.id)}" data-dir="next">تحريك يسار ▼</button>
-        </div>
-
-        <div class="settings-group-title">إدارة التطبيق</div>
-        <div class="modal-tabs-strip">
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="remove-dock-app" data-app-id="${escapeHtml(app.id)}">الإزالة من الشريط العادي (إلغاء التثبيت)</button>
-          ${
-            isCustomApp
-              ? `<button type="button" class="modal-tab-btn focusable" data-modal-action="uninstall-custom-app" data-app-id="${escapeHtml(app.id)}">إلغاء التثبيت نهائياً وحذف التطبيق</button>`
-              : ''
-          }
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="close">رجوع</button>
-        </div>
+      <h2 class="visually-hidden" id="modal-title">خيارات ${escapeHtml(app.name)}</h2>
+      <div class="app-ctx-menu" role="menu" aria-label="خيارات ${escapeHtml(app.name)}">
+        ${rows.join('')}
       </div>
     `;
   }
 
   if (modalType === 'apps') {
     const installedApps = Array.isArray(deviceApps) ? deviceApps : [];
-    if (installedApps.length > 0) {
-      const deviceGrid = installedApps
-        .map(
-          (app) => `
+    const catalogApps = Array.isArray(tvApps) ? tvApps : [];
+    const favoriteIds = Array.isArray(state.enabledAppIds) ? state.enabledAppIds : [];
+    const favoriteBadge = '<span class="apps-fav-badge" title="في المفضلة" aria-hidden="true">★</span>';
+
+    const deviceGrid = installedApps
+      .map((app) => {
+        const id = `device:${app.packageName}`;
+        const inDock = favoriteIds.includes(id);
+        return `
         <button
           type="button"
-          class="apps-drawer-item is-device focusable"
+          class="apps-drawer-item is-device focusable ${inDock ? 'is-favorite' : ''}"
           data-modal-action="launch-device-app"
           data-device-package="${escapeHtml(app.packageName)}"
+          data-app-id="${escapeHtml(id)}"
           data-app-name="${escapeHtml(app.name)}"
         >
+          ${inDock ? favoriteBadge : ''}
           <img class="apps-drawer-icon" src="${escapeHtml(app.icon || '')}" alt="" loading="lazy" />
           <span class="apps-drawer-name">${escapeHtml(app.name)}</span>
-          <span class="apps-drawer-meta" style="direction:ltr;">${escapeHtml(app.packageName)}</span>
-        </button>
-      `
-        )
-        .join('');
+        </button>`;
+      })
+      .join('');
 
-      return `
-        ${renderModalHeader(`تطبيقات الجهاز (${installedApps.length})`, -1, 6, state.showNavHints !== false)}
-        <div class="modal-glass-panel apps-panel">
-          <div class="apps-hint">اضغط OK للتشغيل · اضغط مطولاً على OK لخيارات التطبيق</div>
-          <div class="apps-drawer-grid">${deviceGrid}</div>
-        </div>
-      `;
-    }
-
-    const grid = tvApps.map(
-      (app) => `
+    const catalogGrid = catalogApps
+      .map((app) => {
+        const inDock = favoriteIds.includes(app.id);
+        return `
       <button
         type="button"
-        class="apps-drawer-item focusable"
+        class="apps-drawer-item focusable ${inDock ? 'is-favorite' : ''}"
         style="background:${app.bg};color:${app.color};"
         data-modal-action="launch-app"
         data-app-id="${escapeHtml(app.id)}"
         data-app-name="${escapeHtml(app.name)}"
       >
-        ${renderAppIcon(app.iconType)}
+        ${inDock ? favoriteBadge : ''}
+        ${app.iconUrl ? `<img class="apps-drawer-icon" src="${escapeHtml(app.iconUrl)}" alt="" loading="lazy" />` : renderAppIcon(app.iconType)}
         <span class="apps-drawer-name">${escapeHtml(app.name)}</span>
-        <span class="apps-drawer-meta">${escapeHtml(app.category || '')}</span>
-      </button>
-    `
-    ).join('');
+      </button>`;
+      })
+      .join('');
 
+    const useDevice = installedApps.length > 0;
+    const total = useDevice ? installedApps.length : catalogApps.length;
     return `
-      ${renderModalHeader('التطبيقات المثبّتة')}
+      ${renderModalHeader(useDevice ? `كل التطبيقات (${total})` : `التطبيقات المثبّتة (${total})`, -1, 6, state.showNavHints !== false)}
       <div class="modal-glass-panel apps-panel">
-        <div class="apps-hint">اضغط OK للتشغيل · اضغط مطولاً على OK لخيارات التطبيق</div>
-        <div class="apps-drawer-grid">${grid}</div>
+        <div class="apps-hint">اضغط OK للتشغيل · اضغط مطولاً على OK لخيارات التطبيق وإلغاء التثبيت</div>
+        <div class="apps-drawer-grid">${useDevice ? deviceGrid : catalogGrid}</div>
       </div>
     `;
   }
@@ -1774,6 +1840,18 @@ export function renderModalContent(ctx) {
           <div class="device-info-row">
             <span>مزامنة البيانات الحية</span>
             <button type="button" class="modal-tab-btn focusable" data-modal-action="refresh-live-data">تحديث فوري الآن</button>
+          </div>
+        </section>
+
+        <section class="device-section-card">
+          <div class="sacred-modal-title">الواجهة والشاشة (النظام)</div>
+          <div class="device-info-row">
+            <span>تعيين مِحور TV كواجهة أساسية</span>
+            <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-launcher">فتح إعدادات تسهيلات الوصول</button>
+          </div>
+          <div class="device-info-row">
+            <span>تعيين مِحور TV كشاشة توقف</span>
+            <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-screensaver">فتح إعدادات شاشة التوقف</button>
           </div>
         </section>
 

@@ -1170,6 +1170,54 @@ function readDeviceApps() {
   }
 }
 
+/**
+ * Resolve an app id used by the long-press menu: catalog/custom entries and installed
+ * device packages (`device:<pkg>`) share one lookup.
+ * @param {string} id
+ * @returns {any | null}
+ */
+function getMenuAppById(id) {
+  if (!id) return null;
+  const known = getAllAvailableApps().find((a) => a.id === id);
+  if (known) return known;
+  if (id.startsWith('device:')) {
+    const pkg = id.slice('device:'.length);
+    const dev = (Array.isArray(liveStore.deviceApps) ? liveStore.deviceApps : []).find(
+      (/** @type {any} */ a) => a.packageName === pkg
+    );
+    if (dev) {
+      return {
+        id,
+        name: dev.name,
+        packageName: pkg,
+        iconUrl: dev.icon || '',
+        category: 'تطبيق مثبّت',
+        bg: 'rgba(255, 255, 255, 0.08)',
+        color: '#f8fafc',
+        glowRgb: '96, 178, 224',
+        badgeText: dev.name,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Launch an app through the Android bridge when it has a package name.
+ * @param {string} appId
+ * @returns {boolean}
+ */
+function launchAppById(appId) {
+  const app = getMenuAppById(appId);
+  const bridge = /** @type {any} */ (window).AndroidTV;
+  if (!app?.packageName || !bridge || typeof bridge.launchApp !== 'function') return false;
+  try {
+    return Boolean(bridge.launchApp(app.packageName));
+  } catch {
+    return false;
+  }
+}
+
 function getOrderedActiveDockIds() {
   const allApps = getAllAvailableApps();
   const idSet = new Set(allApps.map((a) => a.id));
@@ -2561,7 +2609,7 @@ function renderAppDock() {
         style="background:${escapePlain(app.bg)};color:${escapePlain(app.color)};--card-glow-rgb:${escapePlain(app.glowRgb || '96, 178, 224')};"
         role="listitem"
       >
-        ${renderAppIcon(app.iconType)}
+        ${app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType)}
         <span class="app-card-label">${escapePlain(app.badgeText)}</span>
       </button>
     `
@@ -2629,7 +2677,11 @@ function observeTickerSize(track) {
     const width = group.getBoundingClientRect().width;
     if (width < 40) return; // hidden bar or not laid out yet
     const speedPxPerSec = Math.max(10, Number(state.tickerSpeed || 45));
-    applyTickerDuration(track, (width / speedPxPerSec) * 1000);
+    // In TV Smooth Mode the CSS ticker was intentionally slowed 2×. The WAAPI
+    // animation bypassed that factor, so it ran at full speed (the "becomes fast
+    // again after a while" bug). Honour the same factor here.
+    const smoothFactor = state.tvSmoothMode !== false ? 2 : 1;
+    applyTickerDuration(track, ((width / speedPxPerSec) * 1000) * smoothFactor);
   });
   tickerSizeObserver.observe(track);
 }
@@ -2637,6 +2689,9 @@ function observeTickerSize(track) {
 function renderMarqueeTicker() {
   const track = document.getElementById('ticker-track');
   if (!track) return;
+  // Keep the CSS keyframes fully disabled so they never fight the WAAPI animation
+  // (which would otherwise make the ticker run at double speed).
+  if (typeof track.animate === 'function') track.style.animation = 'none';
 
   const sections = state.tickerSections || DEFAULT_TICKER_SECTIONS;
   let groupHtml = '';
@@ -2734,7 +2789,8 @@ function renderMarqueeTicker() {
     if (!firstGroup) return;
     const width = firstGroup.getBoundingClientRect().width;
     if (width < 40) return;
-    const durationSec = Math.max(8, width / speedPxPerSec);
+    const smoothFactor = state.tvSmoothMode !== false ? 2 : 1;
+    const durationSec = Math.max(8, (width / speedPxPerSec) * smoothFactor);
     track.style.setProperty('--ticker-duration', `${durationSec.toFixed(2)}s`);
     applyTickerDuration(track, durationSec * 1000);
   });
@@ -4070,6 +4126,7 @@ function openModal(modalType) {
     'is-mushaf-fullscreen',
     modalType === 'mushaf' && Boolean(state.mushafFullscreen)
   );
+  container.classList.toggle('is-compact-menu', modalType === 'app-options');
 
   if (modalType === 'apps') {
     const fetchedApps = readDeviceApps();
@@ -4112,6 +4169,17 @@ function openModal(modalType) {
     markets: liveStore.markets,
   });
   overlay.hidden = false;
+  overlay.classList.toggle('is-app-context-menu', modalType === 'app-options');
+  overlay.classList.toggle('is-apps-grid', modalType === 'apps');
+  container.classList.toggle('is-apps-modal', modalType === 'apps');
+  if (modalType === 'app-options') {
+    positionAppContextMenu(container);
+  } else {
+    container.style.position = '';
+    container.style.left = '';
+    container.style.top = '';
+    container.style.margin = '';
+  }
 
   const restored = focusMatchSelector
     ? /** @type {HTMLElement | null} */ (container.querySelector(focusMatchSelector))
@@ -4152,9 +4220,19 @@ function closeModal() {
   modalElapsedMs = 0;
   state.modalType = null;
   const container = document.getElementById('modal-container');
-  if (container) container.classList.remove('is-mushaf-fullscreen');
+  if (container) {
+    container.classList.remove('is-mushaf-fullscreen', 'is-apps-modal');
+    container.style.position = '';
+    container.style.left = '';
+    container.style.top = '';
+    container.style.margin = '';
+  }
   const overlay = document.getElementById('modal-overlay');
-  if (overlay) overlay.hidden = true;
+  if (overlay) {
+    overlay.hidden = true;
+    overlay.classList.remove('is-app-context-menu', 'is-apps-grid');
+  }
+  appMenuAnchor = null;
   const fallbackFocus = getDefaultHomeFocusElement();
   if (fallbackFocus) setFocusElement(fallbackFocus);
 }
@@ -4355,6 +4433,7 @@ function handleActionElement(el) {
     return;
   }
   if (action === 'launch-app') {
+    launchAppById(el.dataset.appId || '');
     showToast(`جاري تشغيل تطبيق ${el.dataset.appName || ''}...`);
     return;
   }
@@ -4592,6 +4671,46 @@ function handleActionElement(el) {
     openModal(state.modalType);
   } else if (modalAction === 'open-launcher-settings') {
     openModal('settings');
+  } else if (modalAction === 'set-default-launcher') {
+    const bridge = /** @type {any} */ (window).AndroidTV;
+    let opened = false;
+    if (bridge && typeof bridge.openAccessibilitySettings === 'function') {
+      try {
+        opened = Boolean(bridge.openAccessibilitySettings());
+      } catch {
+        opened = false;
+      }
+    }
+    if (!opened) {
+      if (bridge && typeof bridge.openDeviceSettings === 'function') {
+        try { bridge.openDeviceSettings(); opened = true; } catch {}
+      }
+    }
+    showToast(
+      opened
+        ? 'تم فتح إعدادات تسهيلات الوصول — فعّل خدمة مِحور TV'
+        : 'تعذّر فتح الإعدادات على هذا الجهاز'
+    );
+  } else if (modalAction === 'set-default-screensaver') {
+    const bridge = /** @type {any} */ (window).AndroidTV;
+    let opened = false;
+    if (bridge && typeof bridge.openDreamSettings === 'function') {
+      try {
+        opened = Boolean(bridge.openDreamSettings());
+      } catch {
+        opened = false;
+      }
+    }
+    if (!opened) {
+      if (bridge && typeof bridge.openDeviceSettings === 'function') {
+        try { bridge.openDeviceSettings(); opened = true; } catch {}
+      }
+    }
+    showToast(
+      opened
+        ? 'تم فتح إعدادات شاشة التوقف — اختر مِحور TV'
+        : 'تعذّر فتح الإعدادات على هذا الجهاز'
+    );
   } else if (modalAction === 'refresh-live-data') {
     clearLiveNewsCache();
     refreshCityLiveFeeds(getActiveLocation());
@@ -4678,6 +4797,7 @@ function handleActionElement(el) {
     state.tvSmoothMode = state.tvSmoothMode === false;
     applyLayoutVisibilityPrefs();
     savePreferences();
+    renderMarqueeTicker();
     openModal('settings');
     showToast(
       state.tvSmoothMode
@@ -5341,6 +5461,135 @@ function handleActionElement(el) {
     renderAppDock();
     savePreferences();
     openModal('settings');
+  } else if (modalAction === 'toggle-favorite-app' && el.dataset.appId) {
+    const appId = el.dataset.appId;
+    const app = getMenuAppById(appId);
+    if (!app) return;
+    const has = Array.isArray(state.enabledAppIds) && state.enabledAppIds.includes(appId);
+    if (has) {
+      if (state.enabledAppIds.length <= 1) {
+        showToast('يجب إبقاء تطبيق واحد على الأقل في شريط المفضلة');
+        return;
+      }
+      state.enabledAppIds = state.enabledAppIds.filter((/** @type {string} */ id) => id !== appId);
+    } else {
+      if (app.packageName && !getAllAvailableApps().some((a) => a.id === appId)) {
+        const label = String(app.name || '');
+        state.customApps = [
+          ...(Array.isArray(state.customApps) ? state.customApps : []),
+          {
+            id: appId,
+            name: label,
+            category: 'تطبيق مثبّت',
+            bg: 'rgba(255, 255, 255, 0.10)',
+            color: '#f8fafc',
+            glowRgb: '96, 178, 224',
+            badgeText: label.length > 14 ? `${label.slice(0, 14)}..` : label,
+            iconType: 'play',
+            iconUrl: app.iconUrl || '',
+            packageName: app.packageName,
+          },
+        ];
+      }
+      if (!Array.isArray(state.enabledAppIds)) state.enabledAppIds = [];
+      if (!state.enabledAppIds.includes(appId)) {
+        state.enabledAppIds = [...state.enabledAppIds, appId];
+      }
+      if (!Array.isArray(state.dockOrder)) state.dockOrder = [];
+      if (!state.dockOrder.includes(appId)) {
+        state.dockOrder = [...state.dockOrder, appId];
+      }
+    }
+    renderAppDock();
+    savePreferences();
+    openModal('app-options');
+    showToast(has ? 'تمت إزالة التطبيق من المفضلة' : 'تمت إضافة التطبيق إلى المفضلة');
+  } else if (modalAction === 'toggle-move-menu') {
+    state.appOptionsMoveOpen = !state.appOptionsMoveOpen;
+    openModal('app-options');
+  } else if (modalAction === 'app-info' && el.dataset.appId) {
+    const app = getMenuAppById(el.dataset.appId);
+    const bridge = /** @type {any} */ (window).AndroidTV;
+    let opened = false;
+    if (app?.packageName && bridge && typeof bridge.openAppInfo === 'function') {
+      try {
+        opened = Boolean(bridge.openAppInfo(app.packageName));
+      } catch {
+        opened = false;
+      }
+    }
+    if (opened) {
+      closeModal();
+    } else {
+      showToast(
+        app
+          ? `${app.name} · ${app.packageName || app.category || 'تطبيق'}`
+          : 'معلومات التطبيق غير متاحة'
+      );
+    }
+  } else if (modalAction === 'uninstall-app' && el.dataset.appId) {
+    const appId = el.dataset.appId;
+    const app = getMenuAppById(appId);
+    if (app?.packageName) {
+      const bridge = /** @type {any} */ (window).AndroidTV;
+      let opened = false;
+      if (bridge && typeof bridge.uninstallApp === 'function') {
+        try {
+          opened = Boolean(bridge.uninstallApp(app.packageName));
+        } catch {
+          opened = false;
+        }
+      }
+      if (opened) {
+        state.customApps = (Array.isArray(state.customApps) ? state.customApps : []).filter(
+          (/** @type {any} */ a) => a.id !== appId
+        );
+        state.enabledAppIds = (Array.isArray(state.enabledAppIds) ? state.enabledAppIds : []).filter(
+          (/** @type {string} */ id) => id !== appId
+        );
+        state.dockOrder = (Array.isArray(state.dockOrder) ? state.dockOrder : []).filter(
+          (/** @type {string} */ id) => id !== appId
+        );
+        renderAppDock();
+        savePreferences();
+        closeModal();
+        showToast('تم فتح نافذة إلغاء التثبيت');
+      } else {
+        showToast('تعذّر إلغاء التثبيت من هذا الجهاز');
+      }
+      return;
+    }
+    state.customApps = (Array.isArray(state.customApps) ? state.customApps : []).filter(
+      (/** @type {any} */ a) => a.id !== appId
+    );
+    state.enabledAppIds = (Array.isArray(state.enabledAppIds) ? state.enabledAppIds : []).filter(
+      (/** @type {string} */ id) => id !== appId
+    );
+    state.dockOrder = (Array.isArray(state.dockOrder) ? state.dockOrder : []).filter(
+      (/** @type {string} */ id) => id !== appId
+    );
+    state.appOptionsId = '';
+    renderAppDock();
+    savePreferences();
+    closeModal();
+    showToast('تم حذف التطبيق من الشبكة');
+  } else if (modalAction === 'open-dock-order') {
+    // Settings sections: 0 location, 1 appearance, 2 topbar, 3 card, 4 modals, 5 dock.
+    state.settingsSectionIdx = 5;
+    state.appOptionsMoveOpen = false;
+    openModal('settings');
+  } else if (modalAction === 'reset-favorites') {
+    state.enabledAppIds = [...DEFAULT_DOCK_APP_IDS];
+    state.dockOrder = [
+      ...TV_APPS.map((a) => a.id),
+      ...(Array.isArray(state.customApps)
+        ? state.customApps.map((/** @type {any} */ a) => a.id)
+        : []),
+    ];
+    renderAppDock();
+    savePreferences();
+    openModal('app-options');
+    showToast('تمت إعادة المفضلة الافتراضية');
   } else if (modalAction === 'move-dock-app' && el.dataset.appId && el.dataset.dir) {
     const orderedActive = getOrderedActiveDockIds();
     const idx = orderedActive.indexOf(el.dataset.appId);
@@ -5374,6 +5623,25 @@ function handleActionElement(el) {
     } else {
       openModal('settings');
     }
+  } else if (modalAction === 'add-dock-app') {
+    const select = /** @type {HTMLSelectElement | null} */ (document.getElementById('add-dock-app-select'));
+    const appId = select ? select.value : '';
+    if (!appId) {
+      showToast('اختر تطبيقاً للإضافة');
+      return;
+    }
+    if (!Array.isArray(state.enabledAppIds)) state.enabledAppIds = [];
+    if (!state.enabledAppIds.includes(appId)) state.enabledAppIds.push(appId);
+    if (!Array.isArray(state.dockOrder)) state.dockOrder = [];
+    if (!state.dockOrder.includes(appId)) state.dockOrder.push(appId);
+    renderAppDock();
+    savePreferences();
+    if (state.modalType === 'app-options') {
+      openModal('app-options');
+    } else {
+      openModal(state.modalType || 'settings');
+    }
+    showToast('تمت إضافة التطبيق إلى شريط المفضلة');
   } else if (modalAction === 'uninstall-custom-app' && el.dataset.appId) {
     const appId = el.dataset.appId;
     state.customApps = (Array.isArray(state.customApps) ? state.customApps : []).filter(
@@ -5995,6 +6263,7 @@ function handleActionElement(el) {
     renderMarqueeTicker();
     openModal('settings');
   } else if (modalAction === 'launch-app') {
+    launchAppById(el.dataset.appId || '');
     closeModal();
     showToast(`جاري تشغيل تطبيق ${el.dataset.appName || ''}...`);
   } else if (modalAction === 'launch-device-app' && el.dataset.devicePackage) {
@@ -6079,14 +6348,45 @@ let dockHoldTarget = null;
 let dockHoldTriggered = false;
 
 let suppressAppLaunchClick = false;
+/** @type {DOMRect | null} */
+let appMenuAnchor = null;
+let overlayClickWired = false;
 
 /** @param {HTMLElement} el */
 function openDockAppOptions(el) {
-  const appId = el.dataset.appId || '';
-  const app = getAllAvailableApps().find((a) => a.id === appId);
+  const appId =
+    el.dataset.appId || (el.dataset.devicePackage ? `device:${el.dataset.devicePackage}` : '');
+  const app = getMenuAppById(appId);
   if (!app) return;
   state.appOptionsId = appId;
+  state.appOptionsMoveOpen = false;
+  appMenuAnchor = el.getBoundingClientRect();
   openModal('app-options');
+}
+
+/**
+ * Place the app context menu next to the tile that was long-pressed, clamped to the screen.
+ * @param {HTMLElement} container
+ */
+function positionAppContextMenu(container) {
+  const margin = 18;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const width = container.offsetWidth || 340;
+  const height = container.offsetHeight || 420;
+  let left = vw / 2 - width / 2;
+  let top = vh / 2 - height / 2;
+  if (appMenuAnchor) {
+    left = appMenuAnchor.left + appMenuAnchor.width / 2 - width / 2;
+    top = appMenuAnchor.top - height - 14;
+    if (top < margin) top = appMenuAnchor.bottom + 14;
+  }
+  left = Math.max(margin, Math.min(vw - width - margin, left));
+  top = Math.max(margin, Math.min(vh - height - margin, top));
+  container.style.position = 'absolute';
+  container.style.left = `${Math.round(left)}px`;
+  container.style.top = `${Math.round(top)}px`;
+  container.style.margin = '0';
 }
 
 function cancelDockLongPress() {
@@ -6122,6 +6422,15 @@ function beginDockLongPress(el) {
 function wireAppLongPress() {
   const root = document.getElementById('app');
   if (!root) return;
+
+  const overlay = document.getElementById('modal-overlay');
+  if (overlay && !overlayClickWired) {
+    overlayClickWired = true;
+    // A compact context menu closes when the dimmed area around it is clicked.
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) closeModal();
+    });
+  }
 
   /** @param {Event} event @returns {HTMLElement | null} */
   const cardFromEvent = (event) => {
@@ -6282,7 +6591,8 @@ function handleKeyDown(e) {
       if (
         activeFocusEl.dataset.appId &&
         (activeFocusEl.dataset.action === 'launch-app' ||
-          activeFocusEl.dataset.modalAction === 'launch-app')
+          activeFocusEl.dataset.modalAction === 'launch-app' ||
+          activeFocusEl.dataset.modalAction === 'launch-device-app')
       ) {
         if (!dockHoldTimerId || dockHoldTarget !== activeFocusEl) {
           beginDockLongPress(activeFocusEl);
