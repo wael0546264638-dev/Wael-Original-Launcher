@@ -3832,3 +3832,53 @@ html.is-tv-smooth .app-card.shape-hexagon,
 html.is-tv-smooth .digital-clock.clock-style-accent .clock-time {
   filter: none !important;
 }
+
+/* Ultra Smooth mode: disable heavy effects for max responsiveness on weak devices */
+html.is-ultra-smooth * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+}
+html.is-ultra-smooth *::before,
+html.is-ultra-smooth *::after {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.is-ultra-smooth * {
+  transition-duration: 60ms !important;
+  transition-delay: 0ms !important;
+  animation-duration: 60ms !important;
+  animation-delay: 0ms !important;
+}
+
+/* Balanced mode: keep light transparency/glow, reduce heavy blur/shadows and simplify transitions */
+html.is-balanced-smooth * {
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18) !important;
+  text-shadow: none !important;
+}
+html.is-balanced-smooth * {
+  transition-duration: 120ms !important;
+  transition-delay: 0ms !important;
+  animation-duration: 120ms !important;
+}
+
+/* Custom mode individual toggles */
+html.custom-no-shadows * { box-shadow: none !important; text-shadow: none !important; }
+html.custom-no-glow * { filter: none !important; }
+html.custom-no-blur * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html.custom-no-motion * { transition-duration: 60ms !important; animation-duration: 60ms !important; }
+
+/* Ultra mode: solid backgrounds for info/forex bars, no heavy blending */
+html.is-ultra-smooth .compact-info-bar,
+html.is-ultra-smooth .ticker-bar {
+  background: rgba(8, 12, 24, 0.92) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

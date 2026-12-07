@@ -355,6 +355,16 @@ function loadPreferences() {
     cardAlpha: 0.78,
     cardNoBlur: false,
     tvSmoothMode: true,
+    ultraSmoothMode: true,
+    balancedSmoothMode: false,
+    proMode: false,
+    customMode: false,
+    customShadows: true,
+    customGlow: true,
+    customBlur: true,
+    customMotion: true,
+    customTickerFast: false,
+    customPerf: true,
     cardGlow: 0.6,
     cardLight: 1,
     cardFrame: 1.3,
@@ -711,6 +721,16 @@ function loadPreferences() {
       cardAlpha: Math.min(CARD_MAX_ALPHA, Math.max(CARD_MIN_ALPHA, rawCardAlpha)),
       cardNoBlur: Boolean(saved.cardNoBlur),
       tvSmoothMode: saved.tvSmoothMode !== false,
+      ultraSmoothMode: saved.ultraSmoothMode !== false,
+      balancedSmoothMode: saved.balancedSmoothMode === true,
+      proMode: saved.proMode === true,
+      customMode: saved.customMode === true,
+      customShadows: saved.customShadows !== false,
+      customGlow: saved.customGlow !== false,
+      customBlur: saved.customBlur !== false,
+      customMotion: saved.customMotion !== false,
+      customTickerFast: saved.customTickerFast === true,
+      customPerf: saved.customPerf !== false,
       cardGlow: Math.min(CARD_MAX_GLOW, Math.max(CARD_MIN_GLOW, rawCardGlow)),
       cardLight: Math.min(CARD_MAX_LIGHT, Math.max(CARD_MIN_LIGHT, rawCardLight)),
       cardFrame: Math.min(CARD_MAX_FRAME, Math.max(CARD_MIN_FRAME, rawCardFrame)),
@@ -1022,6 +1042,16 @@ function savePreferences() {
         cardAlpha: state.cardAlpha,
         cardNoBlur: state.cardNoBlur,
         tvSmoothMode: state.tvSmoothMode !== false,
+        ultraSmoothMode: state.ultraSmoothMode !== false,
+        balancedSmoothMode: state.balancedSmoothMode === true,
+        proMode: state.proMode === true,
+        customMode: state.customMode === true,
+        customShadows: state.customShadows !== false,
+        customGlow: state.customGlow !== false,
+        customBlur: state.customBlur !== false,
+        customMotion: state.customMotion !== false,
+        customTickerFast: state.customTickerFast === true,
+        customPerf: state.customPerf !== false,
         cardGlow: state.cardGlow,
         cardLight: state.cardLight,
         cardFrame: state.cardFrame,
@@ -1205,10 +1235,31 @@ function getCardRotateMs() {
   return Number(state.cardRotateSeconds || 10) * 1000;
 }
 
+function getEffectiveTickerSpeed() {
+  if (state.ultraSmoothMode !== false) return 90;
+  if (state.customMode === true && state.customTickerFast === true) return 90;
+  return Number(state.tickerSpeed || 45);
+}
+
 function applyLayoutVisibilityPrefs() {
   // "TV smooth mode": keeps every colour, gradient and transparency value, but drops the
   // expensive per-frame backdrop blur and the heavy focus shadows that stall a TV GPU.
   document.documentElement.classList.toggle('is-tv-smooth', state.tvSmoothMode !== false);
+  document.documentElement.classList.toggle('is-ultra-smooth', state.ultraSmoothMode !== false);
+  document.documentElement.classList.toggle('is-balanced-smooth', state.balancedSmoothMode === true);
+  document.documentElement.classList.toggle('is-pro-mode', state.proMode === true);
+  if (state.ultraSmoothMode !== false) { state.balancedSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
+  if (state.balancedSmoothMode === true) { state.ultraSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
+  if (state.proMode === true) { state.ultraSmoothMode = false; state.balancedSmoothMode = false; state.customMode = false; state.tvSmoothMode = false; }
+  const cm = state.customMode === true;
+  if (cm) { state.ultraSmoothMode = false; state.balancedSmoothMode = false; state.proMode = false; state.tvSmoothMode = false; }
+  document.documentElement.classList.toggle('is-custom-mode', cm);
+  document.documentElement.classList.toggle('custom-no-shadows', cm && state.customShadows !== true);
+  document.documentElement.classList.toggle('custom-no-glow', cm && state.customGlow !== true);
+  document.documentElement.classList.toggle('custom-no-blur', cm && state.customBlur !== true);
+  document.documentElement.classList.toggle('custom-no-motion', cm && state.customMotion !== true);
+  document.documentElement.classList.toggle('custom-ticker-fast', cm && state.customTickerFast === true);
+  document.documentElement.classList.toggle('custom-perf', cm && state.customPerf !== false);
   const topBar = document.getElementById('top-bar');
   const topActions = document.getElementById('top-actions');
   const inlineBar = document.getElementById('tools-inline-bar');
@@ -2668,7 +2719,7 @@ function observeTickerSize(track) {
     if (!group) return;
     const width = group.getBoundingClientRect().width;
     if (width < 40) return; // hidden bar or not laid out yet
-    const speedPxPerSec = Math.max(10, Number(state.tickerSpeed || 45));
+    const speedPxPerSec = Math.max(10, Number(getEffectiveTickerSpeed()));
     applyTickerDuration(track, (width / speedPxPerSec) * 1000);
   });
   tickerSizeObserver.observe(track);
@@ -4793,6 +4844,64 @@ function handleActionElement(el) {
         ? 'وضع سلاسة TV مُفعّل: بلا ضبابية ولا ظلال ثقيلة مع الحفاظ على الألوان'
         : 'وضع سلاسة TV متوقف: رجعت الضبابية والظلال الزجاجية الكاملة'
     );
+  } else if (modalAction === 'toggle-ultra-smooth') {
+    state.ultraSmoothMode = state.ultraSmoothMode === false;
+    if (state.ultraSmoothMode !== false) { state.balancedSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+    showToast(
+      state.ultraSmoothMode
+        ? 'وضع السلاسة الفائقة مُفعّل: أقصى سرعة استجابة (بدون ظلال/تمويه/توهج/حركات طويلة)'
+        : 'وضع السلاسة الفائقة متوقف'
+    );
+  } else if (modalAction === 'toggle-balanced-smooth') {
+    state.balancedSmoothMode = state.balancedSmoothMode !== true;
+    if (state.balancedSmoothMode === true) { state.ultraSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+    showToast(
+      state.balancedSmoothMode
+        ? 'وضع متوسط السلاسة مُفعّل: توازن بين الجمال والسرعة'
+        : 'وضع متوسط السلاسة متوقف'
+    );
+  } else if (modalAction === 'toggle-pro-mode') {
+    state.proMode = state.proMode !== true;
+    if (state.proMode === true) { state.ultraSmoothMode = false; state.balancedSmoothMode = false; state.customMode = false; state.tvSmoothMode = false; }
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+    showToast(
+      state.proMode
+        ? 'وضع برو مُفعّل: أعلى جودة (ظلال/توهج/شفافية/حركات كاملة)'
+        : 'وضع برو متوقف'
+    );
+  } else if (modalAction === 'toggle-custom-mode') {
+    state.customMode = state.customMode !== true;
+    if (state.customMode === true) { state.ultraSmoothMode = false; state.balancedSmoothMode = false; state.proMode = false; state.tvSmoothMode = false; }
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+    showToast(state.customMode ? 'الوضع المخصص مُفعّل' : 'الوضع المخصص متوقف');
+  } else if (modalAction === 'toggle-custom-shadows') {
+    state.customShadows = state.customShadows !== true;
+    applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
+  } else if (modalAction === 'toggle-custom-glow') {
+    state.customGlow = state.customGlow !== true;
+    applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
+  } else if (modalAction === 'toggle-custom-blur') {
+    state.customBlur = state.customBlur !== true;
+    applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
+  } else if (modalAction === 'toggle-custom-motion') {
+    state.customMotion = state.customMotion !== true;
+    applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
+  } else if (modalAction === 'toggle-custom-ticker-fast') {
+    state.customTickerFast = state.customTickerFast !== true;
+    applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
+  } else if (modalAction === 'toggle-custom-perf') {
+    state.customPerf = state.customPerf !== true;
+    applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
   } else if (modalAction === 'toggle-card-noblur') {
     state.cardNoBlur = !state.cardNoBlur;
     applyLayoutVisibilityPrefs();
