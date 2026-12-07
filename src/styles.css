@@ -915,6 +915,9 @@ body,
   background: linear-gradient(to left, rgba(var(--accent-rgb), 0.55), var(--accent-color));
   transform-origin: right center;
   transform: scaleX(0);
+  /* The fill is a compositor animation driven from JS (syncCardProgress); keeping it on
+     its own layer is what stops it from stalling whenever the main thread is busy. */
+  will-change: transform;
 }
 
 /* ==========================================================================
@@ -1360,6 +1363,15 @@ body,
 
 .ticker-delta.is-down {
   color: #f87171;
+}
+
+.ticker-delta[hidden] {
+  display: none;
+}
+
+.ticker-badge {
+  color: var(--accent-color);
+  font-weight: 700;
 }
 
 .ticker-dot {

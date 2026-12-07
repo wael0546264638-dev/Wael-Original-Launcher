@@ -248,6 +248,16 @@ let activeFocusEl = null;
 let cardTabsActive = false;
 let cardElapsedMs = 0;
 let modalElapsedMs = 0;
+// The card rotate bar is a compositor animation (see syncCardProgress); these track it.
+/** @type {Animation | null} */
+let cardProgressAnim = null;
+let cardProgressDuration = 0;
+/** @type {HTMLElement | null} */
+let cardProgressFillEl = null;
+/** @type {WeakMap<Element, string>} */
+const lastHtmlCache = new WeakMap();
+/** @type {WeakMap<Element, string>} */
+const lastClassCache = new WeakMap();
 let lastFrameTs = performance.now();
 let activeWallpaperLayer = 'a';
 /** @type {number | null} */
@@ -1966,6 +1976,33 @@ function getAnalogClockSvg(hours, minutes, seconds, isClassic, scale = 1, alpha 
    Clock, Hijri & Gregorian Date, Weather Badge & Compact Info Bar
    ========================================================================== */
 
+/**
+ * Only touch the DOM when the value really changed. The clock and the compact bar used
+ * to be rebuilt on every five-second tick; on a TV that reflow stalled every running
+ * animation (the card rotate bar and the ticker froze for a beat each time).
+ * @param {HTMLElement | null} el
+ * @param {string} html
+ */
+function setHtmlIfChanged(el, html) {
+  if (!el) return;
+  if (lastHtmlCache.get(el) === html) return;
+  lastHtmlCache.set(el, html);
+  el.innerHTML = html;
+}
+
+/** @param {HTMLElement | null} el @param {string} className */
+function setClassIfChanged(el, className) {
+  if (!el || el.className === className) return;
+  el.className = className;
+}
+
+/** @param {HTMLElement | null} el @param {string} value */
+function setTextIfChanged(el, value) {
+  if (!el) return;
+  const next = String(value);
+  if (el.textContent !== next) el.textContent = next;
+}
+
 function updateClockAndDates() {
   const loc = getActiveLocation();
   const tzOpt = loc.timeZone && loc.timeZone !== 'auto' ? loc.timeZone : undefined;
@@ -1988,28 +2025,32 @@ function updateClockAndDates() {
       const scale = state.screensaver ? Number(state.screensaverClockScale ?? 1.1) : 1;
       const alpha = state.screensaver ? Number(state.screensaverClockAlpha ?? 0) : 0;
       const secVal = now.getSeconds ? now.getSeconds() : 0;
-      clockWrap.innerHTML = getAnalogClockSvg(
-        rawHours,
-        rawMinutes,
-        secVal,
-        activeClockStyle === 'analog-classic',
-        scale,
-        alpha
+      setHtmlIfChanged(
+        clockWrap,
+        getAnalogClockSvg(
+          rawHours,
+          rawMinutes,
+          secVal,
+          activeClockStyle === 'analog-classic',
+          scale,
+          alpha
+        )
       );
-      clockWrap.className = 'digital-clock is-analog-mode';
+      setClassIfChanged(clockWrap, 'digital-clock is-analog-mode');
     }
   } else {
     if (clockWrap) {
       const scale = state.screensaver ? Number(state.screensaverClockScale ?? 1.1) : 1;
       const alpha = state.screensaver ? Number(state.screensaverClockAlpha ?? 0) : 0;
-      clockWrap.innerHTML = `
-        <span class="clock-time" id="clock-time">${formattedClock}</span>
-        <span class="clock-period" id="clock-period" ${state.use24HourClock ? 'hidden' : ''}>${period}</span>
-      `;
-      clockWrap.style.transform = scale !== 1 ? `scale(${scale})` : '';
-      clockWrap.style.opacity = alpha > 0 ? String(1 - alpha) : '';
-      clockWrap.className = 'digital-clock';
-      clockWrap.classList.add(`clock-style-${activeClockStyle || 'classic'}`);
+      setHtmlIfChanged(
+        clockWrap,
+        `<span class="clock-time" id="clock-time">${formattedClock}</span><span class="clock-period" id="clock-period" ${state.use24HourClock ? 'hidden' : ''}>${period}</span>`
+      );
+      const nextTransform = scale !== 1 ? `scale(${scale})` : '';
+      if (clockWrap.style.transform !== nextTransform) clockWrap.style.transform = nextTransform;
+      const nextOpacity = alpha > 0 ? String(1 - alpha) : '';
+      if (clockWrap.style.opacity !== nextOpacity) clockWrap.style.opacity = nextOpacity;
+      setClassIfChanged(clockWrap, `digital-clock clock-style-${activeClockStyle || 'classic'}`);
     }
   }
 
@@ -2143,17 +2184,15 @@ function renderCompactInfoBar() {
   };
 
   const visibleSlots = slots.filter((/** @type {any} */ s) => s.visible !== false);
-  barEl.innerHTML = visibleSlots
-    .map((/** @type {any} */ slot) => {
-      const data = resolveSlot(slot.type);
-      return `
-        <div class="compact-info-item">
-          ${data.icon}
-          <span>${escapePlain(data.text)}</span>
-        </div>
-      `;
-    })
-    .join('');
+  setHtmlIfChanged(
+    barEl,
+    visibleSlots
+      .map((/** @type {any} */ slot) => {
+        const data = resolveSlot(slot.type);
+        return `<div class="compact-info-item">${data.icon}<span>${escapePlain(data.text)}</span></div>`;
+      })
+      .join('')
+  );
 }
 
 function updateTopWeatherBadge() {
@@ -2518,7 +2557,7 @@ function switchCardTab(nextIdx, resetTimer = true) {
 
   renderCardDots();
   if (resetTimer) {
-    cardElapsedMs = 0;
+    resetCardProgress();
   }
 }
 
@@ -2569,7 +2608,6 @@ function renderAppDock() {
     .join('');
 }
 
-let lastTickerMarkup = '';
 let lastCardProgressTransform = '';
 let lastModalProgressTransform = '';
 
@@ -2589,7 +2627,9 @@ let tickerSizeObserver = null;
  */
 function applyTickerDuration(track, durationMs) {
   const next = Math.max(8000, Math.round(durationMs));
-  if (tickerAnimation && Math.abs(next - tickerDurationMs) < 60) return;
+  // Re-timing a running marquee mid-flight always costs one visible hitch, so only
+  // follow a real width change (a changed digit or a live price is not one).
+  if (tickerAnimation && Math.abs(next - tickerDurationMs) <= Math.max(120, tickerDurationMs * 0.03)) return;
   const previous = tickerDurationMs;
   tickerDurationMs = next;
 
@@ -2634,12 +2674,104 @@ function observeTickerSize(track) {
   tickerSizeObserver.observe(track);
 }
 
+/**
+ * @typedef {object} TickerCell
+ * @property {'market' | 'news' | 'text'} kind
+ * @property {string} [label]
+ * @property {string} [value]
+ * @property {string} [delta]
+ * @property {string} [trend]
+ * @property {string} [badge]
+ * @property {string} [text]
+ */
+
+/** @param {string} kind @returns {HTMLElement} */
+function createTickerItem(kind) {
+  const item = document.createElement('span');
+  item.className = 'ticker-item';
+  if (kind === 'market') {
+    const label = document.createElement('span');
+    const value = document.createElement('span');
+    value.className = 'ticker-val';
+    const delta = document.createElement('span');
+    delta.className = 'ticker-delta';
+    delta.hidden = true;
+    item.appendChild(label);
+    item.appendChild(value);
+    item.appendChild(delta);
+  } else if (kind === 'news') {
+    const badge = document.createElement('span');
+    badge.className = 'ticker-badge';
+    const text = document.createElement('span');
+    item.appendChild(badge);
+    item.appendChild(text);
+  } else {
+    item.appendChild(document.createElement('span'));
+  }
+  return item;
+}
+
+/**
+ * @param {HTMLElement} item
+ * @param {TickerCell} cell
+ */
+function applyTickerCell(item, cell) {
+  const parts = item.children;
+  if (cell.kind === 'market') {
+    setTextIfChanged(/** @type {HTMLElement} */ (parts[0]), cell.label || '');
+    setTextIfChanged(/** @type {HTMLElement} */ (parts[1]), cell.value || 'مباشر');
+    const deltaEl = /** @type {HTMLElement} */ (parts[2]);
+    const nextDelta = cell.delta ? `${cell.trend === 'down' ? '▼' : '▲'} ${cell.delta}` : '';
+    setTextIfChanged(deltaEl, nextDelta);
+    deltaEl.hidden = !nextDelta;
+    const nextClass = `ticker-delta ${cell.trend === 'down' ? 'is-down' : 'is-up'}`;
+    if (deltaEl.className !== nextClass) deltaEl.className = nextClass;
+    return;
+  }
+  if (cell.kind === 'news') {
+    setTextIfChanged(/** @type {HTMLElement} */ (parts[0]), `[${cell.badge || ''}]`);
+    setTextIfChanged(/** @type {HTMLElement} */ (parts[1]), cell.text || '');
+    return;
+  }
+  setTextIfChanged(/** @type {HTMLElement} */ (parts[0]), cell.text || '');
+}
+
+/**
+ * Update one marquee group **in place**. Replacing the group's innerHTML on every market
+ * or news poll destroyed and re-rasterised the animated subtree, which is what made the
+ * ticker look like it stopped for a moment and jumped. Only the changed text nodes are
+ * written now, so the running animation is never interrupted.
+ * @param {HTMLElement} group
+ * @param {TickerCell[]} cells
+ */
+function syncTickerGroup(group, cells) {
+  const signature = cells.map((cell) => cell.kind).join('|');
+  if (group.dataset.tickerSignature !== signature) {
+    group.dataset.tickerSignature = signature;
+    // Plain appendChild/innerHTML: `replaceChildren`/`append` need a much newer WebView
+    // than several TV sticks ship, and a broken ticker would take the whole bar down.
+    group.innerHTML = '';
+    for (const cell of cells) {
+      group.appendChild(createTickerItem(cell.kind));
+      const dot = document.createElement('span');
+      dot.className = 'ticker-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      group.appendChild(dot);
+    }
+  }
+  const items = group.querySelectorAll('.ticker-item');
+  for (let i = 0; i < cells.length; i += 1) {
+    applyTickerCell(/** @type {HTMLElement} */ (items[i]), cells[i]);
+  }
+}
+
 function renderMarqueeTicker() {
   const track = document.getElementById('ticker-track');
   if (!track) return;
 
   const sections = state.tickerSections || DEFAULT_TICKER_SECTIONS;
-  let groupHtml = '';
+  /** @type {TickerCell[]} */
+  const cells = [];
 
   if (sections.markets) {
     const marketSource =
@@ -2648,22 +2780,9 @@ function renderMarqueeTicker() {
         : Array.isArray(state.forexItems)
           ? state.forexItems
           : [];
-    groupHtml += marketSource
-      .map(
-        (/** @type {any} */ m) => `
-          <span class="ticker-item">
-            <span>${escapePlain(m.label)}</span>
-            <span class="ticker-val">${escapePlain(m.value || 'مباشر')}</span>
-            ${
-              m.delta
-                ? `<span class="ticker-delta ${m.trend === 'down' ? 'is-down' : 'is-up'}">${m.trend === 'down' ? '▼' : '▲'} ${escapePlain(m.delta)}</span>`
-                : ''
-            }
-          </span>
-          <span class="ticker-dot" aria-hidden="true"></span>
-        `
-      )
-      .join('');
+    for (const m of marketSource) {
+      cells.push({ kind: 'market', label: m.label, value: m.value, delta: m.delta, trend: m.trend });
+    }
   }
 
   /**
@@ -2671,19 +2790,9 @@ function renderMarqueeTicker() {
    * @param {string[]} lines
    */
   const appendNewsSection = (badge, lines) => {
-    groupHtml += lines
-      .filter(Boolean)
-      .slice(0, 5)
-      .map(
-        (line) => `
-          <span class="ticker-item">
-            <span style="color:var(--accent-color);font-weight:700;">[${badge}]</span>
-            <span>${escapePlain(line)}</span>
-          </span>
-          <span class="ticker-dot" aria-hidden="true"></span>
-        `
-      )
-      .join('');
+    for (const line of lines.filter(Boolean).slice(0, 5)) {
+      cells.push({ kind: 'news', badge, text: line });
+    }
   };
 
   if (sections.localNews) {
@@ -2704,27 +2813,27 @@ function renderMarqueeTicker() {
     appendNewsSection('رياضة', sportsItems.length > 0 ? sportsItems : liveStore.headlines);
   }
 
-  if (!groupHtml) {
-    groupHtml = `
-      <span class="ticker-item">
-        <span>اختر قسم محتوى من إعدادات الشريط المتحرك لعرض الأخبار والأسعار المباشرة</span>
-      </span>
-      <span class="ticker-dot" aria-hidden="true"></span>
-    `;
+  if (cells.length === 0) {
+    cells.push({
+      kind: 'text',
+      text: 'اختر قسم محتوى من إعدادات الشريط المتحرك لعرض الأخبار والأسعار المباشرة',
+    });
   }
 
-  const markup = `
-    <div class="ticker-group">${groupHtml}</div>
-    <div class="ticker-group" aria-hidden="true">${groupHtml}</div>
-  `;
-  // Re-writing identical markup restarts the scroll animation from zero on every data
-  // refresh, which reads as a frozen/jumping ticker on a TV. Only rebuild on a real change.
-  if (markup !== lastTickerMarkup) {
-    lastTickerMarkup = markup;
-    // Replacing the children keeps the existing animation running from where it is.
-    track.innerHTML = markup;
+  // Two identical groups make the -50% keyframe loop seamless.
+  if (track.querySelectorAll('.ticker-group').length !== 2) {
+    track.innerHTML = '';
+    for (let i = 0; i < 2; i += 1) {
+      const group = document.createElement('div');
+      group.className = 'ticker-group';
+      if (i === 1) group.setAttribute('aria-hidden', 'true');
+      track.appendChild(group);
+    }
     observeTickerSize(track);
   }
+  track.querySelectorAll('.ticker-group').forEach((group) => {
+    syncTickerGroup(/** @type {HTMLElement} */ (group), cells);
+  });
 
   // Continuous scroll with customizable pixels/sec speed. Always re-measure so a speed
   // change also applies when the text itself did not change.
@@ -4901,7 +5010,7 @@ function handleActionElement(el) {
     openModal('settings');
   } else if (modalAction === 'set-card-duration') {
     state.cardRotateSeconds = Number(el.dataset.sec || 10);
-    cardElapsedMs = 0;
+    resetCardProgress();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'move-card-tab' && el.dataset.tabKey && el.dataset.dir) {
@@ -6077,6 +6186,11 @@ let dockHoldTimerId = null;
 /** @type {HTMLElement | null} */
 let dockHoldTarget = null;
 let dockHoldTriggered = false;
+// A long press on OK must own the whole physical key hold. Every repeat of that key
+// used to keep firing after the options modal opened; focus then fell back to the info
+// card, so a held OK showed "choose the tab you want to enter" instead of app options.
+let confirmHoldConsumed = false;
+let lastConfirmKeydownTs = 0;
 
 let suppressAppLaunchClick = false;
 
@@ -6096,8 +6210,12 @@ function cancelDockLongPress() {
   dockHoldTriggered = false;
 }
 
-/** @param {HTMLElement} el */
-function beginDockLongPress(el) {
+/**
+ * @param {HTMLElement} el
+ * @param {boolean} [fromKeyPress] true only for a held remote OK key (never for touch),
+ *   so a touch long press does not swallow the next OK press.
+ */
+function beginDockLongPress(el, fromKeyPress = false) {
   if (dockHoldTimerId) window.clearTimeout(dockHoldTimerId);
   dockHoldTarget = el;
   dockHoldTriggered = false;
@@ -6105,6 +6223,8 @@ function beginDockLongPress(el) {
     dockHoldTimerId = null;
     if (dockHoldTarget !== el) return;
     dockHoldTriggered = true;
+    confirmHoldConsumed = fromKeyPress;
+    lastConfirmKeydownTs = performance.now();
     // The click that follows a long press must not also launch the app.
     suppressAppLaunchClick = true;
     window.setTimeout(() => {
@@ -6181,7 +6301,9 @@ function isConfirmKey(e) {
 
 /** @param {KeyboardEvent} e */
 function handleKeyUp(e) {
-  if (e.key !== 'Enter' && e.key !== ' ') return;
+  if (!isConfirmKey(e)) return;
+  // The held key is released: the next OK press is a fresh one again.
+  confirmHoldConsumed = false;
   if (!dockHoldTarget) return;
   const target = dockHoldTarget;
   const triggered = dockHoldTriggered;
@@ -6268,6 +6390,19 @@ function handleKeyDown(e) {
   }
 
   if (isConfirmKey(e)) {
+    const nowTs = performance.now();
+    if (confirmHoldConsumed) {
+      // Some TV WebViews never deliver the OK keyup, so a repeat gap is also treated as
+      // a fresh press instead of swallowing every later OK forever.
+      const freshPress = !e.repeat && nowTs - lastConfirmKeydownTs > 1200;
+      lastConfirmKeydownTs = nowTs;
+      if (!freshPress) {
+        e.preventDefault();
+        return;
+      }
+      confirmHoldConsumed = false;
+    }
+    lastConfirmKeydownTs = nowTs;
     if (activeFocusEl) {
       e.preventDefault();
       if (activeFocusEl.id === 'main-info-card' && !cardTabsActive) {
@@ -6285,7 +6420,7 @@ function handleKeyDown(e) {
           activeFocusEl.dataset.modalAction === 'launch-app')
       ) {
         if (!dockHoldTimerId || dockHoldTarget !== activeFocusEl) {
-          beginDockLongPress(activeFocusEl);
+          beginDockLongPress(activeFocusEl, true);
         }
         return;
       }
@@ -6731,35 +6866,106 @@ async function handleFetchOnlineWallpapers(source) {
    Animation Loop (RTL Progress Bar + Auto-Rotation) & Event Wiring
    ========================================================================== */
 
+/** @returns {HTMLElement | null} */
+function getCardProgressFill() {
+  if (!cardProgressFillEl || !cardProgressFillEl.isConnected) {
+    cardProgressFillEl = document.getElementById('card-progress-fill');
+  }
+  return cardProgressFillEl;
+}
+
+/**
+ * The card rotate bar used to be painted from JS on every animation frame, which is why
+ * it "stopped for a beat then carried on" whenever the main thread was busy (clock tick,
+ * tab render, network hydration). One long-lived Web Animation keeps the fill on the
+ * compositor, so nothing but real state changes can interrupt it. Its currentTime is also
+ * the rotation clock.
+ * @param {number} rotateMs
+ * @param {boolean} running
+ * @returns {Animation | null}
+ */
+function syncCardProgress(rotateMs, running) {
+  const fill = getCardProgressFill();
+  if (!fill || typeof fill.animate !== 'function') return null;
+
+  if (!cardProgressAnim) {
+    cardProgressAnim = fill.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
+      duration: rotateMs,
+      iterations: 1,
+      fill: 'both',
+      easing: 'linear',
+    });
+    cardProgressAnim.pause();
+    cardProgressAnim.currentTime = 0;
+    cardProgressDuration = rotateMs;
+  }
+
+  if (cardProgressDuration !== rotateMs) {
+    const effect = /** @type {any} */ (cardProgressAnim.effect);
+    const elapsed = Number(cardProgressAnim.currentTime) || 0;
+    const progress = cardProgressDuration > 0 ? Math.min(1, elapsed / cardProgressDuration) : 0;
+    if (effect && typeof effect.updateTiming === 'function') effect.updateTiming({ duration: rotateMs });
+    cardProgressAnim.currentTime = progress * rotateMs;
+    cardProgressDuration = rotateMs;
+  }
+
+  if (running) {
+    if (cardProgressAnim.playState === 'finished' || cardProgressAnim.playState === 'paused') {
+      if ((Number(cardProgressAnim.currentTime) || 0) >= rotateMs - 1) cardProgressAnim.currentTime = 0;
+      cardProgressAnim.play();
+    }
+  } else if (cardProgressAnim.playState === 'running') {
+    cardProgressAnim.pause();
+  }
+  return cardProgressAnim;
+}
+
+/** Restart the rotate bar for a newly shown tab. */
+function resetCardProgress() {
+  cardElapsedMs = 0;
+  if (!cardProgressAnim) return;
+  cardProgressAnim.currentTime = 0;
+  const state_ = cardProgressAnim.playState;
+  if (state_ === 'finished') cardProgressAnim.play();
+}
+
 /** @param {number} nowTs */
 function animationTick(nowTs) {
   const delta = Math.min(100, nowTs - lastFrameTs);
   lastFrameTs = nowTs;
 
   const rotateMs = getCardRotateMs();
-  const progressFill = document.getElementById('card-progress-fill');
   // The card keeps auto-rotating exactly as before; the home screen no longer pauses
   // it just because the card holds the highlight.
-  if (
+  const cardRotating =
     state.showMainCard !== false &&
     state.autoRotate &&
     !state.modalType &&
     !state.screensaver &&
-    (!state.toolsOpen || state.toolsPinnedOpen)
-  ) {
-    cardElapsedMs += delta;
-    if (cardElapsedMs >= rotateMs) {
+    (!state.toolsOpen || state.toolsPinnedOpen);
+
+  const progressAnim = syncCardProgress(rotateMs, cardRotating);
+  if (progressAnim) {
+    // The bar itself now measures the cycle: no frame counting, no drift, no stall.
+    if (cardRotating && (Number(progressAnim.currentTime) || 0) >= rotateMs - 16) {
       switchCardTab(state.activeTabIdx + 1, true);
     }
-  }
-
-  if (progressFill) {
-    const pct = Math.min(1, Math.max(0, cardElapsedMs / rotateMs));
-    const nextTransform = `scaleX(${pct.toFixed(4)})`;
-    // Writing an unchanged transform every frame forces a style recalc for no visual gain.
-    if (nextTransform !== lastCardProgressTransform) {
-      lastCardProgressTransform = nextTransform;
-      progressFill.style.transform = nextTransform;
+  } else {
+    // Old WebViews without WAAPI keep the previous JS behaviour.
+    const progressFill = getCardProgressFill();
+    if (cardRotating) {
+      cardElapsedMs += delta;
+      if (cardElapsedMs >= rotateMs) {
+        switchCardTab(state.activeTabIdx + 1, true);
+      }
+    }
+    if (progressFill) {
+      const pct = Math.min(1, Math.max(0, cardElapsedMs / rotateMs));
+      const nextTransform = `scaleX(${pct.toFixed(4)})`;
+      if (nextTransform !== lastCardProgressTransform) {
+        lastCardProgressTransform = nextTransform;
+        progressFill.style.transform = nextTransform;
+      }
     }
   }
 
