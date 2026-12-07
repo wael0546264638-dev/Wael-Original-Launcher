@@ -270,6 +270,266 @@ export function renderModalContent(ctx) {
   };
   const countryCatalog = getCountryByCode(loc.countryCode || 'PS');
 
+  if (modalType === 'onboarding') {
+    /** @type {Record<string, string>} */
+    const obTabLabels = {
+      prayer: 'مواقيت اليوم',
+      weather: 'الطقس',
+      news: 'الأخبار',
+      standings: 'ترتيب الدوري',
+      matches: 'مباريات فرقك',
+      sacred: 'آية اليوم / حديث اليوم',
+      notes: 'المذكرة والمهام',
+      birthdays: 'أعياد الميلاد',
+      islamicEvents: 'المناسبات الدينية',
+      nationalEvents: 'المناسبات الوطنية',
+      globalEvents: 'المناسبات العالمية',
+      worldNews: 'الأخبار العالمية',
+      localNews: 'الأخبار المحلية',
+      techNews: 'الأخبار التقنية',
+    };
+    const obStep = Math.max(0, Math.min(5, Number(state.onboardingStep || 0)));
+    const obTitles = [
+      'مرحباً بك في مِحور TV',
+      'حدّد موقعك',
+      'اختر فريقك المفضل',
+      'اختر مصادر الأخبار',
+      'اختر التبويبات الظاهرة',
+      'جاهز للانطلاق',
+    ];
+    const obSubtitles = [
+      'ست خطوات سريعة فقط لتجهيز واجهتك: موقعك، فريقك، مصادر أخبارك، والتبويبات التي تهمّك. كل خطوة اختيارية ويمكن تخطيها الآن أو تعديلها لاحقاً من الإعدادات.',
+      'الموقع يضبط مواقيت الصلاة والوقت والتاريخ والطقس والأخبار المحلية والمناسبات الوطنية تلقائياً.',
+      'يُستخدم فريقك المفضل لترتيب تبويبي الدوري والمباريات وإبراز مبارياته أولاً.',
+      'اختر مصادر الأخبار التي تريد متابعتها في تبويبات الأخبار العالمية والمحلية والتقنية.',
+      'حدّد التبويبات التي تظهر في بطاقة المعلومات الرئيسية — ويمكنك إعادة ترتيبها لاحقاً.',
+      'راجع ملخّص إعداداتك، ثم ابدأ الاستخدام أو عدّل أي خطوة من الإعدادات في أي وقت.',
+    ];
+    const obTabs = Array.isArray(state.enabledTabs)
+      ? state.enabledTabs
+      : Object.keys(obTabLabels);
+    const obSources = state.selectedNewsSources || {};
+    const obCountryCode = state.draftCountryCode || loc.countryCode || 'PS';
+    const obCountry = getCountryByCode(obCountryCode);
+    const obCountryOpts = ARAB_COUNTRIES.map(
+      (c) =>
+        `<option value="${c.code}" ${c.code === obCountryCode ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
+    ).join('');
+    const obCityOpts = obCountry.cities
+      .map(
+        (c) =>
+          `<option value="${c.id}" ${c.id === loc.cityId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
+      )
+      .join('');
+    const obLocalSports =
+      LOCAL_SPORTS_TEAMS_BY_COUNTRY[loc.countryCode] || LOCAL_SPORTS_TEAMS_BY_COUNTRY.PS;
+    const obTeams = Array.from(
+      new Set([obLocalSports.national.name, ...obLocalSports.clubs, ...INTERNATIONAL_CLUBS])
+    ).slice(0, 18);
+
+    /** @param {'worldNews' | 'localNews' | 'techNews'} group @param {string} title */
+    const obSourceGroup = (group, title) => {
+      const catalog = NEWS_SOURCES_CATALOG[group] || [];
+      const activeIds = Array.isArray(obSources[group]) ? obSources[group] : [];
+      return `
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <div style="font-size:13px;color:var(--text-secondary);font-weight:600;">${title}</div>
+          <div class="onboarding-choice-grid">
+            ${catalog
+              .map(
+                (src) => `
+                <button
+                  type="button"
+                  class="onboarding-choice focusable ${activeIds.includes(src.id) ? 'is-active' : ''}"
+                  data-modal-action="onboarding-toggle-source"
+                  data-group="${group}"
+                  data-source-id="${src.id}"
+                >
+                  ${activeIds.includes(src.id) ? '✓ ' : ''}${src.id === 'city_local' ? `أخبار ${escapeHtml(loc.cityName)}` : escapeHtml(src.name)}
+                </button>
+              `
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+    };
+
+    const obSourcesCount =
+      (Array.isArray(obSources.worldNews) ? obSources.worldNews.length : 0) +
+      (Array.isArray(obSources.localNews) ? obSources.localNews.length : 0) +
+      (Array.isArray(obSources.techNews) ? obSources.techNews.length : 0);
+
+    let obBody = '';
+    if (obStep === 0) {
+      obBody = `
+        <div class="onboarding-choice-grid">
+          <div class="onboarding-choice">📍 موقعك ومدينتك</div>
+          <div class="onboarding-choice">⚽ فريقك المفضل</div>
+          <div class="onboarding-choice">📰 مصادر الأخبار</div>
+          <div class="onboarding-choice">🗂️ التبويبات الظاهرة</div>
+        </div>
+        <div class="onboarding-hint">
+          يمكنك الضغط على «لاحقاً» لإكمال الإعداد من قائمة الإعدادات لاحقاً، أو «البدء بالإعدادات الافتراضية» للانتقال مباشرة إلى الشاشة الرئيسية.
+        </div>
+      `;
+    } else if (obStep === 1) {
+      obBody = `
+        <div class="settings-group-block">
+          <div class="settings-group-title">اختر الدولة ثم المدينة</div>
+          <div class="settings-location-grid">
+            <label class="settings-location-field">
+              <span class="settings-location-field-label">الدولة</span>
+              <select id="onboarding-country-select" class="settings-select-input focusable">${obCountryOpts}</select>
+            </label>
+            <label class="settings-location-field">
+              <span class="settings-location-field-label">المدينة (${obCountry.cities.length} مدينة)</span>
+              <select id="onboarding-city-select" class="settings-select-input focusable">${obCityOpts}</select>
+            </label>
+          </div>
+          <div class="settings-counter-pill">الموقع الحالي: ${escapeHtml(loc.cityName)} · ${escapeHtml(loc.countryName)}</div>
+          <div class="modal-tabs-strip">
+            <button type="button" class="modal-tab-btn focusable" data-modal-action="detect-device-location">
+              📡 تحديد موقعي تلقائياً عبر الجهاز
+            </button>
+          </div>
+        </div>
+      `;
+    } else if (obStep === 2) {
+      obBody = `
+        <div class="settings-group-block">
+          <div class="settings-group-title">اختر فريقك المفضل</div>
+          <div class="onboarding-choice-grid">
+            ${obTeams
+              .map(
+                (team) => `
+                <button
+                  type="button"
+                  class="onboarding-choice focusable ${state.favoriteTeam === team ? 'is-active' : ''}"
+                  data-modal-action="onboarding-team"
+                  data-team="${escapeHtml(team)}"
+                >
+                  ${state.favoriteTeam === team ? '✓ ' : ''}${escapeHtml(team)}
+                </button>
+              `
+              )
+              .join('')}
+          </div>
+          <div class="onboarding-hint">المختار حالياً: ${escapeHtml(state.favoriteTeam || 'ريال مدريد')}</div>
+        </div>
+      `;
+    } else if (obStep === 3) {
+      obBody = `
+        <div class="settings-group-block">
+          ${obSourceGroup('worldNews', 'مصادر الأخبار العالمية')}
+          ${obSourceGroup('localNews', `مصادر الأخبار المحلية (${escapeHtml(loc.cityName)})`)}
+          ${obSourceGroup('techNews', 'مصادر الأخبار التقنية')}
+          <div class="onboarding-hint">المختار: ${obSourcesCount} مصدر · يجب إبقاء مصدر واحد على الأقل لكل تبويب.</div>
+        </div>
+      `;
+    } else if (obStep === 4) {
+      obBody = `
+        <div class="settings-group-block">
+          <div class="settings-group-title">التبويبات التي تظهر في البطاقة (${obTabs.length} من ${Object.keys(obTabLabels).length})</div>
+          <div class="onboarding-choice-grid">
+            ${Object.keys(obTabLabels)
+              .map(
+                (key) => `
+                <button
+                  type="button"
+                  class="onboarding-choice focusable ${obTabs.includes(key) ? 'is-active' : ''}"
+                  data-modal-action="onboarding-toggle-tab"
+                  data-tab-key="${key}"
+                >
+                  ${obTabs.includes(key) ? '✓ ' : '○ '}${obTabLabels[key]}
+                </button>
+              `
+              )
+              .join('')}
+          </div>
+          <div class="onboarding-hint">يمكنك إعادة ترتيب التبويبات لاحقاً من قسم «البطاقة والتبويبات».</div>
+        </div>
+      `;
+    } else {
+      const obSummary = [
+        { label: '📍 الموقع', value: `${loc.cityName} · ${loc.countryName}` },
+        { label: '⚽ الفريق المفضل', value: state.favoriteTeam || 'ريال مدريد' },
+        { label: '📰 مصادر الأخبار', value: `${obSourcesCount} مصدر مختار` },
+        { label: '🗂️ التبويبات الظاهرة', value: `${obTabs.length} تبويب` },
+        {
+          label: '🔔 الإشعارات',
+          value:
+            state.notificationsEnabled === false
+              ? 'ملغاة — يمكن تفعيلها من الإعدادات'
+              : `مفعّلة · قبل ${Number(state.notifLeadDays ?? 1)} يوم و ${Number(state.notifLeadHours ?? 0)} ساعة`,
+        },
+      ];
+      obBody = `
+        <div class="settings-reorder-list">
+          ${obSummary
+            .map(
+              (row) => `
+              <div class="settings-reorder-row">
+                <span style="font-size:14px;font-weight:600;">${row.label}</span>
+                <span class="settings-counter-pill">${escapeHtml(row.value)}</span>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+        <div class="onboarding-hint">
+          كل هذه الإعدادات قابلة للتعديل من قائمة الإعدادات، ويمكنك إعادة هذا المعالج من زر «✨ معالج الترحيب» أسفل قائمة الإعدادات.
+        </div>
+      `;
+    }
+
+    return `
+      <div class="modal-top-bar">
+        <div class="modal-title-group">
+          <h2 class="modal-title" id="modal-title">الإعداد الترحيبي · الخطوة ${obStep + 1} من 6</h2>
+          <div class="onboarding-progress-row" aria-hidden="true">
+            ${Array.from(
+              { length: 6 },
+              (_, i) => `<span class="card-dot ${i === obStep ? 'is-active' : ''}"></span>`
+            ).join('')}
+          </div>
+        </div>
+        <button type="button" class="modal-close-btn focusable" data-modal-action="close">إغلاق (Esc)</button>
+      </div>
+
+      <div class="onboarding-panel">
+        <div class="onboarding-head">
+          <div class="onboarding-hero-title">${obTitles[obStep]}</div>
+          <div class="onboarding-hero-text">${obSubtitles[obStep]}</div>
+        </div>
+        <div class="onboarding-scroll">${obBody}</div>
+        <div class="onboarding-actions">
+          <div class="onboarding-actions-group">
+            <button type="button" class="modal-tab-btn focusable" data-modal-action="onboarding-later">لاحقاً</button>
+            <button type="button" class="modal-tab-btn focusable" data-modal-action="onboarding-defaults">البدء بالإعدادات الافتراضية</button>
+          </div>
+          <div class="onboarding-actions-group">
+            ${
+              obStep > 0
+                ? `<button type="button" class="modal-tab-btn focusable" data-modal-action="onboarding-back">◀ السابق</button>`
+                : ''
+            }
+            ${
+              obStep > 0 && obStep < 5
+                ? `<button type="button" class="modal-tab-btn focusable" data-modal-action="onboarding-skip">تخطي هذه الخطوة</button>`
+                : ''
+            }
+            ${
+              obStep < 5
+                ? `<button type="button" class="modal-tab-btn focusable is-active onboarding-primary" data-modal-action="onboarding-next">التالي ▶</button>`
+                : `<button type="button" class="modal-tab-btn focusable is-active onboarding-primary" data-modal-action="onboarding-finish">ابدأ الآن ✓</button>`
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   if (modalType === 'weather') {
     const w = cityData.weather;
     const tabIdx = tabOrder.indexOf('weather');
@@ -1697,6 +1957,16 @@ export function renderModalContent(ctx) {
       jumpLabel: 'تحديد زر الإذاعة العلوي',
     },
     {
+      id: 'notifications',
+      label: 'الإشعارات',
+      meta:
+        state.notificationsEnabled === false
+          ? 'ملغاة'
+          : `${[state.notifTasks, state.notifBirthdays, state.notifNational, state.notifGlobal, state.notifIslamic].filter((f) => f !== false).length} فئات · قبل ${Number(state.notifLeadDays ?? 1)} يوم ${Number(state.notifLeadHours ?? 0)} س`,
+      linkedArea: 'التذكيرات والمهام + أعياد الميلاد + المناسبات الوطنية والعالمية والدينية + شريط التنبيهات العلوي',
+      jumpLabel: 'معاينة شريط التنبيهات',
+    },
+    {
       id: 'screensaver',
       label: 'شاشة التوقف',
       meta: `${state.screensaverEnabled === false ? 'متوقفة' : `${state.screensaverTimeout || 5} د`} · ${state.screensaverClockStyle === 'analog-simple' ? 'عقارب بسيطة' : state.screensaverClockStyle === 'analog-classic' ? 'عقارب كلاسيكية' : 'رقمية'} · ${state.screensaverOledProtection ? 'حماية OLED' : 'عادي'}`,
@@ -1725,7 +1995,18 @@ export function renderModalContent(ctx) {
       </button>
     `
     )
-    .join('');
+    .join('') +
+    `
+      <button
+        type="button"
+        class="settings-nav-item focusable"
+        data-modal-action="onboarding-open-wizard"
+        style="margin-top:auto;"
+      >
+        <span class="settings-nav-label">✨ معالج الترحيب</span>
+        <span class="settings-nav-meta">${state.onboardingDone === false ? 'لم يكتمل' : 'إعادة'}</span>
+      </button>
+    `;
 
   let detailBodyHtml = '';
 
@@ -3689,6 +3970,294 @@ export function renderModalContent(ctx) {
             </div>
           `
         }
+      </div>
+    `;
+  } else if (activeSec.id === 'notifications') {
+    const notifOn = state.notificationsEnabled !== false;
+    const leadDays = Number(state.notifLeadDays ?? 1);
+    const leadHours = Number(state.notifLeadHours ?? 0);
+    const repeatCount = Number(state.notifRepeatCount ?? 2);
+    const repeatGap = Number(state.notifRepeatEveryMinutes ?? 30);
+    const tasksHour = Number(state.notifTasksReminderHour ?? 20);
+    const quietOn = Boolean(state.notifQuietEnabled);
+    const quietStart = Number(state.notifQuietStart ?? 23);
+    const quietEnd = Number(state.notifQuietEnd ?? 7);
+    const soundOn = state.notifSound !== false;
+
+    const notifCategories = [
+      {
+        flag: 'notifTasks',
+        label: '⏰ التذكيرات والمهام اليومية',
+        active: state.notifTasks !== false,
+      },
+      {
+        flag: 'notifBirthdays',
+        label: '🎂 أعياد الميلاد القادمة',
+        active: state.notifBirthdays !== false,
+      },
+      {
+        flag: 'notifNational',
+        label: '🏳️ المناسبات الوطنية',
+        active: state.notifNational !== false,
+      },
+      {
+        flag: 'notifGlobal',
+        label: '🌍 المناسبات العالمية',
+        active: state.notifGlobal !== false,
+      },
+      {
+        flag: 'notifIslamic',
+        label: '🕌 المناسبات الدينية',
+        active: state.notifIslamic !== false,
+      },
+    ];
+    const activeCatCount = notifCategories.filter((c) => c.active).length;
+
+    /** @type {Array<{ label: string, meta: string, days: number }>} */
+    const upcoming = [];
+    if (state.notifBirthdays !== false) {
+      getUpcomingBirthdays(state.birthdays || [], loc.timeZone)
+        .slice(0, 2)
+        .forEach((b) => {
+          upcoming.push({
+            label: `عيد ميلاد ${b.name}`,
+            meta: `${b.dateLabel} · ${b.countdownLabel}`,
+            days: b.daysLeft,
+          });
+        });
+    }
+    if (state.notifNational !== false) {
+      getUpcomingNationalEvents(loc.countryCode, loc.countryName, loc.timeZone)
+        .slice(0, 2)
+        .forEach((ev) => {
+          upcoming.push({
+            label: ev.name,
+            meta: `${ev.gregDateLabel} · ${ev.countdownLabel}`,
+            days: ev.daysLeft,
+          });
+        });
+    }
+    if (state.notifGlobal !== false) {
+      getUpcomingGlobalEvents(loc.timeZone)
+        .slice(0, 2)
+        .forEach((ev) => {
+          upcoming.push({
+            label: ev.name,
+            meta: `${ev.gregDateLabel} · ${ev.countdownLabel}`,
+            days: ev.daysLeft,
+          });
+        });
+    }
+    if (state.notifIslamic !== false) {
+      getUpcomingIslamicEvents(loc.timeZone)
+        .slice(0, 2)
+        .forEach((ev) => {
+          upcoming.push({
+            label: ev.name,
+            meta: `${ev.gregDateLabel} · ${ev.countdownLabel}`,
+            days: ev.daysLeft,
+          });
+        });
+    }
+    upcoming.sort((a, b) => a.days - b.days);
+    const nearestNotifications = upcoming.slice(0, 4);
+
+    const hourText = (/** @type {number} */ h) => `${String(h).padStart(2, '0')}:00`;
+    const daysWord = (/** @type {number} */ d) =>
+      d === 0
+        ? 'يوم الحدث'
+        : d === 1
+          ? 'يوم واحد'
+          : d === 2
+            ? 'يومان'
+            : d <= 10
+              ? `${d} أيام`
+              : `${d} يوماً`;
+    const hoursWord = (/** @type {number} */ h) =>
+      h === 0
+        ? 'بدون ساعات'
+        : h === 1
+          ? 'ساعة واحدة'
+          : h === 2
+            ? 'ساعتان'
+            : h <= 10
+              ? `${h} ساعات`
+              : `${h} ساعة`;
+    const repeatWord = (/** @type {number} */ c) =>
+      c === 1 ? 'مرة واحدة' : c === 2 ? 'مرتان' : c <= 10 ? `${c} مرات` : `${c} مرة`;
+    const gapWord = (/** @type {number} */ g) =>
+      g >= 60
+        ? g === 60
+          ? 'ساعة واحدة'
+          : g === 120
+            ? 'ساعتان'
+            : `${g / 60} ساعات`
+        : `${g} دقيقة`;
+    const notifChip = (
+      /** @type {string} */ key,
+      /** @type {number} */ value,
+      /** @type {boolean} */ isActive,
+      /** @type {string} */ label
+    ) =>
+      `<button type="button" class="modal-tab-btn focusable ${isActive ? 'is-active' : ''}" data-modal-action="set-notif-option" data-key="${key}" data-value="${value}">${label}</button>`;
+
+    detailBodyHtml = `
+      <div class="settings-group-block">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div class="settings-group-title">التشغيل العام للإشعارات</div>
+          <div class="settings-counter-pill">${notifOn ? `مُشغّلة · ${activeCatCount} فئات` : 'ملغاة بالكامل'}</div>
+        </div>
+        <div class="modal-tabs-strip">
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${notifOn ? 'is-active' : ''}"
+            data-modal-action="toggle-notif-flag"
+            data-flag="notificationsEnabled"
+          >
+            ${notifOn ? '✓ الإشعارات مفعّلة (اضغط للإلغاء)' : 'الإشعارات ملغاة (اضغط للتفعيل)'}
+          </button>
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${soundOn ? 'is-active' : ''}"
+            data-modal-action="toggle-notif-flag"
+            data-flag="notifSound"
+          >
+            نغمة التنبيه: ${soundOn ? 'مُفعّلة' : 'صامتة'}
+          </button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="test-notification">
+            إرسال إشعار تجريبي الآن
+          </button>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);">
+          تظهر الإشعارات في شريط التنبيه العلوي مع نغمة اختيارية، ويُحترم وقت ساعات الهدوء أدناه. الإلغاء العام يوقف كل الفئات فوراً.
+        </div>
+      </div>
+
+      <div class="settings-group-block">
+        <div class="settings-group-title">فئات الإشعارات (تفعيل أو إلغاء منفرد لكل فئة)</div>
+        <div class="modal-tabs-strip">
+          ${notifCategories
+            .map(
+              (cat) => `
+              <button
+                type="button"
+                class="modal-tab-btn focusable ${cat.active ? 'is-active' : ''}"
+                data-modal-action="toggle-notif-flag"
+                data-flag="${cat.flag}"
+              >
+                ${cat.label}: ${cat.active ? 'مفعّلة' : 'ملغاة'}
+              </button>
+            `
+            )
+            .join('')}
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);">ساعة التذكير اليومي بالمهام والمذكرات المعلّقة:</div>
+        <div class="modal-tabs-strip">
+          ${[6, 8, 12, 15, 18, 20, 21, 22]
+            .map((h) =>
+              notifChip('notifTasksReminderHour', h, tasksHour === h, hourText(h))
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <div class="settings-group-block">
+        <div class="settings-group-title">وقت ظهور الإشعار قبل الحدث (بالأيام والساعات)</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);">عدد الأيام قبل الحدث:</div>
+        <div class="modal-tabs-strip">
+          ${[0, 1, 2, 3, 5, 7, 14]
+            .map((d) =>
+              notifChip('notifLeadDays', d, leadDays === d, daysWord(d))
+            )
+            .join('')}
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);">عدد الساعات الإضافية قبل الحدث:</div>
+        <div class="modal-tabs-strip">
+          ${[0, 1, 2, 3, 6, 12]
+            .map((h) =>
+              notifChip('notifLeadHours', h, leadHours === h, hoursWord(h))
+            )
+            .join('')}
+        </div>
+        <div class="settings-counter-pill">
+          يبدأ التنبيه قبل الموعد بـ ${daysWord(leadDays)} و ${hoursWord(leadHours)} (الموعد المرجعي 9:00 صباحاً من يوم الحدث)
+        </div>
+      </div>
+
+      <div class="settings-group-block">
+        <div class="settings-group-title">عدد مرات التكرار والفاصل بين التنبيهات</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);">عدد مرات ظهور الإشعار للحدث نفسه:</div>
+        <div class="modal-tabs-strip">
+          ${[1, 2, 3, 4, 5]
+            .map((c) =>
+              notifChip('notifRepeatCount', c, repeatCount === c, repeatWord(c))
+            )
+            .join('')}
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);">الفاصل الزمني بين كل تكرار:</div>
+        <div class="modal-tabs-strip">
+          ${[10, 15, 30, 60, 120]
+            .map((g) =>
+              notifChip('notifRepeatEveryMinutes', g, repeatGap === g, gapWord(g))
+            )
+            .join('')}
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);">
+          يتوقف التكرار تلقائياً بعد بلوغ العدد المحدد، ويعود من جديد عند بداية نافذة الحدث التالي.
+        </div>
+      </div>
+
+      <div class="settings-group-block">
+        <div class="settings-group-title">ساعات الهدوء (إيقاف الإشعارات مؤقتاً)</div>
+        <div class="modal-tabs-strip">
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${quietOn ? 'is-active' : ''}"
+            data-modal-action="toggle-notif-flag"
+            data-flag="notifQuietEnabled"
+          >
+            ساعات الهدوء: ${quietOn ? `مفعّلة (${hourText(quietStart)} — ${hourText(quietEnd)})` : 'متوقفة'}
+          </button>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);">تبدأ من الساعة:</div>
+        <div class="modal-tabs-strip">
+          ${[20, 21, 22, 23, 0]
+            .map((h) =>
+              notifChip('notifQuietStart', h, quietStart === h, hourText(h))
+            )
+            .join('')}
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);">وتنتهي عند الساعة:</div>
+        <div class="modal-tabs-strip">
+          ${[5, 6, 7, 8, 9]
+            .map((h) =>
+              notifChip('notifQuietEnd', h, quietEnd === h, hourText(h))
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <div class="settings-group-block">
+        <div class="settings-group-title">أقرب الإشعارات القادمة حسب إعداداتك</div>
+        <div class="settings-reorder-list">
+          ${
+            nearestNotifications.length === 0
+              ? `<div style="font-size:13px;color:var(--text-muted);">لا توجد مناسبات مفعّلة قريبة حالياً — فعّل فئة من الأعلى أو أضف عيد ميلاد من قسم البطاقة.</div>`
+              : nearestNotifications
+                  .map(
+                    (item) => `
+                    <div class="settings-reorder-row">
+                      <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
+                        <span style="font-size:14px;font-weight:600;">${escapeHtml(item.label)}</span>
+                        <span style="font-size:12px;color:var(--text-muted);">${escapeHtml(item.meta)}</span>
+                      </div>
+                      <span class="settings-counter-pill">${daysWord(item.days)}</span>
+                    </div>
+                  `
+                  )
+                  .join('')
+          }
+        </div>
       </div>
     `;
   } else if (activeSec.id === 'screensaver') {

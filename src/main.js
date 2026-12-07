@@ -458,6 +458,23 @@ function loadPreferences() {
     draftForexBase: 'USD',
     draftForexQuote: 'ILS',
     settingsSectionIdx: 0,
+    onboardingDone: false,
+    onboardingStep: 0,
+    notificationsEnabled: true,
+    notifTasks: true,
+    notifBirthdays: true,
+    notifNational: true,
+    notifGlobal: true,
+    notifIslamic: true,
+    notifLeadDays: 1,
+    notifLeadHours: 0,
+    notifRepeatCount: 2,
+    notifRepeatEveryMinutes: 30,
+    notifTasksReminderHour: 20,
+    notifQuietEnabled: false,
+    notifQuietStart: 23,
+    notifQuietEnd: 7,
+    notifSound: true,
     autoRotate: true,
     tickerMode: 'all',
     modalType: null,
@@ -707,6 +724,40 @@ function loadPreferences() {
       hiddenModalIds: savedHiddenModals,
       showNavHints: typeof saved.showNavHints === 'boolean' ? saved.showNavHints : true,
       showAppDock: typeof saved.showAppDock === 'boolean' ? saved.showAppDock : true,
+      onboardingDone: typeof saved.onboardingDone === 'boolean' ? saved.onboardingDone : false,
+      onboardingStep: 0,
+      notificationsEnabled:
+        typeof saved.notificationsEnabled === 'boolean' ? saved.notificationsEnabled : true,
+      notifTasks: typeof saved.notifTasks === 'boolean' ? saved.notifTasks : true,
+      notifBirthdays: typeof saved.notifBirthdays === 'boolean' ? saved.notifBirthdays : true,
+      notifNational: typeof saved.notifNational === 'boolean' ? saved.notifNational : true,
+      notifGlobal: typeof saved.notifGlobal === 'boolean' ? saved.notifGlobal : true,
+      notifIslamic: typeof saved.notifIslamic === 'boolean' ? saved.notifIslamic : true,
+      notifLeadDays: [0, 1, 2, 3, 5, 7, 14].includes(Number(saved.notifLeadDays))
+        ? Number(saved.notifLeadDays)
+        : 1,
+      notifLeadHours: [0, 1, 2, 3, 6, 12].includes(Number(saved.notifLeadHours))
+        ? Number(saved.notifLeadHours)
+        : 0,
+      notifRepeatCount: [1, 2, 3, 4, 5].includes(Number(saved.notifRepeatCount))
+        ? Number(saved.notifRepeatCount)
+        : 2,
+      notifRepeatEveryMinutes: [10, 15, 30, 60, 120].includes(
+        Number(saved.notifRepeatEveryMinutes)
+      )
+        ? Number(saved.notifRepeatEveryMinutes)
+        : 30,
+      notifTasksReminderHour: Number.isFinite(Number(saved.notifTasksReminderHour))
+        ? Math.min(23, Math.max(0, Number(saved.notifTasksReminderHour)))
+        : 20,
+      notifQuietEnabled: Boolean(saved.notifQuietEnabled),
+      notifQuietStart: Number.isFinite(Number(saved.notifQuietStart))
+        ? Math.min(23, Math.max(0, Number(saved.notifQuietStart)))
+        : 23,
+      notifQuietEnd: Number.isFinite(Number(saved.notifQuietEnd))
+        ? Math.min(23, Math.max(0, Number(saved.notifQuietEnd)))
+        : 7,
+      notifSound: typeof saved.notifSound === 'boolean' ? saved.notifSound : true,
       customApps: savedCustomApps,
       enabledAppIds: validApps.length > 0 ? validApps : defaults.enabledAppIds,
       dockOrder: savedDockOrder,
@@ -1037,6 +1088,22 @@ function savePreferences() {
         screensaverShowInfobar: state.screensaverShowInfobar,
         screensaverTabs: state.screensaverTabs,
         matchesFilterMode: state.matchesFilterMode,
+        onboardingDone: state.onboardingDone,
+        notificationsEnabled: state.notificationsEnabled,
+        notifTasks: state.notifTasks,
+        notifBirthdays: state.notifBirthdays,
+        notifNational: state.notifNational,
+        notifGlobal: state.notifGlobal,
+        notifIslamic: state.notifIslamic,
+        notifLeadDays: state.notifLeadDays,
+        notifLeadHours: state.notifLeadHours,
+        notifRepeatCount: state.notifRepeatCount,
+        notifRepeatEveryMinutes: state.notifRepeatEveryMinutes,
+        notifTasksReminderHour: state.notifTasksReminderHour,
+        notifQuietEnabled: state.notifQuietEnabled,
+        notifQuietStart: state.notifQuietStart,
+        notifQuietEnd: state.notifQuietEnd,
+        notifSound: state.notifSound,
       })
     );
   } catch {
@@ -1374,6 +1441,9 @@ const liveStore = {
   activeAdhanTimerId: null,
   /** @type {number | null} */
   activeAdhanBannerTimerId: null,
+  /** @type {Record<string, { count: number, lastAt: number }>} */
+  notifRuns: {},
+  notifLastDailyKey: '',
 };
 
 function getActiveLocation() {
@@ -3188,6 +3258,158 @@ function playAdhanForPrayer(prayerObj, opts = {}) {
   if (state.modalType === 'settings') openModal('settings');
 }
 
+/** Smart reminder notifications measure lead time against 09:00 local on the event day. */
+const NOTIF_EVENT_HOUR = 9;
+
+/** @param {number} hour24 */
+function isWithinQuietHours(hour24) {
+  if (!state.notifQuietEnabled) return false;
+  const start = Number(state.notifQuietStart ?? 23);
+  const end = Number(state.notifQuietEnd ?? 7);
+  if (start === end) return false;
+  return start < end ? hour24 >= start && hour24 < end : hour24 >= start || hour24 < end;
+}
+
+/** Every upcoming occasion the launcher is allowed to notify about. */
+function buildNotificationCandidates() {
+  const loc = getActiveLocation();
+  const tz = loc.timeZone;
+  /** @type {Array<{ key: string, label: string, dateLabel: string, daysLeft: number }>} */
+  const items = [];
+
+  if (state.notifBirthdays !== false) {
+    getUpcomingBirthdays(state.birthdays || [], tz).forEach((b) => {
+      items.push({
+        key: `bd:${b.id}`,
+        label: `عيد ميلاد ${b.name}`,
+        dateLabel: b.dateLabel,
+        daysLeft: b.daysLeft,
+      });
+    });
+  }
+  if (state.notifNational !== false) {
+    getUpcomingNationalEvents(loc.countryCode, loc.countryName, tz).forEach((ev) => {
+      items.push({
+        key: `national:${ev.id}`,
+        label: ev.name,
+        dateLabel: ev.gregDateLabel,
+        daysLeft: ev.daysLeft,
+      });
+    });
+  }
+  if (state.notifGlobal !== false) {
+    getUpcomingGlobalEvents(tz).forEach((ev) => {
+      items.push({
+        key: `global:${ev.id}`,
+        label: ev.name,
+        dateLabel: ev.gregDateLabel,
+        daysLeft: ev.daysLeft,
+      });
+    });
+  }
+  if (state.notifIslamic !== false) {
+    getUpcomingIslamicEvents(tz).forEach((ev) => {
+      items.push({
+        key: `islamic:${ev.id}`,
+        label: ev.name,
+        dateLabel: ev.gregDateLabel,
+        daysLeft: ev.daysLeft,
+      });
+    });
+  }
+  return items;
+}
+
+/**
+ * Fire the scheduled reminder banner once its lead window opens, repeating it up to
+ * the configured number of times with the configured gap between attempts.
+ */
+function checkSmartNotifications() {
+  if (state.notificationsEnabled === false) return;
+  const loc = getActiveLocation();
+  const { hour24, minute, ymd } = getNowPartsInTimeZone(loc.timeZone);
+  if (isWithinQuietHours(hour24)) return;
+
+  // 1. Daily digest for pending tasks and notes
+  if (state.notifTasks !== false) {
+    const dailyKey = `${ymd}:tasks`;
+    const targetHour = Number(state.notifTasksReminderHour ?? 20);
+    if (hour24 === targetHour && liveStore.notifLastDailyKey !== dailyKey) {
+      const pending = (Array.isArray(state.notesTasks) ? state.notesTasks : []).filter(
+        (/** @type {any} */ n) => n && n.done !== true
+      );
+      if (pending.length > 0) {
+        liveStore.notifLastDailyKey = dailyKey;
+        const preview = pending
+          .slice(0, 2)
+          .map((/** @type {any} */ n) => String(n.text || '').trim())
+          .filter(Boolean)
+          .join(' · ');
+        showAdhanBanner({
+          title: `تذكير المهام والملاحظات · ${pending.length} عنصر معلّق`,
+          sub: pending.length > 2 ? `${preview} …` : preview,
+          showStopButton: false,
+          autoHideMs: 16000,
+        });
+        if (state.notifSound) playNotificationChime();
+      }
+    }
+  }
+
+  // 2. Event reminders inside the configured lead window (days + hours)
+  const leadTotalHours = Number(state.notifLeadDays ?? 1) * 24 + Number(state.notifLeadHours ?? 0);
+  const repeatCount = Math.max(1, Number(state.notifRepeatCount ?? 2));
+  const repeatGapMs = Math.max(1, Number(state.notifRepeatEveryMinutes ?? 30)) * 60000;
+  const nowMs = Date.now();
+  const hourFraction = hour24 + minute / 60;
+
+  const due = buildNotificationCandidates()
+    .map((item) => ({ ...item, hoursUntil: item.daysLeft * 24 + NOTIF_EVENT_HOUR - hourFraction }))
+    .filter((item) => item.hoursUntil >= 0 && item.hoursUntil <= leadTotalHours)
+    .sort((a, b) => a.hoursUntil - b.hoursUntil);
+
+  for (const item of due) {
+    const previous = liveStore.notifRuns[item.key];
+    if (previous && (previous.count >= repeatCount || nowMs - previous.lastAt < repeatGapMs)) {
+      continue;
+    }
+    liveStore.notifRuns[item.key] = {
+      count: (previous ? previous.count : 0) + 1,
+      lastAt: nowMs,
+    };
+    const remainingLabel =
+      item.hoursUntil >= 24
+        ? `${Math.max(1, Math.round(item.hoursUntil / 24))} يوم`
+        : item.hoursUntil >= 1
+          ? `${Math.round(item.hoursUntil)} ساعة`
+          : `${Math.max(1, Math.round(item.hoursUntil * 60))} دقيقة`;
+    showAdhanBanner({
+      title: `تذكير: ${item.label}`,
+      sub: `${item.dateLabel} · الموعد بعد ${remainingLabel}`,
+      showStopButton: false,
+      autoHideMs: 18000,
+    });
+    if (state.notifSound) playNotificationChime();
+    // One banner at a time keeps the top strip readable.
+    break;
+  }
+}
+
+/** Show a banner using the current reminder preferences (used by the settings test button). */
+function showNotificationPreview() {
+  const leadDays = Number(state.notifLeadDays ?? 1);
+  const leadHours = Number(state.notifLeadHours ?? 0);
+  const repeat = Math.max(1, Number(state.notifRepeatCount ?? 2));
+  const gap = Number(state.notifRepeatEveryMinutes ?? 30);
+  showAdhanBanner({
+    title: 'تجربة إشعار · تذكير قادم',
+    sub: `سيظهر قبل الحدث بـ ${leadDays} يوم و ${leadHours} ساعة · يُكرَّر ${repeat} مرة كل ${gap} دقيقة`,
+    showStopButton: false,
+    autoHideMs: 16000,
+  });
+  if (state.notifSound) playNotificationChime();
+}
+
 function checkAdhanSchedule() {
   const loc = getActiveLocation();
   const city = getCityData();
@@ -3633,6 +3855,9 @@ function openModal(modalType) {
         ['data-method-id', activeFocusEl.dataset.methodId],
         ['data-delta', activeFocusEl.dataset.delta],
         ['data-pct', activeFocusEl.dataset.pct],
+        ['data-flag', activeFocusEl.dataset.flag],
+        ['data-key', activeFocusEl.dataset.key],
+        ['data-value', activeFocusEl.dataset.value],
       ]
         .filter(([, v]) => v !== undefined)
         .map(([k, v]) => `[${k}="${v}"]`)
@@ -4526,6 +4751,112 @@ function handleActionElement(el) {
       switchCardTab(state.activeTabIdx, false);
     }
     openModal('settings');
+  } else if (modalAction === 'onboarding-open-wizard') {
+    state.onboardingStep = 0;
+    openModal('onboarding');
+  } else if (modalAction === 'onboarding-next' || modalAction === 'onboarding-skip') {
+    state.onboardingStep = Math.min(5, Number(state.onboardingStep || 0) + 1);
+    openModal('onboarding');
+  } else if (modalAction === 'onboarding-back') {
+    state.onboardingStep = Math.max(0, Number(state.onboardingStep || 0) - 1);
+    openModal('onboarding');
+  } else if (modalAction === 'onboarding-finish' || modalAction === 'onboarding-defaults') {
+    state.onboardingDone = true;
+    state.onboardingStep = 0;
+    savePreferences();
+    closeModal();
+    showToast(
+      modalAction === 'onboarding-defaults'
+        ? 'تم البدء بالإعدادات الافتراضية — يمكنك تخصيص كل شيء من الإعدادات'
+        : 'تم حفظ إعدادات الترحيب بنجاح'
+    );
+  } else if (modalAction === 'onboarding-later') {
+    state.onboardingStep = 0;
+    savePreferences();
+    closeModal();
+    showToast('يمكنك إكمال معالج الترحيب لاحقاً من قائمة الإعدادات');
+  } else if (modalAction === 'onboarding-team' && el.dataset.team) {
+    state.favoriteTeam = el.dataset.team;
+    savePreferences();
+    switchCardTab(state.activeTabIdx, false);
+    openModal('onboarding');
+  } else if (modalAction === 'onboarding-toggle-tab' && el.dataset.tabKey) {
+    const key = el.dataset.tabKey;
+    const has = state.enabledTabs.includes(key);
+    if (has && state.enabledTabs.length <= 1) {
+      showToast('يجب إبقاء تبويب واحد على الأقل مفعّلاً');
+      return;
+    }
+    state.enabledTabs = has
+      ? state.enabledTabs.filter((/** @type {string} */ k) => k !== key)
+      : [...state.enabledTabs, key];
+    savePreferences();
+    switchCardTab(0, true);
+    openModal('onboarding');
+  } else if (modalAction === 'onboarding-toggle-source' && el.dataset.group && el.dataset.sourceId) {
+    const group = /** @type {'worldNews' | 'localNews' | 'techNews'} */ (el.dataset.group);
+    const sourceId = el.dataset.sourceId;
+    const current = Array.isArray(state.selectedNewsSources?.[group])
+      ? state.selectedNewsSources[group]
+      : DEFAULT_SELECTED_NEWS_SOURCES[group];
+    const has = current.includes(sourceId);
+    if (has && current.length <= 1) {
+      showToast('يجب إبقاء مصدر واحد على الأقل مفعّلاً لهذا التبويب');
+      return;
+    }
+    state.selectedNewsSources[group] = has
+      ? current.filter((/** @type {string} */ id) => id !== sourceId)
+      : [...current, sourceId];
+    savePreferences();
+    refreshSourceNewsGroup(group);
+    openModal('onboarding');
+  } else if (modalAction === 'toggle-notif-flag' && el.dataset.flag) {
+    const flag = el.dataset.flag;
+    if (flag === 'notificationsEnabled') {
+      state.notificationsEnabled = state.notificationsEnabled === false;
+    } else if (flag === 'notifTasks') {
+      state.notifTasks = state.notifTasks === false;
+    } else if (flag === 'notifBirthdays') {
+      state.notifBirthdays = state.notifBirthdays === false;
+    } else if (flag === 'notifNational') {
+      state.notifNational = state.notifNational === false;
+    } else if (flag === 'notifGlobal') {
+      state.notifGlobal = state.notifGlobal === false;
+    } else if (flag === 'notifIslamic') {
+      state.notifIslamic = state.notifIslamic === false;
+    } else if (flag === 'notifQuietEnabled') {
+      state.notifQuietEnabled = !state.notifQuietEnabled;
+    } else if (flag === 'notifSound') {
+      state.notifSound = state.notifSound === false;
+    } else {
+      return;
+    }
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-notif-option' && el.dataset.key) {
+    const key = el.dataset.key;
+    const value = Number(el.dataset.value || 0);
+    if (key === 'notifLeadDays') {
+      state.notifLeadDays = Math.min(30, Math.max(0, value));
+    } else if (key === 'notifLeadHours') {
+      state.notifLeadHours = Math.min(23, Math.max(0, value));
+    } else if (key === 'notifRepeatCount') {
+      state.notifRepeatCount = Math.min(10, Math.max(1, value));
+    } else if (key === 'notifRepeatEveryMinutes') {
+      state.notifRepeatEveryMinutes = Math.min(240, Math.max(5, value));
+    } else if (key === 'notifQuietStart') {
+      state.notifQuietStart = Math.min(23, Math.max(0, value));
+    } else if (key === 'notifQuietEnd') {
+      state.notifQuietEnd = Math.min(23, Math.max(0, value));
+    } else if (key === 'notifTasksReminderHour') {
+      state.notifTasksReminderHour = Math.min(23, Math.max(0, value));
+    } else {
+      return;
+    }
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'test-notification') {
+    showNotificationPreview();
   } else if (modalAction === 'set-league-pref' && el.dataset.league) {
     state.leagueId = el.dataset.league;
     savePreferences();
@@ -5097,6 +5428,9 @@ function handleActionElement(el) {
       } else {
         highlightMainSection('top-bar');
       }
+    } else if (secId === 'notifications') {
+      showNotificationPreview();
+      highlightMainSection('adhan-banner');
     }
   } else if (modalAction === 'set-font-ui' && el.dataset.fontId) {
     state.fontUi = el.dataset.fontId;
@@ -6133,6 +6467,38 @@ function wireEvents() {
           source: 'catalog',
         });
       }
+    } else if (t.id === 'onboarding-country-select') {
+      const nextMeta = getCountryByCode(t.value || 'PS');
+      state.draftCountryCode = nextMeta.code;
+      openModal('onboarding');
+      requestAnimationFrame(() => {
+        const citySel = /** @type {HTMLElement | null} */ (
+          document.getElementById('onboarding-city-select')
+        );
+        if (citySel) setFocusElement(citySel);
+      });
+    } else if (t.id === 'onboarding-city-select') {
+      const countryCode = state.draftCountryCode || getActiveLocation().countryCode || 'PS';
+      const countryMeta = getCountryByCode(countryCode);
+      const cityObj = countryMeta.cities.find((c) => c.id === t.value) || countryMeta.cities[0];
+      if (cityObj) {
+        applySelectedLocation(
+          {
+            countryCode: countryMeta.code,
+            countryName: countryMeta.name,
+            cityId: cityObj.id,
+            cityName: cityObj.name,
+            lat: cityObj.lat,
+            lon: cityObj.lon,
+            timeZone: cityObj.timeZone || countryMeta.timeZone,
+            method: countryMeta.method,
+            gl: countryMeta.gl,
+            ceid: countryMeta.ceid,
+            source: 'catalog',
+          },
+          false
+        );
+      }
     } else if (t.id === 'custom-theme-color-picker') {
       state.themeColorMode = 'custom';
       state.customColorHex = t.value;
@@ -6531,6 +6897,10 @@ function init() {
   const initialFocus = getDefaultHomeFocusElement();
   if (initialFocus) setFocusElement(initialFocus);
 
+  if (!state.onboardingDone) {
+    openModal('onboarding');
+  }
+
   // Kick off non-blocking live API hydration
   refreshCityLiveFeeds(getActiveLocation());
   refreshLocalCountryRadios(getActiveLocation().countryCode, false);
@@ -6538,6 +6908,8 @@ function init() {
 
   window.setInterval(updateClockAndDates, 5000);
   window.setInterval(checkAdhanSchedule, 2000);
+  window.setInterval(checkSmartNotifications, 30000);
+  window.setTimeout(checkSmartNotifications, 8000);
   window.setInterval(() => refreshCityLiveFeeds(getActiveLocation()), 10 * 60 * 1000);
   window.setInterval(() => refreshGlobalLiveFeeds(), 5 * 60 * 1000);
 

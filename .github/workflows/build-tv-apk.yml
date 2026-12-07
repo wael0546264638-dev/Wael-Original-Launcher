@@ -42,13 +42,38 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # Uses the Android SDK that already ships with the ubuntu-latest runner image
+      # ($ANDROID_HOME). No external setup action, which previously failed on the
+      # legacy 'tools' package lookup.
+      - name: Prepare preinstalled Android SDK
+        run: |
+          if [ -z "$ANDROID_HOME" ]; then
+            if [ -n "$ANDROID_SDK_ROOT" ]; then
+              export ANDROID_HOME="$ANDROID_SDK_ROOT"
+            else
+              export ANDROID_HOME="/usr/local/lib/android/sdk"
+            fi
+            echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          fi
+          echo "Using Android SDK at $ANDROID_HOME"
+          ls "$ANDROID_HOME" || true
+
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager not found in the preinstalled SDK" >&2
+            exit 1
+          fi
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+
+      - name: Accept Android SDK licenses
+        run: yes | "$SDKMANAGER" --licenses > /dev/null || true
 
       - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Setup Gradle 8.5
         uses: gradle/actions/setup-gradle@v3
