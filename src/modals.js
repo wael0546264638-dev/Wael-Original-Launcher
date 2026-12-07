@@ -2079,6 +2079,17 @@ export function renderModalContent(ctx) {
           <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
             يفتح إعدادات النظام لاختيار «مِحور TV» كواجهة رئيسية دائمة (زر Home).
           </div>
+          <button
+            type="button"
+            class="modal-tab-btn focusable"
+            data-modal-action="set-default-screensaver"
+            style="margin-top:8px;"
+          >
+            تعيين كشاشة توقف للجهاز
+          </button>
+          <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
+            يفتح إعدادات شاشة التوقف في النظام لاختيار «مِحور TV» كشاشة توقف (Daydream).
+          </div>
         </div>
       </div>
     `;

@@ -4915,6 +4915,19 @@ function handleActionElement(el) {
       showToast('تعذر فتح إعدادات النظام');
     }
     openModal('settings');
+  } else if (modalAction === 'set-default-screensaver') {
+    try {
+      const androidTV = /** @type {any} */ (window).AndroidTV;
+      if (androidTV && typeof androidTV.openDreamSettings === 'function') {
+        androidTV.openDreamSettings();
+        showToast('تم فتح إعدادات شاشة التوقف لاختيار «مِحور TV»');
+      } else {
+        showToast('هذه الميزة متاحة في تطبيق Android (APK)');
+      }
+    } catch (e) {
+      showToast('تعذر فتح إعدادات شاشة التوقف');
+    }
+    openModal('settings');
   } else if (modalAction === 'toggle-card-noblur') {
     state.cardNoBlur = !state.cardNoBlur;
     applyLayoutVisibilityPrefs();
@@ -7745,6 +7758,16 @@ function init() {
 
   lastFrameTs = performance.now();
   requestAnimationFrame(animationTick);
+
+  // Auto-start the in-app screensaver when this page is launched by the
+  // Android Daydream (DreamService) screen saver, so the system-triggered
+  // screensaver shows the same UI as the manual one.
+  try {
+    const __sp = new URLSearchParams(window.location.search || '');
+    if ((__sp.get('screensaver') === '1' || __sp.get('dream') === '1') && state.screensaverEnabled !== false) {
+      setTimeout(() => { try { setScreensaver(true); } catch (e) {} }, 250);
+    }
+  } catch (e) {}
 }
 
 init();

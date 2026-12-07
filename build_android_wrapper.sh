@@ -143,6 +143,22 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Android Daydream / Screen Saver service: makes this app appear in
+             Settings → Display → Screen saver so the user can select it. -->
+        <service
+            android:name=".ScreensaverDreamService"
+            android:exported="true"
+            android:label="مِحور TV"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/dream_info" />
+        </service>
     </application>
 </manifest>
 EOF
@@ -365,6 +381,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        @JavascriptInterface
+        fun openDreamSettings(): Boolean {
+            return try {
+                val intent = Intent(android.provider.Settings.ACTION_DREAM_SETTINGS)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            } catch (t: Throwable) {
+                try {
+                    val intent = Intent("android.settings.DREAM_SETTINGS")
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    true
+                } catch (t2: Throwable) {
+                    false
+                }
+            }
+        }
+
         private fun toBase64(d: Drawable?): String {
             if (d == null) return ""
             return try {
@@ -381,6 +416,79 @@ class MainActivity : AppCompatActivity() {
                 ""
             }
         }
+    }
+}
+EOF
+
+# Android Daydream / Screen Saver service: shows the app's screensaver when the
+# system picks this app as the device screen saver.
+cat << 'EOF' > tv-wrapper/app/src/main/java/com/wael/tvlauncher/ScreensaverDreamService.kt
+package com.wael.tvlauncher
+
+import android.graphics.Color
+import android.os.Build
+import android.service.dreams.DreamService
+import android.view.View
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
+
+class ScreensaverDreamService : DreamService() {
+    private var webView: WebView? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        isInteractive = false
+        isFullscreen = true
+        try { setScreenBright(false) } catch (t: Throwable) { }
+
+        val wv = WebView(this)
+        wv.setBackgroundColor(Color.BLACK)
+        wv.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            cacheMode = WebSettings.LOAD_DEFAULT
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            wv.setDefaultFocusHighlightEnabled(false)
+        }
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+                assetLoader.shouldInterceptRequest(request.url)
+        }
+        wv.loadUrl("https://appassets.androidplatform.net/assets/www/index.html?screensaver=1")
+        webView = wv
+        setContentView(wv)
+    }
+
+    override fun onDreamingStarted() {
+        super.onDreamingStarted()
+        try { webView?.requestFocus() } catch (t: Throwable) { }
+    }
+
+    override fun onDreamingStopped() {
+        super.onDreamingStopped()
+    }
+
+    override fun onDetachedFromWindow() {
+        try { webView?.destroy() } catch (t: Throwable) { }
+        webView = null
+        super.onDetachedFromWindow()
     }
 }
 EOF
