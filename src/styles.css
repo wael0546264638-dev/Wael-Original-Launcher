@@ -573,12 +573,19 @@ body,
     calc(clamp(14px, 1.8vw, 22px) * var(--card-scale, 1))
     calc(clamp(8px, 1.4vh, 14px) * var(--card-scale, 1));
   border-radius: var(--card-radius);
-  background: var(--card-glass-bg);
+  background:
+    linear-gradient(
+      rgba(var(--card-light-rgb, 255, 255, 255), var(--card-light-alpha, 0)),
+      rgba(var(--card-light-rgb, 255, 255, 255), var(--card-light-alpha, 0))
+    ),
+    var(--card-glass-bg);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(var(--accent-rgb), 0.16);
+  border: var(--card-border-px, 1.3px) solid rgba(var(--accent-rgb), var(--card-border-alpha, 0.37));
   box-shadow:
+    0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)),
     0 12px 28px rgba(0, 0, 0, 0.38),
+    inset 0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-inset-alpha, 0.05)),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
   text-shadow: var(--text-shadow);
   cursor: pointer;
@@ -594,8 +601,8 @@ body,
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  box-shadow: none !important;
-  border: 1.5px solid rgba(var(--accent-rgb), 0.5);
+  border: calc(var(--card-border-px, 1.3px) + 0.2px) solid rgba(var(--accent-rgb), var(--card-border-strong-alpha, 0.55));
+  box-shadow: 0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)) !important;
   text-shadow:
     0 2px 10px rgba(0, 0, 0, 0.94),
     0 1px 3px rgba(0, 0, 0, 0.96);
@@ -603,7 +610,9 @@ body,
 
 .main-info-card.is-no-blur.is-focused {
   border-color: var(--accent-color);
-  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.45) !important;
+  box-shadow:
+    0 0 0 2px rgba(var(--accent-rgb), 0.45),
+    0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)) !important;
 }
 
 .main-info-card.is-focused {
@@ -615,6 +624,7 @@ body,
   border-color: rgba(var(--accent-rgb), 0.62);
   box-shadow:
     0 0 0 2px rgba(var(--accent-rgb), 0.38),
+    0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)),
     0 12px 28px rgba(0, 0, 0, 0.38),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
@@ -1309,8 +1319,12 @@ body,
   animation: tickerScroll var(--ticker-duration, 36s) linear infinite;
 }
 
-.ticker-bar:hover .ticker-track {
-  animation-play-state: paused;
+/* Only a real mouse may pause the marquee. On TV/touch WebViews a stale :hover used to
+   freeze the ticker for good, which looked exactly like "the ticker stopped". */
+@media (hover: hover) and (pointer: fine) {
+  .ticker-bar:hover .ticker-track {
+    animation-play-state: paused;
+  }
 }
 
 @keyframes tickerScroll {
@@ -2471,9 +2485,13 @@ body,
 .settings-split-layout {
   display: grid;
   grid-template-columns: minmax(230px, 34fr) minmax(0, 66fr);
+  /* A definite height is what makes each pane scroll on its own. Before this the grid
+     grew with its content, so the last sections sat below the screen with no scrollbar. */
+  grid-template-rows: minmax(0, 1fr);
   gap: 18px;
-  min-height: 410px;
-  max-height: 74vh;
+  height: min(74vh, 660px);
+  min-height: 0;
+  overflow: hidden;
 }
 
 .settings-nav-pane {
@@ -2490,6 +2508,7 @@ body,
   border: 1px solid rgba(var(--accent-rgb), 0.16);
   overflow-y: auto;
   overscroll-behavior: contain;
+  min-height: 0;
   scrollbar-width: none;
   transition: background 0.5s ease, border-color 0.35s ease;
 }
@@ -2554,6 +2573,7 @@ body,
   border: 1px solid rgba(var(--accent-rgb), 0.16);
   overflow-y: auto;
   overscroll-behavior: contain;
+  min-height: 0;
   transition: background 0.5s ease, border-color 0.35s ease;
 }
 
@@ -3494,12 +3514,16 @@ body,
 @media (prefers-reduced-motion: reduce) {
   .wallpaper-img,
   .card-body-content,
-  .ticker-track,
   .focusable,
   .tools-inline-pill {
     animation: none !important;
     transition: none !important;
     opacity: 1 !important;
+  }
+
+  /* The ticker is the launcher's core information surface: keep it moving, just slower. */
+  .ticker-track {
+    animation-duration: calc(var(--ticker-duration, 36s) * 2) !important;
   }
 }
 
@@ -3635,4 +3659,114 @@ body,
   .onboarding-hero-title {
     font-size: 20px;
   }
+}
+
+/* ==========================================================================
+   Apps Grid — larger real app icons (photo-style, 5 columns on wide screens)
+   The device icon comes from the Android bridge as app.icon; the catalog fallback
+   keeps its inline SVG. Only sizes/spacing change, no colour is touched.
+   ========================================================================== */
+
+.apps-drawer-item {
+  height: 104px;
+  gap: 12px;
+}
+
+.apps-drawer-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 13px;
+  padding: 3px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.apps-drawer-item .app-card-icon {
+  width: 46px;
+  height: 46px;
+  flex: 0 0 auto;
+}
+
+@media (min-width: 900px) {
+  .apps-drawer-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* ==========================================================================
+   TV Smooth Mode ("وضع سلاسة TV") — Settings › الخلفيات والساعة
+   Removes the per-frame backdrop blur and the heavy focus shadows, which are the
+   measured cause of the 2× frame time on a TV GPU. Colours, gradients and alpha
+   values are untouched, and every setting can turn it back off.
+   ========================================================================== */
+
+html.is-tv-smooth .pill-btn,
+html.is-tv-smooth .wifi-badge,
+html.is-tv-smooth .weather-badge,
+html.is-tv-smooth .main-info-card,
+html.is-tv-smooth .ticker-bar,
+html.is-tv-smooth .compact-info-bar,
+html.is-tv-smooth .adhkar-pill,
+html.is-tv-smooth .digital-clock.clock-style-glass,
+html.is-tv-smooth .modal-glass-panel,
+html.is-tv-smooth .settings-nav-pane,
+html.is-tv-smooth .settings-detail-pane,
+html.is-tv-smooth #adhan-banner,
+html.is-tv-smooth .app-dock {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* No animated blur/shadow/transform transitions: focus moves instantly instead of
+   re-compositing a blurred layer on every key press. */
+html.is-tv-smooth .focusable,
+html.is-tv-smooth .app-card,
+html.is-tv-smooth .pill-btn,
+html.is-tv-smooth .main-info-card,
+html.is-tv-smooth .ticker-bar,
+html.is-tv-smooth .card-body-content {
+  transition-duration: 0ms !important;
+}
+
+/* One flat ring instead of a blurred glow + 16px drop shadow. */
+html.is-tv-smooth .focusable.is-focused,
+html.is-tv-smooth .focusable:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.85) !important;
+}
+
+html.is-tv-smooth .pill-btn.is-focused,
+html.is-tv-smooth .pill-btn:focus-visible {
+  box-shadow: 0 0 0 1.5px rgba(var(--accent-rgb), 0.9) !important;
+}
+
+html.is-tv-smooth .app-card.is-focused,
+html.is-tv-smooth .app-card:hover {
+  box-shadow: 0 0 0 2px rgba(var(--dock-glow-rgb, var(--accent-rgb)), 0.85) !important;
+}
+
+html.is-tv-smooth .main-info-card {
+  box-shadow:
+    0 0 0 1px rgba(var(--accent-rgb), 0.34),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04) !important;
+}
+
+html.is-tv-smooth .main-info-card.is-focused,
+html.is-tv-smooth .main-info-card.is-tabs-active {
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.5) !important;
+}
+
+html.is-tv-smooth .ticker-bar {
+  border-top-color: rgba(var(--accent-rgb), 0.34);
+}
+
+/* The top bar's pill shadows are the most visible ones on a TV; drop them too. */
+html.is-tv-smooth .top-bar .pill-btn,
+html.is-tv-smooth .top-bar .wifi-badge,
+html.is-tv-smooth .top-bar .weather-badge {
+  box-shadow: none !important;
+}
+
+html.is-tv-smooth .app-card.shape-chamfer,
+html.is-tv-smooth .app-card.shape-hexagon,
+html.is-tv-smooth .digital-clock.clock-style-accent .clock-time {
+  filter: none !important;
 }

@@ -2176,6 +2176,23 @@ export function renderModalContent(ctx) {
 
     detailBodyHtml = `
       <div class="settings-group-block">
+        <div class="settings-group-title">الأداء والسلاسة (موصى به للتلفاز)</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.9;">
+          وضع سلاسة TV يوقف الضبابية الخلفية والظلال الثقيلة في الشريط العلوي والبطاقة والشريط المتحرك
+          ليبقى التنقل سريعاً بلا تعليق، مع الحفاظ الكامل على الألوان والدرجات والشفافية.
+        </div>
+        <div class="modal-tabs-strip">
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.tvSmoothMode !== false ? 'is-active' : ''}"
+            data-modal-action="toggle-tv-smooth"
+          >
+            وضع سلاسة TV: ${state.tvSmoothMode !== false ? 'مُفعّل' : 'متوقف'}
+          </button>
+        </div>
+      </div>
+
+      <div class="settings-group-block">
         <div class="settings-group-title">مصادر اختيار الخلفية (من الجهاز أو مواقع الإنترنت · صور 4K نقية ومفحوصة)</div>
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable" data-modal-action="pick-wallpaper-file">
@@ -2447,6 +2464,9 @@ export function renderModalContent(ctx) {
     const rotSec = Number(state.cardRotateSeconds || 10);
     const cardScalePct = Math.round((state.cardScale ?? 1) * 100);
     const cardAlphaPct = Math.round((state.cardAlpha ?? 0.78) * 100);
+    const cardGlowPct = Math.round((state.cardGlow ?? 0.6) * 100);
+    const cardLightPct = Math.round((state.cardLight ?? 1) * 100);
+    const cardFramePx = Number(state.cardFrame ?? 1.3);
     const notesList = Array.isArray(state.notesTasks) ? state.notesTasks : [];
     const sortedBirthdays = getUpcomingBirthdays(state.birthdays || [], loc.timeZone);
     const selectedSources = state.selectedNewsSources || {};
@@ -2536,6 +2556,33 @@ export function renderModalContent(ctx) {
     const transparencyPct = 100 - effectiveAlphaPct;
 
     detailBodyHtml = `
+      <div class="settings-group-block">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div class="settings-group-title">إطار البطاقة والوهج والإضاءة</div>
+          <div class="settings-counter-pill">
+            الإطار: ظاهر · سمك ${cardFramePx.toFixed(1)}px · ${cardGlowPct === 0 ? 'بدون وهج' : `الوهج: ${cardGlowPct}%`} · الإضاءة: ${cardLightPct}%
+          </div>
+        </div>
+        <div class="onboarding-hint" style="margin-bottom:6px;">
+          تتحكّم هذه الأزرار في نحف وسمك إطار بطاقة المعلومات، وفي وهجه المحيط، وفي سطوع خلفيتها الزجاجية — دون أي تغيير في الشفافية أو الألوان.
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="card-frame-down">إطار أنحف (-0.3px)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="card-frame-up">إطار أسمك (+0.3px)</button>
+          <button type="button" class="modal-tab-btn focusable ${Math.abs(cardFramePx - 1.3) < 0.05 ? 'is-active' : ''}" data-modal-action="card-frame-reset">السمك الطبيعي (1.3px)</button>
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="card-glow-down">تقليل الوهج (-15%)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="card-glow-up">زيادة الوهج (+15%)</button>
+          <button type="button" class="modal-tab-btn focusable ${cardGlowPct >= 55 && cardGlowPct <= 65 ? 'is-active' : ''}" data-modal-action="card-glow-reset">الوهج الطبيعي (60%)</button>
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="card-light-down">تقليل الإضاءة (-10%)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="card-light-up">زيادة الإضاءة (+10%)</button>
+          <button type="button" class="modal-tab-btn focusable ${cardLightPct === 100 ? 'is-active' : ''}" data-modal-action="card-light-reset">الإضاءة الطبيعية (100%)</button>
+        </div>
+      </div>
+
       <div class="settings-group-block">
         <div class="settings-group-title">عرض البطاقة وموقعها في الشاشة الرئيسية</div>
         <div class="modal-tabs-strip">
@@ -3479,6 +3526,7 @@ export function renderModalContent(ctx) {
     ];
 
     const adhanScope = state.adhanEnabled === false ? 'off' : state.adhanScope || 'both';
+    const adhanAutoPlay = state.adhanAutoPlay === 'notify' ? 'notify' : 'auto';
     const adhanPlayMode = state.adhanPlayMode === 'snippet' ? 'snippet' : 'full';
     const adhanSnippetSec = Number(state.adhanSnippetSeconds ?? 25);
     const adhanReminderOn = Boolean(state.adhanReminderEnabled);
@@ -3893,6 +3941,21 @@ export function renderModalContent(ctx) {
               <button type="button" class="modal-tab-btn focusable ${adhanScope === 'off' ? 'is-active' : ''}" data-modal-action="set-adhan-scope" data-scope="off">
                 إيقاف الأذان
               </button>
+            </div>
+
+            <div style="font-size:12.5px;color:var(--text-secondary);">طريقة التشغيل عند دخول الوقت (لكل الصلوات الخمس):</div>
+            <div class="modal-tabs-strip">
+              <button type="button" class="modal-tab-btn focusable ${adhanAutoPlay === 'auto' ? 'is-active' : ''}" data-modal-action="set-adhan-autoplay" data-mode="auto">
+                تشغيل تلقائي فور دخول الوقت
+              </button>
+              <button type="button" class="modal-tab-btn focusable ${adhanAutoPlay === 'notify' ? 'is-active' : ''}" data-modal-action="set-adhan-autoplay" data-mode="notify">
+                إشعار فقط + زر «تشغيل الأذان الآن»
+              </button>
+            </div>
+            <div class="onboarding-hint" style="margin-bottom:4px;">
+              ${adhanAutoPlay === 'auto'
+                ? 'يشغّل الأذان وحده عند دخول الوقت. إذا منع المتصفح أو النظام التشغيل التلقائي قبل أي لمسة على الشاشة فسيظهر إشعار بزر تشغيل — اضغط أي زر مرة واحدة بعد التشغيل لتفعيل الصوت تلقائياً لبقية الأوقات.'
+                : 'لا يشغّل الصوت تلقائياً أبداً؛ يظهر إشعار فقط بزر «تشغيل الأذان الآن» وتختار أنت موعد السماع.'}
             </div>
 
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">

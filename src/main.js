@@ -112,6 +112,12 @@ const CARD_MIN_SCALE = 0.85;
 const CARD_MAX_SCALE = 1.12;
 const CARD_MIN_ALPHA = 0.25;
 const CARD_MAX_ALPHA = 0.95;
+const CARD_MIN_GLOW = 0;
+const CARD_MAX_GLOW = 2;
+const CARD_MIN_LIGHT = 0.5;
+const CARD_MAX_LIGHT = 1.6;
+const CARD_MIN_FRAME = 0.5;
+const CARD_MAX_FRAME = 4;
 const TICKER_MIN_ALPHA = 0.15;
 const TICKER_MAX_ALPHA = 0.95;
 const TICKER_MIN_SCALE = 0.8;
@@ -273,6 +279,10 @@ let activeAdhanUsedFallback = false;
 let activeAdhanSessionMeta = null;
 /** @type {{ prayerObj: any, opts?: any } | null} */
 let pendingAutoplayPrayer = null;
+/** Adhan waiting behind the deliberate "إشعار فقط" choice — never auto-started by other clicks. */
+/** @type {{ prayerObj: any, opts?: any } | null} */
+let notifyOnlyPendingPrayer = null;
+let preloadedAdhanKey = '';
 /** @type {Record<string, { ymd: string, minute: number }>} */
 const lastAdhanMinuteByCity = {};
 let lastPrayerFetchYmd = '';
@@ -334,6 +344,10 @@ function loadPreferences() {
     cardScale: 1,
     cardAlpha: 0.78,
     cardNoBlur: false,
+    tvSmoothMode: true,
+    cardGlow: 0.6,
+    cardLight: 1,
+    cardFrame: 1.3,
     showMainCard: true,
     swapCenterStage: false,
     notesTasks: structuredClone(DEFAULT_NOTES_TASKS),
@@ -387,6 +401,7 @@ function loadPreferences() {
     draftCustomRadioUrl: '',
     adhanEnabled: true,
     adhanScope: 'both',
+    adhanAutoPlay: 'auto',
     adhanPlayMode: 'full',
     adhanSnippetSeconds: 25,
     adhanReminderEnabled: true,
@@ -567,6 +582,9 @@ function loadPreferences() {
     const rawScale = typeof saved.topbarScale === 'number' ? saved.topbarScale : 1;
     const rawCardScale = typeof saved.cardScale === 'number' ? saved.cardScale : 1;
     const rawCardAlpha = typeof saved.cardAlpha === 'number' ? saved.cardAlpha : 0.78;
+    const rawCardGlow = typeof saved.cardGlow === 'number' ? saved.cardGlow : 0.6;
+    const rawCardLight = typeof saved.cardLight === 'number' ? saved.cardLight : 1;
+    const rawCardFrame = typeof saved.cardFrame === 'number' ? saved.cardFrame : 1.3;
     const toolsPinnedOpen = Boolean(saved.toolsPinnedOpen);
 
     /** @type {Record<'worldNews' | 'localNews' | 'techNews', string[]>} */
@@ -682,6 +700,10 @@ function loadPreferences() {
       cardScale: Math.min(CARD_MAX_SCALE, Math.max(CARD_MIN_SCALE, rawCardScale)),
       cardAlpha: Math.min(CARD_MAX_ALPHA, Math.max(CARD_MIN_ALPHA, rawCardAlpha)),
       cardNoBlur: Boolean(saved.cardNoBlur),
+      tvSmoothMode: saved.tvSmoothMode !== false,
+      cardGlow: Math.min(CARD_MAX_GLOW, Math.max(CARD_MIN_GLOW, rawCardGlow)),
+      cardLight: Math.min(CARD_MAX_LIGHT, Math.max(CARD_MIN_LIGHT, rawCardLight)),
+      cardFrame: Math.min(CARD_MAX_FRAME, Math.max(CARD_MIN_FRAME, rawCardFrame)),
       showMainCard: typeof saved.showMainCard === 'boolean' ? saved.showMainCard : true,
       swapCenterStage: Boolean(saved.swapCenterStage),
       notesTasks: Array.isArray(saved.notesTasks) ? saved.notesTasks : defaults.notesTasks,
@@ -843,6 +865,7 @@ function loadPreferences() {
       adhanScope: ['both', 'screensaver', 'main', 'off'].includes(saved.adhanScope)
         ? saved.adhanScope
         : 'both',
+      adhanAutoPlay: saved.adhanAutoPlay === 'notify' ? 'notify' : 'auto',
       adhanPlayMode: saved.adhanPlayMode === 'snippet' ? 'snippet' : 'full',
       adhanSnippetSeconds: [15, 25, 40].includes(Number(saved.adhanSnippetSeconds))
         ? Number(saved.adhanSnippetSeconds)
@@ -988,6 +1011,10 @@ function savePreferences() {
         cardScale: state.cardScale,
         cardAlpha: state.cardAlpha,
         cardNoBlur: state.cardNoBlur,
+        tvSmoothMode: state.tvSmoothMode !== false,
+        cardGlow: state.cardGlow,
+        cardLight: state.cardLight,
+        cardFrame: state.cardFrame,
         showMainCard: state.showMainCard,
         swapCenterStage: state.swapCenterStage,
         notesTasks: state.notesTasks,
@@ -1061,6 +1088,7 @@ function savePreferences() {
         adhanReminderSound: state.adhanReminderSound,
         adhanDuaEnabled: state.adhanDuaEnabled,
         adhanVolume: state.adhanVolume,
+        adhanAutoPlay: state.adhanAutoPlay,
         adhanDuckLevel: state.adhanDuckLevel,
         selectedAdhanId: state.selectedAdhanId,
         selectedFajrAdhanId: state.selectedFajrAdhanId,
@@ -1168,6 +1196,9 @@ function getCardRotateMs() {
 }
 
 function applyLayoutVisibilityPrefs() {
+  // "TV smooth mode": keeps every colour, gradient and transparency value, but drops the
+  // expensive per-frame backdrop blur and the heavy focus shadows that stall a TV GPU.
+  document.documentElement.classList.toggle('is-tv-smooth', state.tvSmoothMode !== false);
   const topBar = document.getElementById('top-bar');
   const topActions = document.getElementById('top-actions');
   const inlineBar = document.getElementById('tools-inline-bar');
@@ -1274,6 +1305,33 @@ function applyLayoutVisibilityPrefs() {
   document.documentElement.style.setProperty(
     '--card-bg-alpha',
     state.cardNoBlur ? '0' : String(state.cardAlpha ?? 0.78)
+  );
+
+  // Card frame, rim glow and glass brightness. The frame is always visible and
+  // both the rim and the inner surface scale with the user's glow/brightness choice.
+  const cardGlow = Math.min(CARD_MAX_GLOW, Math.max(CARD_MIN_GLOW, Number(state.cardGlow ?? 0.6)));
+  const cardLight = Math.min(CARD_MAX_LIGHT, Math.max(CARD_MIN_LIGHT, Number(state.cardLight ?? 1)));
+  const cardFrame = Math.min(CARD_MAX_FRAME, Math.max(CARD_MIN_FRAME, Number(state.cardFrame ?? 1.3)));
+  const cardBorderAlpha = Math.min(0.9, 0.18 + cardGlow * 0.32);
+  const cardBorderStrongAlpha = Math.min(0.95, 0.36 + cardGlow * 0.32);
+  const cardBorderPx = Number(cardFrame.toFixed(2));
+  const cardGlowSpread = Math.round(cardGlow * 20);
+  const cardGlowAlpha = Math.min(0.55, cardGlow * 0.26);
+  const cardInsetAlpha = Math.min(0.2, cardGlow * 0.08);
+  const cardLightShift = cardLight - 1;
+  document.documentElement.style.setProperty('--card-border-px', `${cardBorderPx}px`);
+  document.documentElement.style.setProperty('--card-border-alpha', cardBorderAlpha.toFixed(2));
+  document.documentElement.style.setProperty('--card-border-strong-alpha', cardBorderStrongAlpha.toFixed(2));
+  document.documentElement.style.setProperty('--card-glow-spread', `${cardGlowSpread}px`);
+  document.documentElement.style.setProperty('--card-glow-alpha', cardGlowAlpha.toFixed(2));
+  document.documentElement.style.setProperty('--card-inset-alpha', cardInsetAlpha.toFixed(2));
+  document.documentElement.style.setProperty(
+    '--card-light-rgb',
+    cardLightShift >= 0 ? '255, 255, 255' : '0, 0, 0'
+  );
+  document.documentElement.style.setProperty(
+    '--card-light-alpha',
+    Math.min(0.4, Math.abs(cardLightShift) * (cardLightShift >= 0 ? 0.18 : 0.34)).toFixed(3)
   );
   document.documentElement.style.setProperty('--ticker-scale', String(state.tickerScale ?? 1));
   document.documentElement.style.setProperty(
@@ -2511,6 +2569,10 @@ function renderAppDock() {
     .join('');
 }
 
+let lastTickerMarkup = '';
+let lastCardProgressTransform = '';
+let lastModalProgressTransform = '';
+
 function renderMarqueeTicker() {
   const track = document.getElementById('ticker-track');
   if (!track) return;
@@ -2590,10 +2652,15 @@ function renderMarqueeTicker() {
     `;
   }
 
-  track.innerHTML = `
+  const markup = `
     <div class="ticker-group">${groupHtml}</div>
     <div class="ticker-group" aria-hidden="true">${groupHtml}</div>
   `;
+  // Re-writing identical markup restarts the scroll animation from zero on every data
+  // refresh, which reads as a frozen/jumping ticker on a TV. Only rebuild on a real change.
+  if (markup === lastTickerMarkup) return;
+  lastTickerMarkup = markup;
+  track.innerHTML = markup;
 
   // Continuous scroll with customizable pixels/sec speed
   const speedPxPerSec = Number(state.tickerSpeed || 45);
@@ -3120,8 +3187,37 @@ function resolveAdhanUrls(voice, audioEl) {
 }
 
 /**
+ * Warm the adhan audio element a few minutes before the prayer so playback starts
+ * the moment the time enters instead of waiting for the remote file to buffer.
+ * @param {{ id: string, adhan?: string }} prayerObj
+ */
+function preloadAdhanAudioForPrayer(prayerObj) {
+  if (!prayerObj || liveStore.adhanPlaying) return;
+  const key = `${prayerObj.id}:${prayerObj.adhan || ''}`;
+  if (preloadedAdhanKey === key) return;
+  let voice = FAMOUS_ADHANS.find((a) => a.id === state.selectedAdhanId) || FAMOUS_ADHANS[0];
+  if (prayerObj.id === 'fajr') {
+    const fajrVoice = FAJR_ADHANS.find((f) => f.id === state.selectedFajrAdhanId);
+    if (fajrVoice && fajrVoice.audioUrl) voice = fajrVoice;
+  }
+  const audio = ensureAdhanAudio();
+  const { primaryUrl } = resolveAdhanUrls(voice, audio);
+  if (!primaryUrl) return;
+  preloadedAdhanKey = key;
+  try {
+    if (audio.src !== primaryUrl) {
+      audio.preload = 'auto';
+      audio.src = primaryUrl;
+      audio.load();
+    }
+  } catch {
+    // ignore preload errors — playback path still retries normally
+  }
+}
+
+/**
  * @param {{ id: string, name: string, adhan: string }} prayerObj
- * @param {{ isTest?: boolean, forceFajrVoice?: boolean, modeOverride?: string }} [opts]
+ * @param {{ isTest?: boolean, forceFajrVoice?: boolean, modeOverride?: string, forcePlay?: boolean }} [opts]
  */
 function playAdhanForPrayer(prayerObj, opts = {}) {
   const isTest = Boolean(opts.isTest);
@@ -3166,6 +3262,33 @@ function playAdhanForPrayer(prayerObj, opts = {}) {
       voiceName: voice.name,
       statusText: 'تنبيه صامت',
     });
+    return;
+  }
+
+  // "إشعار فقط": the user deliberately chose to press the play button instead of
+  // auto-playing, so show the notification and wait — never start audio here.
+  if (state.adhanAutoPlay === 'notify' && !isTest && !opts.forcePlay) {
+    if (liveStore.activeAdhanTimerId !== null) {
+      window.clearTimeout(liveStore.activeAdhanTimerId);
+      liveStore.activeAdhanTimerId = null;
+    }
+    notifyOnlyPendingPrayer = { prayerObj, opts };
+    showAdhanBanner({
+      title: `حان الآن موعد أذان ${prayerObj.name} · ${loc.cityName}`,
+      sub: `إشعار فقط حسب إعدادك — اضغط «تشغيل الأذان الآن» للسماع (${voice.name})`,
+      showStopButton: false,
+      showRetryPlayButton: true,
+      autoHideMs: 240000,
+    });
+    recordAdhanLog({
+      prayerName: prayerObj.name,
+      scheduledTime: prayerObj.adhan,
+      cityName: loc.cityName,
+      modeLabel,
+      voiceName: voice.name,
+      statusText: 'إشعار فقط — بانتظار الضغط',
+    });
+    if (state.modalType === 'settings') openModal('settings');
     return;
   }
 
@@ -3444,6 +3567,11 @@ function checkAdhanSchedule() {
     if (!allowedIds.includes(p.id)) continue;
     const pMode = prayerModes[p.id] || (prayerConf[p.id] === false ? 'off' : 'full');
     if (pMode === 'off') continue;
+
+    // Preload the adhan file shortly before the prayer so it starts on time.
+    if (nowMinutes < p.minutes && p.minutes - nowMinutes <= 6) {
+      preloadAdhanAudioForPrayer(p);
+    }
 
     // 1. Pre-Adhan Reminder Notification
     if (state.adhanReminderEnabled) {
@@ -3922,8 +4050,21 @@ function openModal(modalType) {
   const restored = focusMatchSelector
     ? /** @type {HTMLElement | null} */ (container.querySelector(focusMatchSelector))
     : null;
+  // Opening a window must land on the first item at the head of its list (the first
+  // section of Settings, the first app of the grid), not on the close button or on a
+  // detail control inside the branches.
+  const headItem =
+    modalType === 'settings'
+      ? /** @type {HTMLElement | null} */ (
+          container.querySelector('.settings-nav-item.is-active') ||
+            container.querySelector('.settings-nav-item')
+        )
+      : modalType === 'apps'
+        ? /** @type {HTMLElement | null} */ (container.querySelector('.apps-drawer-item'))
+        : null;
   const firstFocusable =
     restored ||
+    headItem ||
     /** @type {HTMLElement | null} */ (
       container.querySelector('.focusable.is-active, .focusable.is-selected, .focusable')
     );
@@ -4021,7 +4162,7 @@ function setFocusElement(el) {
     el.focus({ preventScroll: true });
   }
   if (el.dataset.zone === 'dock' || el.dataset.zone === 'topBar') {
-    el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    el.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
     return;
   }
   // Keep the focused row visible inside a scrollable pane (settings sections/details,
@@ -4464,6 +4605,16 @@ function handleActionElement(el) {
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
+  } else if (modalAction === 'toggle-tv-smooth') {
+    state.tvSmoothMode = state.tvSmoothMode === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+    showToast(
+      state.tvSmoothMode
+        ? 'وضع سلاسة TV مُفعّل: بلا ضبابية ولا ظلال ثقيلة مع الحفاظ على الألوان'
+        : 'وضع سلاسة TV متوقف: رجعت الضبابية والظلال الزجاجية الكاملة'
+    );
   } else if (modalAction === 'toggle-card-noblur') {
     state.cardNoBlur = !state.cardNoBlur;
     applyLayoutVisibilityPrefs();
@@ -4607,6 +4758,75 @@ function handleActionElement(el) {
       CARD_MAX_ALPHA,
       Math.max(CARD_MIN_ALPHA, Number(el.dataset.alpha || 0.78))
     );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-glow-down') {
+    state.cardGlow = Math.max(
+      CARD_MIN_GLOW,
+      Number(((state.cardGlow ?? 0.6) - 0.15).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-glow-up') {
+    const nextGlow = Number(((state.cardGlow ?? 0.6) + 0.15).toFixed(2));
+    if (nextGlow > CARD_MAX_GLOW) {
+      showToast('تم الوصول للحد الأقصى لوهج البطاقة (200%)');
+      return;
+    }
+    state.cardGlow = nextGlow;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-glow-reset') {
+    state.cardGlow = 0.6;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-frame-down') {
+    state.cardFrame = Math.max(
+      CARD_MIN_FRAME,
+      Number(((state.cardFrame ?? 1.3) - 0.3).toFixed(1))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-frame-up') {
+    const nextFrame = Number(((state.cardFrame ?? 1.3) + 0.3).toFixed(1));
+    if (nextFrame > CARD_MAX_FRAME) {
+      showToast('تم الوصول للحد الأقصى لسمك الإطار (4px)');
+      return;
+    }
+    state.cardFrame = nextFrame;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-frame-reset') {
+    state.cardFrame = 1.3;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-light-down') {
+    state.cardLight = Math.max(
+      CARD_MIN_LIGHT,
+      Number(((state.cardLight ?? 1) - 0.1).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-light-up') {
+    const nextLight = Number(((state.cardLight ?? 1) + 0.1).toFixed(2));
+    if (nextLight > CARD_MAX_LIGHT) {
+      showToast('تم الوصول للحد الأقصى لإضاءة البطاقة (160%)');
+      return;
+    }
+    state.cardLight = nextLight;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'card-light-reset') {
+    state.cardLight = 1;
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
@@ -5551,6 +5771,10 @@ function handleActionElement(el) {
     }
     savePreferences();
     openModal('settings');
+  } else if (modalAction === 'set-adhan-autoplay' && el.dataset.mode) {
+    state.adhanAutoPlay = el.dataset.mode === 'notify' ? 'notify' : 'auto';
+    savePreferences();
+    openModal('settings');
   } else if (modalAction === 'set-adhan-play-mode' && el.dataset.mode) {
     state.adhanPlayMode = el.dataset.mode === 'snippet' ? 'snippet' : 'full';
     savePreferences();
@@ -5648,10 +5872,12 @@ function handleActionElement(el) {
     };
     playAdhanForPrayer(fajrPrayer, { isTest: true, forceFajrVoice: true });
   } else if (modalAction === 'play-pending-adhan') {
-    if (pendingAutoplayPrayer) {
-      const p = pendingAutoplayPrayer;
+    const pending = notifyOnlyPendingPrayer || pendingAutoplayPrayer;
+    if (pending) {
+      const p = pending;
       pendingAutoplayPrayer = null;
-      playAdhanForPrayer(p.prayerObj, p.opts || {});
+      notifyOnlyPendingPrayer = null;
+      playAdhanForPrayer(p.prayerObj, { ...(p.opts || {}), forcePlay: true });
     } else {
       playAdhanForPrayer(getNextPrayerInfo().prayer, { isTest: true });
     }
@@ -5783,6 +6009,24 @@ let dockHoldTimerId = null;
 let dockHoldTarget = null;
 let dockHoldTriggered = false;
 
+let suppressAppLaunchClick = false;
+
+/** @param {HTMLElement} el */
+function openDockAppOptions(el) {
+  const appId = el.dataset.appId || '';
+  const app = getAllAvailableApps().find((a) => a.id === appId);
+  if (!app) return;
+  state.appOptionsId = appId;
+  openModal('app-options');
+}
+
+function cancelDockLongPress() {
+  if (dockHoldTimerId) window.clearTimeout(dockHoldTimerId);
+  dockHoldTimerId = null;
+  dockHoldTarget = null;
+  dockHoldTriggered = false;
+}
+
 /** @param {HTMLElement} el */
 function beginDockLongPress(el) {
   if (dockHoldTimerId) window.clearTimeout(dockHoldTimerId);
@@ -5792,12 +6036,61 @@ function beginDockLongPress(el) {
     dockHoldTimerId = null;
     if (dockHoldTarget !== el) return;
     dockHoldTriggered = true;
-    const appId = el.dataset.appId || '';
-    const app = getAllAvailableApps().find((a) => a.id === appId);
-    if (!app) return;
-    state.appOptionsId = appId;
-    openModal('app-options');
-  }, 650);
+    // The click that follows a long press must not also launch the app.
+    suppressAppLaunchClick = true;
+    window.setTimeout(() => {
+      suppressAppLaunchClick = false;
+    }, 700);
+    openDockAppOptions(el);
+  }, 500);
+}
+
+/**
+ * Pointer/touch long-press on dock app cards. A phone or a touch TV never sent the
+ * remote's key-hold, so the options menu was unreachable there; contextmenu is the
+ * second path a touch WebView fires on a long press.
+ */
+function wireAppLongPress() {
+  const root = document.getElementById('app');
+  if (!root) return;
+
+  /** @param {Event} event @returns {HTMLElement | null} */
+  const cardFromEvent = (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const card = target ? target.closest('.app-card') : null;
+    return /** @type {HTMLElement | null} */ (card);
+  };
+
+  root.addEventListener('pointerdown', (event) => {
+    const card = cardFromEvent(event);
+    if (!card) return;
+    setFocusElement(card);
+    beginDockLongPress(card);
+  });
+
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+    root.addEventListener(type, (event) => {
+      if (!cardFromEvent(event)) return;
+      if (dockHoldTriggered) return;
+      if (dockHoldTimerId) {
+        window.clearTimeout(dockHoldTimerId);
+        dockHoldTimerId = null;
+        dockHoldTarget = null;
+      }
+    });
+  }
+
+  root.addEventListener('contextmenu', (event) => {
+    const card = cardFromEvent(event);
+    if (!card) return;
+    event.preventDefault();
+    cancelDockLongPress();
+    suppressAppLaunchClick = true;
+    window.setTimeout(() => {
+      suppressAppLaunchClick = false;
+    }, 700);
+    openDockAppOptions(card);
+  });
 }
 
 /** @param {KeyboardEvent} e */
@@ -5824,9 +6117,18 @@ function handleKeyDown(e) {
   }
 
   const targetEl = /** @type {HTMLElement | null} */ (e.target);
+  const targetTag = targetEl ? targetEl.tagName : '';
+  // ▲▼ on a focused <select> used to be swallowed for good, trapping the D-pad inside the
+  // control. They now leave the select, while ◄ ► and OK still change its value natively.
+  const selectEscape = targetTag === 'SELECT' && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
+  if (selectEscape && targetEl) {
+    targetEl.blur();
+    if (activeFocusEl !== targetEl) setFocusElement(targetEl);
+  }
   if (
     targetEl &&
-    (targetEl.tagName === 'INPUT' || targetEl.tagName === 'TEXTAREA' || targetEl.tagName === 'SELECT')
+    !selectEscape &&
+    (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT')
   ) {
     if (isBackKey(e)) {
       e.preventDefault();
@@ -6269,7 +6571,12 @@ function animationTick(nowTs) {
 
   if (progressFill) {
     const pct = Math.min(1, Math.max(0, cardElapsedMs / rotateMs));
-    progressFill.style.transform = `scaleX(${pct.toFixed(4)})`;
+    const nextTransform = `scaleX(${pct.toFixed(4)})`;
+    // Writing an unchanged transform every frame forces a style recalc for no visual gain.
+    if (nextTransform !== lastCardProgressTransform) {
+      lastCardProgressTransform = nextTransform;
+      progressFill.style.transform = nextTransform;
+    }
   }
 
   // Expanded Modals Auto-Rotation (enabled by default, paused while typing)
@@ -6304,7 +6611,11 @@ function animationTick(nowTs) {
       openModal(nextModalId);
     } else if (modalFill) {
       const mPct = Math.min(1, Math.max(0, modalElapsedMs / modalRotateMs));
-      modalFill.style.transform = `scaleX(${mPct.toFixed(4)})`;
+      const nextModalTransform = `scaleX(${mPct.toFixed(4)})`;
+      if (nextModalTransform !== lastModalProgressTransform) {
+        lastModalProgressTransform = nextModalTransform;
+        modalFill.style.transform = nextModalTransform;
+      }
     }
   }
 
@@ -6545,6 +6856,12 @@ function wireEvents() {
   document.addEventListener('click', (e) => {
     const target = /** @type {HTMLElement | null} */ (e.target);
     if (!target) return;
+
+    // A long press already opened the options menu; don't also launch the app.
+    if (suppressAppLaunchClick) {
+      suppressAppLaunchClick = false;
+      if (target.closest('.app-card, .apps-drawer-item')) return;
+    }
 
     const adhanBannerBtn = /** @type {HTMLElement | null} */ (
       target.closest('#adhan-banner [data-modal-action]')
@@ -6893,6 +7210,7 @@ function init() {
   resetWallpaperTimer();
   switchCardTab(0, true);
   wireEvents();
+  wireAppLongPress();
 
   const initialFocus = getDefaultHomeFocusElement();
   if (initialFocus) setFocusElement(initialFocus);
