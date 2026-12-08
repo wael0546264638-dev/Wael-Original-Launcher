@@ -8169,16 +8169,20 @@ async function refreshCityLiveFeeds(locParam) {
   }
 
   if (changed && cacheKey === getLocationCacheKey(getActiveLocation())) {
+    // Always reflect freshly fetched weather/prayer data in the UI, even if the
+    // user is currently on another card tab; otherwise the first render keeps
+    // showing stale sample data until a manual refresh.
     updateTopWeatherBadge();
     updateClockAndDates();
-    const curTab = getActiveTabOrder()[state.activeTabIdx];
-    if (curTab === 'prayer' || curTab === 'weather') {
-      switchCardTab(state.activeTabIdx, false);
-    }
+    switchCardTab(state.activeTabIdx, false);
     if (state.modalType === 'prayer' || state.modalType === 'weather' || state.modalType === 'settings') {
       openModal(state.modalType);
     }
     refreshSourceNewsGroup('localNews');
+  } else if (cacheKey === getLocationCacheKey(getActiveLocation())) {
+    // Keep the chrome in sync even when only one of weather/prayer resolved.
+    updateTopWeatherBadge();
+    updateClockAndDates();
   }
 }
 
@@ -8304,10 +8308,16 @@ function init() {
     openModal('onboarding');
   }
 
-  // Kick off non-blocking live API hydration
-  refreshCityLiveFeeds(getActiveLocation());
+  // Kick off non-blocking live API hydration (with retries so the first paint
+  // does not stay on stale sample data when the first request is dropped).
+  const hydrateLiveFeeds = () => {
+    refreshCityLiveFeeds(getActiveLocation());
+    refreshGlobalLiveFeeds();
+  };
+  hydrateLiveFeeds();
+  window.setTimeout(hydrateLiveFeeds, 3000);
+  window.setTimeout(hydrateLiveFeeds, 9000);
   refreshLocalCountryRadios(getActiveLocation().countryCode, false);
-  refreshGlobalLiveFeeds();
 
   window.setInterval(updateClockAndDates, 5000);
   window.setInterval(checkAdhanSchedule, 2000);
