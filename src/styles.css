@@ -2916,6 +2916,7 @@ body,
   flex-direction: column;
   gap: clamp(4px, 0.7vh, 8px);
   min-width: 0;
+  margin-bottom: clamp(8px, 1.6vh, 18px);
   text-shadow: 0 3px 16px rgba(0, 0, 0, 0.7);
 }
 
@@ -3395,10 +3396,17 @@ body,
   padding: clamp(10px, 1.6vh, 18px) clamp(16px, 3vw, 44px) clamp(10px, 1.8vh, 20px);
   gap: clamp(10px, 1.4vw, 22px);
   justify-content: space-between;
-  background: linear-gradient(to top, rgba(8, 12, 24, 0.58), rgba(8, 12, 24, 0.12)) !important;
+  background: linear-gradient(to top, rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.58)), rgba(8, 12, 24, calc(var(--compact-bar-bg-alpha, 0.58) * 0.22))) !important;
   backdrop-filter: blur(10px) !important;
   -webkit-backdrop-filter: blur(10px) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+
+.launcher-root[data-screensaver="true"] .compact-info-bar.is-no-blur {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-top: 1px solid rgba(var(--accent-rgb), 0.52) !important;
 }
 
 .launcher-root[data-screensaver="true"] .compact-info-bar > .compact-info-item:last-child {
@@ -3901,7 +3909,9 @@ body,
   width: clamp(46px, 6.4vh, 62px);
   height: clamp(46px, 6.4vh, 62px);
   flex: 0 0 auto;
-  border-radius: 16px;
+  border-radius: 0;
+  object-fit: contain;
+  background: transparent;
 }
 
 .apps-drawer-icon {
@@ -4069,7 +4079,7 @@ html.custom-no-motion * { transition-duration: 60ms !important; animation-durati
 /* Ultra mode: solid backgrounds for info/forex bars, no heavy blending */
 html.is-ultra-smooth .compact-info-bar,
 html.is-ultra-smooth .ticker-bar {
-  background: rgba(8, 12, 24, 0.92) !important;
+  background: rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.92)) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }

@@ -174,6 +174,7 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
             android:screenOrientation="landscape"
             android:stateNotNeeded="true"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
@@ -330,6 +331,23 @@ class MainActivity : AppCompatActivity() {
         webView.requestFocus()
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent != null) setIntent(intent)
+        // Keep the existing WebView alive instead of reloading the page when the
+        // system re-launches the launcher (e.g. after pressing Home).
+        runOnUiThread {
+            try { webView.requestFocus() } catch (t: Throwable) { }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        runOnUiThread {
+            try { webView.requestFocus() } catch (t: Throwable) { }
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemUI()
@@ -446,7 +464,7 @@ class MainActivity : AppCompatActivity() {
         for (component in components) {
             intents.add(Intent(android.provider.Settings.ACTION_SETTINGS).setComponent(component))
         }
-        for (pkg in listOf("com.android.tv.settings", "com.google.android.tv.settings")) {
+        for (pkg in listOf("com.android.tv.settings", "com.google.android.tv.settings", "com.android.settings")) {
             try {
                 val launch = packageManager.getLeanbackLaunchIntentForPackage(pkg)
                     ?: packageManager.getLaunchIntentForPackage(pkg)
@@ -455,13 +473,18 @@ class MainActivity : AppCompatActivity() {
                 // This package is not installed.
             }
         }
+        // Direct package launch as a last resort inside settingsIntents.
+        for (pkg in listOf("com.android.tv.settings", "com.google.android.tv.settings")) {
+            intents.add(Intent(Intent.ACTION_MAIN).setPackage(pkg).addCategory(Intent.CATEGORY_LAUNCHER))
+        }
         return intents
     }
 
     private fun extendedSettingsIntents(): List<Intent> = listOf(
         Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS),
         Intent(android.provider.Settings.ACTION_APPLICATION_SETTINGS),
-        Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS)
+        Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS),
+        Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
     )
 
     private fun notifyJs(script: String) {
@@ -581,8 +604,12 @@ class MainActivity : AppCompatActivity() {
          */
         @JavascriptInterface
         fun openDeviceSettings(): String {
+            // Try the most specific settings entry points first.
             if (startFirstAvailable(settingsIntents())) return "ok"
             if (startFirstAvailable(extendedSettingsIntents())) return "ok"
+            // Last resort: open this app's own info page, which still lets the
+            // user reach system settings via the gear icon on most TV firmwares.
+            if (openAppInfo(packageName)) return "fallback"
             return "failed"
         }
 
@@ -614,6 +641,19 @@ class MainActivity : AppCompatActivity() {
             primary.add(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
             primary.add(Intent("android.settings.HOME_SETTINGS"))
             primary.add(Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"))
+            primary.add(Intent("android.settings.DEFAULT_APPS_SETTINGS"))
+            // Common OEM settings components for "default home".
+            val homeComponents = listOf(
+                ComponentName("com.android.tv.settings", "com.android.tv.settings.system.HomeSettings"),
+                ComponentName("com.android.tv.settings", "com.android.tv.settings.system.DefaultAppsSettings"),
+                ComponentName("com.google.android.tv.settings", "com.google.android.tv.settings.system.HomeSettings"),
+                ComponentName("com.android.settings", "com.android.settings.applications.defaultapps.DefaultHomePreference"),
+                ComponentName("com.android.settings", "com.android.settings.applications.defaultapps.DefaultAppsSettings")
+            )
+            for (c in homeComponents) {
+                primary.add(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).setComponent(c))
+                primary.add(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).setComponent(c))
+            }
             // Some TV firmwares only expose their own Home entry, not the AOSP one.
             primary.add(
                 Intent(android.provider.Settings.ACTION_HOME_SETTINGS).setComponent(
@@ -860,7 +900,7 @@ class LauncherAccessibilityService : AccessibilityService() {
         if (!isLauncherPackage(pkg, event.className?.toString())) return
 
         val now = System.currentTimeMillis()
-        if (now - lastRedirectMs < 1500L) return
+        if (now - lastRedirectMs < 3000L) return
         lastRedirectMs = now
 
         try {
@@ -879,19 +919,24 @@ class LauncherAccessibilityService : AccessibilityService() {
     private fun isLauncherPackage(pkg: String, className: String?): Boolean {
         val lowerPkg = pkg.lowercase()
         val lowerCls = (className ?: "").lowercase()
-        if (lowerPkg.contains("launcher") || lowerPkg.contains("home")) return true
-        if (lowerCls.contains("launcher") || lowerCls.contains("home")) return true
-        // Known system launchers / home screens.
+        // Never hijack settings, system UI or our own app: the user must be able
+        // to reach Android settings (to change/uninstall) at any time.
+        if (lowerPkg.contains("settings") || lowerPkg.contains("systemui") || lowerPkg == packageName.lowercase()) return false
+        // Known third-party / system LAUNCHERS only (no settings entries).
         val known = setOf(
             "com.google.android.tvlauncher",
             "com.google.android.leanbacklauncher",
             "com.android.launcher",
             "com.android.launcher2",
             "com.android.launcher3",
-            "com.android.tv.settings",
-            "com.android.settings"
+            "com.teslacoilsw.launcher",
+            "com.microsoft.launcher"
         )
-        return known.contains(lowerPkg)
+        if (known.contains(lowerPkg)) return true
+        // Generic launchers that expose a Home/Launcher activity, but only when
+        // the package name itself advertises it (not settings or systemui).
+        return (lowerPkg.contains("launcher") || lowerPkg.endsWith(".home")) &&
+            !lowerPkg.contains("settings")
     }
 }
 EOF
