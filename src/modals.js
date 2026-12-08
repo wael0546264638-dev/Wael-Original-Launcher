@@ -3373,6 +3373,9 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable ${state.compactBarNoBlur ? 'is-active' : ''}" data-modal-action="toggle-compact-bar-noblur">
             شفافية كاملة بدون ضبابية: ${state.compactBarNoBlur ? 'مُفعّل' : 'متوقف'}
           </button>
+          <button type="button" class="modal-tab-btn focusable ${state.compactBarGlass ? 'is-active' : ''}" data-modal-action="toggle-compact-bar-glass">
+            نمط زجاجي (مثل شاشة التوقف): ${state.compactBarGlass ? 'مُفعّل' : 'متوقف'}
+          </button>
         </div>
       </div>
       <div class="settings-group-block">

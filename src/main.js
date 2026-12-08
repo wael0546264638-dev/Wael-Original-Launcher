@@ -483,6 +483,7 @@ function loadPreferences() {
     showCompactBar: true,
     compactBarAlpha: 0.78,
     compactBarNoBlur: false,
+    compactBarGlass: false,
     compactBarSlots: structuredClone(DEFAULT_COMPACT_SLOTS),
     showCompactPrayer: true,
     showCompactOccasion: true,
@@ -729,6 +730,7 @@ function loadPreferences() {
       cardNoBlur: Boolean(saved.cardNoBlur),
       compactBarAlpha: Math.min(CARD_MAX_ALPHA, Math.max(CARD_MIN_ALPHA, typeof saved.compactBarAlpha === 'number' ? saved.compactBarAlpha : 0.78)),
       compactBarNoBlur: Boolean(saved.compactBarNoBlur),
+      compactBarGlass: Boolean(saved.compactBarGlass),
       tvSmoothMode: saved.tvSmoothMode !== false,
       ultraSmoothMode: saved.ultraSmoothMode !== false,
       balancedSmoothMode: saved.balancedSmoothMode === true,
@@ -1057,6 +1059,7 @@ function savePreferences() {
         cardNoBlur: state.cardNoBlur,
         compactBarAlpha: state.compactBarAlpha,
         compactBarNoBlur: state.compactBarNoBlur,
+        compactBarGlass: state.compactBarGlass,
         tvSmoothMode: state.tvSmoothMode !== false,
         ultraSmoothMode: state.ultraSmoothMode !== false,
         balancedSmoothMode: state.balancedSmoothMode === true,
@@ -1452,6 +1455,7 @@ function applyLayoutVisibilityPrefs() {
   if (compactBar) {
     compactBar.hidden = state.showCompactBar === false;
     compactBar.classList.toggle('is-no-blur', Boolean(state.compactBarNoBlur));
+    compactBar.classList.toggle('is-glass', Boolean(state.compactBarGlass));
   }
   document.documentElement.style.setProperty(
     '--compact-bar-bg-alpha',
@@ -6120,6 +6124,11 @@ function handleActionElement(el) {
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
+  } else if (modalAction === 'toggle-compact-bar-glass') {
+    state.compactBarGlass = !state.compactBarGlass;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
   } else if (modalAction === 'move-info-slot' && el.dataset.slotIdx !== undefined && el.dataset.dir) {
     const slots = Array.isArray(state.compactBarSlots)
       ? [...state.compactBarSlots]
@@ -6725,13 +6734,14 @@ function handleBackRequest() {
     openModal('mushaf');
     return true;
   }
-  if (state.modalType) {
-    closeModal();
-    return true;
-  }
   const adhanBannerEl = document.getElementById('adhan-banner');
   if ((adhanBannerEl && !adhanBannerEl.hidden) || liveStore.adhanPlaying) {
     stopAdhanPlayback(true);
+    if (state.modalType) closeModal();
+    return true;
+  }
+  if (state.modalType) {
+    closeModal();
     return true;
   }
   if (state.toolsOpen && !state.toolsPinnedOpen) {

@@ -919,9 +919,13 @@ class LauncherAccessibilityService : AccessibilityService() {
     private fun isLauncherPackage(pkg: String, className: String?): Boolean {
         val lowerPkg = pkg.lowercase()
         val lowerCls = (className ?: "").lowercase()
-        // Never hijack settings, system UI or our own app: the user must be able
-        // to reach Android settings (to change/uninstall) at any time.
-        if (lowerPkg.contains("settings") || lowerPkg.contains("systemui") || lowerPkg == packageName.lowercase()) return false
+        // Never hijack our own app.
+        if (lowerPkg == packageName.lowercase()) return false
+        // Settings apps must stay reachable, UNLESS their foreground activity is
+        // itself a launcher/home screen (some OEM firmwares host both).
+        if (lowerPkg.contains("settings") || lowerPkg.contains("systemui")) {
+            return lowerCls.contains("launcher") || lowerCls.contains("home")
+        }
         // Known third-party / system LAUNCHERS only (no settings entries).
         val known = setOf(
             "com.google.android.tvlauncher",

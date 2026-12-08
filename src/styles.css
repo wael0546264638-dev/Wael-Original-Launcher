@@ -1266,6 +1266,13 @@ body,
     0 1px 3px rgba(0, 0, 0, 0.96);
 }
 
+.compact-info-bar.is-glass {
+  background: linear-gradient(to top, rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.78)), rgba(8, 12, 24, calc(var(--compact-bar-bg-alpha, 0.78) * 0.22))) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+
 .compact-info-item {
   display: inline-flex;
   align-items: center;
@@ -1451,15 +1458,16 @@ body,
   inset: 0;
   z-index: 60;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 28px 44px;
+  padding: 28px 44px 44px;
   overflow-y: auto;
   animation: modalFadeIn 220ms var(--ease-tv) forwards;
 }
 
 .modal-container {
-  margin-block: auto;
+  margin: 0 auto 28px;
+  max-height: calc(100vh - 56px);
 }
 
 .modal-overlay[hidden] {
@@ -1862,8 +1870,9 @@ body,
 .apps-drawer-icon {
   width: 38px;
   height: 38px;
-  border-radius: 9px;
+  border-radius: 0;
   object-fit: contain;
+  background: transparent;
   flex: 0 0 auto;
 }
 
@@ -2897,7 +2906,7 @@ body,
 .screensaver-overlay {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 55;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -2917,6 +2926,8 @@ body,
   gap: clamp(4px, 0.7vh, 8px);
   min-width: 0;
   margin-bottom: clamp(8px, 1.6vh, 18px);
+  position: relative;
+  z-index: 56;
   text-shadow: 0 3px 16px rgba(0, 0, 0, 0.7);
 }
 
@@ -4331,7 +4342,9 @@ html.is-perf-pack:not(.is-ultra-smooth) .main-info-card {
 .apps-drawer-item .apps-drawer-icon {
   width: clamp(56px, 7.5vh, 72px);
   height: clamp(56px, 7.5vh, 72px);
-  border-radius: 18px;
+  border-radius: 0;
+  object-fit: contain;
+  background: transparent;
 }
 
 .apps-drawer-item.is-favorite {
