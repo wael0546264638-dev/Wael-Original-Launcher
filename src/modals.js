@@ -602,21 +602,7 @@ export function renderModalContent(ctx) {
             الإحساس ${w.feelsLike}° · الرطوبة ${w.humidity}% · الرياح ${w.windSpeed} كم/س · التوقيت: ${escapeHtml(loc.timeZone || '')}
           </div>
         </div>
-        <div class="modal-tabs-strip">
-          ${countryCatalog.cities
-            .slice(0, 5)
-            .map(
-              (c) => `
-              <button type="button" class="modal-tab-btn focusable ${c.id === loc.cityId ? 'is-active' : ''}" data-modal-action="set-catalog-city" data-country="${countryCatalog.code}" data-city-id="${c.id}">
-                ${c.name}
-              </button>
-            `
-            )
-            .join('')}
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="open-location-settings">
-            تغيير البلد والمدينة
-          </button>
-        </div>
+
       </div>
 
       <div class="modal-glass-panel">
@@ -667,21 +653,7 @@ export function renderModalContent(ctx) {
 
     return `
       ${renderModalHeader(`مواقيت الصلاة · ${loc.cityName} (${loc.countryName})`, tabIdx, tabOrder.length)}
-      <div class="modal-tabs-strip">
-        ${countryCatalog.cities
-          .slice(0, 6)
-          .map(
-            (c) => `
-            <button type="button" class="modal-tab-btn focusable ${c.id === loc.cityId ? 'is-active' : ''}" data-modal-action="set-catalog-city" data-country="${countryCatalog.code}" data-city-id="${c.id}">
-              ${c.name}
-            </button>
-          `
-          )
-          .join('')}
-        <button type="button" class="modal-tab-btn focusable" data-modal-action="open-location-settings">
-          تغيير البلد / الموقع
-        </button>
-      </div>
+
       <div class="modal-glass-panel">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
           <span style="font-size:16px;font-weight:700;color:var(--accent-color);">
@@ -737,11 +709,7 @@ export function renderModalContent(ctx) {
 
     return `
       ${renderModalHeader(groupTitles[modalType], tabIdx, tabOrder.length)}
-      <div class="modal-tabs-strip">
-        <button type="button" class="modal-tab-btn focusable" data-modal-action="open-card-settings">
-          تعديل مصادر ${groupTitles[modalType]} من الإعدادات
-        </button>
-      </div>
+
       <div class="news-split-layout">
         <div class="news-list-pane">${listItems}</div>
         <article class="modal-glass-panel news-preview-pane">
@@ -910,11 +878,7 @@ export function renderModalContent(ctx) {
 
     return `
       ${renderModalHeader(`المناسبات الوطنية · ${loc.countryName}`, tabIdx, tabOrder.length)}
-      <div class="modal-tabs-strip">
-        <button type="button" class="modal-tab-btn focusable" data-modal-action="open-location-settings">
-          تغيير البلد المعتمد من إعدادات الموقع
-        </button>
-      </div>
+
       <div class="modal-glass-panel">
         <table class="modal-table">
           <thead>
@@ -990,7 +954,7 @@ export function renderModalContent(ctx) {
 
     return `
       ${renderModalHeader(`الأخبار · ${category.label}`, tabIdx, tabOrder.length)}
-      <div class="modal-tabs-strip">${catButtons}</div>
+
       <div class="news-split-layout">
         <div class="news-list-pane">${listItems}</div>
         <article class="modal-glass-panel news-preview-pane">
@@ -1028,17 +992,7 @@ export function renderModalContent(ctx) {
 
     return `
       ${renderModalHeader(league.name, tabIdx, tabOrder.length)}
-      <div class="modal-tabs-strip">
-        ${Object.values(leagues)
-          .map(
-            (lg) => `
-            <button type="button" class="modal-tab-btn focusable ${lg.id === league.id ? 'is-active' : ''}" data-modal-action="set-league" data-league="${lg.id}">
-              ${lg.name}
-            </button>
-          `
-          )
-          .join('')}
-      </div>
+
       <div class="modal-glass-panel">
         <table class="modal-table">
           <thead>
@@ -1094,24 +1048,7 @@ export function renderModalContent(ctx) {
 
     return `
       ${renderModalHeader('مباريات فرقك والبطولات الكبرى', tabIdx, tabOrder.length)}
-      <div class="modal-tabs-strip">
-        <button
-          type="button"
-          class="modal-tab-btn focusable ${filterMode === 'all' ? 'is-active' : ''}"
-          data-modal-action="set-matches-filter"
-          data-filter="all"
-        >
-          جميع المباريات (${matches.length})
-        </button>
-        <button
-          type="button"
-          class="modal-tab-btn focusable ${filterMode === 'fav' ? 'is-active' : ''}"
-          data-modal-action="set-matches-filter"
-          data-filter="fav"
-        >
-          مباريات فريقي فقط: ${escapeHtml(favTeam)} (${favMatches.length})
-        </button>
-      </div>
+
       ${renderTeamSpotlightCard(favTeam, loc.countryCode)}
       <div class="matches-modal-grid" style="margin-top:12px;">
         ${cards.length > 0 ? cards : `<div class="modal-glass-panel" style="grid-column:1/-1;text-align:center;padding:24px;font-size:14px;color:var(--text-secondary);">لا توجد مباريات جارية اليوم لفريق ${escapeHtml(favTeam)} — تفاصيل اللقاء القادم والقناة الناقلة موضحة في بطاقة الفريق أعلاه.</div>`}
@@ -1124,10 +1061,7 @@ export function renderModalContent(ctx) {
     const item = sacredItems[state.sacredIdx % sacredItems.length];
     return `
       ${renderModalHeader('آية اليوم والتفسير · حديث اليوم', tabIdx, tabOrder.length)}
-      <div class="modal-tabs-strip">
-        <button type="button" class="modal-tab-btn focusable" data-modal-action="prev-sacred">السابق</button>
-        <button type="button" class="modal-tab-btn focusable" data-modal-action="next-sacred">التالي</button>
-      </div>
+
       <div class="dual-sacred-grid">
         <section class="modal-glass-panel sacred-modal-card">
           <div class="sacred-modal-title">آية اليوم · ${item.surah}</div>
@@ -1159,9 +1093,7 @@ export function renderModalContent(ctx) {
 
     return `
       ${renderModalHeader('أذكار الصباح والمساء · اضغط للتسبيح')}
-      <div class="modal-tabs-strip">
-        <button type="button" class="modal-tab-btn focusable" data-modal-action="reset-adhkar">إعادة ضبط العدادات</button>
-      </div>
+
       <div class="modal-glass-panel adhkar-list">${rows}</div>
     `;
   }
@@ -3429,6 +3361,19 @@ export function renderModalContent(ctx) {
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable ${state.showCompactBar !== false ? 'is-active' : ''}" data-modal-action="toggle-compact-bar">
             شريط المعلومات: ${state.showCompactBar !== false ? 'ظاهر' : 'مخفي'}
+          </button>
+        </div>
+      </div>
+      <div class="settings-group-block">
+        <div class="settings-group-title">شفافية شريط المعلومات (الشاشة الرئيسية)</div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="compact-bar-alpha-down">شفافية أعلى (-10%)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="compact-bar-alpha-up">عتامة أعلى (+10%)</button>
+          <button type="button" class="modal-tab-btn focusable ${!state.compactBarNoBlur && (state.compactBarAlpha ?? 0.78) <= 0.45 ? 'is-active' : ''}" data-modal-action="compact-bar-alpha-set" data-alpha="0.38">زجاجي 38%</button>
+          <button type="button" class="modal-tab-btn focusable ${!state.compactBarNoBlur && (state.compactBarAlpha ?? 0.78) >= 0.7 && (state.compactBarAlpha ?? 0.78) <= 0.82 ? 'is-active' : ''}" data-modal-action="compact-bar-alpha-set" data-alpha="0.78">قياسي 78%</button>
+          <button type="button" class="modal-tab-btn focusable ${!state.compactBarNoBlur && (state.compactBarAlpha ?? 0.78) >= 0.88 ? 'is-active' : ''}" data-modal-action="compact-bar-alpha-set" data-alpha="0.92">واضح 92%</button>
+          <button type="button" class="modal-tab-btn focusable ${state.compactBarNoBlur ? 'is-active' : ''}" data-modal-action="toggle-compact-bar-noblur">
+            شفافية كاملة بدون ضبابية: ${state.compactBarNoBlur ? 'مُفعّل' : 'متوقف'}
           </button>
         </div>
       </div>

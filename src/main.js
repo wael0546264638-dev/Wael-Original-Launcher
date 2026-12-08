@@ -481,6 +481,8 @@ function loadPreferences() {
     draftCustomAppIcon: 'play',
     draftCustomAppColor: 'blue',
     showCompactBar: true,
+    compactBarAlpha: 0.78,
+    compactBarNoBlur: false,
     compactBarSlots: structuredClone(DEFAULT_COMPACT_SLOTS),
     showCompactPrayer: true,
     showCompactOccasion: true,
@@ -725,6 +727,8 @@ function loadPreferences() {
       cardScale: Math.min(CARD_MAX_SCALE, Math.max(CARD_MIN_SCALE, rawCardScale)),
       cardAlpha: Math.min(CARD_MAX_ALPHA, Math.max(CARD_MIN_ALPHA, rawCardAlpha)),
       cardNoBlur: Boolean(saved.cardNoBlur),
+      compactBarAlpha: Math.min(CARD_MAX_ALPHA, Math.max(CARD_MIN_ALPHA, typeof saved.compactBarAlpha === 'number' ? saved.compactBarAlpha : 0.78)),
+      compactBarNoBlur: Boolean(saved.compactBarNoBlur),
       tvSmoothMode: saved.tvSmoothMode !== false,
       ultraSmoothMode: saved.ultraSmoothMode !== false,
       balancedSmoothMode: saved.balancedSmoothMode === true,
@@ -1051,6 +1055,8 @@ function savePreferences() {
         cardScale: state.cardScale,
         cardAlpha: state.cardAlpha,
         cardNoBlur: state.cardNoBlur,
+        compactBarAlpha: state.compactBarAlpha,
+        compactBarNoBlur: state.compactBarNoBlur,
         tvSmoothMode: state.tvSmoothMode !== false,
         ultraSmoothMode: state.ultraSmoothMode !== false,
         balancedSmoothMode: state.balancedSmoothMode === true,
@@ -1196,7 +1202,10 @@ function savePreferences() {
 
 function getActiveTabOrder() {
   const ordered = normalizeOrderList(state.tabOrder, TAB_ORDER);
-  const list = ordered.filter((t) => state.enabledTabs.includes(t));
+  const enabled = state.screensaver
+    ? (Array.isArray(state.screensaverTabs) ? state.screensaverTabs : state.enabledTabs)
+    : state.enabledTabs;
+  const list = ordered.filter((t) => enabled.includes(t));
   return list.length > 0 ? list : [ordered[0] || 'prayer'];
 }
 
@@ -1295,6 +1304,9 @@ function getVisibleExpandedModals() {
 }
 
 function getCardRotateMs() {
+  if (state.screensaver) {
+    return Number(state.screensaverRotateSeconds || 10) * 1000;
+  }
   return Number(state.cardRotateSeconds || 10) * 1000;
 }
 
@@ -1437,7 +1449,14 @@ function applyLayoutVisibilityPrefs() {
   }
 
   if (dockWrap) dockWrap.hidden = state.showAppDock === false;
-  if (compactBar) compactBar.hidden = state.showCompactBar === false;
+  if (compactBar) {
+    compactBar.hidden = state.showCompactBar === false;
+    compactBar.classList.toggle('is-no-blur', Boolean(state.compactBarNoBlur));
+  }
+  document.documentElement.style.setProperty(
+    '--compact-bar-bg-alpha',
+    state.compactBarNoBlur ? '0' : String(state.compactBarAlpha ?? 0.78)
+  );
   if (tickerBar) {
     tickerBar.hidden = state.showTickerBar === false;
     tickerBar.classList.toggle('is-no-blur', Boolean(state.tickerNoBlur));
@@ -6069,6 +6088,38 @@ function handleActionElement(el) {
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
+  } else if (modalAction === 'compact-bar-alpha-down') {
+    state.compactBarNoBlur = false;
+    state.compactBarAlpha = Math.max(
+      0.1,
+      Number(((state.compactBarAlpha ?? 0.78) - 0.1).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'compact-bar-alpha-up') {
+    state.compactBarNoBlur = false;
+    state.compactBarAlpha = Math.min(
+      1,
+      Number(((state.compactBarAlpha ?? 0.78) + 0.1).toFixed(2))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'compact-bar-alpha-set' && el.dataset.alpha) {
+    state.compactBarNoBlur = false;
+    state.compactBarAlpha = Math.min(
+      1,
+      Math.max(0.1, Number(el.dataset.alpha))
+    );
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-compact-bar-noblur') {
+    state.compactBarNoBlur = !state.compactBarNoBlur;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
   } else if (modalAction === 'move-info-slot' && el.dataset.slotIdx !== undefined && el.dataset.dir) {
     const slots = Array.isArray(state.compactBarSlots)
       ? [...state.compactBarSlots]
@@ -7497,10 +7548,14 @@ function animationTick(nowTs) {
     !state.modalType &&
     (!state.toolsOpen || state.toolsPinnedOpen);
 
+  // Capture the pre-sync state: syncCardProgress() resets a finished animation back to 0,
+  // which would otherwise hide the fact that the cycle just completed and skip the flip.
+  const preFinished = !!cardProgressAnim && cardProgressAnim.playState === 'finished';
+  const preCurrentTime = cardProgressAnim ? (Number(cardProgressAnim.currentTime) || 0) : cardElapsedMs;
   const progressAnim = syncCardProgress(rotateMs, cardRotating);
   if (progressAnim) {
     // The bar itself now measures the cycle: no frame counting, no drift, no stall.
-    if (cardRotating && (Number(progressAnim.currentTime) || 0) >= rotateMs - 16) {
+    if (cardRotating && (preFinished || preCurrentTime >= rotateMs - 16)) {
       switchCardTab(state.activeTabIdx + 1, true);
     }
   } else {
