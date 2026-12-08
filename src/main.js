@@ -3365,12 +3365,6 @@ function showAdhanBanner({
           ? `<button type="button" class="modal-tab-btn is-active focusable" data-modal-action="play-pending-adhan">▶ تشغيل الأذان الآن</button>`
           : ''
       }
-      ${
-        showStopButton
-          ? `<button type="button" class="modal-tab-btn is-active focusable" data-modal-action="stop-adhan">إيقاف الأذان</button>`
-          : ''
-      }
-      <button type="button" class="modal-tab-btn focusable" data-modal-action="dismiss-adhan-banner">إغلاق</button>
     </div>
   `;
   banner.hidden = false;
@@ -6663,6 +6657,11 @@ function handleBackRequest() {
   }
   if (state.modalType) {
     closeModal();
+    return true;
+  }
+  const adhanBannerEl = document.getElementById('adhan-banner');
+  if ((adhanBannerEl && !adhanBannerEl.hidden) || liveStore.adhanPlaying) {
+    stopAdhanPlayback(true);
     return true;
   }
   if (state.toolsOpen && !state.toolsPinnedOpen) {
