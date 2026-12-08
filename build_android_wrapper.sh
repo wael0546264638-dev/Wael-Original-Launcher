@@ -565,8 +565,28 @@ class MainActivity : AppCompatActivity() {
                     } catch (t: Throwable) {
                         pkg
                     }
+                    val banner = try {
+                        info.activityInfo?.loadBanner(pm)?.let { toBase64(it, 640) }
+                    } catch (t: Throwable) {
+                        ""
+                    } ?: ""
+                    val adaptiveIcon = try {
+                        info.loadIcon(pm)
+                    } catch (t: Throwable) {
+                        null
+                    }
+                    val iconType = when {
+                        !banner.isNullOrBlank() -> "banner"
+                        adaptiveIcon is android.graphics.drawable.AdaptiveIconDrawable -> "adaptive"
+                        else -> "legacy"
+                    }
                     val icon = try {
-                        toBase64(info.loadIcon(pm))
+                        toBase64(adaptiveIcon, if (iconType == "adaptive") 512 else 192)
+                    } catch (t: Throwable) {
+                        ""
+                    }
+                    val dominantColor = try {
+                        extractDominantColor(adaptiveIcon ?: info.loadIcon(pm))
                     } catch (t: Throwable) {
                         ""
                     }
@@ -574,6 +594,9 @@ class MainActivity : AppCompatActivity() {
                         put("name", label)
                         put("packageName", pkg)
                         put("icon", icon)
+                        put("banner", banner)
+                        put("iconType", iconType)
+                        put("dominantColor", dominantColor)
                     }
                 }
             }
@@ -767,11 +790,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        private fun toBase64(d: Drawable?): String {
+        private fun toBase64(d: Drawable?, target: Int = 192): String {
             if (d == null) return ""
             return try {
-                val width = (d.intrinsicWidth.takeIf { it > 0 } ?: 96).coerceAtLeast(96)
-                val height = (d.intrinsicHeight.takeIf { it > 0 } ?: 96).coerceAtLeast(96)
+                val scale = target.coerceAtLeast(64)
+                val srcW = d.intrinsicWidth.takeIf { it > 0 } ?: scale
+                val srcH = d.intrinsicHeight.takeIf { it > 0 } ?: scale
+                // Preserve aspect ratio, scale up to target on the long side.
+                val ratio = scale.toFloat() / maxOf(srcW, srcH).coerceAtLeast(1)
+                val width = (srcW * ratio).toInt().coerceAtLeast(scale / 4)
+                val height = (srcH * ratio).toInt().coerceAtLeast(scale / 4)
                 val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
                 // AdaptiveIconDrawable (Android 8+) must be drawn layer-by-layer;
@@ -792,6 +820,35 @@ class MainActivity : AppCompatActivity() {
                 val out = ByteArrayOutputStream()
                 bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
                 "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            } catch (t: Throwable) {
+                ""
+            }
+        }
+
+        /**
+         * Extract a dominant (average) color from a drawable, returned as #rrggbb.
+         * Used to generate a blurred/gradient backdrop for phone apps without a TV banner.
+         */
+        private fun extractDominantColor(d: Drawable?): String {
+            if (d == null) return ""
+            return try {
+                val size = 32
+                val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                d.setBounds(0, 0, size, size)
+                d.draw(canvas)
+                var r = 0L; var g = 0L; var b = 0L; var n = 0L
+                for (y in 0 until size) for (x in 0 until size) {
+                    val c = bmp.getPixel(x, y)
+                    val a = android.graphics.Color.alpha(c)
+                    if (a < 64) continue
+                    r += android.graphics.Color.red(c)
+                    g += android.graphics.Color.green(c)
+                    b += android.graphics.Color.blue(c)
+                    n++
+                }
+                if (n == 0L) return ""
+                "#%02x%02x%02x".format((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
             } catch (t: Throwable) {
                 ""
             }
