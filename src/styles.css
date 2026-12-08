@@ -1478,6 +1478,7 @@ body,
   z-index: 2;
   width: min(1240px, 94vw);
   max-height: 88vh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -1565,8 +1566,8 @@ body,
 
 .modal-glass-panel {
   border-radius: 14px;
-  background: rgba(13, 18, 28, 0.97);
-  border: 1px solid rgba(var(--accent-rgb), 0.16);
+  background: rgba(6, 9, 16, 0.99);
+  border: 1px solid rgba(var(--accent-rgb), 0.22);
   padding: 18px 22px;
   overflow: auto;
   transition: background-color 0.5s ease, border-color 0.35s ease;
@@ -1657,7 +1658,8 @@ body,
   gap: 6px;
   padding: 8px 4px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   font-variant-numeric: tabular-nums;
 }
 

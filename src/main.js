@@ -1447,9 +1447,9 @@ function applyLayoutVisibilityPrefs() {
   // Sub-menus (settings, hadith, mushaf…) need an isolated dark backdrop so wallpaper
   // colours and brightness never bleed through their text.
   const veilMap = /** @type {Record<string, string>} */ ({
-    light: '0.86',
-    balanced: '0.92',
-    deep: '0.96',
+    light: '0.94',
+    balanced: '0.97',
+    deep: '0.99',
   });
   document.documentElement.style.setProperty(
     '--modal-veil-alpha',
