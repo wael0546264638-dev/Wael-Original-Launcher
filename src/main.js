@@ -1299,7 +1299,6 @@ function getCardRotateMs() {
 }
 
 function getEffectiveTickerSpeed() {
-  if (state.ultraSmoothMode !== false) return 90;
   if (state.customMode === true && state.customTickerFast === true) return 90;
   return Number(state.tickerSpeed || 45);
 }
@@ -3124,17 +3123,37 @@ async function loadExpandedQuranReciters() {
   }
 }
 
+function getDaysUntilRamadan() {
+  const tz = state.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const now = new Date();
+  for (let i = 0; i < 420; i += 1) {
+    const d = new Date(now.getTime() + i * 86400000);
+    const parts = new Intl.DateTimeFormat('en-US', {
+      calendar: 'islamic-umalqura',
+      timeZone: tz,
+      month: 'numeric',
+      day: 'numeric',
+    }).formatToParts(d);
+    const month = Number(parts.find((p) => p.type === 'month')?.value || 0);
+    const day = Number(parts.find((p) => p.type === 'day')?.value || 0);
+    if (month === 9 && day === 1) return i;
+  }
+  return null;
+}
+
 function updateScreensaverWorshipStatus() {
   const el = document.getElementById('screensaver-worship-status');
   if (!el) return;
-  const loc = getActiveLocation();
-  const nextPrayer = getNextPrayerInfo();
-  const station =
-    getAllRadioStations().find((s) => s.id === state.radioStationId) || RADIO_STATIONS[0];
-  const radioSnippet = state.radioPlaying
-    ? ` · الإذاعة: ${escapePlain(station.name)}`
-    : '';
-  el.innerHTML = `<span>${escapePlain(loc.cityName)} · ${escapePlain(nextPrayer.countdownSummary)}${radioSnippet}</span>`;
+  const days = getDaysUntilRamadan();
+  if (days === null) {
+    el.hidden = true;
+    return;
+  }
+  const label =
+    days === 0
+      ? 'رمضان كريم'
+      : `العد التنازلي لرمضان: ${days} يوم`;
+  el.innerHTML = `<span class="ramadan-countdown">${escapePlain(label)}</span>`;
   el.hidden = false;
 }
 
@@ -7476,7 +7495,6 @@ function animationTick(nowTs) {
     state.showMainCard !== false &&
     state.autoRotate &&
     !state.modalType &&
-    !state.screensaver &&
     (!state.toolsOpen || state.toolsPinnedOpen);
 
   const progressAnim = syncCardProgress(rotateMs, cardRotating);
