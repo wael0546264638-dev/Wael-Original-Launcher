@@ -1969,7 +1969,7 @@ export function renderModalContent(ctx) {
     {
       id: 'modes',
       label: 'الأوضاع',
-      meta: state.ultraSmoothMode !== false ? 'السلاسة الفائقة: مُفعّل' : (state.balancedSmoothMode === true ? 'متوسط السلاسة: مُفعّل' : (state.proMode === true ? 'برو: مُفعّل' : (state.customMode === true ? 'مخصص: مُفعّل' : 'الأوضاع: متوقف'))),
+      meta: `${state.ultraSmoothMode !== false ? 'السلاسة الفائقة: مُفعّل' : (state.balancedSmoothMode === true ? 'متوسط السلاسة: مُفعّل' : (state.proMode === true ? 'برو: مُفعّل' : (state.customMode === true ? 'مخصص: مُفعّل' : 'الأوضاع: متوقف')))}${state.balancedPackMode === true ? ' · المتوازنة: مُفعّلة' : (state.safePackMode === true ? ' · الآمنة: مُفعّلة' : '')}`,
 
       linkedArea: 'الأوضاع (السلاسة الفائقة · الأداء · الحركات)',
       jumpLabel: 'الانتقال إلى الأوضاع',
@@ -2108,6 +2108,10 @@ export function renderModalContent(ctx) {
         <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.9;">
           اختر الوضع (الأول هو الافتراضي). وضع السلاسة الفائقة يوقف الظلال الكثيفة والتمويه الضبابي
           والإضاءة المتوهجة والحركات الانتقالية الطويلة لتحقيق أقصى سرعة استجابة على الأجهزة الضعيفة.
+          <br />
+          الحزمة الآمنة تعمل وحدها أو مع السلاسة الفائقة لسلاسة أكبر بلا أي تغيير في الشكل. والحزمة
+          المتوازنة تعمل وحدها أو مع السلاسة الفائقة أيضاً لسلاسة أعلى، وهي تشمل الآمنة وتستثني
+          حيوية الحركة وتبديل المحتوى فيبقيان كما هما.
         </div>
         <div class="modal-tabs-strip">
           <button
@@ -2116,6 +2120,20 @@ export function renderModalContent(ctx) {
             data-modal-action="toggle-ultra-smooth"
           >
             وضع السلاسة الفائقة (Ultra Smooth): ${state.ultraSmoothMode !== false ? 'مُفعّل' : 'متوقف'}
+          </button>
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.safePackMode === true ? 'is-active' : ''}"
+            data-modal-action="toggle-safe-pack"
+          >
+            الحزمة الآمنة (Safe Pack): ${state.safePackMode === true ? 'مُفعّلة' : 'متوقفة'}
+          </button>
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.balancedPackMode === true ? 'is-active' : ''}"
+            data-modal-action="toggle-balanced-pack"
+          >
+            الحزمة المتوازنة (Balanced Pack): ${state.balancedPackMode === true ? 'مُفعّلة' : 'متوقفة'}
           </button>
           <button
             type="button"

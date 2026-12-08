@@ -4037,6 +4037,80 @@ html.is-ultra-smooth .ticker-bar {
 }
 
 /* ==========================================================================
+   Speed packages — optional layers beside "السلاسة الفائقة"
+   Independent of the modes above: enabling either never turns ultra smooth off,
+   and enabling ultra smooth never turns them off. Every rule below only removes or
+   reduces an effect, and each one is scoped so a stronger layer always wins.
+   ========================================================================== */
+
+/* الحزمة الآمنة — بلا خسارة بصرية: تمويه اللوحات المعتمة أصلاً، وطبقات
+   compositor محجوزة بلا داعٍ. لا تلمس أي لون أو ظل أو حركة. */
+html.is-safe-pack .settings-nav-pane,
+html.is-safe-pack .settings-detail-pane,
+html.is-safe-pack .modal-glass-panel,
+html.is-safe-pack .hadith-sidebar-list {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.is-safe-pack .app-dock,
+html.is-safe-pack .main-info-card,
+html.is-safe-pack .ticker-bar,
+html.is-safe-pack .compact-info-bar,
+html.is-safe-pack .top-bar .pill-btn {
+  will-change: auto !important;
+}
+
+/* الحزمة المتوازنة — أقوى من الآمنة، وتستثني حيوية الحركة وتبديل المحتوى:
+   لا تلمس animation-duration ولا تبديل البطاقة/النوافذ ولا سرعة الشريط. */
+
+/* Reduce (never add) blur on the bars that keep glass when TV smooth is off.
+   With TV smooth or ultra on, their own rules already remove it. */
+html.is-balanced-pack:not(.is-tv-smooth) .pill-btn,
+html.is-balanced-pack:not(.is-tv-smooth) .wifi-badge,
+html.is-balanced-pack:not(.is-tv-smooth) .weather-badge,
+html.is-balanced-pack:not(.is-tv-smooth) .main-info-card,
+html.is-balanced-pack:not(.is-tv-smooth) .ticker-bar,
+html.is-balanced-pack:not(.is-tv-smooth) .compact-info-bar,
+html.is-balanced-pack:not(.is-tv-smooth) .app-dock,
+html.is-balanced-pack:not(.is-tv-smooth) .adhkar-pill,
+html.is-balanced-pack:not(.is-tv-smooth) .digital-clock.clock-style-glass {
+  backdrop-filter: blur(3px) !important;
+  -webkit-backdrop-filter: blur(3px) !important;
+}
+
+/* Light halo instead of the heavy blur-glow; ultra smooth keeps its no-shadow rule. */
+html.is-balanced-pack:not(.is-ultra-smooth) .focusable.is-focused,
+html.is-balanced-pack:not(.is-ultra-smooth) .focusable:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.6) !important;
+}
+
+html.is-balanced-pack:not(.is-ultra-smooth) .main-info-card.is-focused,
+html.is-balanced-pack:not(.is-ultra-smooth) .main-info-card.is-tabs-active {
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.42) !important;
+}
+
+/* Snappier focus movement — only when neither TV smooth nor ultra already forces
+   an instant (0ms/60ms) transition, so stacking never slows anything down. */
+html.is-balanced-pack:not(.is-tv-smooth):not(.is-ultra-smooth) .focusable,
+html.is-balanced-pack:not(.is-tv-smooth):not(.is-ultra-smooth) .app-card,
+html.is-balanced-pack:not(.is-tv-smooth):not(.is-ultra-smooth) .pill-btn,
+html.is-balanced-pack:not(.is-tv-smooth):not(.is-ultra-smooth) .main-info-card,
+html.is-balanced-pack:not(.is-tv-smooth):not(.is-ultra-smooth) .ticker-bar,
+html.is-balanced-pack:not(.is-tv-smooth):not(.is-ultra-smooth) .card-body-content {
+  transition-duration: 110ms !important;
+}
+
+/* Stacked on top of ultra smooth: focus still snaps, 40ms instead of 60ms. Only the
+   transition changes — animation-duration (motion vitality) stays untouched. */
+html.is-balanced-pack.is-ultra-smooth .focusable,
+html.is-balanced-pack.is-ultra-smooth .app-card,
+html.is-balanced-pack.is-ultra-smooth .pill-btn,
+html.is-balanced-pack.is-ultra-smooth .main-info-card {
+  transition-duration: 40ms !important;
+}
+
+/* ==========================================================================
    App context menu (long-press on a dock or grid app) + TV app grid
    ========================================================================== */
 

@@ -357,6 +357,8 @@ function loadPreferences() {
     tvSmoothMode: true,
     ultraSmoothMode: true,
     balancedSmoothMode: false,
+    safePackMode: false,
+    balancedPackMode: false,
     proMode: false,
     customMode: false,
     customShadows: true,
@@ -724,6 +726,8 @@ function loadPreferences() {
       tvSmoothMode: saved.tvSmoothMode !== false,
       ultraSmoothMode: saved.ultraSmoothMode !== false,
       balancedSmoothMode: saved.balancedSmoothMode === true,
+      safePackMode: saved.safePackMode === true,
+      balancedPackMode: saved.balancedPackMode === true,
       proMode: saved.proMode === true,
       customMode: saved.customMode === true,
       customShadows: saved.customShadows !== false,
@@ -1046,6 +1050,8 @@ function savePreferences() {
         tvSmoothMode: state.tvSmoothMode !== false,
         ultraSmoothMode: state.ultraSmoothMode !== false,
         balancedSmoothMode: state.balancedSmoothMode === true,
+        safePackMode: state.safePackMode === true,
+        balancedPackMode: state.balancedPackMode === true,
         proMode: state.proMode === true,
         customMode: state.customMode === true,
         customShadows: state.customShadows !== false,
@@ -1303,12 +1309,23 @@ function applyScreensaverLayout() {
   }
 }
 
+/**
+ * Speed packages are independent layers, not modes: each one can be on alone or
+ * together with "السلاسة الفائقة", and the stronger layer always wins.
+ * The balanced package always contains the safe one (its zero-loss base).
+ */
+function isSafePackActive() {
+  return state.safePackMode === true || state.balancedPackMode === true;
+}
+
 function applyLayoutVisibilityPrefs() {
   // "TV smooth mode": keeps every colour, gradient and transparency value, but drops the
   // expensive per-frame backdrop blur and the heavy focus shadows that stall a TV GPU.
   document.documentElement.classList.toggle('is-tv-smooth', state.tvSmoothMode !== false);
   document.documentElement.classList.toggle('is-ultra-smooth', state.ultraSmoothMode !== false);
   document.documentElement.classList.toggle('is-balanced-smooth', state.balancedSmoothMode === true);
+  document.documentElement.classList.toggle('is-safe-pack', isSafePackActive());
+  document.documentElement.classList.toggle('is-balanced-pack', state.balancedPackMode === true);
   document.documentElement.classList.toggle('is-pro-mode', state.proMode === true);
   if (state.ultraSmoothMode !== false) { state.balancedSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
   if (state.balancedSmoothMode === true) { state.ultraSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
@@ -4996,6 +5013,29 @@ function handleActionElement(el) {
         ? 'وضع السلاسة الفائقة مُفعّل: أقصى سرعة استجابة (بدون ظلال/تمويه/توهج/حركات طويلة)'
         : 'وضع السلاسة الفائقة متوقف'
     );
+  } else if (modalAction === 'toggle-safe-pack') {
+    state.safePackMode = state.safePackMode !== true;
+    // The balanced package includes the safe one, so turning safe off turns it off too.
+    if (!state.safePackMode) state.balancedPackMode = false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+    showToast(
+      state.safePackMode
+        ? 'الحزمة الآمنة مُفعّلة: عمل أقل في الخلفية بلا أي تغيير في الشكل'
+        : 'الحزمة الآمنة متوقفة'
+    );
+  } else if (modalAction === 'toggle-balanced-pack') {
+    state.balancedPackMode = state.balancedPackMode !== true;
+    if (state.balancedPackMode) state.safePackMode = true;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+    showToast(
+      state.balancedPackMode
+        ? 'الحزمة المتوازنة مُفعّلة: أسرع أكثر مع بقاء حيوية الحركة وتبديل المحتوى'
+        : 'الحزمة المتوازنة متوقفة'
+    );
   } else if (modalAction === 'toggle-balanced-smooth') {
     state.balancedSmoothMode = state.balancedSmoothMode !== true;
     if (state.balancedSmoothMode === true) { state.ultraSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
@@ -7413,42 +7453,46 @@ function animationTick(nowTs) {
     }
   }
 
-  // Expanded Modals Auto-Rotation (enabled by default, paused while typing)
-  const modalTrack = document.getElementById('modal-progress-track');
-  const modalFill = document.getElementById('modal-progress-fill');
-  const visibleModalOrder = getVisibleExpandedModals();
-  const modalIdx = state.modalType ? visibleModalOrder.indexOf(state.modalType) : -1;
-  const activeTag = document.activeElement?.tagName || '';
-  const isTypingInModal = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
-  const canAutoRotateModal =
-    Boolean(state.modalType) &&
-    state.modalAutoRotate !== false &&
-    !state.screensaver &&
-    !isTypingInModal &&
-    modalIdx !== -1 &&
-    visibleModalOrder.length > 1;
+  // Expanded Modals Auto-Rotation (enabled by default, paused while typing).
+  // The speed packages skip this whole scan while no modal is on screen: it is the
+  // only per-frame DOM lookup left on an idle home screen.
+  if (state.modalType || !isSafePackActive()) {
+    const modalTrack = document.getElementById('modal-progress-track');
+    const modalFill = document.getElementById('modal-progress-fill');
+    const visibleModalOrder = getVisibleExpandedModals();
+    const modalIdx = state.modalType ? visibleModalOrder.indexOf(state.modalType) : -1;
+    const activeTag = document.activeElement?.tagName || '';
+    const isTypingInModal = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+    const canAutoRotateModal =
+      Boolean(state.modalType) &&
+      state.modalAutoRotate !== false &&
+      !state.screensaver &&
+      !isTypingInModal &&
+      modalIdx !== -1 &&
+      visibleModalOrder.length > 1;
 
-  if (modalTrack) {
-    modalTrack.hidden = !canAutoRotateModal;
-  }
-  if (canAutoRotateModal) {
-    const modalRotateMs = Number(state.modalRotateSeconds || 12) * 1000;
-    modalElapsedMs += delta;
-    if (modalElapsedMs >= modalRotateMs) {
-      modalElapsedMs = 0;
-      const nextModalId = visibleModalOrder[(modalIdx + 1) % visibleModalOrder.length];
-      const activeTabOrder = getActiveTabOrder();
-      const syncedTabIdx = activeTabOrder.indexOf(nextModalId);
-      if (syncedTabIdx !== -1) {
-        switchCardTab(syncedTabIdx, false);
-      }
-      openModal(nextModalId);
-    } else if (modalFill) {
-      const mPct = Math.min(1, Math.max(0, modalElapsedMs / modalRotateMs));
-      const nextModalTransform = `scaleX(${mPct.toFixed(4)})`;
-      if (nextModalTransform !== lastModalProgressTransform) {
-        lastModalProgressTransform = nextModalTransform;
-        modalFill.style.transform = nextModalTransform;
+    if (modalTrack) {
+      modalTrack.hidden = !canAutoRotateModal;
+    }
+    if (canAutoRotateModal) {
+      const modalRotateMs = Number(state.modalRotateSeconds || 12) * 1000;
+      modalElapsedMs += delta;
+      if (modalElapsedMs >= modalRotateMs) {
+        modalElapsedMs = 0;
+        const nextModalId = visibleModalOrder[(modalIdx + 1) % visibleModalOrder.length];
+        const activeTabOrder = getActiveTabOrder();
+        const syncedTabIdx = activeTabOrder.indexOf(nextModalId);
+        if (syncedTabIdx !== -1) {
+          switchCardTab(syncedTabIdx, false);
+        }
+        openModal(nextModalId);
+      } else if (modalFill) {
+        const mPct = Math.min(1, Math.max(0, modalElapsedMs / modalRotateMs));
+        const nextModalTransform = `scaleX(${mPct.toFixed(4)})`;
+        if (nextModalTransform !== lastModalProgressTransform) {
+          lastModalProgressTransform = nextModalTransform;
+          modalFill.style.transform = nextModalTransform;
+        }
       }
     }
   }
