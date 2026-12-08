@@ -359,6 +359,7 @@ function loadPreferences() {
     balancedSmoothMode: false,
     safePackMode: false,
     balancedPackMode: false,
+    perfPackMode: false,
     proMode: false,
     customMode: false,
     customShadows: true,
@@ -728,6 +729,7 @@ function loadPreferences() {
       balancedSmoothMode: saved.balancedSmoothMode === true,
       safePackMode: saved.safePackMode === true,
       balancedPackMode: saved.balancedPackMode === true,
+      perfPackMode: saved.perfPackMode === true,
       proMode: saved.proMode === true,
       customMode: saved.customMode === true,
       customShadows: saved.customShadows !== false,
@@ -1052,6 +1054,7 @@ function savePreferences() {
         balancedSmoothMode: state.balancedSmoothMode === true,
         safePackMode: state.safePackMode === true,
         balancedPackMode: state.balancedPackMode === true,
+        perfPackMode: state.perfPackMode === true,
         proMode: state.proMode === true,
         customMode: state.customMode === true,
         customShadows: state.customShadows !== false,
@@ -1318,6 +1321,10 @@ function isSafePackActive() {
   return state.safePackMode === true || state.balancedPackMode === true;
 }
 
+function isPerfPackActive() {
+  return state.perfPackMode === true;
+}
+
 function applyLayoutVisibilityPrefs() {
   // "TV smooth mode": keeps every colour, gradient and transparency value, but drops the
   // expensive per-frame backdrop blur and the heavy focus shadows that stall a TV GPU.
@@ -1326,6 +1333,7 @@ function applyLayoutVisibilityPrefs() {
   document.documentElement.classList.toggle('is-balanced-smooth', state.balancedSmoothMode === true);
   document.documentElement.classList.toggle('is-safe-pack', isSafePackActive());
   document.documentElement.classList.toggle('is-balanced-pack', state.balancedPackMode === true);
+  document.documentElement.classList.toggle('is-perf-pack', isPerfPackActive());
   document.documentElement.classList.toggle('is-pro-mode', state.proMode === true);
   if (state.ultraSmoothMode !== false) { state.balancedSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
   if (state.balancedSmoothMode === true) { state.ultraSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
@@ -2687,6 +2695,7 @@ function renderCardDots() {
  * @param {boolean} [resetTimer]
  */
 function switchCardTab(nextIdx, resetTimer = true) {
+  invalidateFocusZoneCache();
   const activeOrder = getActiveTabOrder();
   const normalized = (nextIdx + activeOrder.length) % activeOrder.length;
   // Cycle news category gently each time we arrive at the news tab via rotation
@@ -2809,8 +2818,8 @@ function applyTickerDuration(track, durationMs) {
     track.style.animation = 'none';
     tickerAnimation = track.animate(
       [
-        { transform: 'translate3d(-50%, 0, 0)' },
         { transform: 'translate3d(0, 0, 0)' },
+        { transform: 'translate3d(-50%, 0, 0)' },
       ],
       { duration: next, iterations: Infinity, easing: 'linear' }
     );
@@ -2835,7 +2844,8 @@ function observeTickerSize(track) {
     const width = group.getBoundingClientRect().width;
     if (width < 40) return; // hidden bar or not laid out yet
     const speedPxPerSec = Math.max(10, Number(getEffectiveTickerSpeed()));
-    applyTickerDuration(track, (width / speedPxPerSec) * 1000);
+    const smoothFactor = state.tvSmoothMode !== false ? 2 : 1;
+    applyTickerDuration(track, (width / speedPxPerSec) * 1000 * smoothFactor);
   });
   tickerSizeObserver.observe(track);
 }
@@ -4270,6 +4280,7 @@ function renderToolsInlineBar(focusFirst = true) {
 
 /** @param {string} modalType */
 function openModal(modalType) {
+  invalidateFocusZoneCache();
   const prevModalType = state.modalType;
   if (prevModalType !== modalType) {
     modalElapsedMs = 0;
@@ -4437,6 +4448,7 @@ function getDefaultHomeFocusElement() {
 }
 
 function closeModal() {
+  invalidateFocusZoneCache();
   if (mushafAudio && !mushafAudio.paused) {
     mushafAudio.pause();
   }
@@ -4548,13 +4560,32 @@ function setFocusElement(el) {
   }
 }
 
+/** @type {Map<string, HTMLElement[]>} */
+const focusZoneCache = new Map();
+
+/** Invalidate the cached focusable lists (call after any DOM rebuild). */
+function invalidateFocusZoneCache() {
+  focusZoneCache.clear();
+}
+
 /** @param {string} zone */
 function getZoneElements(zone) {
-  return /** @type {HTMLElement[]} */ (
-    Array.from(document.querySelectorAll(`.focusable[data-zone="${zone}"]`)).filter(
-      (el) => !el.closest('[hidden]')
-    )
-  );
+  if (!isPerfPackActive()) {
+    return /** @type {HTMLElement[]} */ (
+      Array.from(document.querySelectorAll(`.focusable[data-zone="${zone}"]`)).filter(
+        (el) => !el.closest('[hidden]')
+      )
+    );
+  }
+  let cached = focusZoneCache.get(zone);
+  if (!cached) {
+    cached = /** @type {HTMLElement[]} */ (
+      Array.from(document.querySelectorAll(`.focusable[data-zone="${zone}"]`))
+    );
+    focusZoneCache.set(zone, cached);
+  }
+  // Keep the hidden-filter dynamic so a hidden item never leaks into navigation.
+  return cached.filter((el) => !el.closest('[hidden]'));
 }
 
 /**
@@ -5035,6 +5066,16 @@ function handleActionElement(el) {
       state.balancedPackMode
         ? 'الحزمة المتوازنة مُفعّلة: أسرع أكثر مع بقاء حيوية الحركة وتبديل المحتوى'
         : 'الحزمة المتوازنة متوقفة'
+    );
+  } else if (modalAction === 'toggle-perf-pack') {
+    state.perfPackMode = state.perfPackMode !== true;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+    showToast(
+      state.perfPackMode
+        ? 'حزمة الأداء مُفعّلة: تقليل العمل في الخلفية (rAF/تمويه/ظلال) — يعمل مع السلاسة الفائقة'
+        : 'حزمة الأداء متوقفة'
     );
   } else if (modalAction === 'toggle-balanced-smooth') {
     state.balancedSmoothMode = state.balancedSmoothMode !== true;
@@ -7497,7 +7538,14 @@ function animationTick(nowTs) {
     }
   }
 
-  requestAnimationFrame(animationTick);
+  // Performance pack: when nothing is animating (no auto-rotating card, no open modal),
+  // drop the per-frame rAF loop to a low-frequency check instead of burning CPU/GPU
+  // on every frame. Stronger layers (ultra smooth) keep their own instant transitions.
+  if (isPerfPackActive() && !cardRotating && !state.modalType) {
+    window.setTimeout(() => requestAnimationFrame(animationTick), 400);
+  } else {
+    requestAnimationFrame(animationTick);
+  }
 }
 
 function wireEvents() {

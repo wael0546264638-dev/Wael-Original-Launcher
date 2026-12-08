@@ -1969,7 +1969,7 @@ export function renderModalContent(ctx) {
     {
       id: 'modes',
       label: 'الأوضاع',
-      meta: `${state.ultraSmoothMode !== false ? 'السلاسة الفائقة: مُفعّل' : (state.balancedSmoothMode === true ? 'متوسط السلاسة: مُفعّل' : (state.proMode === true ? 'برو: مُفعّل' : (state.customMode === true ? 'مخصص: مُفعّل' : 'الأوضاع: متوقف')))}${state.balancedPackMode === true ? ' · المتوازنة: مُفعّلة' : (state.safePackMode === true ? ' · الآمنة: مُفعّلة' : '')}`,
+      meta: `${state.ultraSmoothMode !== false ? 'السلاسة الفائقة: مُفعّل' : (state.balancedSmoothMode === true ? 'متوسط السلاسة: مُفعّل' : (state.proMode === true ? 'برو: مُفعّل' : (state.customMode === true ? 'مخصص: مُفعّل' : 'الأوضاع: متوقف')))}${state.balancedPackMode === true ? ' · المتوازنة: مُفعّلة' : (state.safePackMode === true ? ' · الآمنة: مُفعّلة' : '')}${state.perfPackMode === true ? ' · الأداء: مُفعّلة' : ''}`,
 
       linkedArea: 'الأوضاع (السلاسة الفائقة · الأداء · الحركات)',
       jumpLabel: 'الانتقال إلى الأوضاع',
@@ -2109,9 +2109,12 @@ export function renderModalContent(ctx) {
           اختر الوضع (الأول هو الافتراضي). وضع السلاسة الفائقة يوقف الظلال الكثيفة والتمويه الضبابي
           والإضاءة المتوهجة والحركات الانتقالية الطويلة لتحقيق أقصى سرعة استجابة على الأجهزة الضعيفة.
           <br />
-          الحزمة الآمنة تعمل وحدها أو مع السلاسة الفائقة لسلاسة أكبر بلا أي تغيير في الشكل. والحزمة
-          المتوازنة تعمل وحدها أو مع السلاسة الفائقة أيضاً لسلاسة أعلى، وهي تشمل الآمنة وتستثني
+          الحزمة الآمنة تعمل وحدها أو مع السلاسة الفائقة لسلاسة أكبر بلا أي تغيير في الشكل. و          الحزمة المتوازنة تعمل وحدها أو مع السلاسة الفائقة أيضاً لسلاسة أعلى، وهي تشمل الآمنة وتستثني
           حيوية الحركة وتبديل المحتوى فيبقيان كما هما.
+          <br />
+          حزمة الأداء (Performance Pack) تعمل وحدها أو مع السلاسة الفائقة: تقلل العمل في الخلفية
+          (حلقة rAF، تمويه الخلفية، will-change) بلا تغيير في الألوان. قد تتوقف الدوران التلقائي
+          للبطاقة عند الخمول (عند إيقاف التدوير التلقائي).
         </div>
         <div class="modal-tabs-strip">
           <button
@@ -2134,6 +2137,13 @@ export function renderModalContent(ctx) {
             data-modal-action="toggle-balanced-pack"
           >
             الحزمة المتوازنة (Balanced Pack): ${state.balancedPackMode === true ? 'مُفعّلة' : 'متوقفة'}
+          </button>
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.perfPackMode === true ? 'is-active' : ''}"
+            data-modal-action="toggle-perf-pack"
+          >
+            حزمة الأداء (Performance Pack): ${state.perfPackMode === true ? 'مُفعّلة' : 'متوقفة'}
           </button>
           <button
             type="button"

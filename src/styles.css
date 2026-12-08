@@ -1327,10 +1327,10 @@ body,
 
 @keyframes tickerScroll {
   from {
-    transform: translate3d(-50%, 0, 0);
+    transform: translate3d(0, 0, 0);
   }
   to {
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(-50%, 0, 0);
   }
 }
 
@@ -4108,6 +4108,45 @@ html.is-balanced-pack.is-ultra-smooth .app-card,
 html.is-balanced-pack.is-ultra-smooth .pill-btn,
 html.is-balanced-pack.is-ultra-smooth .main-info-card {
   transition-duration: 40ms !important;
+}
+
+/* ==========================================================================
+   Performance pack — optional layer beside Ultra Smooth.
+   Reduces background work: drops per-frame rAF when idle (handled in JS),
+   disables backdrop blur + heavy shadows on all surfaces, content-visibility
+   for off-screen apps, and removes will-change hints. Visual change is limited
+   to losing glass blur/focus glow — colours and layout stay identical.
+   ========================================================================== */
+html.is-perf-pack * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.is-perf-pack * {
+  will-change: auto !important;
+}
+html.is-perf-pack .focusable.is-focused,
+html.is-perf-pack .focusable:focus-visible,
+html.is-perf-pack .main-info-card.is-focused,
+html.is-perf-pack .main-info-card.is-tabs-active {
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb, 120 160 255), 0.5) !important;
+  text-shadow: none !important;
+}
+html.is-perf-pack .apps-drawer-item,
+html.is-perf-pack .app-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 120px;
+}
+html.is-perf-pack .modal-glass-panel,
+html.is-perf-pack .settings-nav-pane,
+html.is-perf-pack .settings-detail-pane {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.is-perf-pack:not(.is-ultra-smooth) .focusable,
+html.is-perf-pack:not(.is-ultra-smooth) .app-card,
+html.is-perf-pack:not(.is-ultra-smooth) .pill-btn,
+html.is-perf-pack:not(.is-ultra-smooth) .main-info-card {
+  transition-duration: 90ms !important;
 }
 
 /* ==========================================================================
