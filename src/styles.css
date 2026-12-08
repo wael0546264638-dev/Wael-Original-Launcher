@@ -1226,6 +1226,7 @@ body,
   width: calc(clamp(20px, 2vw, 26px) * var(--dock-scale, 1));
   height: calc(clamp(20px, 2vw, 26px) * var(--dock-scale, 1));
   flex-shrink: 0;
+  object-fit: contain;
 }
 
 .app-card-label {

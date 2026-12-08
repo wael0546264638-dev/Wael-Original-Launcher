@@ -209,7 +209,8 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
             android:name=".LauncherAccessibilityService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true"
-            android:label="خدمة تثبيت الواجهة الرئيسية">
+            android:enabled="true"
+            android:label="مِحور TV — تثبيت كواجهة رئيسية">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
@@ -592,12 +593,16 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try {
                     val roleManager = getSystemService(Context.ROLE_SERVICE) as? RoleManager
-                    if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
-                        val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
-                        if (intent != null) {
-                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            startActivity(intent)
-                            return "ok"
+                    if (roleManager != null) {
+                        // Already the default home: nothing to do.
+                        if (roleManager.isRoleHeld(RoleManager.ROLE_HOME)) return "ok"
+                        if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                            val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+                            if (intent != null) {
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(intent)
+                                return "ok"
+                            }
                         }
                     }
                 } catch (t: Throwable) {
@@ -725,14 +730,27 @@ class MainActivity : AppCompatActivity() {
         private fun toBase64(d: Drawable?): String {
             if (d == null) return ""
             return try {
-                val width = d.intrinsicWidth.takeIf { it > 0 } ?: 96
-                val height = d.intrinsicHeight.takeIf { it > 0 } ?: 96
+                val width = (d.intrinsicWidth.takeIf { it > 0 } ?: 96).coerceAtLeast(96)
+                val height = (d.intrinsicHeight.takeIf { it > 0 } ?: 96).coerceAtLeast(96)
                 val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
-                d.setBounds(0, 0, canvas.width, canvas.height)
-                d.draw(canvas)
+                // AdaptiveIconDrawable (Android 8+) must be drawn layer-by-layer;
+                // drawing it directly often yields a black/blank square.
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && d is android.graphics.drawable.AdaptiveIconDrawable) {
+                    d.background?.let { bg ->
+                        bg.setBounds(0, 0, canvas.width, canvas.height)
+                        bg.draw(canvas)
+                    }
+                    d.foreground?.let { fg ->
+                        fg.setBounds(0, 0, canvas.width, canvas.height)
+                        fg.draw(canvas)
+                    }
+                } else {
+                    d.setBounds(0, 0, canvas.width, canvas.height)
+                    d.draw(canvas)
+                }
                 val out = ByteArrayOutputStream()
-                bmp.compress(Bitmap.CompressFormat.PNG, 85, out)
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
                 "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
             } catch (t: Throwable) {
                 ""

@@ -3369,9 +3369,7 @@ export function renderModalContent(ctx) {
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable" data-modal-action="compact-bar-alpha-down">شفافية أعلى (-10%)</button>
           <button type="button" class="modal-tab-btn focusable" data-modal-action="compact-bar-alpha-up">عتامة أعلى (+10%)</button>
-          <button type="button" class="modal-tab-btn focusable ${!state.compactBarNoBlur && (state.compactBarAlpha ?? 0.78) <= 0.45 ? 'is-active' : ''}" data-modal-action="compact-bar-alpha-set" data-alpha="0.38">زجاجي 38%</button>
-          <button type="button" class="modal-tab-btn focusable ${!state.compactBarNoBlur && (state.compactBarAlpha ?? 0.78) >= 0.7 && (state.compactBarAlpha ?? 0.78) <= 0.82 ? 'is-active' : ''}" data-modal-action="compact-bar-alpha-set" data-alpha="0.78">قياسي 78%</button>
-          <button type="button" class="modal-tab-btn focusable ${!state.compactBarNoBlur && (state.compactBarAlpha ?? 0.78) >= 0.88 ? 'is-active' : ''}" data-modal-action="compact-bar-alpha-set" data-alpha="0.92">واضح 92%</button>
+          <span class="settings-counter-pill">العتامة: ${state.compactBarNoBlur ? '0%' : Math.round((state.compactBarAlpha ?? 0.78) * 100) + '%'}</span>
           <button type="button" class="modal-tab-btn focusable ${state.compactBarNoBlur ? 'is-active' : ''}" data-modal-action="toggle-compact-bar-noblur">
             شفافية كاملة بدون ضبابية: ${state.compactBarNoBlur ? 'مُفعّل' : 'متوقف'}
           </button>
