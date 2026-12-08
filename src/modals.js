@@ -3368,7 +3368,7 @@ export function renderModalContent(ctx) {
         </div>
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-scale-down">حجم -</button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-scale-up">حجم + (${Math.round((state.expCardScale || 1) * 100)}%)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-scale-up">حجم + (${Math.round((state.expCardScale || 1.08) * 100)}%)</button>
           <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-gap-down">مسافة -</button>
           <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-gap-up">مسافة + (${state.expCardGap || 12}px)</button>
           <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-radius-down">استدارة -</button>
@@ -3376,7 +3376,9 @@ export function renderModalContent(ctx) {
         </div>
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-glow-spread-down">انتشار وهج -</button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-glow-spread-up">انتشار وهج + (${state.expGlowSpread || 18}px)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-glow-spread-up">انتشار وهج + (${state.expGlowSpread ?? 18}px)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-glow-opacity-down">قوة الوهج -</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-glow-opacity-up">قوة الوهج + (${Math.round((state.expGlowOpacity ?? 0.85) * 100)}%)</button>
           <button type="button" class="modal-tab-btn focusable" data-modal-action="cycle-exp-glow-color">لون الوهج: ${state.expGlowColorMode === 'unified' ? 'موحد' : 'ديناميكي'}</button>
         </div>
       </div>
