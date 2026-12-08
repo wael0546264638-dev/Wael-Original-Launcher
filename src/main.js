@@ -258,6 +258,9 @@ let activeFocusEl = null;
 let cardTabsActive = false;
 let cardElapsedMs = 0;
 let modalElapsedMs = 0;
+// True only while a modal really auto-rotates: that bar is painted per frame, so it is
+// the one case that still needs frames on the home screen.
+let modalNeedsFrames = false;
 // The card rotate bar is a compositor animation (see syncCardProgress); these track it.
 /** @type {Animation | null} */
 let cardProgressAnim = null;
@@ -7775,6 +7778,16 @@ function syncCardProgress(rotateMs, running) {
     cardProgressAnim.pause();
     cardProgressAnim.currentTime = 0;
     cardProgressDuration = rotateMs;
+    // The bar itself is the rotation clock now: when it ends, the card turns. That
+    // removes the need for a per-frame poll on an idle home screen.
+    cardProgressAnim.onfinish = () => {
+      const rotating =
+        state.showMainCard !== false &&
+        state.autoRotate &&
+        !state.modalType &&
+        (!state.toolsOpen || state.toolsPinnedOpen);
+      if (rotating) switchCardTab(state.activeTabIdx + 1, true);
+    };
   }
 
   if (cardProgressDuration !== rotateMs) {
@@ -7802,8 +7815,9 @@ function resetCardProgress() {
   cardElapsedMs = 0;
   if (!cardProgressAnim) return;
   cardProgressAnim.currentTime = 0;
-  const state_ = cardProgressAnim.playState;
-  if (state_ === 'finished') cardProgressAnim.play();
+  // onfinish leaves the animation finished; play() from that state does nothing, so
+  // restart explicitly and let the next tick pause it if rotation must stop.
+  if (cardProgressAnim.playState !== 'running') cardProgressAnim.play();
 }
 
 /** @param {number} nowTs */
@@ -7820,17 +7834,8 @@ function animationTick(nowTs) {
     !state.modalType &&
     (!state.toolsOpen || state.toolsPinnedOpen);
 
-  // Capture the pre-sync state: syncCardProgress() resets a finished animation back to 0,
-  // which would otherwise hide the fact that the cycle just completed and skip the flip.
-  const preFinished = !!cardProgressAnim && cardProgressAnim.playState === 'finished';
-  const preCurrentTime = cardProgressAnim ? (Number(cardProgressAnim.currentTime) || 0) : cardElapsedMs;
   const progressAnim = syncCardProgress(rotateMs, cardRotating);
-  if (progressAnim) {
-    // The bar itself now measures the cycle: no frame counting, no drift, no stall.
-    if (cardRotating && (preFinished || preCurrentTime >= rotateMs - 16)) {
-      switchCardTab(state.activeTabIdx + 1, true);
-    }
-  } else {
+  if (!progressAnim) {
     // Old WebViews without WAAPI keep the previous JS behaviour.
     const progressFill = getCardProgressFill();
     if (cardRotating) {
@@ -7852,7 +7857,8 @@ function animationTick(nowTs) {
   // Expanded Modals Auto-Rotation (enabled by default, paused while typing).
   // The speed packages skip this whole scan while no modal is on screen: it is the
   // only per-frame DOM lookup left on an idle home screen.
-  if (state.modalType || !isSafePackActive()) {
+  modalNeedsFrames = false;
+  if (state.modalType) {
     const modalTrack = document.getElementById('modal-progress-track');
     const modalFill = document.getElementById('modal-progress-fill');
     const visibleModalOrder = getVisibleExpandedModals();
@@ -7867,6 +7873,7 @@ function animationTick(nowTs) {
       modalIdx !== -1 &&
       visibleModalOrder.length > 1;
 
+    modalNeedsFrames = canAutoRotateModal;
     if (modalTrack) {
       modalTrack.hidden = !canAutoRotateModal;
     }
@@ -7893,15 +7900,13 @@ function animationTick(nowTs) {
     }
   }
 
-  // Performance pack: when nothing is animating (no auto-rotating card, no open modal),
-  // drop the per-frame rAF loop to a low-frequency check instead of burning CPU/GPU
-  // on every frame. Stronger layers (ultra smooth) keep their own instant transitions.
-  const idleLoopCheap =
-    isPerfPackActive() || state.experimentalMode === true || isSafePackActive();
-  if (idleLoopCheap && !cardRotating && !state.modalType) {
-    window.setTimeout(() => requestAnimationFrame(animationTick), 400);
-  } else {
+  // The rotation bar is a Web Animation and reports its own finish, so the idle home
+  // screen needs no per-frame callback at all. Frames are only required while a modal
+  // bar really runs (painted here) or on WebViews without WAAPI.
+  if (modalNeedsFrames || !cardProgressAnim) {
     requestAnimationFrame(animationTick);
+  } else {
+    window.setTimeout(() => requestAnimationFrame(animationTick), 300);
   }
 }
 
