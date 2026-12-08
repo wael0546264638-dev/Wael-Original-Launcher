@@ -1326,6 +1326,14 @@ function isPerfPackActive() {
 }
 
 function applyLayoutVisibilityPrefs() {
+  // Normalize mutually exclusive modes BEFORE touching the DOM, so the class toggles
+  // below reflect the final state (previously the normalization ran after toggling,
+  // leaving stale classes such as is-ultra-smooth on while Pro mode was active).
+  if (state.ultraSmoothMode !== false) { state.balancedSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
+  if (state.balancedSmoothMode === true) { state.ultraSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
+  if (state.proMode === true) { state.ultraSmoothMode = false; state.balancedSmoothMode = false; state.customMode = false; state.tvSmoothMode = false; }
+  const cm = state.customMode === true;
+  if (cm) { state.ultraSmoothMode = false; state.balancedSmoothMode = false; state.proMode = false; state.tvSmoothMode = false; }
   // "TV smooth mode": keeps every colour, gradient and transparency value, but drops the
   // expensive per-frame backdrop blur and the heavy focus shadows that stall a TV GPU.
   document.documentElement.classList.toggle('is-tv-smooth', state.tvSmoothMode !== false);
@@ -1335,11 +1343,6 @@ function applyLayoutVisibilityPrefs() {
   document.documentElement.classList.toggle('is-balanced-pack', state.balancedPackMode === true);
   document.documentElement.classList.toggle('is-perf-pack', isPerfPackActive());
   document.documentElement.classList.toggle('is-pro-mode', state.proMode === true);
-  if (state.ultraSmoothMode !== false) { state.balancedSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
-  if (state.balancedSmoothMode === true) { state.ultraSmoothMode = false; state.proMode = false; state.customMode = false; state.tvSmoothMode = true; }
-  if (state.proMode === true) { state.ultraSmoothMode = false; state.balancedSmoothMode = false; state.customMode = false; state.tvSmoothMode = false; }
-  const cm = state.customMode === true;
-  if (cm) { state.ultraSmoothMode = false; state.balancedSmoothMode = false; state.proMode = false; state.tvSmoothMode = false; }
   document.documentElement.classList.toggle('is-custom-mode', cm);
   document.documentElement.classList.toggle('custom-no-shadows', cm && state.customShadows !== true);
   document.documentElement.classList.toggle('custom-no-glow', cm && state.customGlow !== true);
@@ -2818,8 +2821,8 @@ function applyTickerDuration(track, durationMs) {
     track.style.animation = 'none';
     tickerAnimation = track.animate(
       [
-        { transform: 'translate3d(0, 0, 0)' },
         { transform: 'translate3d(-50%, 0, 0)' },
+        { transform: 'translate3d(0, 0, 0)' },
       ],
       { duration: next, iterations: Infinity, easing: 'linear' }
     );

@@ -1327,10 +1327,10 @@ body,
 
 @keyframes tickerScroll {
   from {
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(-50%, 0, 0);
   }
   to {
-    transform: translate3d(-50%, 0, 0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -4259,7 +4259,7 @@ html.is-perf-pack:not(.is-ultra-smooth) .main-info-card {
 }
 
 .modal-overlay.is-apps-grid .modal-veil {
-  background: rgba(6, 9, 15, 0.66);
+  background: rgba(6, 9, 15, 0.98);
 }
 
 .modal-container.is-apps-modal .apps-panel {

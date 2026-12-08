@@ -2066,10 +2066,15 @@ export function renderModalContent(ctx) {
     },
   ];
 
-  const activeSecIdx = Math.max(
+  let activeSecIdx = Math.max(
     0,
     Math.min(sections.length - 1, Number(state.settingsSectionIdx || 0))
   );
+  // The "device settings" entry opens the real device settings on click and has no
+  // inner panel, so never land on it by default.
+  if (sections[activeSecIdx]?.id === 'device') {
+    activeSecIdx = Math.min(sections.length - 1, activeSecIdx + 1);
+  }
   const activeSec = sections[activeSecIdx];
 
   const navItemsHtml = sections
@@ -2078,8 +2083,8 @@ export function renderModalContent(ctx) {
       <button
         type="button"
         class="settings-nav-item focusable ${idx === activeSecIdx ? 'is-active' : ''}"
-        data-modal-action="select-settings-section"
-        data-idx="${idx}"
+        data-modal-action="${sec.id === 'device' ? 'open-real-device-settings' : 'select-settings-section'}"
+        ${sec.id === 'device' ? '' : `data-idx="${idx}"`}
       >
         <span class="settings-nav-label">${sec.label}</span>
         <span class="settings-nav-meta">${escapeHtml(sec.meta)}</span>
@@ -2178,19 +2183,6 @@ export function renderModalContent(ctx) {
         </div>` : ''}
         <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:8px;">
           (الوضع الافتراضي مفعّل). لإيقافه اضغط OK.
-        </div>
-        <div class="settings-group-block" style="margin-top:10px;">
-          <div class="settings-group-title">شاشة التوقف (Screensaver)</div>
-          <button
-            type="button"
-            class="modal-tab-btn focusable"
-            data-modal-action="start-screensaver-preview"
-          >
-            تشغيل شاشة التوقف الآن (معاينة)
-          </button>
-          <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
-            لإعدادات المدة وحماية OLED انتقل إلى قسم «شاشة التوقف».
-          </div>
         </div>
         <div class="settings-group-block" style="margin-top:10px;">
           <div class="settings-group-title">واجهة النظام (Launcher)</div>
@@ -4886,47 +4878,9 @@ export function renderModalContent(ctx) {
       </div>
     `;
   } else if (activeSec.id === 'device') {
-    detailBodyHtml = `
-      <div class="settings-group-block">
-        <div class="settings-group-title">إعدادات الجهاز الفعلية (Android TV)</div>
-        <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.9;">
-          هذه الأزرار تفتح صفحات النظام الأصلية على التلفاز. أجهزة التلفاز تستخدم حزمة إعدادات
-          مختلفة عن الهواتف، ولذلك يجرّب التطبيق أكثر من مسار: صفحة التلفاز المخصصة، ثم إعدادات
-          التلفاز الرئيسية. إذا فشلت الصفحة المخصصة يفتح التطبيق إعدادات التلفاز مع تنبيه يوضح ذلك.
-        </div>
-        <div class="modal-tabs-strip" style="margin-top:10px;flex-wrap:wrap;">
-          <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="open-real-device-settings">
-            فتح إعدادات التلفاز (النظام)
-          </button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="open-display-settings">الشاشة والعرض</button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="open-sound-settings">الصوت</button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="open-network-settings">الشبكة والواي فاي</button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="open-location-source-settings">خدمات الموقع</button>
-        </div>
-      </div>
-
-      <div class="settings-group-block">
-        <div class="settings-group-title">الواجهة وشاشة التوقف والأذونات</div>
-        <div class="modal-tabs-strip" style="flex-wrap:wrap;">
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-launcher">
-            تعيين مِحور TV كواجهة أساسية (Home)
-          </button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-screensaver">
-            تعيين مِحور TV كشاشة توقف
-          </button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="set-accessibility-launcher">
-            تسهيلات الوصول (تثبيت إجباري)
-          </button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="open-app-info-settings">
-            معلومات التطبيق (الأذونات)
-          </button>
-        </div>
-        <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:8px;">
-          لإذن الموقع: معلومات التطبيق ← الأذونات ← الموقع ← السماح. وإذا كانت إعدادات التلفاز
-          محظورة على نظامك فاستخدم «معلومات التطبيق» أو صفحة العرض والصوت كمسار بديل.
-        </div>
-      </div>
-    `;
+    // Clicking the "device settings" entry opens the real device settings directly;
+    // no inner content is rendered here on purpose.
+    detailBodyHtml = '';
   }
 
   return `
