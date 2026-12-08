@@ -7992,6 +7992,53 @@ function handleNativeLocationPermissionResult(granted, permanentlyDenied) {
 }
 
 /** Read coordinates from the WebView and resolve them to an Arabic city. */
+async function autoDetectLocationOnStartup() {
+  const bridge = /** @type {any} */ (window).AndroidTV;
+  if (bridge && typeof bridge.requestLocationPermission === 'function') {
+    let status = 'failed';
+    try {
+      status = String(bridge.requestLocationPermission());
+    } catch {
+      status = 'failed';
+    }
+    if (status === 'granted') {
+      requestDeviceCoordinates();
+      return;
+    }
+    if (status === 'requested') {
+      // Permission dialog shown; handleNativeLocationPermissionResult will
+      // call requestDeviceCoordinates() once the user answers.
+      return;
+    }
+    // Permission denied/failed: keep the saved city (no intrusive prompts).
+    return;
+  }
+  // Web/preview fallback (may prompt the user once).
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const lat = Number(pos.coords.latitude);
+          const lon = Number(pos.coords.longitude);
+          const acc = Number(pos.coords.accuracy || 0);
+          const detected = await reverseGeocodeLocation(lat, lon);
+          applySelectedLocation({
+            ...detected,
+            accuracyMeters: acc > 0 ? acc : null,
+            source: 'gps',
+          });
+        } catch {
+          // Keep saved location on reverse-geocode failure.
+        }
+      },
+      () => {
+        // Keep saved location on geolocation failure.
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+    );
+  }
+}
+
 function requestDeviceCoordinates() {
   if (!navigator.geolocation) {
     state.locationDetecting = false;
@@ -8307,6 +8354,11 @@ function init() {
   if (!state.onboardingDone) {
     openModal('onboarding');
   }
+
+  // Radical location bootstrap: try to obtain the device's precise coordinates
+  // automatically so weather, prayer times and local news match the real place
+  // from the first moment (falls back to the saved city when unavailable).
+  autoDetectLocationOnStartup();
 
   // Kick off non-blocking live API hydration (with retries so the first paint
   // does not stay on stale sample data when the first request is dropped).
