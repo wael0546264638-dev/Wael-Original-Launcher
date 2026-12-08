@@ -211,6 +211,16 @@ function escapePlain(raw) {
     .replace(/"/g, '&quot;');
 }
 
+function hexToRgbCss(hex) {
+  const clean = String(hex || '').replace('#', '').trim();
+  if (clean.length !== 6) return '96, 178, 224';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if ([r, g, b].some((n) => Number.isNaN(n))) return '96, 178, 224';
+  return `${r}, ${g}, ${b}`;
+}
+
 /**
  * Wrap Quran brackets ﴿ and ﴾ with adaptive accent spans.
  * @param {string} raw
@@ -362,6 +372,18 @@ function loadPreferences() {
     perfPackMode: false,
     proMode: false,
     customMode: false,
+    experimentalMode: false,
+    // Experimental mode sub-settings (gated behind experimentalMode)
+    expShowAppNames: true,
+    expCardScale: 1,
+    expCardGap: 12,
+    expCardRadius: 16,
+    expCardAlpha: 0.78,
+    expFocusEffect: 'glow',
+    expGlowShape: 'breathe',
+    expGlowSpread: 18,
+    expGlowColorMode: 'dynamic',
+    expAppHidden: [],
     customShadows: true,
     customGlow: true,
     customBlur: true,
@@ -739,6 +761,17 @@ function loadPreferences() {
       perfPackMode: saved.perfPackMode === true,
       proMode: saved.proMode === true,
       customMode: saved.customMode === true,
+      experimentalMode: saved.experimentalMode === true,
+      expShowAppNames: saved.expShowAppNames !== false,
+      expCardScale: Math.min(1.6, Math.max(0.6, typeof saved.expCardScale === 'number' ? saved.expCardScale : 1)),
+      expCardGap: Math.min(40, Math.max(4, typeof saved.expCardGap === 'number' ? saved.expCardGap : 12)),
+      expCardRadius: Math.min(40, Math.max(4, typeof saved.expCardRadius === 'number' ? saved.expCardRadius : 16)),
+      expCardAlpha: Math.min(1, Math.max(0.2, typeof saved.expCardAlpha === 'number' ? saved.expCardAlpha : 0.78)),
+      expFocusEffect: ['none','shadow','glow'].includes(saved.expFocusEffect) ? saved.expFocusEffect : 'glow',
+      expGlowShape: ['static','pulse-fast','breathe','border'].includes(saved.expGlowShape) ? saved.expGlowShape : 'breathe',
+      expGlowSpread: Math.min(60, Math.max(0, typeof saved.expGlowSpread === 'number' ? saved.expGlowSpread : 18)),
+      expGlowColorMode: ['unified','dynamic'].includes(saved.expGlowColorMode) ? saved.expGlowColorMode : 'dynamic',
+      expAppHidden: Array.isArray(saved.expAppHidden) ? saved.expAppHidden : [],
       customShadows: saved.customShadows !== false,
       customGlow: saved.customGlow !== false,
       customBlur: saved.customBlur !== false,
@@ -1068,6 +1101,17 @@ function savePreferences() {
         perfPackMode: state.perfPackMode === true,
         proMode: state.proMode === true,
         customMode: state.customMode === true,
+        experimentalMode: state.experimentalMode === true,
+        expShowAppNames: state.expShowAppNames !== false,
+        expCardScale: state.expCardScale,
+        expCardGap: state.expCardGap,
+        expCardRadius: state.expCardRadius,
+        expCardAlpha: state.expCardAlpha,
+        expFocusEffect: state.expFocusEffect,
+        expGlowShape: state.expGlowShape,
+        expGlowSpread: state.expGlowSpread,
+        expGlowColorMode: state.expGlowColorMode,
+        expAppHidden: state.expAppHidden,
         customShadows: state.customShadows !== false,
         customGlow: state.customGlow !== false,
         customBlur: state.customBlur !== false,
@@ -1258,10 +1302,13 @@ function getMenuAppById(id) {
         name: dev.name,
         packageName: pkg,
         iconUrl: dev.icon || '',
+        banner: dev.banner || '',
+        iconType: dev.iconType || (dev.banner ? 'banner' : 'adaptive'),
+        dominantColor: dev.dominantColor || '',
         category: 'تطبيق مثبّت',
         bg: 'rgba(255, 255, 255, 0.08)',
         color: '#f8fafc',
-        glowRgb: '96, 178, 224',
+        glowRgb: dev.dominantColor ? hexToRgbCss(dev.dominantColor) : '96, 178, 224',
         badgeText: dev.name,
       };
     }
@@ -1361,6 +1408,16 @@ function applyLayoutVisibilityPrefs() {
   document.documentElement.classList.toggle('is-perf-pack', isPerfPackActive());
   document.documentElement.classList.toggle('is-pro-mode', state.proMode === true);
   document.documentElement.classList.toggle('is-custom-mode', cm);
+  document.documentElement.classList.toggle('is-experimental', state.experimentalMode === true);
+  if (state.experimentalMode === true) {
+    document.documentElement.dataset.expFocus = state.expFocusEffect || 'glow';
+    document.documentElement.dataset.expGlowShape = state.expGlowShape || 'breathe';
+    document.documentElement.style.setProperty('--exp-card-gap', (state.expCardGap || 12) + 'px');
+    document.documentElement.style.setProperty('--exp-card-radius', (state.expCardRadius || 16) + 'px');
+    document.documentElement.style.setProperty('--exp-focus-scale', state.expCardScale || 1);
+    document.documentElement.style.setProperty('--exp-glow-spread', (state.expGlowSpread || 18) + 'px');
+    document.documentElement.style.setProperty('--exp-glow-opacity', state.expCardAlpha || 0.78);
+  }
   document.documentElement.classList.toggle('custom-no-shadows', cm && state.customShadows !== true);
   document.documentElement.classList.toggle('custom-no-glow', cm && state.customGlow !== true);
   document.documentElement.classList.toggle('custom-no-blur', cm && state.customBlur !== true);
@@ -2790,9 +2847,24 @@ function renderAppDock() {
   dockEl.classList.toggle('is-dynamic-app-glow', state.dockGlowColorMode === 'app');
   dockEl.classList.toggle('is-bg-transparent', Number(state.dockBgAlpha ?? 0) <= 0.01);
 
-  dockEl.innerHTML = visibleApps
+  const exp = state.experimentalMode === true;
+  const hiddenSet = new Set(Array.isArray(state.expAppHidden) ? state.expAppHidden : []);
+  const filteredApps = exp
+    ? visibleApps.filter((/** @type {any} */ a) => !hiddenSet.has(a.id) && !(a.packageName && hiddenSet.has('device:' + a.packageName)))
+    : visibleApps;
+
+  dockEl.innerHTML = filteredApps
     .map(
-      (/** @type {any} */ app) => `
+      (/** @type {any} */ app) => {
+        const banner = app.banner || '';
+        const icon = app.iconUrl || app.icon || '';
+        const isPhone = !banner && !!app.packageName;
+        const dominant = app.dominantColor || app.glowRgb || '96, 178, 224';
+        const baseGlow = String(dominant).includes(',') ? dominant : hexToRgbCss(dominant);
+        const glowRgb = (state.expGlowColorMode === 'unified') ? '56, 189, 248' : baseGlow;
+        const showName = exp ? state.expShowAppNames !== false : true;
+        if (!exp) {
+          return `
       <button
         type="button"
         class="app-card focusable ${shapeClass} ${isCompactShape ? 'is-compact-shape' : ''}"
@@ -2806,7 +2878,32 @@ function renderAppDock() {
         ${app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType)}
         <span class="app-card-label">${escapePlain(app.badgeText)}</span>
       </button>
-    `
+    `;
+        }
+        // Experimental full-bleed card
+        const bgStyle = banner
+          ? `background-image:url('${escapePlain(banner)}');`
+          : isPhone
+          ? `background:linear-gradient(135deg, ${escapePlain(dominant)}, rgba(0,0,0,0.6));`
+          : `background:${escapePlain(app.bg)};`;
+        return `
+      <button
+        type="button"
+        class="app-card focusable app-card--exp ${shapeClass} ${isCompactShape ? 'is-compact-shape' : ''} ${isPhone ? 'is-phone-app' : ''}"
+        data-zone="dock"
+        data-action="launch-app"
+        data-app-id="${escapePlain(app.id)}"
+        data-app-name="${escapePlain(app.name)}"
+        style="${bgStyle} color:${escapePlain(app.color)}; --card-glow-rgb:${escapePlain(glowRgb)}; --exp-dominant:${escapePlain(dominant)};"
+        role="listitem"
+      >
+        <div class="app-card-media">
+          ${banner ? '' : (isPhone ? `<img class="app-card-icon app-card-icon--center" src="${escapePlain(icon)}" alt="" />` : (app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType)))}
+        </div>
+        ${showName ? `<span class="app-card-label app-card-label--external">${escapePlain(app.badgeText || app.name)}</span>` : ''}
+      </button>
+    `;
+      }
     )
     .join('');
 }
@@ -4574,10 +4671,14 @@ function setFocusElement(el) {
     el.focus({ preventScroll: true });
   }
   if (el.dataset.zone === 'dock' || el.dataset.zone === 'topBar') {
-    // Centering on every key press scrolled (and re-laid-out) the dock even when the
-    // card was already visible, which read as a slow, stuttering row on a TV.
-    // 'nearest' only scrolls when the card really sits outside the visible strip.
-    el.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
+    if (state.experimentalMode === true) {
+      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    } else {
+      // Centering on every key press scrolled (and re-laid-out) the dock even when the
+      // card was already visible, which read as a slow, stuttering row on a TV.
+      // 'nearest' only scrolls when the card really sits outside the visible strip.
+      el.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
+    }
     return;
   }
   // Keep the focused row visible inside a scrollable pane (settings sections/details,
@@ -5064,6 +5165,70 @@ function handleActionElement(el) {
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
+  } else if (modalAction === 'toggle-exp-show-names') {
+    state.expShowAppNames = state.expShowAppNames === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'cycle-exp-focus-effect') {
+    const order = ['none', 'shadow', 'glow'];
+    const i = order.indexOf(state.expFocusEffect || 'glow');
+    state.expFocusEffect = order[(i + 1) % order.length];
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'cycle-exp-glow-shape') {
+    const order = ['static', 'pulse-fast', 'breathe', 'border'];
+    const i = order.indexOf(state.expGlowShape || 'breathe');
+    state.expGlowShape = order[(i + 1) % order.length];
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'cycle-exp-glow-color') {
+    state.expGlowColorMode = state.expGlowColorMode === 'unified' ? 'dynamic' : 'unified';
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'exp-card-scale-up') {
+    state.expCardScale = Math.min(1.6, (state.expCardScale || 1) + 0.05);
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'exp-card-scale-down') {
+    state.expCardScale = Math.max(0.6, (state.expCardScale || 1) - 0.05);
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'exp-card-gap-up') {
+    state.expCardGap = Math.min(40, (state.expCardGap || 12) + 2);
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'exp-card-gap-down') {
+    state.expCardGap = Math.max(4, (state.expCardGap || 12) - 2);
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'exp-card-radius-up') {
+    state.expCardRadius = Math.min(40, (state.expCardRadius || 16) + 2);
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'exp-card-radius-down') {
+    state.expCardRadius = Math.max(4, (state.expCardRadius || 16) - 2);
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'exp-glow-spread-up') {
+    state.expGlowSpread = Math.min(60, (state.expGlowSpread || 18) + 2);
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'exp-glow-spread-down') {
+    state.expGlowSpread = Math.max(0, (state.expGlowSpread || 18) - 2);
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
   } else if (modalAction === 'toggle-tv-smooth') {
     state.tvSmoothMode = state.tvSmoothMode === false;
     applyLayoutVisibilityPrefs();
@@ -5085,6 +5250,17 @@ function handleActionElement(el) {
       state.ultraSmoothMode
         ? 'وضع السلاسة الفائقة مُفعّل: أقصى سرعة استجابة (بدون ظلال/تمويه/توهج/حركات طويلة)'
         : 'وضع السلاسة الفائقة متوقف'
+    );
+  } else if (modalAction === 'toggle-experimental-mode') {
+    state.experimentalMode = !state.experimentalMode;
+    document.documentElement.classList.toggle('is-experimental', state.experimentalMode);
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+    showToast(
+      state.experimentalMode
+        ? 'الوضع التجريبي مُفعّل: التصميم الجديد (بانرات، أسماء خارجية، وهج متعدد)'
+        : 'الوضع التجريبي متوقف: رجوع للنظام الأساسي'
     );
   } else if (modalAction === 'toggle-safe-pack') {
     state.safePackMode = state.safePackMode !== true;
@@ -5872,6 +6048,20 @@ function handleActionElement(el) {
     savePreferences();
     openModal('app-options');
     showToast(has ? 'تمت إزالة التطبيق من المفضلة' : 'تمت إضافة التطبيق إلى المفضلة');
+  } else if (modalAction === 'toggle-hide-app' && el.dataset.appId) {
+    const appId = el.dataset.appId;
+    if (!Array.isArray(state.expAppHidden)) state.expAppHidden = [];
+    const idx = state.expAppHidden.indexOf(appId);
+    if (idx >= 0) {
+      state.expAppHidden = state.expAppHidden.filter((/** @type {string} */ x) => x !== appId);
+      showToast('تم إظهار التطبيق');
+    } else {
+      state.expAppHidden = [...state.expAppHidden, appId];
+      showToast('تم إخفاء التطبيق');
+    }
+    renderAppDock();
+    savePreferences();
+    openModal('app-options');
   } else if (modalAction === 'toggle-move-menu') {
     state.appOptionsMoveOpen = !state.appOptionsMoveOpen;
     openModal('app-options');
@@ -6930,12 +7120,23 @@ function handleKeyUp(e) {
 }
 
 /** @param {KeyboardEvent} e */
+let rapidNavTimer = null;
+function markRapidNav() {
+  document.documentElement.classList.add('is-rapid-nav');
+  if (rapidNavTimer) window.clearTimeout(rapidNavTimer);
+  rapidNavTimer = window.setTimeout(() => {
+    document.documentElement.classList.remove('is-rapid-nav');
+    rapidNavTimer = null;
+  }, 320);
+}
+
 function handleKeyDown(e) {
   if (state.screensaver) {
     e.preventDefault();
     setScreensaver(false);
     return;
   }
+  if (e.key && e.key.startsWith('Arrow')) markRapidNav();
 
   const targetEl = /** @type {HTMLElement | null} */ (e.target);
   const targetTag = targetEl ? targetEl.tagName : '';

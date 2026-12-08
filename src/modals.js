@@ -76,6 +76,8 @@ function ctxIcon(name) {
       return `${open}<path d="M5 12h14M13 6l6 6-6 6"></path></svg>`;
     case 'arrowLeft':
       return `${open}<path d="M19 12H5M11 6l-6 6 6 6"></path></svg>`;
+    case 'eye':
+      return `${open}<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
     default:
       return open;
   }
@@ -1154,6 +1156,11 @@ export function renderModalContent(ctx) {
       }
     }
 
+    const isHidden = Array.isArray(state.expAppHidden) && state.expAppHidden.includes(app.id);
+    rows.push(
+      `<button type="button" class="app-ctx-row focusable" role="menuitem" data-modal-action="toggle-hide-app" data-app-id="${escapedId}"><span class="app-ctx-label">${isHidden ? 'إظهار التطبيق' : 'إخفاء التطبيق'}</span><span class="app-ctx-icon">${ctxIcon('eye')}</span></button>`
+    );
+
     rows.push(
       `<button type="button" class="app-ctx-row focusable" role="menuitem" data-modal-action="app-info" data-app-id="${escapedId}"><span class="app-ctx-label">معلومات التطبيق</span><span class="app-ctx-icon">${ctxIcon('info')}</span></button>`
     );
@@ -1183,33 +1190,55 @@ export function renderModalContent(ctx) {
     const favoriteIds = Array.isArray(state.enabledAppIds) ? state.enabledAppIds : [];
     const favoriteBadge = '<span class="apps-fav-badge" title="في المفضلة" aria-hidden="true">★</span>';
 
-    const deviceGrid = installedApps
+    const exp = state.experimentalMode === true;
+    const hiddenSet = new Set(Array.isArray(state.expAppHidden) ? state.expAppHidden : []);
+    const filteredInstalled = exp
+      ? installedApps.filter((/** @type {any} */ a) => !hiddenSet.has(`device:${a.packageName}`) && !hiddenSet.has(a.packageName))
+      : installedApps;
+    const deviceGrid = filteredInstalled
       .map((app) => {
         const id = `device:${app.packageName}`;
         const inDock = favoriteIds.includes(id);
+        const dominant = app.dominantColor || '';
+        const banner = app.banner || '';
+        const icon = app.icon || '';
+        const isPhone = !banner;
+        const showName = exp ? state.expShowAppNames !== false : true;
+        const expClass = exp ? ' apps-drawer-item--exp' : '';
+        const bgStyle = exp && banner
+          ? `style="background-image:url('${escapeHtml(banner)}');"`
+          : exp && isPhone
+          ? `style="background:linear-gradient(135deg, ${escapeHtml(dominant || '#38bdf8')}, rgba(0,0,0,0.55));"`
+          : '';
         return `
         <button
           type="button"
-          class="apps-drawer-item is-device focusable ${inDock ? 'is-favorite' : ''}"
+          class="apps-drawer-item is-device focusable ${inDock ? 'is-favorite' : ''}${expClass} ${exp && isPhone ? 'is-phone-app' : ''}"
+          ${bgStyle}
           data-modal-action="launch-device-app"
           data-device-package="${escapeHtml(app.packageName)}"
           data-app-id="${escapeHtml(id)}"
           data-app-name="${escapeHtml(app.name)}"
         >
           ${inDock ? favoriteBadge : ''}
-          <img class="apps-drawer-icon" src="${escapeHtml(app.icon || '')}" alt="" loading="lazy" />
-          <span class="apps-drawer-name">${escapeHtml(app.name)}</span>
+          ${exp && isPhone ? `<img class="apps-drawer-icon apps-drawer-icon--center" src="${escapeHtml(icon)}" alt="" loading="lazy" />` : `<img class="apps-drawer-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" />`}
+          ${showName ? `<span class="apps-drawer-name">${escapeHtml(app.name)}</span>` : ''}
         </button>`;
       })
       .join('');
 
-    const catalogGrid = catalogApps
+    const filteredCatalog = exp
+      ? catalogApps.filter((/** @type {any} */ a) => !hiddenSet.has(a.id))
+      : catalogApps;
+    const catalogGrid = filteredCatalog
       .map((app) => {
         const inDock = favoriteIds.includes(app.id);
+        const showName = exp ? state.expShowAppNames !== false : true;
+        const expClass = exp ? ' apps-drawer-item--exp' : '';
         return `
       <button
         type="button"
-        class="apps-drawer-item focusable ${inDock ? 'is-favorite' : ''}"
+        class="apps-drawer-item focusable ${inDock ? 'is-favorite' : ''}${expClass}"
         style="background:${app.bg};color:${app.color};"
         data-modal-action="launch-app"
         data-app-id="${escapeHtml(app.id)}"
@@ -1217,7 +1246,7 @@ export function renderModalContent(ctx) {
       >
         ${inDock ? favoriteBadge : ''}
         ${app.iconUrl ? `<img class="apps-drawer-icon" src="${escapeHtml(app.iconUrl)}" alt="" loading="lazy" />` : renderAppIcon(app.iconType)}
-        <span class="apps-drawer-name">${escapeHtml(app.name)}</span>
+        ${showName ? `<span class="apps-drawer-name">${escapeHtml(app.name)}</span>` : ''}
       </button>`;
       })
       .join('');
@@ -2060,6 +2089,14 @@ export function renderModalContent(ctx) {
             data-modal-action="toggle-ultra-smooth"
           >
             وضع السلاسة الفائقة (Ultra Smooth): ${state.ultraSmoothMode !== false ? 'مُفعّل' : 'متوقف'}
+          </button>
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.experimentalMode === true ? 'is-active' : ''}"
+            data-modal-action="toggle-experimental-mode"
+            style="background:linear-gradient(135deg,#7c3aed,#ec4899);color:#fff;"
+          >
+            الوضع التجريبي (Experimental): ${state.experimentalMode === true ? 'مُفعّل' : 'متوقف'}
           </button>
           <button
             type="button"
@@ -3312,6 +3349,39 @@ export function renderModalContent(ctx) {
         </div>
       </div>
     `;
+    if (state.experimentalMode === true) {
+      const expFocusLabels = { none: 'بدون تأثير', shadow: 'ظل ساقط', glow: 'وهج مضيء' };
+      const expGlowLabels = { static: 'ثابت', 'pulse-fast': 'نبض سريع', breathe: 'تنفس هادئ', border: 'إطار متحرك' };
+      detailBodyHtml += `
+      <div class="settings-group-block">
+        <div class="settings-group-title">الوضع التجريبي — خيارات البطاقات</div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable ${state.expShowAppNames !== false ? 'is-active' : ''}" data-modal-action="toggle-exp-show-names">
+            اسم التطبيق: ${state.expShowAppNames !== false ? 'ظاهر' : 'مخفي'}
+          </button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="cycle-exp-focus-effect">
+            تأثير التركيز: ${expFocusLabels[state.expFocusEffect] || 'وهج مضيء'}
+          </button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="cycle-exp-glow-shape">
+            شكل الوهج: ${expGlowLabels[state.expGlowShape] || 'تنفس هادئ'}
+          </button>
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-scale-down">حجم -</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-scale-up">حجم + (${Math.round((state.expCardScale || 1) * 100)}%)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-gap-down">مسافة -</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-gap-up">مسافة + (${state.expCardGap || 12}px)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-radius-down">استدارة -</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-card-radius-up">استدارة + (${state.expCardRadius || 16}px)</button>
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-glow-spread-down">انتشار وهج -</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="exp-glow-spread-up">انتشار وهج + (${state.expGlowSpread || 18}px)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="cycle-exp-glow-color">لون الوهج: ${state.expGlowColorMode === 'unified' ? 'موحد' : 'ديناميكي'}</button>
+        </div>
+      </div>
+      `;
+    }
   } else if (activeSec.id === 'infobar') {
     const infoOptions = [
       { id: 'prayer', label: 'الصلاة القادمة والإقامة' },
