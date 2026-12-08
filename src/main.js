@@ -463,6 +463,7 @@ function loadPreferences() {
     hiddenModalIds: [],
     showNavHints: true,
     showAppDock: true,
+    openAppsGridOnDockDown: true,
     /** @type {any[]} */
     customApps: [],
     appOptionsId: '',
@@ -783,6 +784,7 @@ function loadPreferences() {
       hiddenModalIds: savedHiddenModals,
       showNavHints: typeof saved.showNavHints === 'boolean' ? saved.showNavHints : true,
       showAppDock: typeof saved.showAppDock === 'boolean' ? saved.showAppDock : true,
+      openAppsGridOnDockDown: typeof saved.openAppsGridOnDockDown === 'boolean' ? saved.openAppsGridOnDockDown : true,
       onboardingDone: typeof saved.onboardingDone === 'boolean' ? saved.onboardingDone : false,
       onboardingStep: 0,
       notificationsEnabled:
@@ -1102,6 +1104,7 @@ function savePreferences() {
         hiddenModalIds: state.hiddenModalIds,
         showNavHints: state.showNavHints,
         showAppDock: state.showAppDock,
+        openAppsGridOnDockDown: state.openAppsGridOnDockDown,
         customApps: state.customApps,
         enabledAppIds: state.enabledAppIds,
         dockOrder: state.dockOrder,
@@ -3019,7 +3022,7 @@ function renderMarqueeTicker() {
 
   // Continuous scroll with customizable pixels/sec speed. Always re-measure so a speed
   // change also applies when the text itself did not change.
-  const speedPxPerSec = Math.max(10, Number(state.tickerSpeed || 45));
+      const speedPxPerSec = Math.max(10, Number(getEffectiveTickerSpeed()));
   requestAnimationFrame(() => {
     const firstGroup = /** @type {HTMLElement | null} */ (track.querySelector('.ticker-group'));
     if (!firstGroup) return;
@@ -5648,6 +5651,10 @@ function handleActionElement(el) {
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
+  } else if (modalAction === 'toggle-apps-grid-on-dock-down') {
+    state.openAppsGridOnDockDown = state.openAppsGridOnDockDown === false;
+    savePreferences();
+    openModal('settings');
   } else if (modalAction === 'dock-scale-down') {
     state.dockScale = Math.max(
       DOCK_MIN_SCALE,
@@ -7205,7 +7212,8 @@ function handleKeyDown(e) {
       if (target) setFocusElement(target);
     }
     if (key === 'ArrowDown') {
-      // Moving down from the favorite dock unfolds the installed-apps grid.
+      // Moving down from the favorite dock unfolds the installed-apps grid (optional).
+      if (state.openAppsGridOnDockDown === false) return;
       openModal('apps');
       const firstApp = /** @type {HTMLElement | null} */ (
         document.querySelector('#modal-container .apps-drawer-item')

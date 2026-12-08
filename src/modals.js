@@ -3211,8 +3211,8 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable ${state.showAppDock !== false ? 'is-active' : ''}" data-modal-action="toggle-app-dock">
             شريط التطبيقات: ${state.showAppDock !== false ? 'ظاهر في الواجهة' : 'مخفي'}
           </button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="open-target-modal" data-target="apps">
-            فتح درج كل التطبيقات
+          <button type="button" class="modal-tab-btn focusable ${state.openAppsGridOnDockDown !== false ? 'is-active' : ''}" data-modal-action="toggle-apps-grid-on-dock-down">
+            فتح درج التطبيقات عند النزول: ${state.openAppsGridOnDockDown !== false ? 'مُفعّل' : 'متوقف'}
           </button>
         </div>
       </div>
