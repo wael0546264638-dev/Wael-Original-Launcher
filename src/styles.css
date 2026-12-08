@@ -188,14 +188,8 @@ body,
   -webkit-backface-visibility: hidden;
 }
 
-.app-dock,
-.app-card,
-.apps-drawer-grid,
-.card-body-content,
-.modal-container,
-.bottom-chrome {
-  will-change: transform;
-}
+/* No permanent will-change here: it reserved a full-screen GPU layer for every card
+   and bar, and a TV GPU then ran out of texture memory on the first animation. */
 
 .app-dock,
 .card-body-viewport,
@@ -1167,13 +1161,13 @@ body,
     0 0 var(--dock-glow-px, 8px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-glow-alpha, 0.2)),
     inset 0 0 var(--dock-inset-px, 4.5px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-inset-alpha, 0.06));
   overflow: hidden;
+  /* flex-basis and height stay out of the transition list: animating them re-laid out
+     the whole dock on every key press, and that is what made focus feel heavy on a TV. */
   transition:
     transform 180ms var(--ease-tv),
     box-shadow 180ms var(--ease-tv),
     border-color 180ms var(--ease-tv),
-    border-radius 220ms var(--ease-tv),
-    flex-basis 220ms var(--ease-tv),
-    height 220ms var(--ease-tv);
+    border-radius 220ms var(--ease-tv);
 }
 
 .app-card.is-focused,
@@ -4061,11 +4055,12 @@ html.is-ultra-smooth *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+/* Only transitions are shortened here. Forcing animation-duration on every element
+   turned the 36s ticker and the breathing glow into 60ms infinite loops: the text
+   jumped and the glow flickered, and the GPU never went idle. */
 html.is-ultra-smooth * {
   transition-duration: 60ms !important;
   transition-delay: 0ms !important;
-  animation-duration: 60ms !important;
-  animation-delay: 0ms !important;
 }
 
 /* Balanced mode: keep light transparency/glow, reduce heavy blur/shadows and simplify transitions */
@@ -4078,7 +4073,6 @@ html.is-balanced-smooth * {
 html.is-balanced-smooth * {
   transition-duration: 120ms !important;
   transition-delay: 0ms !important;
-  animation-duration: 120ms !important;
 }
 
 /* Custom mode individual toggles */
