@@ -375,7 +375,7 @@ function loadPreferences() {
     experimentalMode: false,
     // Experimental mode sub-settings (gated behind experimentalMode)
     expShowAppNames: true,
-    expCardScale: 1,
+    expCardScale: 1.08,
     expCardGap: 12,
     expCardRadius: 16,
     expCardAlpha: 0.78,
@@ -383,6 +383,7 @@ function loadPreferences() {
     expGlowShape: 'breathe',
     expGlowSpread: 18,
     expGlowColorMode: 'dynamic',
+    expGlowOpacity: 0.85,
     expAppHidden: [],
     customShadows: true,
     customGlow: true,
@@ -763,7 +764,7 @@ function loadPreferences() {
       customMode: saved.customMode === true,
       experimentalMode: saved.experimentalMode === true,
       expShowAppNames: saved.expShowAppNames !== false,
-      expCardScale: Math.min(1.6, Math.max(0.6, typeof saved.expCardScale === 'number' ? saved.expCardScale : 1)),
+      expCardScale: Math.min(1.6, Math.max(0.6, typeof saved.expCardScale === 'number' ? saved.expCardScale : 1.08)),
       expCardGap: Math.min(40, Math.max(4, typeof saved.expCardGap === 'number' ? saved.expCardGap : 12)),
       expCardRadius: Math.min(40, Math.max(4, typeof saved.expCardRadius === 'number' ? saved.expCardRadius : 16)),
       expCardAlpha: Math.min(1, Math.max(0.2, typeof saved.expCardAlpha === 'number' ? saved.expCardAlpha : 0.78)),
@@ -771,6 +772,7 @@ function loadPreferences() {
       expGlowShape: ['static','pulse-fast','breathe','border'].includes(saved.expGlowShape) ? saved.expGlowShape : 'breathe',
       expGlowSpread: Math.min(60, Math.max(0, typeof saved.expGlowSpread === 'number' ? saved.expGlowSpread : 18)),
       expGlowColorMode: ['unified','dynamic'].includes(saved.expGlowColorMode) ? saved.expGlowColorMode : 'dynamic',
+      expGlowOpacity: Math.min(1, Math.max(0.1, typeof saved.expGlowOpacity === 'number' ? saved.expGlowOpacity : 0.85)),
       expAppHidden: Array.isArray(saved.expAppHidden) ? saved.expAppHidden : [],
       customShadows: saved.customShadows !== false,
       customGlow: saved.customGlow !== false,
@@ -1111,6 +1113,7 @@ function savePreferences() {
         expGlowShape: state.expGlowShape,
         expGlowSpread: state.expGlowSpread,
         expGlowColorMode: state.expGlowColorMode,
+        expGlowOpacity: state.expGlowOpacity,
         expAppHidden: state.expAppHidden,
         customShadows: state.customShadows !== false,
         customGlow: state.customGlow !== false,
@@ -1389,6 +1392,54 @@ function isPerfPackActive() {
   return state.perfPackMode === true;
 }
 
+/**
+ * Push the experimental card values to CSS variables. Cheap: no DOM rebuild, no
+ * layout read, so it can run on every key press in the settings list.
+ */
+function applyExperimentalCardVars() {
+  const root = document.documentElement;
+  const active = state.experimentalMode === true;
+  root.classList.toggle('is-experimental', active);
+  if (!active) {
+    root.removeAttribute('data-exp-focus');
+    root.removeAttribute('data-exp-glow-shape');
+    return;
+  }
+  root.dataset.expFocus = state.expFocusEffect || 'glow';
+  root.dataset.expGlowShape = state.expGlowShape || 'breathe';
+  root.style.setProperty('--exp-card-gap', (state.expCardGap ?? 12) + 'px');
+  root.style.setProperty('--exp-card-radius', (state.expCardRadius ?? 16) + 'px');
+  root.style.setProperty('--exp-focus-scale', String(state.expCardScale || 1.08));
+  root.style.setProperty('--exp-glow-spread', (state.expGlowSpread ?? 18) + 'px');
+  root.style.setProperty('--exp-glow-opacity', String(state.expGlowOpacity ?? 0.85));
+}
+
+/**
+ * Rewrite only the labels of the open experimental options. The old path rebuilt the
+ * whole settings modal on every press, which is what made that list feel slow.
+ */
+function refreshExpSettingLabels() {
+  const setLabel = (action, text, active) => {
+    document.querySelectorAll(`[data-modal-action="${action}"]`).forEach((node) => {
+      const btn = /** @type {HTMLElement} */ (node);
+      if (btn.textContent !== text) btn.textContent = text;
+      if (active !== null) btn.classList.toggle('is-active', active);
+    });
+  };
+  const focusLabels = { none: 'بدون تأثير', shadow: 'ظل ساقط', glow: 'وهج مضيء' };
+  const glowLabels = { static: 'ثابت', 'pulse-fast': 'نبض سريع', breathe: 'تنفس هادئ', border: 'إطار متحرك' };
+  setLabel('toggle-exp-show-names', `اسم التطبيق: ${state.expShowAppNames !== false ? 'ظاهر' : 'مخفي'}`, state.expShowAppNames !== false);
+  setLabel('cycle-exp-focus-effect', `تأثير التركيز: ${focusLabels[state.expFocusEffect] || 'وهج مضيء'}`, null);
+  setLabel('cycle-exp-glow-shape', `شكل الوهج: ${glowLabels[state.expGlowShape] || 'تنفس هادئ'}`, null);
+  setLabel('exp-card-scale-up', `حجم + (${Math.round((state.expCardScale || 1.08) * 100)}%)`, null);
+  setLabel('exp-card-gap-up', `مسافة + (${state.expCardGap ?? 12}px)`, null);
+  setLabel('exp-card-radius-up', `استدارة + (${state.expCardRadius ?? 16}px)`, null);
+  setLabel('exp-glow-spread-up', `انتشار وهج + (${state.expGlowSpread ?? 18}px)`, null);
+  setLabel('exp-glow-opacity-up', `قوة الوهج + (${Math.round((state.expGlowOpacity ?? 0.85) * 100)}%)`, null);
+  setLabel('exp-glow-opacity-down', 'قوة الوهج -', null);
+  setLabel('cycle-exp-glow-color', `لون الوهج: ${state.expGlowColorMode === 'unified' ? 'موحد' : 'ديناميكي'}`, null);
+}
+
 function applyLayoutVisibilityPrefs() {
   // Normalize mutually exclusive modes BEFORE touching the DOM, so the class toggles
   // below reflect the final state (previously the normalization ran after toggling,
@@ -1409,15 +1460,7 @@ function applyLayoutVisibilityPrefs() {
   document.documentElement.classList.toggle('is-pro-mode', state.proMode === true);
   document.documentElement.classList.toggle('is-custom-mode', cm);
   document.documentElement.classList.toggle('is-experimental', state.experimentalMode === true);
-  if (state.experimentalMode === true) {
-    document.documentElement.dataset.expFocus = state.expFocusEffect || 'glow';
-    document.documentElement.dataset.expGlowShape = state.expGlowShape || 'breathe';
-    document.documentElement.style.setProperty('--exp-card-gap', (state.expCardGap || 12) + 'px');
-    document.documentElement.style.setProperty('--exp-card-radius', (state.expCardRadius || 16) + 'px');
-    document.documentElement.style.setProperty('--exp-focus-scale', state.expCardScale || 1);
-    document.documentElement.style.setProperty('--exp-glow-spread', (state.expGlowSpread || 18) + 'px');
-    document.documentElement.style.setProperty('--exp-glow-opacity', state.expCardAlpha || 0.78);
-  }
+  applyExperimentalCardVars();
   document.documentElement.classList.toggle('custom-no-shadows', cm && state.customShadows !== true);
   document.documentElement.classList.toggle('custom-no-glow', cm && state.customGlow !== true);
   document.documentElement.classList.toggle('custom-no-blur', cm && state.customBlur !== true);
@@ -2906,6 +2949,9 @@ function renderAppDock() {
       }
     )
     .join('');
+  // The dock markup changed: the cached focusable list for the dock is stale now.
+  invalidateFocusZoneCache();
+  applyExperimentalCardVars();
 }
 
 let lastCardProgressTransform = '';
@@ -4672,7 +4718,9 @@ function setFocusElement(el) {
   }
   if (el.dataset.zone === 'dock' || el.dataset.zone === 'topBar') {
     if (state.experimentalMode === true) {
-      el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      // A smooth scroll animation started on every key press fought the next press and
+      // stalled the row. 'nearest' keeps the card in view without any animation.
+      el.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
     } else {
       // Centering on every key press scrolled (and re-laid-out) the dock even when the
       // card was already visible, which read as a slow, stuttering row on a TV.
@@ -4713,7 +4761,7 @@ function invalidateFocusZoneCache() {
 
 /** @param {string} zone */
 function getZoneElements(zone) {
-  if (!isPerfPackActive()) {
+  if (!isPerfPackActive() && state.experimentalMode !== true) {
     return /** @type {HTMLElement[]} */ (
       Array.from(document.querySelectorAll(`.focusable[data-zone="${zone}"]`)).filter(
         (el) => !el.closest('[hidden]')
@@ -4728,7 +4776,7 @@ function getZoneElements(zone) {
     focusZoneCache.set(zone, cached);
   }
   // Keep the hidden-filter dynamic so a hidden item never leaks into navigation.
-  return cached.filter((el) => !el.closest('[hidden]'));
+  return cached.filter((el) => el.isConnected && !el.closest('[hidden]'));
 }
 
 /**
@@ -5167,68 +5215,79 @@ function handleActionElement(el) {
     openModal('settings');
   } else if (modalAction === 'toggle-exp-show-names') {
     state.expShowAppNames = state.expShowAppNames === false;
-    applyLayoutVisibilityPrefs();
+    renderAppDock();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
   } else if (modalAction === 'cycle-exp-focus-effect') {
     const order = ['none', 'shadow', 'glow'];
     const i = order.indexOf(state.expFocusEffect || 'glow');
     state.expFocusEffect = order[(i + 1) % order.length];
-    applyLayoutVisibilityPrefs();
+    applyExperimentalCardVars();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
   } else if (modalAction === 'cycle-exp-glow-shape') {
     const order = ['static', 'pulse-fast', 'breathe', 'border'];
     const i = order.indexOf(state.expGlowShape || 'breathe');
     state.expGlowShape = order[(i + 1) % order.length];
-    applyLayoutVisibilityPrefs();
+    applyExperimentalCardVars();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
   } else if (modalAction === 'cycle-exp-glow-color') {
     state.expGlowColorMode = state.expGlowColorMode === 'unified' ? 'dynamic' : 'unified';
-    applyLayoutVisibilityPrefs();
+    // The colour is baked into each card's inline style, so the row is rebuilt once.
+    renderAppDock();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
   } else if (modalAction === 'exp-card-scale-up') {
-    state.expCardScale = Math.min(1.6, (state.expCardScale || 1) + 0.05);
-    applyLayoutVisibilityPrefs();
+    state.expCardScale = Math.min(1.6, Math.round(((state.expCardScale || 1.08) + 0.04) * 100) / 100);
+    applyExperimentalCardVars();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
   } else if (modalAction === 'exp-card-scale-down') {
-    state.expCardScale = Math.max(0.6, (state.expCardScale || 1) - 0.05);
-    applyLayoutVisibilityPrefs();
+    state.expCardScale = Math.max(0.6, Math.round(((state.expCardScale || 1.08) - 0.04) * 100) / 100);
+    applyExperimentalCardVars();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
   } else if (modalAction === 'exp-card-gap-up') {
-    state.expCardGap = Math.min(40, (state.expCardGap || 12) + 2);
-    applyLayoutVisibilityPrefs();
+    state.expCardGap = Math.min(40, (state.expCardGap ?? 12) + 2);
+    applyExperimentalCardVars();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
   } else if (modalAction === 'exp-card-gap-down') {
-    state.expCardGap = Math.max(4, (state.expCardGap || 12) - 2);
-    applyLayoutVisibilityPrefs();
+    state.expCardGap = Math.max(4, (state.expCardGap ?? 12) - 2);
+    applyExperimentalCardVars();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
   } else if (modalAction === 'exp-card-radius-up') {
-    state.expCardRadius = Math.min(40, (state.expCardRadius || 16) + 2);
-    applyLayoutVisibilityPrefs();
+    state.expCardRadius = Math.min(40, (state.expCardRadius ?? 16) + 2);
+    applyExperimentalCardVars();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
   } else if (modalAction === 'exp-card-radius-down') {
-    state.expCardRadius = Math.max(4, (state.expCardRadius || 16) - 2);
-    applyLayoutVisibilityPrefs();
+    state.expCardRadius = Math.max(4, (state.expCardRadius ?? 16) - 2);
+    applyExperimentalCardVars();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
   } else if (modalAction === 'exp-glow-spread-up') {
-    state.expGlowSpread = Math.min(60, (state.expGlowSpread || 18) + 2);
-    applyLayoutVisibilityPrefs();
+    state.expGlowSpread = Math.min(60, (state.expGlowSpread ?? 18) + 2);
+    applyExperimentalCardVars();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
   } else if (modalAction === 'exp-glow-spread-down') {
-    state.expGlowSpread = Math.max(0, (state.expGlowSpread || 18) - 2);
-    applyLayoutVisibilityPrefs();
+    state.expGlowSpread = Math.max(0, (state.expGlowSpread ?? 18) - 2);
+    applyExperimentalCardVars();
     savePreferences();
-    openModal('settings');
+    refreshExpSettingLabels();
+  } else if (modalAction === 'exp-glow-opacity-up') {
+    state.expGlowOpacity = Math.min(1, Math.round(((state.expGlowOpacity ?? 0.85) + 0.05) * 100) / 100);
+    applyExperimentalCardVars();
+    savePreferences();
+    refreshExpSettingLabels();
+  } else if (modalAction === 'exp-glow-opacity-down') {
+    state.expGlowOpacity = Math.max(0.1, Math.round(((state.expGlowOpacity ?? 0.85) - 0.05) * 100) / 100);
+    applyExperimentalCardVars();
+    savePreferences();
+    refreshExpSettingLabels();
   } else if (modalAction === 'toggle-tv-smooth') {
     state.tvSmoothMode = state.tvSmoothMode === false;
     applyLayoutVisibilityPrefs();
@@ -5255,6 +5314,8 @@ function handleActionElement(el) {
     state.experimentalMode = !state.experimentalMode;
     document.documentElement.classList.toggle('is-experimental', state.experimentalMode);
     applyLayoutVisibilityPrefs();
+    // The dock markup is different in both modes, so it must be rebuilt right away.
+    renderAppDock();
     savePreferences();
     openModal('settings');
     showToast(
@@ -7835,7 +7896,9 @@ function animationTick(nowTs) {
   // Performance pack: when nothing is animating (no auto-rotating card, no open modal),
   // drop the per-frame rAF loop to a low-frequency check instead of burning CPU/GPU
   // on every frame. Stronger layers (ultra smooth) keep their own instant transitions.
-  if (isPerfPackActive() && !cardRotating && !state.modalType) {
+  const idleLoopCheap =
+    isPerfPackActive() || state.experimentalMode === true || isSafePackActive();
+  if (idleLoopCheap && !cardRotating && !state.modalType) {
     window.setTimeout(() => requestAnimationFrame(animationTick), 400);
   } else {
     requestAnimationFrame(animationTick);
