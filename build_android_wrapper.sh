@@ -228,7 +228,9 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Intent
+import android.content.Context
 import android.content.pm.PackageManager
+import android.app.role.RoleManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -585,18 +587,42 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openHomeSettings(): String {
+            // 1. Modern Android (10+) role request: shows a direct system dialog to
+            //    make this app the default home launcher, instead of a settings page.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    val roleManager = getSystemService(Context.ROLE_SERVICE) as? RoleManager
+                    if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                        val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+                        if (intent != null) {
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(intent)
+                            return "ok"
+                        }
+                    }
+                } catch (t: Throwable) {
+                    // Fall through to the intent-based fallbacks below.
+                }
+            }
             val primary = ArrayList<Intent>()
             primary.add(Intent(android.provider.Settings.ACTION_HOME_SETTINGS))
             primary.add(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
             primary.add(Intent("android.settings.HOME_SETTINGS"))
+            primary.add(Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"))
             // Some TV firmwares only expose their own Home entry, not the AOSP one.
             primary.add(
                 Intent(android.provider.Settings.ACTION_HOME_SETTINGS).setComponent(
                     ComponentName("com.android.tv.settings", "com.android.tv.settings.system.HomeSettings")
                 )
             )
+            primary.add(
+                Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).setComponent(
+                    ComponentName("com.android.tv.settings", "com.android.tv.settings.system.DefaultAppsSettings")
+                )
+            )
             if (startFirstAvailable(primary)) return "ok"
             if (startFirstAvailable(settingsIntents())) return "fallback"
+            if (startFirstAvailable(extendedSettingsIntents())) return "fallback"
             return "failed"
         }
 
@@ -605,19 +631,26 @@ class MainActivity : AppCompatActivity() {
             val dreamPages = listOf(
                 Intent(android.provider.Settings.ACTION_DREAM_SETTINGS),
                 Intent("android.settings.DREAM_SETTINGS").setPackage("com.android.tv.settings"),
+                Intent("android.settings.DREAM_SETTINGS").setPackage("com.google.android.tv.settings"),
                 Intent("android.settings.DREAM_SETTINGS")
             )
             if (startFirstAvailable(dreamPages)) return "ok"
             // Some TVs only expose the screen saver inside Display settings.
             if (startFirstAvailable(listOf(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS)))) return "fallback"
             if (startFirstAvailable(settingsIntents())) return "fallback"
+            if (startFirstAvailable(extendedSettingsIntents())) return "fallback"
             return "failed"
         }
 
         @JavascriptInterface
         fun openAccessibilitySettings(): String {
-            if (startFirstAvailable(listOf(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)))) return "ok"
+            val primary = listOf(
+                Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                Intent("android.settings.ACCESSIBILITY_SETTINGS")
+            )
+            if (startFirstAvailable(primary)) return "ok"
             if (startFirstAvailable(settingsIntents())) return "fallback"
+            if (startFirstAvailable(extendedSettingsIntents())) return "fallback"
             return "failed"
         }
 
