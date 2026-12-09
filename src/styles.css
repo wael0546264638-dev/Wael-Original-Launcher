@@ -4176,6 +4176,10 @@ html.is-ultra-smooth * {
 .is-navigating * {
   transition: none !important;
   animation: none !important;
+  will-change: auto !important;
+}
+.is-navigating {
+  will-change: transform;
 }
 
 /* Balanced mode: keep light transparency/glow, reduce heavy blur/shadows and simplify transitions */
@@ -4360,17 +4364,124 @@ html.is-perf-pack:not(.is-ultra-smooth) .main-info-card {
 
 .modal-container.is-settings-detail .focusable.is-focused,
 .modal-container.is-settings-detail .focusable.is-active {
-  background: #ffffff !important;
-  color: #0b1220 !important;
+  background: rgba(var(--accent-rgb), 0.18) !important;
+  color: var(--text-primary) !important;
   box-shadow: none !important;
   transition: none !important;
-  transform: none !important;
+  transform: scale(1.01) !important;
 }
 
 .modal-container.is-settings-modal:not(.is-settings-detail) {
   width: min(440px, 92vw);
   max-height: 82vh;
   gap: 8px;
+}
+
+.modal-overlay:has(.modal-container.is-settings-modal) {
+  justify-content: flex-end;
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* The base rule sets horizontal auto margins, which centre the panel and ignore
+   justify-content. Reset them so the settings panel (list and section) stays glued
+   to the right edge on wide screens too. The panel now spans the full height of the
+   screen with a themed surface, so no wallpaper shows above or below it. */
+.modal-overlay:has(.modal-container.is-settings-modal) .modal-container {
+  margin-left: auto;
+  margin-right: 0;
+  height: 100%;
+  max-height: 100%;
+  border-radius: 0;
+  padding: 16px 12px 12px;
+  gap: 6px;
+  /* Solid surface: nothing from the home screen may show through the panel. */
+  background: color-mix(
+    in srgb,
+    var(--accent-color, #6aa9ff) 12%,
+    rgb(13, 17, 25)
+  );
+  border-left: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: -20px 0 48px rgba(0, 0, 0, 0.42);
+}
+
+.modal-overlay:has(.modal-container.is-settings-modal) .modal-veil {
+  background: rgba(6, 9, 15, 0.32);
+}
+
+/* While the settings panel is open the home screen must not move or repaint. The UI is
+   hidden and only the current wallpaper stays on screen, slightly blurred, so the
+   picture is completely still behind the panel. */
+html.is-settings-open .top-bar,
+html.is-settings-open .bottom-chrome,
+html.is-settings-open #launch-toast,
+html.is-settings-open #adhan-banner {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Keep the clock, the dates, the Ramadan countdown and the weather badge visible. */
+html.is-settings-open .card-column,
+html.is-settings-open .adhkar-pill,
+html.is-settings-open .screensaver-hint {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+html.is-settings-open .top-bar .weather-badge {
+  visibility: visible;
+}
+
+html.is-settings-open .wallpaper-stage {
+  /* !important: the smooth/ultra-smooth packs force filter:none on every element.
+     The blur applies to a still image while the panel is open, so it costs nothing
+     per frame and keeps the frozen backdrop soft. */
+  filter: blur(8px) brightness(0.86) !important;
+  transform: scale(1.08);
+  transform-origin: center;
+}
+
+html.is-settings-open .wallpaper-img {
+  animation: none !important;
+  transition: none !important;
+}
+
+html.is-settings-open .ticker-track,
+html.is-settings-open .compact-info-bar,
+html.is-settings-open .main-info-card,
+html.is-settings-open .app-dock,
+html.is-settings-open #main-info-card {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+
+.modal-container.is-settings-modal .modal-top-bar {
+  flex: 0 0 auto;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.modal-container.is-settings-modal .settings-detail-view {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 6px 8px 18px;
+}
+
+.modal-container.is-settings-modal .settings-accordion-list,
+.modal-container.is-settings-modal .settings-detail-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  width: 100%;
+  max-width: 100%;
+  padding: 6px 8px 18px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .modal-container.is-settings-medium {
@@ -4407,15 +4518,77 @@ html.is-perf-pack:not(.is-ultra-smooth) .main-info-card {
 
 .settings-accordion-list.is-simple-list .settings-nav-item {
   transition: none;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 44px;
+  opacity: 0.85;
+}
+.settings-accordion-list.is-simple-list .settings-nav-item.is-focused,
+.settings-accordion-list.is-simple-list .settings-nav-item.is-active {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .settings-nav-item:hover,
+  .focusable:hover {
+    background: transparent;
+  }
 }
 
 .settings-accordion-list.is-simple-list .settings-nav-item.is-active,
 .settings-accordion-list.is-simple-list .settings-nav-item.is-focused {
-  background: #ffffff !important;
-  color: #0b1220 !important;
+  background: rgba(var(--accent-rgb), 0.18) !important;
+  color: var(--text-primary) !important;
   box-shadow: none !important;
-  border: none !important;
+  border: 1px solid rgba(var(--accent-rgb), 0.35) !important;
   transform: scale(1.01) !important;
+  transition: none !important;
+}
+
+.settings-accordion-list.is-grid-list {
+  width: 100%;
+  max-height: 74vh;
+  padding: 8px;
+  border-radius: 14px;
+  background: rgba(18, 22, 32, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  contain: layout paint style;
+  transition: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.settings-accordion-list.is-grid-list .settings-nav-item {
+  min-height: 74px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition: none;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 74px;
+}
+
+.settings-accordion-list.is-grid-list .settings-nav-label {
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  text-align: center;
+  font-size: 13px;
+}
+
+.settings-accordion-list.is-grid-list .settings-nav-icon {
+  font-size: 22px;
+}
+
+.settings-accordion-list.is-grid-list .settings-nav-item.is-focused,
+.settings-accordion-list.is-grid-list .settings-nav-item.is-active {
+  background: rgba(var(--accent-rgb), 0.22) !important;
+  border-color: rgba(var(--accent-rgb), 0.55) !important;
+  color: var(--text-primary) !important;
+  box-shadow: none !important;
+  transform: none !important;
   transition: none !important;
 }
 

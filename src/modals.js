@@ -2139,6 +2139,14 @@ export function renderModalContent(ctx) {
         <div class="modal-tabs-strip">
           <button
             type="button"
+            class="modal-tab-btn focusable ${state.gridListMode === true ? 'is-active' : ''}"
+            data-modal-action="toggle-grid-list"
+            style="background:linear-gradient(135deg,#7c3aed,#a855f7);color:#fff;"
+          >
+            قائمة شبكة (مثل النظام): ${state.gridListMode === true ? 'مُفعّلة' : 'متوقفة'}
+          </button>
+          <button
+            type="button"
             class="modal-tab-btn focusable ${state.simpleListMode === true ? 'is-active' : ''}"
             data-modal-action="toggle-simple-list"
             style="background:linear-gradient(135deg,#2563eb,#3b82f6);color:#fff;"
@@ -4920,7 +4928,7 @@ export function renderModalContent(ctx) {
 
     return `
       ${renderModalHeader('الإعدادات', -1, 6, showHints)}
-      <div class="settings-accordion-list ${state.simpleListMode === true ? 'is-simple-list' : 'is-pro-list'}" aria-label="أقسام الإعدادات">
+      <div class="settings-accordion-list ${state.gridListMode === true ? 'is-grid-list' : (state.simpleListMode === true ? 'is-simple-list' : 'is-pro-list')}" aria-label="أقسام الإعدادات">
         ${settingsListHtml}
       </div>
     `;

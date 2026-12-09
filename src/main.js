@@ -377,6 +377,7 @@ function loadPreferences() {
     customMode: false,
     experimentalMode: false,
     simpleListMode: false,
+    gridListMode: false,
     proListMode: true,
     // Experimental mode sub-settings (gated behind experimentalMode)
     expShowAppNames: true,
@@ -770,7 +771,8 @@ function loadPreferences() {
       customMode: saved.customMode === true,
       experimentalMode: saved.experimentalMode === true,
       simpleListMode: saved.simpleListMode === true,
-      proListMode: saved.proListMode !== false && saved.simpleListMode !== true,
+      gridListMode: saved.gridListMode === true,
+      proListMode: saved.proListMode !== false && saved.simpleListMode !== true && saved.gridListMode !== true,
       expShowAppNames: saved.expShowAppNames !== false,
       expCardScale: Math.min(1.6, Math.max(0.6, typeof saved.expCardScale === 'number' ? saved.expCardScale : 1.08)),
       expCardGap: Math.min(40, Math.max(4, typeof saved.expCardGap === 'number' ? saved.expCardGap : 12)),
@@ -1113,7 +1115,8 @@ function savePreferences() {
         customMode: state.customMode === true,
         experimentalMode: state.experimentalMode === true,
         simpleListMode: state.simpleListMode === true,
-        proListMode: state.proListMode !== false && state.simpleListMode !== true,
+        gridListMode: state.gridListMode === true,
+        proListMode: state.proListMode !== false && state.simpleListMode !== true && state.gridListMode !== true,
         expShowAppNames: state.expShowAppNames !== false,
         expCardScale: state.expCardScale,
         expCardGap: state.expCardGap,
@@ -2281,6 +2284,9 @@ function setTextIfChanged(el, value) {
 }
 
 function updateClockAndDates() {
+  // The clock and the Ramadan countdown stay visible behind the settings panel, so they
+  // keep ticking. The hidden parts of the home screen are skipped below instead.
+  const settingsOpen = state.modalType === 'settings';
   const loc = getActiveLocation();
   const tzOpt = loc.timeZone && loc.timeZone !== 'auto' ? loc.timeZone : undefined;
   const { hour24: rawHours, minute: rawMinutes, now } = getNowPartsInTimeZone(loc.timeZone);
@@ -2375,8 +2381,10 @@ function updateClockAndDates() {
   if (adhkarLabel) adhkarLabel.textContent = isEvening ? 'أذكار المساء' : 'أذكار الصباح';
   if (adhkarMeta) adhkarMeta.textContent = `${totalRem} ذكراً · اضغط موافق`;
 
-  renderCompactInfoBar();
   updateScreensaverWorshipStatus();
+  // Everything below writes to home elements that are hidden behind the panel.
+  if (settingsOpen) return;
+  renderCompactInfoBar();
   checkAdhanSchedule();
 }
 
@@ -4483,6 +4491,8 @@ function openModal(modalType) {
   const overlay = document.getElementById('modal-overlay');
   const container = document.getElementById('modal-container');
   if (!overlay || !container) return;
+  delete container._settingsNavItems;
+  delete container._settingsDetailItems;
 
   // Capture focused control attributes when refreshing the same modal so D-pad focus stays put
   let focusMatchSelector = '';
@@ -4551,12 +4561,13 @@ function openModal(modalType) {
   }
   setCardTabsActive(false);
   state.modalType = modalType;
+  document.documentElement.classList.toggle('is-settings-open', modalType === 'settings');
   container.classList.toggle(
     'is-mushaf-fullscreen',
     modalType === 'mushaf' && Boolean(state.mushafFullscreen)
   );
   container.classList.toggle('is-compact-menu', modalType === 'app-options');
-  const simpleListOn = state.simpleListMode === true;
+  const simpleListOn = state.simpleListMode === true || state.gridListMode === true;
   container.classList.toggle('is-settings-modal', modalType === 'settings' && simpleListOn);
   container.classList.toggle('is-settings-detail', modalType === 'settings' && state.settingsView === 'detail' && simpleListOn);
 
@@ -4623,7 +4634,11 @@ function openModal(modalType) {
     modalType === 'settings'
       ? /** @type {HTMLElement | null} */ (
           container.querySelector('.settings-nav-item.is-active') ||
-            container.querySelector('.settings-nav-item')
+            container.querySelector('.settings-nav-item') ||
+            // Drill-down section: no nav list is rendered, so land on the first
+            // option of the section instead of the header's close button.
+            container.querySelector('.settings-inline-body .focusable') ||
+            container.querySelector('.settings-detail-view .focusable')
         )
       : modalType === 'apps'
         ? /** @type {HTMLElement | null} */ (container.querySelector('.apps-drawer-item'))
@@ -4665,6 +4680,9 @@ function closeModal() {
     overlay.hidden = true;
     overlay.classList.remove('is-app-context-menu', 'is-apps-grid');
   }
+  document.documentElement.classList.remove('is-settings-open');
+  // Restart the frozen home screen once, now that the settings panel is gone.
+  updateClockAndDates();
   appMenuAnchor = null;
   const fallbackFocus = getDefaultHomeFocusElement();
   if (fallbackFocus) setFocusElement(fallbackFocus);
@@ -4748,18 +4766,36 @@ function setFocusElement(el) {
   // unreachable on a TV.
   const scroller = /** @type {HTMLElement | null} */ (
     el.closest(
-      '.settings-nav-pane, .settings-detail-pane, .modal-glass-panel, .hadith-sidebar-list, ' +
-        '.hadith-detail-panel, .mushaf-sidebar-scroll, .mushaf-page-panel, .modal-container'
+      '.settings-nav-pane, .settings-detail-pane, .settings-accordion-list, .settings-detail-view, ' +
+        '.modal-glass-panel, .hadith-sidebar-list, .hadith-detail-panel, .mushaf-sidebar-scroll, ' +
+        '.mushaf-page-panel, .modal-container'
     )
   );
   if (scroller) {
-    const elRect = el.getBoundingClientRect();
-    const scRect = scroller.getBoundingClientRect();
+    // Sections nest small scrollers (radio stations, tab strips) inside the panel. Reveal
+    // the item in every scrollable ancestor from the inside out, otherwise an item near
+    // the end stays clipped and cannot be seen even though it has focus.
+    /** @type {HTMLElement[]} */
+    const scrollers = [];
+    let node = /** @type {HTMLElement | null} */ (el.parentElement);
+    while (node) {
+      const style = getComputedStyle(node);
+      if (/(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) {
+        scrollers.push(node);
+      }
+      if (node === scroller) break;
+      node = node.parentElement;
+    }
+    if (!scrollers.includes(scroller)) scrollers.push(scroller);
     const margin = 10;
-    if (elRect.top < scRect.top + margin) {
-      scroller.scrollTop -= scRect.top + margin - elRect.top;
-    } else if (elRect.bottom > scRect.bottom - margin) {
-      scroller.scrollTop += elRect.bottom - (scRect.bottom - margin);
+    for (const box of scrollers) {
+      const elRect = el.getBoundingClientRect();
+      const scRect = box.getBoundingClientRect();
+      if (elRect.top < scRect.top + margin) {
+        box.scrollTop -= scRect.top + margin - elRect.top;
+      } else if (elRect.bottom > scRect.bottom - margin) {
+        box.scrollTop += elRect.bottom - (scRect.bottom - margin);
+      }
     }
   }
 }
@@ -5404,7 +5440,16 @@ function handleActionElement(el) {
     savePreferences();
     openModal('settings');
     showToast(state.customMode ? 'الوضع المخصص مُفعّل' : 'الوضع المخصص متوقف');
+  } else if (modalAction === 'toggle-grid-list') {
+    state.gridListMode = true;
+    state.simpleListMode = false;
+    state.proListMode = false;
+    state.settingsView = 'list';
+    savePreferences();
+    openModal('settings');
+    showToast('قائمة شبكة مُفعّلة');
   } else if (modalAction === 'toggle-simple-list') {
+    state.gridListMode = false;
     state.simpleListMode = true;
     state.proListMode = false;
     state.settingsView = 'list';
@@ -5414,6 +5459,7 @@ function handleActionElement(el) {
   } else if (modalAction === 'toggle-pro-list') {
     state.proListMode = true;
     state.simpleListMode = false;
+    state.gridListMode = false;
     state.settingsView = 'list';
     savePreferences();
     openModal('settings');
@@ -7357,20 +7403,43 @@ function handleKeyDown(e) {
     if (state.modalType === 'settings') {
       container.classList.add('is-navigating');
       requestAnimationFrame(() => container.classList.remove('is-navigating'));
-      const navPane = /** @type {HTMLElement | null} */ (container.querySelector('.settings-nav-pane'));
-      const detailPane = /** @type {HTMLElement | null} */ (container.querySelector('.settings-detail-pane'));
-      if (navPane && detailPane) {
+      // Drill-down list/section views use different wrappers from the split layout, so
+      // fall back to them; otherwise the pane-aware arrows never apply to a section.
+      const navPane = /** @type {HTMLElement | null} */ (
+        container.querySelector('.settings-nav-pane, .settings-accordion-list')
+      );
+      const detailPane = /** @type {HTMLElement | null} */ (
+        container.querySelector('.settings-detail-pane, .settings-detail-view')
+      );
+      // Cache focusable lists per render to avoid repeated querySelectorAll.
+      if (!container._settingsNavItems) {
+        container._settingsNavItems = navPane
+          ? /** @type {HTMLElement[]} */ (Array.from(navPane.querySelectorAll('.focusable')))
+          : [];
+      }
+      if (!container._settingsDetailItems) {
+        container._settingsDetailItems = detailPane
+          ? /** @type {HTMLElement[]} */ (Array.from(detailPane.querySelectorAll('.focusable')))
+          : [];
+      }
+      // In the drill-down layout only one pane exists at a time (the list is replaced by
+      // the section), so require either pane, not both.
+      if (navPane || detailPane) {
         const usable = (/** @type {Element} */ node) =>
           node.getClientRects().length > 0 &&
           !(/** @type {any} */ (node)).disabled;
-        const navItems = /** @type {HTMLElement[]} */ (
-          Array.from(navPane.querySelectorAll('.focusable')).filter(usable)
+        const navItems = (container._settingsNavItems || []).filter(usable);
+        const detailItems = (container._settingsDetailItems || []).filter(usable);
+        const inNav = Boolean(activeFocusEl && navPane && navPane.contains(activeFocusEl));
+        const inDetail = Boolean(
+          activeFocusEl && detailPane && detailPane.contains(activeFocusEl)
         );
-        const detailItems = /** @type {HTMLElement[]} */ (
-          Array.from(detailPane.querySelectorAll('.focusable')).filter(usable)
-        );
-        const inNav = Boolean(activeFocusEl && navPane.contains(activeFocusEl));
-        const inDetail = Boolean(activeFocusEl && detailPane.contains(activeFocusEl));
+
+        if (inNav && state.gridListMode === true) {
+          const gridTarget = findNearestInDirection(navItems, activeFocusEl, key);
+          if (gridTarget) setFocusElement(gridTarget);
+          return;
+        }
 
         if (inNav) {
           if (key === 'ArrowUp' || key === 'ArrowDown') {
@@ -7389,15 +7458,25 @@ function handleKeyDown(e) {
           if (key === 'ArrowRight') return;
         }
 
+        if (inDetail && (state.simpleListMode === true || state.gridListMode === true)) {
+          // Simple/grid mode: linear item-by-item navigation avoids row-group jumps.
+          const idx = detailItems.indexOf(/** @type {HTMLElement} */ (activeFocusEl));
+          const next = detailItems[idx + (key === 'ArrowDown' ? 1 : (key === 'ArrowUp' ? -1 : 0))];
+          if (next) setFocusElement(next);
+          return;
+        }
+
         if (inDetail) {
           // Group the controls of the open section into visual rows once per key press.
           // Row-by-row movement guarantees that every control (the GPS button, the
           // search row, the pills of a strip) is reachable instead of being skipped by
           // pure geometry, and ◄/► stay inside the row until its right-hand edge.
+          // Batch layout reads to avoid forced reflow per item.
+          const rects = detailItems.map((item) => item.getBoundingClientRect());
           /** @type {{ centerY: number, items: HTMLElement[] }[]} */
           const rows = [];
-          for (const item of detailItems) {
-            const rect = item.getBoundingClientRect();
+          detailItems.forEach((item, i) => {
+            const rect = rects[i];
             const centerY = rect.top + rect.height / 2;
             const row = rows.find(
               (r) => Math.abs(r.centerY - centerY) <= Math.max(10, rect.height * 0.5)
@@ -7407,7 +7486,7 @@ function handleKeyDown(e) {
             } else {
               rows.push({ centerY, items: [item] });
             }
-          }
+          });
           rows.sort((a, b) => a.centerY - b.centerY);
 
           const focusNow = activeFocusEl;
