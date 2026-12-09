@@ -1936,6 +1936,13 @@ export function renderModalContent(ctx) {
       jumpLabel: 'الانتقال إلى الأوضاع',
     },
     {
+      id: 'launcher',
+      label: 'اللانشر',
+      meta: 'إعدادات اللانشر (فارغ حالياً)',
+      linkedArea: 'اللانشر',
+      jumpLabel: 'فتح إعدادات اللانشر',
+    },
+    {
       id: 'location',
       label: 'الموقع',
       meta: `${loc.cityName} · ${loc.countryName}`,
@@ -2065,6 +2072,7 @@ export function renderModalContent(ctx) {
   const settingsSectionIcon = {
     device: '📺',
     modes: '⚡',
+    launcher: '🖥️',
     location: '📍',
     appearance: '🎨',
     topbar: '📊',
@@ -2103,34 +2111,6 @@ export function renderModalContent(ctx) {
           </button>
           <button
             type="button"
-            class="modal-tab-btn focusable ${state.safePackMode === true ? 'is-active' : ''}"
-            data-modal-action="toggle-safe-pack"
-          >
-            الحزمة الآمنة (Safe Pack): ${state.safePackMode === true ? 'مُفعّلة' : 'متوقفة'}
-          </button>
-          <button
-            type="button"
-            class="modal-tab-btn focusable ${state.balancedPackMode === true ? 'is-active' : ''}"
-            data-modal-action="toggle-balanced-pack"
-          >
-            الحزمة المتوازنة (Balanced Pack): ${state.balancedPackMode === true ? 'مُفعّلة' : 'متوقفة'}
-          </button>
-          <button
-            type="button"
-            class="modal-tab-btn focusable ${state.perfPackMode === true ? 'is-active' : ''}"
-            data-modal-action="toggle-perf-pack"
-          >
-            حزمة الأداء (Performance Pack): ${state.perfPackMode === true ? 'مُفعّلة' : 'متوقفة'}
-          </button>
-          <button
-            type="button"
-            class="modal-tab-btn focusable ${state.balancedSmoothMode === true ? 'is-active' : ''}"
-            data-modal-action="toggle-balanced-smooth"
-          >
-            وضع متوسط السلاسة (Balanced Mode): ${state.balancedSmoothMode === true ? 'مُفعّل' : 'متوقف'}
-          </button>
-          <button
-            type="button"
             class="modal-tab-btn focusable ${state.proMode === true ? 'is-active' : ''}"
             data-modal-action="toggle-pro-mode"
           >
@@ -2143,6 +2123,20 @@ export function renderModalContent(ctx) {
           >
             الوضع المخصص (Custom Mode): ${state.customMode === true ? 'مُفعّل' : 'متوقف'}
           </button>
+        </div>
+        ${state.customMode === true ? `
+        <div class="modal-tabs-strip" style="margin-top:8px;flex-wrap:wrap;">
+          <button type="button" class="modal-tab-btn focusable ${state.customShadows !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-shadows">الظلال: ${state.customShadows !== false ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.customGlow !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-glow">التوهج: ${state.customGlow !== false ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.customBlur !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-blur">التمويه: ${state.customBlur !== false ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.customMotion !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-motion">الحركات: ${state.customMotion !== false ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.customTickerFast === true ? 'is-active' : ''}" data-modal-action="toggle-custom-ticker-fast">تمرير سريع: ${state.customTickerFast === true ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.customPerf !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-perf">تحسينات الأداء: ${state.customPerf !== false ? 'مُفعّل' : 'متوقف'}</button>
+        </div>` : ''}
+      </div>
+      <div class="settings-group-block" style="margin-top:6px;">
+        <div class="settings-group-title">القائمة</div>
+        <div class="modal-tabs-strip">
           <button
             type="button"
             class="modal-tab-btn focusable ${state.simpleListMode === true ? 'is-active' : ''}"
@@ -2157,41 +2151,6 @@ export function renderModalContent(ctx) {
             data-modal-action="toggle-pro-list"
           >
             قائمة برو (Pro List - أصلية): ${state.proListMode === true ? 'مُفعّلة' : 'متوقفة'}
-          </button>
-        </div>
-        ${state.customMode === true ? `
-        <div class="modal-tabs-strip" style="margin-top:8px;flex-wrap:wrap;">
-          <button type="button" class="modal-tab-btn focusable ${state.customShadows !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-shadows">الظلال: ${state.customShadows !== false ? 'مُفعّل' : 'متوقف'}</button>
-          <button type="button" class="modal-tab-btn focusable ${state.customGlow !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-glow">التوهج: ${state.customGlow !== false ? 'مُفعّل' : 'متوقف'}</button>
-          <button type="button" class="modal-tab-btn focusable ${state.customBlur !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-blur">التمويه: ${state.customBlur !== false ? 'مُفعّل' : 'متوقف'}</button>
-          <button type="button" class="modal-tab-btn focusable ${state.customMotion !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-motion">الحركات: ${state.customMotion !== false ? 'مُفعّل' : 'متوقف'}</button>
-          <button type="button" class="modal-tab-btn focusable ${state.customTickerFast === true ? 'is-active' : ''}" data-modal-action="toggle-custom-ticker-fast">تمرير سريع: ${state.customTickerFast === true ? 'مُفعّل' : 'متوقف'}</button>
-          <button type="button" class="modal-tab-btn focusable ${state.customPerf !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-perf">تحسينات الأداء: ${state.customPerf !== false ? 'مُفعّل' : 'متوقف'}</button>
-        </div>` : ''}
-        <div class="settings-group-block" style="margin-top:6px;">
-          <div class="settings-group-title">واجهة النظام (Launcher)</div>
-          <button
-            type="button"
-            class="modal-tab-btn focusable"
-            data-modal-action="set-default-launcher"
-          >
-            تعيين كلانشر رئيسي للجهاز
-          </button>
-          <button
-            type="button"
-            class="modal-tab-btn focusable"
-            data-modal-action="set-default-screensaver"
-            style="margin-top:8px;"
-          >
-            تعيين كشاشة توقف للجهاز
-          </button>
-          <button
-            type="button"
-            class="modal-tab-btn focusable"
-            data-modal-action="set-accessibility-launcher"
-            style="margin-top:8px;"
-          >
-            تثبيت إجباري عبر تسهيلات الوصول (بديل)
           </button>
         </div>
       </div>
