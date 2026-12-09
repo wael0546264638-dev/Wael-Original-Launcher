@@ -1003,6 +1003,126 @@ export async function fetchLiveNewsBySources(group, sourceIds, locOrCityName, fo
       name: 'سكاي نيوز عربية',
       rss: 'https://www.skynewsarabia.com/rss.xml',
     },
+    alsharq: {
+      name: 'الشرق',
+      rss: 'https://al-sharq.com/rss/latestNews',
+    },
+    almarsad: {
+      name: 'المرصد',
+      rss: 'https://almarsad.co/feed/',
+    },
+    alroya: {
+      name: 'الروية',
+      rss: 'https://alroya.om/rss',
+    },
+    alwatansy: {
+      name: 'الوطن (سوريا)',
+      rss: 'https://alwatan.sy/feed',
+    },
+    alyaoum24: {
+      name: 'اليوم 24',
+      rss: 'https://alyaoum24.com/feed',
+    },
+    baghdadtoday: {
+      name: 'بغداد اليوم',
+      rss: 'https://baghdadtoday.news/rss',
+    },
+    eanlibya: {
+      name: 'عن Libya',
+      rss: 'https://www.eanlibya.com/feed/',
+    },
+    echorouk: {
+      name: 'الشروق (الجزائر)',
+      rss: 'https://www.echoroukonline.com/feed',
+    },
+    ennahar: {
+      name: 'النهار',
+      rss: 'https://www.ennaharonline.com/feed/',
+    },
+    lbcgroup: {
+      name: 'LBC',
+      rss: 'https://www.lbcgroup.tv/Rss/News/ar',
+    },
+    mosaiquefm: {
+      name: 'موزاييك',
+      rss: 'https://www.mosaiquefm.net/ar/rss',
+    },
+    palinfo: {
+      name: 'فلسطين أونلاين',
+      rss: 'https://palinfo.com/feed/',
+    },
+    raya: {
+      name: 'الراية',
+      rss: 'https://www.raya.com/rssFeed/0',
+    },
+    sanasy: {
+      name: 'سانا',
+      rss: 'https://sana.sy/feed/',
+    },
+    shafaq: {
+      name: 'شفق',
+      rss: 'https://shafaq.com/ar?rss=1',
+    },
+    almasryalyoum: {
+      name: 'المصري اليوم',
+      rss: 'https://www.almasryalyoum.com/rss/rssfeed',
+    },
+    almodon: {
+      name: 'المدن',
+      rss: 'https://www.almodon.com/rss',
+    },
+    alquds: {
+      name: 'القدس',
+      rss: 'https://www.alquds.com/feed',
+    },
+    altaghyeer: {
+      name: 'التغيير',
+      rss: 'https://www.altaghyeer.info/ar/feed/',
+    },
+    alwatansa: {
+      name: 'الوطن (السعودية)',
+      rss: 'https://www.alwatan.com.sa/rssFeed/1',
+    },
+    alwatan_kw: {
+      name: 'الوطن (الكويت)',
+      rss: 'https://www.al-watan.com/rssFeed/0',
+    },
+    aljarida: {
+      name: 'الجريدة',
+      rss: 'https://www.aljarida.com/rssFeed/1',
+    },
+    alraimedia: {
+      name: 'الراي',
+      rss: 'https://www.alraimedia.com/rssFeed/0',
+    },
+    omandaily: {
+      name: 'عمان',
+      rss: 'https://www.omandaily.om/rssFeed/0',
+    },
+    okaz: {
+      name: 'عكاظ',
+      rss: 'https://www.okaz.com.sa/rssFeed/1',
+    },
+    yemenmonitor: {
+      name: 'يمن مونيتور',
+      rss: 'https://www.yemenmonitor.com/feed',
+    },
+    alchourouk: {
+      name: 'الشروق (تونس)',
+      rss: 'https://www.alchourouk.com/rss',
+    },
+    hespress: {
+      name: 'هسبريس',
+      rss: 'https://www.hespress.com/feed',
+    },
+    aawsat: {
+      name: 'الشرق الأوسط',
+      rss: 'https://news.google.com/rss/search?q=site:aawsat.com+when:2d&hl=ar&gl=SA&ceid=SA:ar',
+    },
+    world_google: {
+      name: 'العالم (Google)',
+      rss: 'https://news.google.com/rss/headlines/section/topic/WORLD?hl=ar&gl=SA&ceid=SA:ar',
+    },
     // Local News (dynamically bound to active city & country, strictly fresh)
     city_local: {
       name: `أخبار ${cityName}`,
