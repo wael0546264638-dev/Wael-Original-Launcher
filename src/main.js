@@ -7355,6 +7355,8 @@ function handleKeyDown(e) {
     // so navigate it with explicit pane-aware arrows. OK is what opens a section; merely
     // moving over an item never changes the view.
     if (state.modalType === 'settings') {
+      container.classList.add('is-navigating');
+      requestAnimationFrame(() => container.classList.remove('is-navigating'));
       const navPane = /** @type {HTMLElement | null} */ (container.querySelector('.settings-nav-pane'));
       const detailPane = /** @type {HTMLElement | null} */ (container.querySelector('.settings-detail-pane'));
       if (navPane && detailPane) {

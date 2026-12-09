@@ -4171,6 +4171,13 @@ html.is-ultra-smooth * {
   transition-delay: 0ms !important;
 }
 
+/* Disable transitions while navigating to keep focus movement instant. */
+.is-navigating,
+.is-navigating * {
+  transition: none !important;
+  animation: none !important;
+}
+
 /* Balanced mode: keep light transparency/glow, reduce heavy blur/shadows and simplify transitions */
 html.is-balanced-smooth * {
   backdrop-filter: blur(6px) !important;
@@ -4338,6 +4345,26 @@ html.is-perf-pack:not(.is-ultra-smooth) .main-info-card {
   width: min(560px, 92vw);
   max-height: 82vh;
   gap: 8px;
+  contain: layout paint style;
+  transition: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.modal-container.is-settings-detail .settings-detail-view {
+  contain: layout paint style;
+  transition: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.modal-container.is-settings-detail .focusable.is-focused,
+.modal-container.is-settings-detail .focusable.is-active {
+  background: #ffffff !important;
+  color: #0b1220 !important;
+  box-shadow: none !important;
+  transition: none !important;
+  transform: none !important;
 }
 
 .modal-container.is-settings-modal:not(.is-settings-detail) {
@@ -4370,8 +4397,26 @@ html.is-perf-pack:not(.is-ultra-smooth) .main-info-card {
 .settings-accordion-list.is-simple-list {
   max-height: 74vh;
   border-radius: 14px;
-  background: color-mix(in srgb, var(--accent-color, #6aa9ff) 10%, rgba(255, 255, 255, 0.05));
-  backdrop-filter: blur(8px);
+  background: rgba(18, 22, 32, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  contain: layout paint style;
+  transition: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.settings-accordion-list.is-simple-list .settings-nav-item {
+  transition: none;
+}
+
+.settings-accordion-list.is-simple-list .settings-nav-item.is-active,
+.settings-accordion-list.is-simple-list .settings-nav-item.is-focused {
+  background: #ffffff !important;
+  color: #0b1220 !important;
+  box-shadow: none !important;
+  border: none !important;
+  transform: scale(1.01) !important;
+  transition: none !important;
 }
 
 .settings-accordion-list.is-pro-list {
