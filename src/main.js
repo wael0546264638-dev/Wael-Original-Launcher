@@ -376,6 +376,8 @@ function loadPreferences() {
     proMode: false,
     customMode: false,
     experimentalMode: false,
+    simpleListMode: false,
+    proListMode: true,
     // Experimental mode sub-settings (gated behind experimentalMode)
     expShowAppNames: true,
     expCardScale: 1.08,
@@ -526,6 +528,7 @@ function loadPreferences() {
     draftForexBase: 'USD',
     draftForexQuote: 'ILS',
     settingsSectionIdx: 0,
+    settingsView: 'list',
     onboardingDone: false,
     onboardingStep: 0,
     notificationsEnabled: true,
@@ -766,6 +769,8 @@ function loadPreferences() {
       proMode: saved.proMode === true,
       customMode: saved.customMode === true,
       experimentalMode: saved.experimentalMode === true,
+      simpleListMode: saved.simpleListMode === true,
+      proListMode: saved.proListMode !== false && saved.simpleListMode !== true,
       expShowAppNames: saved.expShowAppNames !== false,
       expCardScale: Math.min(1.6, Math.max(0.6, typeof saved.expCardScale === 'number' ? saved.expCardScale : 1.08)),
       expCardGap: Math.min(40, Math.max(4, typeof saved.expCardGap === 'number' ? saved.expCardGap : 12)),
@@ -1107,6 +1112,8 @@ function savePreferences() {
         proMode: state.proMode === true,
         customMode: state.customMode === true,
         experimentalMode: state.experimentalMode === true,
+        simpleListMode: state.simpleListMode === true,
+        proListMode: state.proListMode !== false && state.simpleListMode !== true,
         expShowAppNames: state.expShowAppNames !== false,
         expCardScale: state.expCardScale,
         expCardGap: state.expCardGap,
@@ -4549,6 +4556,9 @@ function openModal(modalType) {
     modalType === 'mushaf' && Boolean(state.mushafFullscreen)
   );
   container.classList.toggle('is-compact-menu', modalType === 'app-options');
+  const simpleListOn = state.simpleListMode === true;
+  container.classList.toggle('is-settings-modal', modalType === 'settings' && simpleListOn);
+  container.classList.toggle('is-settings-detail', modalType === 'settings' && state.settingsView === 'detail' && simpleListOn);
 
   if (modalType === 'apps') {
     const fetchedApps = readDeviceApps();
@@ -4838,6 +4848,7 @@ function handleActionElement(el) {
     return;
   }
   if (action === 'open-settings') {
+    state.settingsView = 'list';
     openModal('settings');
     return;
   }
@@ -5106,6 +5117,7 @@ function handleActionElement(el) {
     updateClockAndDates();
     openModal(state.modalType);
   } else if (modalAction === 'open-launcher-settings') {
+    state.settingsView = 'list';
     openModal('settings');
   } else if (
     modalAction === 'open-real-device-settings' ||
@@ -5136,6 +5148,10 @@ function handleActionElement(el) {
     showToast('جاري تحديث الطقس والمواقيت وأحدث الأخبار الآن...');
   } else if (modalAction === 'select-settings-section') {
     state.settingsSectionIdx = Number(el.dataset.idx || 0);
+    state.settingsView = 'detail';
+    openModal('settings');
+  } else if (modalAction === 'settings-back') {
+    state.settingsView = 'list';
     openModal('settings');
   } else if (modalAction === 'toggle-wallpaper-rotate') {
     state.wallpaperRotateMinutes = Number(state.wallpaperRotateMinutes ?? 5) > 0 ? 0 : 5;
@@ -5388,6 +5404,20 @@ function handleActionElement(el) {
     savePreferences();
     openModal('settings');
     showToast(state.customMode ? 'الوضع المخصص مُفعّل' : 'الوضع المخصص متوقف');
+  } else if (modalAction === 'toggle-simple-list') {
+    state.simpleListMode = true;
+    state.proListMode = false;
+    state.settingsView = 'list';
+    savePreferences();
+    openModal('settings');
+    showToast('قائمة بسيطه مُفعّلة');
+  } else if (modalAction === 'toggle-pro-list') {
+    state.proListMode = true;
+    state.simpleListMode = false;
+    state.settingsView = 'list';
+    savePreferences();
+    openModal('settings');
+    showToast('قائمة برو مُفعّلة');
   } else if (modalAction === 'toggle-custom-shadows') {
     state.customShadows = state.customShadows !== true;
     applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
@@ -8317,6 +8347,7 @@ const SETTINGS_SECTION_IDS = [
 function openSettingsSectionById(sectionId) {
   const idx = SETTINGS_SECTION_IDS.indexOf(sectionId);
   if (idx >= 0) state.settingsSectionIdx = idx;
+  state.settingsView = 'detail';
   openModal('settings');
 }
 

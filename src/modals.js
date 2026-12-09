@@ -1930,7 +1930,7 @@ export function renderModalContent(ctx) {
     {
       id: 'modes',
       label: 'الأوضاع',
-      meta: `${state.ultraSmoothMode !== false ? 'السلاسة الفائقة: مُفعّل' : (state.balancedSmoothMode === true ? 'متوسط السلاسة: مُفعّل' : (state.proMode === true ? 'برو: مُفعّل' : (state.customMode === true ? 'مخصص: مُفعّل' : 'الأوضاع: متوقف')))}${state.balancedPackMode === true ? ' · المتوازنة: مُفعّلة' : (state.safePackMode === true ? ' · الآمنة: مُفعّلة' : '')}${state.perfPackMode === true ? ' · الأداء: مُفعّلة' : ''}`,
+      meta: `${state.ultraSmoothMode !== false ? 'السلاسة الفائقة: مُفعّل' : (state.balancedSmoothMode === true ? 'متوسط السلاسة: مُفعّل' : (state.proMode === true ? 'برو: مُفعّل' : (state.customMode === true ? 'مخصص: مُفعّل' : 'الأوضاع: متوقف')))}${state.balancedPackMode === true ? ' · المتوازنة: مُفعّلة' : (state.safePackMode === true ? ' · الآمنة: مُفعّلة' : '')}${state.perfPackMode === true ? ' · الأداء: مُفعّلة' : ''}${state.simpleListMode === true ? ' · قائمة بسيطه' : ' · قائمة برو (أصلية)'}`,
 
       linkedArea: 'الأوضاع (السلاسة الفائقة · الأداء · الحركات)',
       jumpLabel: 'الانتقال إلى الأوضاع',
@@ -2052,36 +2052,39 @@ export function renderModalContent(ctx) {
       </button>
     `
     )
-    .join('') +
-    `
+    .join('') + `
       <button
         type="button"
         class="settings-nav-item focusable"
         data-modal-action="onboarding-open-wizard"
-        style="margin-top:auto;"
       >
-        <span class="settings-nav-label">✨ معالج الترحيب</span>
-        <span class="settings-nav-meta">${state.onboardingDone === false ? 'لم يكتمل' : 'إعادة'}</span>
+        <span class="settings-nav-label">✨ معالج الترحيب ${state.onboardingDone === false ? '(لم يكتمل)' : '(إعادة)'}</span>
       </button>
     `;
 
+  const settingsSectionIcon = {
+    device: '📺',
+    modes: '⚡',
+    location: '📍',
+    appearance: '🎨',
+    topbar: '📊',
+    card: '🗂️',
+    modals: '🪟',
+    dock: '📌',
+    infobar: 'ℹ️',
+    ticker: '📰',
+    fonts: '🔤',
+    radioWorship: '📻',
+    notifications: '🔔',
+    screensaver: '💤',
+  };
+
+  // navItemsHtml is built after detailBodyHtml below (accordion layout).
   let detailBodyHtml = '';
 
   if (activeSec.id === 'modes') {
     detailBodyHtml = `
-      <div class="settings-group-block">
-        <div class="settings-group-title">الأوضاع (Modes)</div>
-        <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.9;">
-          اختر الوضع (الأول هو الافتراضي). وضع السلاسة الفائقة يوقف الظلال الكثيفة والتمويه الضبابي
-          والإضاءة المتوهجة والحركات الانتقالية الطويلة لتحقيق أقصى سرعة استجابة على الأجهزة الضعيفة.
-          <br />
-          الحزمة الآمنة تعمل وحدها أو مع السلاسة الفائقة لسلاسة أكبر بلا أي تغيير في الشكل. و          الحزمة المتوازنة تعمل وحدها أو مع السلاسة الفائقة أيضاً لسلاسة أعلى، وهي تشمل الآمنة وتستثني
-          حيوية الحركة وتبديل المحتوى فيبقيان كما هما.
-          <br />
-          حزمة الأداء (Performance Pack) تعمل وحدها أو مع السلاسة الفائقة: تقلل العمل في الخلفية
-          (حلقة rAF، تمويه الخلفية، will-change) بلا تغيير في الألوان. قد تتوقف الدوران التلقائي
-          للبطاقة عند الخمول (عند إيقاف التدوير التلقائي).
-        </div>
+              <div class="settings-group-block">
         <div class="modal-tabs-strip">
           <button
             type="button"
@@ -2140,6 +2143,21 @@ export function renderModalContent(ctx) {
           >
             الوضع المخصص (Custom Mode): ${state.customMode === true ? 'مُفعّل' : 'متوقف'}
           </button>
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.simpleListMode === true ? 'is-active' : ''}"
+            data-modal-action="toggle-simple-list"
+            style="background:linear-gradient(135deg,#2563eb,#3b82f6);color:#fff;"
+          >
+            قائمة بسيطه (Simple List): ${state.simpleListMode === true ? 'مُفعّلة' : 'متوقفة'}
+          </button>
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.proListMode === true ? 'is-active' : ''}"
+            data-modal-action="toggle-pro-list"
+          >
+            قائمة برو (Pro List - أصلية): ${state.proListMode === true ? 'مُفعّلة' : 'متوقفة'}
+          </button>
         </div>
         ${state.customMode === true ? `
         <div class="modal-tabs-strip" style="margin-top:8px;flex-wrap:wrap;">
@@ -2150,10 +2168,7 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable ${state.customTickerFast === true ? 'is-active' : ''}" data-modal-action="toggle-custom-ticker-fast">تمرير سريع: ${state.customTickerFast === true ? 'مُفعّل' : 'متوقف'}</button>
           <button type="button" class="modal-tab-btn focusable ${state.customPerf !== false ? 'is-active' : ''}" data-modal-action="toggle-custom-perf">تحسينات الأداء: ${state.customPerf !== false ? 'مُفعّل' : 'متوقف'}</button>
         </div>` : ''}
-        <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:8px;">
-          (الوضع الافتراضي مفعّل). لإيقافه اضغط OK.
-        </div>
-        <div class="settings-group-block" style="margin-top:10px;">
+        <div class="settings-group-block" style="margin-top:6px;">
           <div class="settings-group-title">واجهة النظام (Launcher)</div>
           <button
             type="button"
@@ -2162,9 +2177,6 @@ export function renderModalContent(ctx) {
           >
             تعيين كلانشر رئيسي للجهاز
           </button>
-          <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
-            يفتح إعدادات النظام لاختيار «مِحور TV» كواجهة رئيسية دائمة (زر Home).
-          </div>
           <button
             type="button"
             class="modal-tab-btn focusable"
@@ -2173,9 +2185,6 @@ export function renderModalContent(ctx) {
           >
             تعيين كشاشة توقف للجهاز
           </button>
-          <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
-            يفتح إعدادات شاشة التوقف في النظام لاختيار «مِحور TV» كشاشة توقف (Daydream).
-          </div>
           <button
             type="button"
             class="modal-tab-btn focusable"
@@ -2184,9 +2193,6 @@ export function renderModalContent(ctx) {
           >
             تثبيت إجباري عبر تسهيلات الوصول (بديل)
           </button>
-          <div style="font-size:12px;color:var(--text-secondary);line-height:1.8;margin-top:6px;">
-            يفتح إعدادات تسهيلات الوصول لتفعيل «خدمة تثبيت الواجهة الرئيسية» (للأجهزة التي تقيد التغيير المباشر).
-          </div>
         </div>
       </div>
     `;
@@ -2303,12 +2309,6 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable" data-modal-action="open-location-source-settings">
             خدمات الموقع في النظام
           </button>
-        </div>
-        <div style="font-size:12.5px;color:var(--text-secondary);">
-          ${escapeHtml(
-            state.locationStatusText ||
-              'يربط الإحداثيات الدقيقة والمنطقة الزمنية تلقائياً بمواقيت الصلاة والوقت والطقس والأخبار المحلية والمناسبات الوطنية.'
-          )}
         </div>
       </div>
 
@@ -4901,29 +4901,83 @@ export function renderModalContent(ctx) {
     detailBodyHtml = '';
   }
 
-  return `
-    ${renderModalHeader('الإعدادات · تخصيص الواجهة الرئيسية', -1, 6, showHints)}
-    <div class="settings-split-layout">
-      <aside class="settings-nav-pane" aria-label="أقسام الإعدادات الرئيسية">
-        ${navItemsHtml}
-      </aside>
-      <section class="settings-detail-pane" aria-live="polite">
-        <div class="settings-detail-header">
-          <div>
-            <div class="settings-detail-title">${activeSec.label}</div>
-            <div class="settings-detail-link-note">مرتبط بـ: ${activeSec.linkedArea}</div>
+  // Pro mode: restore the original split layout (nav pane + detail pane).
+  if (state.proListMode === true) {
+    const deviceBtnHtml = activeSec.id === 'device'
+      ? `<button type="button" class="modal-tab-btn focusable is-active" data-modal-action="open-real-device-settings">فتح إعدادات الجهاز</button>`
+      : '';
+    return `
+      ${renderModalHeader('الإعدادات · تخصيص الواجهة الرئيسية', -1, 6, showHints)}
+      <div class="settings-split-layout">
+        <aside class="settings-nav-pane" aria-label="أقسام الإعدادات الرئيسية">
+          ${navItemsHtml}
+        </aside>
+        <section class="settings-detail-pane" aria-live="polite">
+          <div class="settings-detail-header">
+            <div>
+              <div class="settings-detail-title">${activeSec.label}</div>
+              <div class="settings-detail-link-note">مرتبط بـ: ${activeSec.linkedArea}</div>
+            </div>
+            <button
+              type="button"
+              class="settings-link-jump-btn focusable"
+              data-modal-action="focus-linked-section"
+              data-section-id="${activeSec.id}"
+            >
+              ${activeSec.jumpLabel}
+            </button>
           </div>
-          <button
-            type="button"
-            class="settings-link-jump-btn focusable"
-            data-modal-action="focus-linked-section"
-            data-section-id="${activeSec.id}"
-          >
-            ${activeSec.jumpLabel}
-          </button>
-        </div>
-        ${detailBodyHtml}
-      </section>
+          ${detailBodyHtml}${deviceBtnHtml}
+        </section>
+      </div>
+    `;
+  }
+
+  // Drill-down list (simple/medium variants).
+  const isDetailView = state.settingsView === 'detail' && sections[activeSecIdx]?.id !== 'device';
+
+  if (!isDetailView) {
+    // Main list view.
+    const settingsListHtml = sections
+      .map((sec, idx) => `
+        <button
+          type="button"
+          class="settings-nav-item focusable"
+          data-modal-action="${sec.id === 'device' ? 'open-real-device-settings' : 'select-settings-section'}"
+          ${sec.id === 'device' ? '' : `data-idx="${idx}"`}
+        >
+          <span class="settings-nav-label"><span class="settings-nav-icon">${settingsSectionIcon[sec.id] || '⚙️'}</span>${sec.label}</span>
+        </button>
+      `)
+      .join('') + `
+        <button
+          type="button"
+          class="settings-nav-item focusable"
+          data-modal-action="onboarding-open-wizard"
+        >
+          <span class="settings-nav-label">✨ معالج الترحيب ${state.onboardingDone === false ? '(لم يكتمل)' : '(إعادة)'}</span>
+        </button>
+      `;
+
+    return `
+      ${renderModalHeader('الإعدادات', -1, 6, showHints)}
+      <div class="settings-accordion-list ${state.simpleListMode === true ? 'is-simple-list' : 'is-pro-list'}" aria-label="أقسام الإعدادات">
+        ${settingsListHtml}
+      </div>
+    `;
+  }
+
+  // Detail view: replaces the list; back button returns to the list.
+  const deviceBtnHtml = activeSec.id === 'device'
+    ? `<button type="button" class="modal-tab-btn focusable is-active" data-modal-action="open-real-device-settings">فتح إعدادات الجهاز</button>`
+    : '';
+
+  return `
+    ${renderModalHeader('الإعدادات', -1, 6, showHints)}
+    <div class="settings-detail-view">
+      <button type="button" class="settings-back-btn focusable" data-modal-action="settings-back">◀ رجوع</button>
+      <div class="settings-detail-title"><span class="settings-nav-icon">${settingsSectionIcon[activeSec.id] || '⚙️'}</span> ${activeSec.label}</div>
+      <div class="settings-inline-body">${detailBodyHtml}${deviceBtnHtml}</div>
     </div>
   `;
 }
