@@ -495,6 +495,7 @@ function loadPreferences() {
     showNavHints: true,
     showAppDock: true,
     openAppsGridOnDockDown: true,
+    appsGridVisible: 8,
     /** @type {any[]} */
     customApps: [],
     appOptionsId: '',
@@ -5287,6 +5288,19 @@ function handleActionElement(el) {
     openSystemSettingsPage('home');
   } else if (modalAction === 'set-default-screensaver') {
     openSystemSettingsPage('dream');
+  } else if (modalAction === 'run-full-setup') {
+    const bridge = /** @type {any} */ (window).AndroidTV;
+    if (bridge && typeof bridge.runFullSetup === 'function') {
+      try { bridge.runFullSetup(); showToast('جاري الإعداد الكامل...'); } catch { showToast('تعذّر بدء الإعداد الكامل.'); }
+    } else { showToast('الإعداد الكامل غير متوفر في هذا الغلاف.'); }
+  } else if (modalAction === 'undo-full-setup') {
+    const bridge = /** @type {any} */ (window).AndroidTV;
+    if (bridge && typeof bridge.undoFullSetup === 'function') {
+      try { bridge.undoFullSetup(); showToast('جاري التراجع...'); } catch { showToast('تعذّر التراجع.'); }
+    } else { showToast('التراجع غير متوفر.'); }
+  } else if (modalAction === 'apps-grid-load-more') {
+    state.appsGridVisible = Number(state.appsGridVisible || 8) + 8;
+    openModal('apps');
   } else if (modalAction === 'refresh-live-data') {
     clearLiveNewsCache();
     refreshCityLiveFeeds(getActiveLocation());
@@ -8734,6 +8748,7 @@ const SETTINGS_SECTION_IDS = [
   'radioWorship',
   'notifications',
   'screensaver',
+  'setup',
 ];
 
 /**

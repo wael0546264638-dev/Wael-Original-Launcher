@@ -1196,7 +1196,9 @@ export function renderModalContent(ctx) {
     const filteredInstalled = exp
       ? installedApps.filter((/** @type {any} */ a) => !hiddenSet.has(`device:${a.packageName}`) && !hiddenSet.has(a.packageName))
       : installedApps;
-    const deviceGrid = filteredInstalled
+    const appsGridVisible = Math.max(8, Number(state?.appsGridVisible || 8));
+    const visibleInstalled = filteredInstalled.slice(0, appsGridVisible);
+    const deviceGrid = visibleInstalled
       .map((app) => {
         const id = `device:${app.packageName}`;
         const inDock = favoriteIds.includes(id);
@@ -1223,7 +1225,7 @@ export function renderModalContent(ctx) {
           data-app-name="${escapeHtml(app.name)}"
         >
           ${inDock ? favoriteBadge : ''}
-          ${icon ? (exp && isPhone ? `<img class="apps-drawer-icon apps-drawer-icon--center" src="${escapeHtml(icon)}" alt="" loading="lazy" />` : `<img class="apps-drawer-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" />`) : `<span class="apps-drawer-icon apps-drawer-icon--fallback">${escapeHtml((app.name || '?').charAt(0))}</span>`}
+          ${icon ? (exp && isPhone ? `<img class="apps-drawer-icon apps-drawer-icon--center" src="${escapeHtml(icon)}" alt="" loading="lazy" decoding="async" />` : `<img class="apps-drawer-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" decoding="async" />`) : `<span class="apps-drawer-icon apps-drawer-icon--fallback">${escapeHtml((app.name || '?').charAt(0))}</span>`}
           ${showName ? `<span class="apps-drawer-name">${escapeHtml(app.name)}</span>` : ''}
         </button>`;
       })
@@ -1263,6 +1265,7 @@ export function renderModalContent(ctx) {
       <div class="modal-glass-panel apps-panel">
         <div class="apps-hint">اضغط OK للتشغيل · اضغط مطولاً على OK لخيارات التطبيق وإلغاء التثبيت</div>
         ${emptyState ? emptyState : `<div class="apps-drawer-grid">${useDevice ? deviceGrid : catalogGrid}</div>`}
+        ${useDevice && filteredInstalled.length > appsGridVisible ? `<div style="margin-top:10px;text-align:center;"><button type="button" class="modal-tab-btn focusable" data-modal-action="apps-grid-load-more">عرض المزيد (${filteredInstalled.length - appsGridVisible} متبقي)</button></div>` : ''}
       </div>
     `;
   }
@@ -2037,6 +2040,13 @@ export function renderModalContent(ctx) {
       linkedArea: 'شاشة التوقف المحيطية + حماية شاشات OLED من التطبيع + إيقاف الشاشة التلقائي',
       jumpLabel: 'معاينة شاشة التوقف الآن',
     },
+    {
+      id: 'setup',
+      label: 'الإعداد (Quick/Full)',
+      meta: 'الإعداد السريع · الإعداد الكامل عبر ADB المحلي · التراجع',
+      linkedArea: 'إعدادات التلفاز الفعلية · الواجهة الأساسية · شاشة التوقف',
+      jumpLabel: 'فتح الإعداد',
+    },
   ];
 
   let activeSecIdx = Math.max(
@@ -2090,6 +2100,7 @@ export function renderModalContent(ctx) {
     radioWorship: '📻',
     notifications: '🔔',
     screensaver: '💤',
+    setup: '🛠️',
   };
 
   // navItemsHtml is built after detailBodyHtml below (accordion layout).
@@ -4876,6 +4887,30 @@ export function renderModalContent(ctx) {
         </div>
       </div>
     `;
+  } else if (activeSec.id === 'setup') {
+    detailBodyHtml = `
+      <div class="settings-group-block">
+        <div class="settings-group-title">الإعداد السريع (Quick Setup)</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;">
+          فتح صفحات إعدادات التلفاز (الواجهة الأساسية، شاشة التوقف، تسهيلات الوصول، إلخ) مع ✓ لكل خطوة.
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="set-default-launcher">تعيين كواجهة أساسية</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-screensaver">تعيين شاشة التوقف</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="open-real-device-settings">فتح إعدادات الجهاز</button>
+        </div>
+      </div>
+      <div class="settings-group-block">
+        <div class="settings-group-title">الإعداد الكامل (Full Setup عبر ADB المحلي)</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;">
+          يتطلب تفعيل تصحيح USB (USB debugging) على التلفاز. يُنفّذ تلقائياً ويُتيح التراجع ومؤقت أمان 300 ثانية.
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="run-full-setup">جهّز كل شي</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="undo-full-setup">تراجع</button>
+        </div>
+      </div>
+    `;
   } else if (activeSec.id === 'device') {
     // Clicking the "device settings" entry opens the real device settings directly;
     // no inner content is rendered here on purpose.
@@ -4964,7 +4999,7 @@ export function renderModalContent(ctx) {
   const deviceBtnHtml = activeSec.id === 'device'
     ? `<button type="button" class="modal-tab-btn focusable is-active" data-modal-action="open-real-device-settings">فتح إعدادات الجهاز</button>`
     : '';
-  const sectionHeadingHtml = `<span class="settings-nav-icon">${settingsSectionIcon[activeSec.id] || '⚙️'}</span> ${activeSec.label}`;
+  const sectionHeadingHtml = `<span class="settings-nav-icon">${(settingsSectionIcon as any)[activeSec.id] || '⚙️'}</span> ${activeSec.label}`;
 
   // Second level: the section's headings replace the settings list.
   if (showGroupList) {
