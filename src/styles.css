@@ -48,9 +48,12 @@
   --font-weight-base: 400;
 
   --card-radius: 12px;
-  --text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  --text-shadow: none;
   --ease-tv: cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+/* Global text-shadow removal (preview) */
+* { text-shadow: none !important; }
 
 *,
 *::before,
@@ -590,8 +593,7 @@ body,
   border: var(--card-border-px, 1.3px) solid rgba(var(--accent-rgb), var(--card-border-alpha, 0.37));
   box-shadow:
     0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)),
-    0 12px 28px rgba(0, 0, 0, 0.38),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    0 12px 28px rgba(0, 0, 0, 0.38);
   text-shadow: var(--text-shadow);
   cursor: pointer;
   transition:
@@ -2181,7 +2183,7 @@ body,
   border-radius: 999px;
   border: 1.5px solid rgba(212, 175, 55, 0.75);
   background: linear-gradient(135deg, rgba(212, 175, 55, 0.22), rgba(var(--accent-rgb), 0.16));
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3), inset 0 1px 2px rgba(255, 255, 255, 0.2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   font-family: var(--font-sacred);
   font-size: 15px;
   font-weight: 700;
