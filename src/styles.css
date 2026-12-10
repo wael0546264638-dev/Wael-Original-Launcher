@@ -2750,8 +2750,6 @@ body,
   text-align: right;
   cursor: pointer;
   transition: none;
-  content-visibility: auto;
-  contain-intrinsic-size: 0 46px;
 }
 
 .settings-group-item-label {
@@ -4495,6 +4493,13 @@ html.is-perf-pack:not(.is-ultra-smooth) .main-info-card {
   background: rgba(6, 9, 15, 0.32);
 }
 
+/* Settings backdrop must appear instantly so the device wallpaper cannot leak
+   through a fading veil on open. */
+.modal-overlay:has(.modal-container.is-settings-modal) {
+  animation: none;
+  opacity: 1;
+}
+
 /* While the settings panel is open the home screen must not move or repaint. The UI is
    hidden and only the current wallpaper stays on screen, slightly blurred, so the
    picture is completely still behind the panel. */
@@ -4603,8 +4608,6 @@ html.is-settings-open #main-info-card {
 
 .settings-accordion-list.is-simple-list .settings-nav-item {
   transition: none;
-  content-visibility: auto;
-  contain-intrinsic-size: 0 44px;
   opacity: 0.85;
 }
 .settings-accordion-list.is-simple-list .settings-nav-item.is-focused,
@@ -4651,8 +4654,6 @@ html.is-settings-open #main-info-card {
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.06);
   transition: none;
-  content-visibility: auto;
-  contain-intrinsic-size: 0 74px;
 }
 
 .settings-accordion-list.is-grid-list .settings-nav-label {

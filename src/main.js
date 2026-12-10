@@ -4697,11 +4697,13 @@ function closeModal() {
     container.style.margin = '';
   }
   const overlay = document.getElementById('modal-overlay');
+  // Drop the settings-open state first, so the wallpaper unblurs and the home UI
+  // returns while the veil still covers them — avoids a flash of distorted bg.
+  document.documentElement.classList.remove('is-settings-open');
   if (overlay) {
     overlay.hidden = true;
     overlay.classList.remove('is-app-context-menu', 'is-apps-grid');
   }
-  document.documentElement.classList.remove('is-settings-open');
   // Restart the frozen home screen once, now that the settings panel is gone.
   updateClockAndDates();
   appMenuAnchor = null;
@@ -4887,6 +4889,7 @@ function findNearestInDirection(candidates, current, dir) {
   }
   return best;
 }
+
 
 /** @param {HTMLElement | null} el */
 function handleActionElement(el) {
@@ -7531,17 +7534,118 @@ function handleKeyDown(e) {
           // movement; single-column contents stay linear so that no row is skipped.
           const inColumnGrid = Boolean(
             activeFocusEl &&
-              /** @type {HTMLElement} */ (activeFocusEl).closest(
-                '.settings-group-list.is-grid, .is-dense-grid .settings-reorder-list'
-              )
+              /** @type {HTMLElement} */ (activeFocusEl).closest('.settings-group-list.is-grid')
           );
           if (inColumnGrid) {
+            const gridCandidates = detailItems.filter((el) =>
+              /** @type {HTMLElement} */ (el).classList.contains('settings-group-item')
+            );
             const gridNext = findNearestInDirection(
-              detailItems,
+              gridCandidates.length ? gridCandidates : detailItems,
               /** @type {HTMLElement} */ (activeFocusEl),
               /** @type {any} */ (key)
             );
             if (gridNext) setFocusElement(gridNext);
+            return;
+          }
+          // Reorder lists (compound rows) need row-aware navigation so ▲/▼ move to
+          // the same control slot in the next row and ◄/► move within the row.
+          const inReorderList = Boolean(
+            activeFocusEl &&
+              /** @type {HTMLElement} */ (activeFocusEl).closest('.settings-reorder-list')
+          );
+          if (inReorderList) {
+            // Inline row-aware navigation (avoids stale helper cache).
+            const __container = /** @type {HTMLElement | null} */ (activeFocusEl.closest('.settings-reorder-list'));
+            let __next = null;
+            if (__container) {
+              const __rowNodes = Array.from(__container.querySelectorAll('.settings-reorder-row')).filter(
+                (el) => (/** @type {HTMLElement} */ (el)).getClientRects().length > 0
+              );
+              const __rows = __rowNodes.length > 0 ? __rowNodes : [activeFocusEl];
+              const __dense = Boolean(__container.closest('.is-dense-grid'));
+              const __cols = __dense ? 2 : 1;
+              const __gridRows = Math.ceil(__rows.length / __cols);
+              const __currentRow = /** @type {HTMLElement} */ (activeFocusEl.closest('.settings-reorder-row')) || activeFocusEl;
+              let __rowIndex = __rows.indexOf(__currentRow);
+              if (__rowIndex < 0) __rowIndex = __rows.findIndex((r) => r.contains(activeFocusEl));
+              const __gridRow = Math.floor(__rowIndex / __cols);
+              const __gridCol = __rowIndex % __cols;
+              const __usable = (/** @type {any} */ node) => node.getClientRects().length > 0 && !node.disabled;
+              const __allCurrent = Array.from(__currentRow.querySelectorAll('.focusable'));
+              const __idxAll = __allCurrent.indexOf(activeFocusEl);
+              if (key === 'ArrowDown') {
+                const __nextGridRow = __gridRow + 1;
+                if (__nextGridRow < __gridRows) {
+                  const __targetRowIndex = __nextGridRow * __cols + __gridCol;
+                  if (__targetRowIndex < __rows.length) {
+                    const __allTarget = Array.from(/** @type {HTMLElement} */ (__rows[__targetRowIndex]).querySelectorAll('.focusable'));
+                    let __tb = __idxAll >= 0 ? __allTarget[__idxAll] : null;
+                    if (__tb && /** @type {any} */ (__tb).disabled) {
+                      __tb = __allTarget.find((el) => !/** @type {any} */ (el).disabled) || null;
+                    }
+                    if (__tb && !/** @type {any} */ (__tb).disabled) __next = /** @type {HTMLElement} */ (__tb);
+                  }
+                }
+              } else if (key === 'ArrowUp') {
+                const __prevGridRow = __gridRow - 1;
+                if (__prevGridRow >= 0) {
+                  const __targetRowIndex = __prevGridRow * __cols + __gridCol;
+                  if (__targetRowIndex >= 0 && __targetRowIndex < __rows.length) {
+                    const __allTarget = Array.from(/** @type {HTMLElement} */ (__rows[__targetRowIndex]).querySelectorAll('.focusable'));
+                    let __tb = __idxAll >= 0 ? __allTarget[__idxAll] : null;
+                    if (__tb && /** @type {any} */ (__tb).disabled) {
+                      __tb = __allTarget.find((el) => !/** @type {any} */ (el).disabled) || null;
+                    }
+                    if (__tb && !/** @type {any} */ (__tb).disabled) __next = /** @type {HTMLElement} */ (__tb);
+                  }
+                }
+              } else if (key === 'ArrowRight') {
+                const __curFocusables = __allCurrent.filter(__usable);
+                const __bi = __curFocusables.indexOf(activeFocusEl);
+                if (__bi >= 0 && __bi + 1 < __curFocusables.length) {
+                  __next = __curFocusables[__bi + 1];
+                } else if (__gridCol + 1 < __cols) {
+                  const __tri = __gridRow * __cols + (__gridCol + 1);
+                  if (__tri < __rows.length) {
+                    const __tf = Array.from(/** @type {HTMLElement} */ (__rows[__tri]).querySelectorAll('.focusable')).filter(__usable);
+                    if (__tf.length) __next = __tf[0];
+                  }
+                } else {
+                  const __ngr = __gridRow + 1;
+                  if (__ngr < __gridRows) {
+                    const __tri = __ngr * __cols;
+                    if (__tri < __rows.length) {
+                      const __tf = Array.from(/** @type {HTMLElement} */ (__rows[__tri]).querySelectorAll('.focusable')).filter(__usable);
+                      if (__tf.length) __next = __tf[0];
+                    }
+                  }
+                }
+              } else if (key === 'ArrowLeft') {
+                const __curFocusables = __allCurrent.filter(__usable);
+                const __bi = __curFocusables.indexOf(activeFocusEl);
+                if (__bi > 0) {
+                  __next = __curFocusables[__bi - 1];
+                } else if (__gridCol > 0) {
+                  const __tri = __gridRow * __cols + (__gridCol - 1);
+                  if (__tri >= 0 && __tri < __rows.length) {
+                    const __tf = Array.from(/** @type {HTMLElement} */ (__rows[__tri]).querySelectorAll('.focusable')).filter(__usable);
+                    if (__tf.length) __next = __tf[__tf.length - 1];
+                  }
+                } else {
+                  const __pgr = __gridRow - 1;
+                  if (__pgr >= 0) {
+                    const __lastCol = Math.min(__cols, __rows.length - __pgr * __cols) - 1;
+                    const __tri = __pgr * __cols + __lastCol;
+                    if (__tri >= 0 && __tri < __rows.length) {
+                      const __tf = Array.from(/** @type {HTMLElement} */ (__rows[__tri]).querySelectorAll('.focusable')).filter(__usable);
+                      if (__tf.length) __next = __tf[__tf.length - 1];
+                    }
+                  }
+                }
+              }
+            }
+            if (__next) setFocusElement(__next);
             return;
           }
           // Simple/grid mode: linear item-by-item navigation avoids row-group jumps.
