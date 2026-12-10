@@ -3521,9 +3521,15 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable ${state.tickerNoBlur ? 'is-active' : ''}" data-modal-action="toggle-ticker-noblur">
             شفافية كاملة بدون ضبابية (الخط والإطار فقط): ${state.tickerNoBlur ? 'مُفعّل' : 'متوقف'}
           </button>
-          <button type="button" class="modal-tab-btn focusable ${state.themeColorMode === 'adaptive' ? 'is-active' : ''}" data-modal-action="toggle-ticker-adaptive-color">
+          <button type="button" class="modal-tab-btn focusable ${state.tickerAdaptiveColor !== false ? 'is-active' : ''}" data-modal-action="toggle-ticker-adaptive-color">
             اللون المتكيف (من الخلفية): ${state.tickerAdaptiveColor !== false ? 'مُفعّل' : 'متوقف'}
           </button>
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="color-pull-down">تقليل سحب اللون (-10%)</button>
+          <button type="button" class="modal-tab-btn focusable ${Math.round((state.colorPullDegree ?? 1) * 100) === 100 ? 'is-active' : ''}" data-modal-action="color-pull-reset">طبيعي (100%)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="color-pull-up">زيادة سحب اللون (+10%)</button>
+          <span class="settings-counter-pill">الدرجة: ${Math.round((state.colorPullDegree ?? 1) * 100)}%</span>
         </div>
       </div>
 

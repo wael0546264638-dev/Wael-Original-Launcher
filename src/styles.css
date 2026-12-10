@@ -14,7 +14,8 @@
   --card-glass-bg: rgba(var(--card-glass-rgb), var(--card-bg-alpha));
   --ticker-bg-alpha: 0.76;
   --ticker-scale: 1;
-  --ticker-glass-bg: rgba(var(--card-glass-rgb), var(--ticker-bg-alpha));
+  --ticker-glass-rgb: 46, 44, 46;
+  --ticker-glass-bg: rgba(var(--ticker-glass-rgb), var(--ticker-bg-alpha));
   --dock-scale: 1;
   --dock-glow: 0.45;
   --dock-border-alpha: 0.24;
@@ -264,7 +265,8 @@ body,
   transform: translateZ(0);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  border: 1px solid rgba(255, 255, 255, calc(0.08 + var(--topbar-bg-alpha) * 0.14));
+  border: none;
+  box-shadow: none;
   font-size: calc(clamp(12px, 1.05vw, 14px) * var(--topbar-scale));
   font-weight: 500;
   color: var(--text-primary);
@@ -331,7 +333,8 @@ body,
   background: rgba(22, 28, 42, calc(var(--topbar-bg-alpha) * 0.92));
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
-  border: 1px solid rgba(255, 255, 255, calc(0.06 + var(--topbar-bg-alpha) * 0.12));
+  border: none;
+  box-shadow: none;
   font-size: calc(clamp(11.5px, 1vw, 13px) * var(--topbar-scale));
   font-weight: 500;
   color: var(--text-secondary);
@@ -400,7 +403,8 @@ body,
   transform: translateZ(0);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  border: 1px solid rgba(255, 255, 255, calc(0.08 + var(--topbar-bg-alpha) * 0.14));
+  border: none;
+  box-shadow: none;
   text-shadow: var(--text-shadow);
   white-space: nowrap;
   flex-shrink: 0;
@@ -408,6 +412,19 @@ body,
     border-radius 240ms var(--ease-tv),
     padding 240ms var(--ease-tv),
     background-color 180ms ease;
+}
+
+/* Remove the focus ring (highlight frame) from top-bar buttons only */
+.top-bar .pill-btn.is-focused,
+.top-bar .pill-btn:focus-visible,
+.top-bar .wifi-badge.is-focused,
+.top-bar .wifi-badge:focus-visible,
+.top-bar .weather-badge.is-focused,
+.top-bar .weather-badge:focus-visible {
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  transform: none;
 }
 
 .weather-badge:hover,
@@ -1310,7 +1327,7 @@ body,
   height: calc(36px * var(--ticker-scale, 1));
   min-width: 0;
   max-width: 100%;
-  background: rgba(var(--card-glass-rgb, 22, 28, 42), var(--ticker-bg-alpha, 0.76));
+  background: rgba(var(--ticker-glass-rgb, 22, 28, 42), var(--ticker-bg-alpha, 0.76));
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   border-top: 1px solid rgba(255, 255, 255, 0.12);
@@ -3568,6 +3585,7 @@ body,
 
 .launcher-root[data-screensaver="true"] .card-column {
   order: 1;
+  align-self: flex-start;
 }
 
 .launcher-root[data-screensaver="true"] .hero-clock-column {
@@ -4299,9 +4317,12 @@ html.custom-no-blur * { backdrop-filter: none !important; -webkit-backdrop-filte
 html.custom-no-motion * { transition-duration: 60ms !important; animation-duration: 60ms !important; }
 
 /* Ultra mode: solid backgrounds for info/forex bars, no heavy blending */
-html.is-ultra-smooth .compact-info-bar,
-html.is-ultra-smooth .ticker-bar {
+html.is-ultra-smooth .compact-info-bar {
   background: rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.92)) !important;
+}
+
+html.is-ultra-smooth .ticker-bar {
+  background: rgba(var(--ticker-glass-rgb, 22, 28, 42), var(--ticker-bg-alpha, 0.76)) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -4542,8 +4563,8 @@ html.is-settings-open .wallpaper-stage {
   /* !important: the smooth/ultra-smooth packs force filter:none on every element.
      The blur applies to a still image while the panel is open, so it costs nothing
      per frame and keeps the frozen backdrop soft. */
-  filter: blur(8px) brightness(0.86) !important;
-  transform: scale(1.08);
+  filter: blur(4px) brightness(0.86) !important;
+  transform: scale(1.02);
   transform-origin: center;
 }
 
@@ -5097,4 +5118,17 @@ html.is-experimental .modal-tab-btn {
   transition-duration: 0ms !important;
   transition-delay: 0ms !important;
   animation-duration: 0ms !important;
+}
+
+/* Final override: remove focus ring from top-bar buttons in every mode */
+html body .top-bar .pill-btn.is-focused,
+html body .top-bar .pill-btn:focus-visible,
+html body .top-bar .wifi-badge.is-focused,
+html body .top-bar .wifi-badge:focus-visible,
+html body .top-bar .weather-badge.is-focused,
+html body .top-bar .weather-badge:focus-visible {
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  transform: none !important;
 }

@@ -220,11 +220,12 @@ function tintDarkGlass(dominantRgb, ratio) {
  * @param {[number, number, number]} dominantRgb
  * @param {[number, number, number]} accentRgb
  */
-export function applyAdaptiveTheme(dominantRgb, accentRgb) {
+export function applyAdaptiveTheme(dominantRgb, accentRgb, tintStrength = 1) {
   const root = document.documentElement;
-  const cardGlass = tintDarkGlass(dominantRgb, 0.12);
-  const tickerGlass = tintDarkGlass(dominantRgb, 0.15);
-  const dividerTint = tintDarkGlass(dominantRgb, 0.18);
+  const ts = Math.max(0, Math.min(2, Number(tintStrength) || 1));
+  const cardGlass = tintDarkGlass(dominantRgb, 0.12 * ts);
+  const tickerGlass = tintDarkGlass(dominantRgb, 0.15 * ts);
+  const dividerTint = tintDarkGlass(dominantRgb, 0.18 * ts);
 
   root.style.setProperty('--accent-rgb', `${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]}`);
   root.style.setProperty('--accent-color', `rgb(${accentRgb[0]}, ${accentRgb[1]}, ${accentRgb[2]})`);
@@ -239,10 +240,9 @@ export function applyAdaptiveTheme(dominantRgb, accentRgb) {
     '--card-glass-bg',
     `rgba(${cardGlass[0]}, ${cardGlass[1]}, ${cardGlass[2]}, var(--card-bg-alpha, 0.78))`
   );
-  // Bottom Ticker Bar: rgba(22, 28, 42, 0.65) tinted with 15% dominant wallpaper color
   root.style.setProperty(
-    '--ticker-glass-bg',
-    `rgba(${tickerGlass[0]}, ${tickerGlass[1]}, ${tickerGlass[2]}, 0.65)`
+    '--ticker-glass-rgb',
+    `${tickerGlass[0]}, ${tickerGlass[1]}, ${tickerGlass[2]}`
   );
   // Subtle tinted hairline divider at alpha 0.65
   root.style.setProperty(
