@@ -357,6 +357,7 @@ function loadPreferences() {
     /** @type {any[]} */
     customWallpapers: [],
     themeColorMode: 'adaptive',
+    tickerAdaptiveColor: true,
     customColorHex: '#38bdf8',
     clockNumerals: 'en',
     clockStyle: 'classic',
@@ -751,6 +752,7 @@ function loadPreferences() {
       wallpaperRotateMinutes: [0, 1, 3, 5, 10, 15, 30].includes(rawRotateMin) ? rawRotateMin : 5,
       autoRotateWallpapers: rawRotateMin > 0,
       themeColorMode: saved.themeColorMode === 'custom' ? 'custom' : 'adaptive',
+      tickerAdaptiveColor: saved.tickerAdaptiveColor !== false,
       customColorHex: typeof saved.customColorHex === 'string' ? saved.customColorHex : '#38bdf8',
       clockNumerals: saved.clockNumerals === 'ar' ? 'ar' : 'en',
       clockStyle: ['classic', 'digital', 'glass', 'accent'].includes(saved.clockStyle) ? saved.clockStyle : 'classic',
@@ -1097,6 +1099,7 @@ function savePreferences() {
         autoRotateWallpapers: Number(state.wallpaperRotateMinutes ?? 5) > 0,
         customWallpapers: persistableWps,
         themeColorMode: state.themeColorMode,
+        tickerAdaptiveColor: state.tickerAdaptiveColor !== false,
         customColorHex: state.customColorHex,
         clockNumerals: state.clockNumerals,
         clockStyle: state.clockStyle,
@@ -2087,9 +2090,15 @@ function applyActiveThemeColors() {
     const rgb = hexToRgb(state.customColorHex || '#38bdf8');
     const accent = normalizeAccentForDarkGlass(rgb);
     applyAdaptiveTheme(rgb, accent);
+    if (state.tickerAdaptiveColor === false) {
+      document.documentElement.style.setProperty('--ticker-glass-bg', 'rgba(22, 28, 42, 0.65)');
+    }
     return;
   }
   applyAdaptiveTheme(lastExtractedColors.dominantRgb, lastExtractedColors.accentRgb);
+  if (state.tickerAdaptiveColor === false) {
+    document.documentElement.style.setProperty('--ticker-glass-bg', 'rgba(22, 28, 42, 0.65)');
+  }
 }
 
 function resetWallpaperTimer() {
@@ -5317,8 +5326,12 @@ function handleActionElement(el) {
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'toggle-ticker-adaptive-color') {
-    state.themeColorMode = state.themeColorMode === 'adaptive' ? 'custom' : 'adaptive';
-    applyActiveThemeColors();
+    state.tickerAdaptiveColor = state.tickerAdaptiveColor === false ? true : false;
+    if (state.tickerAdaptiveColor) {
+      applyActiveThemeColors();
+    } else {
+      document.documentElement.style.setProperty('--ticker-glass-bg', 'rgba(22, 28, 42, 0.65)');
+    }
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'set-theme-color' && el.dataset.colorHex) {
@@ -7733,15 +7746,12 @@ function handleKeyDown(e) {
               setFocusElement(next);
               return;
             }
-            // Only leaving the right-hand edge of a row goes back to the section list.
-            if (key === 'ArrowRight') {
-              const activeNav =
-                /** @type {HTMLElement | null} */ (navPane.querySelector('.settings-nav-item.is-active')) ||
-                navItems[0];
-              if (activeNav) setFocusElement(activeNav);
-            }
+            // Stay inside the row at edges; do not auto-jump to the section list.
             return;
           }
+
+          // Single-row content: vertical arrows must not masquerade as horizontal moves.
+          if (rows.length <= 1) return;
 
           const rowIdx = rows.indexOf(currentRow);
           const nextRow = rows[rowIdx + (key === 'ArrowDown' ? 1 : -1)];
