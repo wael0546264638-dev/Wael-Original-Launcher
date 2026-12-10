@@ -2877,7 +2877,15 @@ function switchCardTab(nextIdx, resetTimer = true) {
   contentEl.innerHTML = html;
   void contentEl.offsetWidth;
   const nextHeight = contentEl.scrollHeight;
-  viewport.style.height = `${nextHeight}px`;
+  // Cap the card viewport so long content scrolls instead of stretching
+  // the card over the top bar / weather badge.
+  const cardEl = viewport.parentElement;
+  const headerEl = cardEl ? cardEl.querySelector('.card-header') : null;
+  const footerEl = cardEl ? cardEl.querySelector('.card-footer') : null;
+  const chromeH = (headerEl ? headerEl.offsetHeight : 0) + (footerEl ? footerEl.offsetHeight : 0) + 24;
+  const maxVh = cardEl ? Math.max(80, cardEl.clientHeight - chromeH) : nextHeight;
+  const cappedHeight = Math.min(nextHeight, maxVh);
+  viewport.style.height = `${cappedHeight}px`;
   contentEl.classList.add('is-sliding-in');
 
   window.setTimeout(() => {
@@ -5299,6 +5307,11 @@ function handleActionElement(el) {
     showToast('تمت استعادة الخلفيات الافتراضية');
   } else if (modalAction === 'set-theme-color-mode' && el.dataset.mode) {
     state.themeColorMode = el.dataset.mode === 'custom' ? 'custom' : 'adaptive';
+    applyActiveThemeColors();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-ticker-adaptive-color') {
+    state.themeColorMode = state.themeColorMode === 'adaptive' ? 'custom' : 'adaptive';
     applyActiveThemeColors();
     savePreferences();
     openModal('settings');

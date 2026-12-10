@@ -3521,6 +3521,9 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable ${state.tickerNoBlur ? 'is-active' : ''}" data-modal-action="toggle-ticker-noblur">
             شفافية كاملة بدون ضبابية (الخط والإطار فقط): ${state.tickerNoBlur ? 'مُفعّل' : 'متوقف'}
           </button>
+          <button type="button" class="modal-tab-btn focusable ${state.themeColorMode === 'adaptive' ? 'is-active' : ''}" data-modal-action="toggle-ticker-adaptive-color">
+            اللون المتكيف (من الخلفية): ${state.themeColorMode === 'adaptive' ? 'مُفعّل' : 'متوقف'}
+          </button>
         </div>
       </div>
 
