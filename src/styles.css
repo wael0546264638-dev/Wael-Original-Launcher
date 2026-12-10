@@ -2720,6 +2720,91 @@ body,
   padding: 0;
 }
 
+/* Middle level of the drill-down: one row per heading of the open section. */
+.settings-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.settings-group-list.is-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.settings-group-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14.5px;
+  text-align: right;
+  cursor: pointer;
+  transition: none;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 46px;
+}
+
+.settings-group-item-label {
+  flex: 1 1 auto;
+  line-height: 1.35;
+}
+
+.settings-group-item-count {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.settings-group-item:hover,
+.settings-group-item.is-focused {
+  background: rgba(var(--accent-rgb), 0.18);
+  border-color: rgba(var(--accent-rgb), 0.35);
+  color: var(--text-primary);
+}
+
+.settings-group-list.is-grid .settings-group-item {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 68px;
+  contain-intrinsic-size: 0 68px;
+}
+
+/* Name of the open heading, above its controls (third level). */
+.settings-group-crumb {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-color);
+  padding: 2px 0 4px;
+}
+
+/* Long, input-free button lists stay readable in two columns. */
+.settings-inline-body.is-dense-grid .settings-reorder-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-height: 560px) {
+  .settings-group-list.is-grid,
+  .settings-inline-body.is-dense-grid .settings-reorder-list {
+    grid-template-columns: 1fr;
+  }
+}
+
 .settings-back-btn {
   align-self: flex-start;
   padding: 6px 12px;

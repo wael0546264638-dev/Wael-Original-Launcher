@@ -530,6 +530,10 @@ function loadPreferences() {
     draftForexQuote: 'ILS',
     settingsSectionIdx: 0,
     settingsView: 'list',
+    // Third drill-down level: which heading of which section is open (simple/grid).
+    settingsGroupIdx: null,
+    settingsGroupSec: null,
+    settingsLastGroup: null,
     onboardingDone: false,
     onboardingStep: 0,
     notificationsEnabled: true,
@@ -4635,10 +4639,13 @@ function openModal(modalType) {
       ? /** @type {HTMLElement | null} */ (
           container.querySelector('.settings-nav-item.is-active') ||
             container.querySelector('.settings-nav-item') ||
-            // Drill-down section: no nav list is rendered, so land on the first
-            // option of the section instead of the header's close button.
-            container.querySelector('.settings-inline-body .focusable') ||
-            container.querySelector('.settings-detail-view .focusable')
+            // Drill-down: land on the heading just left, else the first heading, else
+            // the first option inside the open heading. Disabled arrows (the first
+            // move-up button of a list) are skipped, or focus falls back to the body.
+            container.querySelector('.settings-group-list .focusable.is-last') ||
+            firstEnabledFocusable(container, '.settings-group-list .focusable') ||
+            firstEnabledFocusable(container, '.settings-inline-body .focusable') ||
+            firstEnabledFocusable(container, '.settings-detail-view .focusable')
         )
       : modalType === 'apps'
         ? /** @type {HTMLElement | null} */ (container.querySelector('.apps-drawer-item'))
@@ -4650,6 +4657,20 @@ function openModal(modalType) {
       container.querySelector('.focusable.is-active, .focusable.is-selected, .focusable')
     );
   if (firstFocusable) setFocusElement(firstFocusable);
+}
+
+/**
+ * First focusable inside `root` that can really take focus (skip disabled controls).
+ * @param {HTMLElement} root
+ * @param {string} selector
+ * @returns {HTMLElement | null}
+ */
+function firstEnabledFocusable(root, selector) {
+  return /** @type {HTMLElement | null} */ (
+    Array.from(root.querySelectorAll(selector)).find(
+      (node) => !(/** @type {any} */ (node).disabled) && node.getClientRects().length > 0
+    ) || null
+  );
 }
 
 function getDefaultHomeFocusElement() {
@@ -4885,6 +4906,8 @@ function handleActionElement(el) {
   }
   if (action === 'open-settings') {
     state.settingsView = 'list';
+    state.settingsGroupIdx = null;
+    state.settingsGroupSec = null;
     openModal('settings');
     return;
   }
@@ -5154,6 +5177,8 @@ function handleActionElement(el) {
     openModal(state.modalType);
   } else if (modalAction === 'open-launcher-settings') {
     state.settingsView = 'list';
+    state.settingsGroupIdx = null;
+    state.settingsGroupSec = null;
     openModal('settings');
   } else if (
     modalAction === 'open-real-device-settings' ||
@@ -5185,10 +5210,31 @@ function handleActionElement(el) {
   } else if (modalAction === 'select-settings-section') {
     state.settingsSectionIdx = Number(el.dataset.idx || 0);
     state.settingsView = 'detail';
+    state.settingsGroupIdx = null;
+    state.settingsGroupSec = null;
+    openModal('settings');
+  } else if (modalAction === 'select-settings-group') {
+    state.settingsGroupIdx = Number(el.dataset.group || 0);
+    state.settingsGroupSec = el.dataset.sectionId || null;
+    state.settingsLastGroup = state.settingsGroupIdx;
     openModal('settings');
   } else if (modalAction === 'settings-back') {
-    state.settingsView = 'list';
+    // Back goes up one level only: contents -> headings, headings -> settings list.
+    if (state.settingsView === 'detail' && Number.isInteger(state.settingsGroupIdx)) {
+      state.settingsGroupIdx = null;
+    } else {
+      state.settingsView = 'list';
+      state.settingsGroupIdx = null;
+      state.settingsGroupSec = null;
+    }
     openModal('settings');
+    // Returning from the contents level lands back on the heading just left.
+    if (!Number.isInteger(state.settingsGroupIdx)) {
+      const lastHeading = /** @type {HTMLElement | null} */ (
+        document.querySelector('.settings-group-list .focusable.is-last')
+      );
+      if (lastHeading) setFocusElement(lastHeading);
+    }
   } else if (modalAction === 'toggle-wallpaper-rotate') {
     state.wallpaperRotateMinutes = Number(state.wallpaperRotateMinutes ?? 5) > 0 ? 0 : 5;
     state.autoRotateWallpapers = state.wallpaperRotateMinutes > 0;
@@ -5445,6 +5491,8 @@ function handleActionElement(el) {
     state.simpleListMode = false;
     state.proListMode = false;
     state.settingsView = 'list';
+    state.settingsGroupIdx = null;
+    state.settingsGroupSec = null;
     savePreferences();
     openModal('settings');
     showToast('قائمة شبكة مُفعّلة');
@@ -5453,6 +5501,8 @@ function handleActionElement(el) {
     state.simpleListMode = true;
     state.proListMode = false;
     state.settingsView = 'list';
+    state.settingsGroupIdx = null;
+    state.settingsGroupSec = null;
     savePreferences();
     openModal('settings');
     showToast('قائمة بسيطه مُفعّلة');
@@ -5461,6 +5511,8 @@ function handleActionElement(el) {
     state.simpleListMode = false;
     state.gridListMode = false;
     state.settingsView = 'list';
+    state.settingsGroupIdx = null;
+    state.settingsGroupSec = null;
     savePreferences();
     openModal('settings');
     showToast('قائمة برو مُفعّلة');
@@ -7065,10 +7117,26 @@ function handleBackRequest() {
     return true;
   }
   const adhanBannerEl = document.getElementById('adhan-banner');
-  if ((adhanBannerEl && !adhanBannerEl.hidden) || liveStore.adhanPlaying) {
+  // A stale "playing" flag (blocked audio, banner already auto-hidden) must not swallow
+  // every Back press: only a visible banner or real audio counts as an active adhan.
+  const adhanAudible =
+    Boolean(adhanAudio && !adhanAudio.paused && !adhanAudio.ended) ||
+    Boolean(adhanDuaAudio && !adhanDuaAudio.paused && !adhanDuaAudio.ended);
+  if ((adhanBannerEl && !adhanBannerEl.hidden) || adhanAudible) {
     stopAdhanPlayback(true);
     if (state.modalType) closeModal();
     return true;
+  }
+  // Inside the settings drill-down the Back key steps up one level: contents ->
+  // headings -> settings list, and only then closes the panel.
+  if (state.modalType === 'settings' && state.settingsView === 'detail') {
+    const backBtn = /** @type {HTMLElement | null} */ (
+      document.querySelector('[data-modal-action="settings-back"]')
+    );
+    if (backBtn) {
+      backBtn.click();
+      return true;
+    }
   }
   if (state.modalType) {
     closeModal();
@@ -7459,6 +7527,23 @@ function handleKeyDown(e) {
         }
 
         if (inDetail && (state.simpleListMode === true || state.gridListMode === true)) {
+          // Two-column screens (the heading grid, the compact button grid) need spatial
+          // movement; single-column contents stay linear so that no row is skipped.
+          const inColumnGrid = Boolean(
+            activeFocusEl &&
+              /** @type {HTMLElement} */ (activeFocusEl).closest(
+                '.settings-group-list.is-grid, .is-dense-grid .settings-reorder-list'
+              )
+          );
+          if (inColumnGrid) {
+            const gridNext = findNearestInDirection(
+              detailItems,
+              /** @type {HTMLElement} */ (activeFocusEl),
+              /** @type {any} */ (key)
+            );
+            if (gridNext) setFocusElement(gridNext);
+            return;
+          }
           // Simple/grid mode: linear item-by-item navigation avoids row-group jumps.
           const idx = detailItems.indexOf(/** @type {HTMLElement} */ (activeFocusEl));
           const next = detailItems[idx + (key === 'ArrowDown' ? 1 : (key === 'ArrowUp' ? -1 : 0))];
@@ -8429,6 +8514,8 @@ function openSettingsSectionById(sectionId) {
   const idx = SETTINGS_SECTION_IDS.indexOf(sectionId);
   if (idx >= 0) state.settingsSectionIdx = idx;
   state.settingsView = 'detail';
+  state.settingsGroupIdx = null;
+  state.settingsGroupSec = null;
   openModal('settings');
 }
 
@@ -8858,18 +8945,11 @@ function init() {
 init();
 
 // Back key handling for Android TV wrapper: never exit launcher on Home screen.
+// One shared handler, so the remote Back key and the wrapper's bridge behave the same
+// (the settings drill-down steps up one level before the panel closes).
 /** @type {any} */ (window).__tvBack = function () {
   try {
-    if (state && state.modalType) {
-      closeModal();
-      return;
-    }
-    if (state && state.toolsOpen && !state.toolsPinnedOpen) {
-      state.toolsOpen = false;
-      if (typeof renderToolsInlineBar === 'function') renderToolsInlineBar(false);
-      return;
-    }
-    // Otherwise: do nothing (stay on launcher home).
+    handleBackRequest();
   } catch (e) {
     // swallow
   }

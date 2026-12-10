@@ -4901,7 +4901,19 @@ export function renderModalContent(ctx) {
   }
 
   // Drill-down list (simple/medium variants).
-  const isDetailView = state.settingsView === 'detail' && sections[activeSecIdx]?.id !== 'device';
+  const isDetailView = state.settingsView === 'detail' && activeSec.id !== 'device';
+  // Three levels: settings list -> the section's headings -> one heading's contents.
+  // Splitting the finished body keeps every section's own markup untouched.
+  const drillGroups = isDetailView && detailBodyHtml ? splitSettingsGroups(detailBodyHtml) : [];
+  const storedGroupIdx =
+    isDetailView && state.settingsGroupSec === activeSec.id && Number.isInteger(state.settingsGroupIdx)
+      ? Number(state.settingsGroupIdx)
+      : null;
+  const activeGroupIdx =
+    storedGroupIdx !== null && drillGroups[storedGroupIdx] ? storedGroupIdx : null;
+  // A single heading needs no middle level: show its contents straight away.
+  const showGroupList =
+    isDetailView && drillGroups.length > 1 && activeGroupIdx === null;
 
   if (!isDetailView) {
     // Main list view.
@@ -4934,17 +4946,114 @@ export function renderModalContent(ctx) {
     `;
   }
 
-  // Detail view: replaces the list; back button returns to the list.
+  // Detail view header, shared by the titles level and the contents level.
   const deviceBtnHtml = activeSec.id === 'device'
     ? `<button type="button" class="modal-tab-btn focusable is-active" data-modal-action="open-real-device-settings">فتح إعدادات الجهاز</button>`
     : '';
+  const sectionHeadingHtml = `<span class="settings-nav-icon">${settingsSectionIcon[activeSec.id] || '⚙️'}</span> ${activeSec.label}`;
+
+  // Second level: the section's headings replace the settings list.
+  if (showGroupList) {
+    return `
+      ${renderModalHeader('الإعدادات', -1, 6, showHints)}
+      <div class="settings-detail-view">
+        <button type="button" class="settings-back-btn focusable" data-modal-action="settings-back">◀ رجوع</button>
+        <div class="settings-detail-title">${sectionHeadingHtml}</div>
+        <div class="settings-group-list ${state.gridListMode === true ? 'is-grid' : ''}" aria-label="عناوين ${escapeHtml(activeSec.label)}">
+          ${drillGroups
+            .map(
+              (group, idx) => `
+            <button
+              type="button"
+              class="settings-group-item focusable ${idx === state.settingsLastGroup ? 'is-last' : ''}"
+              data-modal-action="select-settings-group"
+              data-group="${idx}"
+              data-section-id="${activeSec.id}"
+            >
+              <span class="settings-group-item-label">${escapeHtml(group.title)}</span>
+              <span class="settings-group-item-count">${group.count > 0 ? `${group.count} خيار` : 'معلومات'}</span>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  // Third level: only the chosen heading's contents.
+  const activeGroup = activeGroupIdx === null ? null : drillGroups[activeGroupIdx];
+  const bodyHtml = activeGroup ? activeGroup.html : detailBodyHtml;
 
   return `
     ${renderModalHeader('الإعدادات', -1, 6, showHints)}
     <div class="settings-detail-view">
       <button type="button" class="settings-back-btn focusable" data-modal-action="settings-back">◀ رجوع</button>
-      <div class="settings-detail-title"><span class="settings-nav-icon">${settingsSectionIcon[activeSec.id] || '⚙️'}</span> ${activeSec.label}</div>
-      <div class="settings-inline-body">${detailBodyHtml}${deviceBtnHtml}</div>
+      <div class="settings-detail-title">${sectionHeadingHtml}</div>
+      ${activeGroup ? `<div class="settings-group-crumb">${escapeHtml(activeGroup.title)}</div>` : ''}
+      <div class="settings-inline-body${activeGroup ? ' is-single-group' : ''}${activeGroup && activeGroup.dense ? ' is-dense-grid' : ''}">${bodyHtml}${deviceBtnHtml}</div>
     </div>
   `;
+}
+
+/**
+ * Split a finished settings section body into its titled blocks, so simple and grid
+ * list modes can show one level per block: settings list -> headings -> contents.
+ * A block is kept when it holds a control or readable text; empty blocks are dropped.
+ * @param {string} bodyHtml
+ * @returns {{ title: string, count: number, html: string, dense: boolean }[]}
+ */
+function splitSettingsGroups(bodyHtml) {
+  if (!bodyHtml || typeof document === 'undefined') return [];
+  const probe = document.createElement('div');
+  probe.innerHTML = bodyHtml;
+  /** @type {{ title: string, count: number, html: string, dense: boolean }[]} */
+  const groups = [];
+  /** @type {HTMLElement[]} */
+  let loose = [];
+
+  const pushGroup = (/** @type {HTMLElement} */ el, /** @type {string} */ title) => {
+    const count = el.querySelectorAll('.focusable').length;
+    const readable = (el.textContent || '').trim().length >= 12;
+    if (count === 0 && !readable) return;
+    // Compact, input-free button lists read better in two columns on a TV.
+    const dense =
+      count >= 10 &&
+      !el.querySelector('input, select, textarea') &&
+      Boolean(el.querySelector('.settings-reorder-list'));
+    groups.push({ title, count, html: el.outerHTML, dense });
+  };
+
+  const flushLoose = () => {
+    if (loose.length === 0) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'settings-group-block';
+    loose.forEach((node) => wrap.appendChild(node));
+    loose = [];
+    pushGroup(wrap, 'الخيارات العامة');
+  };
+
+  Array.from(probe.children).forEach((child) => {
+    const el = /** @type {HTMLElement} */ (child);
+    if (!el.classList.contains('settings-group-block')) {
+      loose.push(el);
+      return;
+    }
+    flushLoose();
+    const titleEl = el.querySelector('.settings-group-title');
+    const title = titleEl ? (titleEl.textContent || '').trim() : '';
+    // The heading name already shows above the controls, so drop the inner copy.
+    if (titleEl && title) titleEl.remove();
+    pushGroup(el, title || 'الخيارات العامة');
+  });
+  flushLoose();
+
+  // Two untitled blocks in one section would show the same label twice.
+  const seen = new Map();
+  groups.forEach((group) => {
+    const times = (seen.get(group.title) || 0) + 1;
+    seen.set(group.title, times);
+    if (times > 1) group.title = `${group.title} (${times})`;
+  });
+  return groups;
 }
