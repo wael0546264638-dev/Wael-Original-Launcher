@@ -1787,6 +1787,7 @@ const liveStore = {
   deviceApps: [],
   adhanPlaying: false,
   adhanStatus: 'جاهز',
+  adhanBannerVisible: false,
   lastTriggeredAdhanKey: '',
   lastTriggeredReminderKey: '',
   /** @type {number | null} */
@@ -1874,7 +1875,10 @@ function applySelectedLocation(nextLoc, showNotice = true) {
     cityName: String(nextLoc.cityName || nextLoc.name || cMeta.cities[0]?.name || 'أريحا'),
     lat: Number(nextLoc.lat ?? 31.8611),
     lon: Number(nextLoc.lon ?? 35.4618),
-    timeZone: String(nextLoc.timeZone || cMeta.timeZone || 'auto'),
+    timeZone:
+      nextLoc.timeZone && String(nextLoc.timeZone) !== 'auto'
+        ? String(nextLoc.timeZone)
+        : String(cMeta.timeZone || 'auto'),
     method: Number(nextLoc.method ?? cMeta.method ?? 3),
     gl: String(nextLoc.gl || cMeta.gl || 'PS'),
     ceid: String(nextLoc.ceid || cMeta.ceid || 'PS:ar'),
@@ -3533,6 +3537,7 @@ function restoreAdhanAudioDucking() {
 }
 
 function hideAdhanBanner() {
+  liveStore.adhanBannerVisible = false;
   if (liveStore.activeAdhanBannerTimerId !== null) {
     window.clearTimeout(liveStore.activeAdhanBannerTimerId);
     liveStore.activeAdhanBannerTimerId = null;
@@ -3561,6 +3566,7 @@ function showAdhanBanner({
     liveStore.activeAdhanBannerTimerId = null;
   }
 
+  liveStore.adhanBannerVisible = true;
   banner.innerHTML = `
     <div class="adhan-banner-body">
       <div class="adhan-banner-title">${escapePlain(title)}</div>
@@ -3710,6 +3716,7 @@ function ensureAdhanAudio() {
 
 /** @param {boolean} [hideBannerFlag] */
 function stopAdhanPlayback(hideBannerFlag = true) {
+  liveStore.adhanBannerVisible = false;
   if (liveStore.activeAdhanTimerId !== null) {
     window.clearTimeout(liveStore.activeAdhanTimerId);
     liveStore.activeAdhanTimerId = null;
@@ -4097,8 +4104,13 @@ function showNotificationPreview() {
 
 function checkAdhanSchedule() {
   const loc = getActiveLocation();
+  const country = (typeof getCountryByCode === 'function') ? getCountryByCode(loc.countryCode || 'PS') : null;
+  const resolvedTz =
+    loc.timeZone && String(loc.timeZone) !== 'auto'
+      ? String(loc.timeZone)
+      : String(country?.timeZone || 'Asia/Hebron');
   const city = getCityData();
-  const { hour24, minute, ymd } = getNowPartsInTimeZone(loc.timeZone);
+  const { hour24, minute, ymd } = getNowPartsInTimeZone(resolvedTz);
   const nowMinutes = hour24 * 60 + minute;
 
   // Refresh Aladhan prayer timetable automatically if clock crossed midnight in location timezone
@@ -4110,7 +4122,11 @@ function checkAdhanSchedule() {
   const cityKey = getLocationCacheKey(loc);
   const prevState = lastAdhanMinuteByCity[cityKey];
   const prevMinute =
-    prevState && prevState.ymd === ymd ? prevState.minute : nowMinutes;
+    prevState && prevState.ymd === ymd
+      ? prevState.minute
+      : nowMinutes > 0
+        ? nowMinutes - 1
+        : 0;
   lastAdhanMinuteByCity[cityKey] = { ymd, minute: nowMinutes };
 
   const scope = state.adhanEnabled === false ? 'off' : state.adhanScope || 'both';
@@ -7125,7 +7141,7 @@ function handleBackRequest() {
   const adhanAudible =
     Boolean(adhanAudio && !adhanAudio.paused && !adhanAudio.ended) ||
     Boolean(adhanDuaAudio && !adhanDuaAudio.paused && !adhanDuaAudio.ended);
-  if ((adhanBannerEl && !adhanBannerEl.hidden) || adhanAudible) {
+  if (liveStore.adhanBannerVisible || (adhanBannerEl && !adhanBannerEl.hidden) || adhanAudible) {
     stopAdhanPlayback(true);
     if (state.modalType) closeModal();
     return true;
@@ -8854,7 +8870,13 @@ async function refreshCityLiveFeeds(locParam) {
   if (prayerRes.status === 'fulfilled') {
     targetEntry.prayers = prayerRes.value.prayers;
     applyPrayerOffsetsToEntry(targetEntry);
-    lastPrayerFetchYmd = getNowPartsInTimeZone(loc.timeZone).ymd;
+    const _tz =
+      state.location?.timeZone && state.location.timeZone !== 'auto'
+        ? state.location.timeZone
+        : loc.timeZone && loc.timeZone !== 'auto'
+          ? loc.timeZone
+          : 'Asia/Hebron';
+    lastPrayerFetchYmd = getNowPartsInTimeZone(_tz).ymd;
     if (prayerRes.value.hijriFormatted) {
       liveStore.hijriDate = prayerRes.value.hijriFormatted;
     }
