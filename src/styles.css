@@ -152,7 +152,6 @@ button {
   border-color: rgba(var(--accent-rgb), 0.92) !important;
   box-shadow:
     0 0 0 1.5px rgba(var(--accent-rgb), 0.62),
-    0 0 10px rgba(var(--accent-rgb), 0.22),
     0 6px 16px rgba(0, 0, 0, 0.34) !important;
 }
 
@@ -241,6 +240,7 @@ body,
   scrollbar-width: none;
   padding: 8px 6px;
   margin: -8px -6px;
+  contain: layout style;
 }
 
 .top-actions::-webkit-scrollbar {
@@ -255,7 +255,7 @@ body,
   height: var(--pill-h);
   min-width: var(--pill-h);
   padding: 0 var(--pill-px);
-  border-radius: 999px;
+  border-radius: var(--pill-h);
   background: rgba(22, 28, 42, var(--topbar-bg-alpha));
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
@@ -267,12 +267,13 @@ body,
   white-space: nowrap;
   flex-shrink: 0;
   transition:
-    padding 240ms var(--ease-tv),
-    gap 240ms var(--ease-tv),
-    background-color 180ms var(--ease-tv),
-    border-color 180ms var(--ease-tv),
-    box-shadow 180ms var(--ease-tv),
-    transform 180ms var(--ease-tv);
+    padding 160ms var(--ease-tv),
+    gap 160ms var(--ease-tv),
+    background-color 120ms var(--ease-tv),
+    border-color 120ms var(--ease-tv),
+    box-shadow 120ms var(--ease-tv),
+    transform 120ms var(--ease-tv);
+  will-change: auto;
 }
 
 .pill-btn[hidden],
@@ -296,6 +297,12 @@ body,
   background: rgba(var(--accent-rgb), max(0.22, var(--topbar-bg-alpha) * 0.48));
   border-color: rgba(var(--accent-rgb), 0.7);
   transform: translateY(-1px);
+}
+
+/* GPU layer only while focused to keep memory low on TV. */
+.pill-btn.is-focused,
+.pill-btn:focus-visible {
+  will-change: transform;
 }
 
 .pill-icon {
@@ -556,6 +563,7 @@ body,
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  contain: layout style;
 }
 
 /* Adaptive Main Info Card */
@@ -566,6 +574,7 @@ body,
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  contain: layout style;
   padding: calc(clamp(10px, 1.8vh, 18px) * var(--card-scale, 1))
     calc(clamp(14px, 1.8vw, 22px) * var(--card-scale, 1))
     calc(clamp(8px, 1.4vh, 14px) * var(--card-scale, 1));
@@ -582,7 +591,6 @@ body,
   box-shadow:
     0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)),
     0 12px 28px rgba(0, 0, 0, 0.38),
-    inset 0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-inset-alpha, 0.05)),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
   text-shadow: var(--text-shadow);
   cursor: pointer;
@@ -608,8 +616,7 @@ body,
 .main-info-card.is-no-blur.is-focused {
   border-color: var(--accent-color);
   box-shadow:
-    0 0 0 2px rgba(var(--accent-rgb), 0.45),
-    0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)) !important;
+    0 0 0 2px rgba(var(--accent-rgb), 0.45) !important;
 }
 
 .main-info-card.is-focused {
@@ -622,8 +629,7 @@ body,
   box-shadow:
     0 0 0 2px rgba(var(--accent-rgb), 0.38),
     0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)),
-    0 12px 28px rgba(0, 0, 0, 0.38),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    0 12px 28px rgba(0, 0, 0, 0.38);
 }
 
 .main-info-card.is-tabs-active .card-subtitle {
@@ -978,8 +984,7 @@ body,
   background: rgba(8, 12, 22, 0.72);
   border: 1.5px solid rgba(var(--accent-rgb), 0.65);
   box-shadow:
-    0 8px 28px rgba(0, 0, 0, 0.45),
-    inset 0 0 18px rgba(var(--accent-rgb), 0.14);
+    0 8px 28px rgba(0, 0, 0, 0.45);
 }
 
 .digital-clock.clock-style-digital .clock-time {
@@ -1162,8 +1167,7 @@ body,
   border: 1px solid rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-border-alpha, 0.24));
   box-shadow:
     0 8px 22px rgba(0, 0, 0, 0.36),
-    0 0 var(--dock-glow-px, 8px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-glow-alpha, 0.2)),
-    inset 0 0 var(--dock-inset-px, 4.5px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-inset-alpha, 0.06));
+    0 0 var(--dock-glow-px, 8px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-glow-alpha, 0.2));
   overflow: hidden;
   /* flex-basis and height stay out of the transition list: animating them re-laid out
      the whole dock on every key press, and that is what made focus feel heavy on a TV. */
@@ -1180,8 +1184,7 @@ body,
   border-color: rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-border-alpha, 0.8)) !important;
   box-shadow:
     0 0 0 1.5px rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-ring-alpha, 0.35)),
-    0 0 var(--dock-focus-glow-px, 10px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-glow-alpha, 0.2)),
-    0 8px 18px rgba(0, 0, 0, 0.4) !important;
+    0 0 var(--dock-focus-glow-px, 10px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-glow-alpha, 0.2)) !important;
 }
 
 .app-card.is-compact-shape .app-card-label {
@@ -3088,7 +3091,7 @@ body,
     0 0 0 2px var(--accent-color),
     0 0 28px rgba(var(--accent-rgb), 0.75) !important;
   border-radius: 12px;
-  transition: box-shadow 260ms var(--ease-tv);
+  transition: box-shadow 120ms var(--ease-tv);
 }
 
 /* Screensaver Overlay (ambient TV header: weather, date & hint) */
@@ -3245,9 +3248,8 @@ body,
   -webkit-backdrop-filter: blur(22px);
   border: 1.5px solid var(--accent-color);
   box-shadow:
-    0 18px 46px rgba(0, 0, 0, 0.58),
-    0 0 28px rgba(var(--accent-rgb), 0.32);
-  animation: toolPillPopIn 260ms var(--ease-tv);
+    0 18px 46px rgba(0, 0, 0, 0.58);
+  animation: toolPillPopIn 160ms var(--ease-tv);
 }
 
 .adhan-banner[hidden] {
@@ -4964,6 +4966,21 @@ html.is-rapid-nav .app-card.app-card--exp::before,
 html.is-rapid-nav .app-card.app-card--exp:focus::before {
   animation: none !important;
   transition: opacity 60ms ease !important;
+}
+html.is-rapid-nav .pill-btn {
+  transition: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+html.is-rapid-nav * {
+  text-shadow: none !important;
+}
+html.is-rapid-nav .focusable.is-focused,
+html.is-rapid-nav .focusable:focus-visible {
+  box-shadow: none !important;
+  text-shadow: none !important;
 }
 html.is-rapid-nav .app-card.app-card--exp,
 html.is-rapid-nav .apps-drawer-item {

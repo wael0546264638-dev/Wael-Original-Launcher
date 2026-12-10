@@ -1738,6 +1738,8 @@ function applyLayoutVisibilityPrefs() {
   rootStyle.setProperty('--font-clock', clockFontObj.css);
   rootStyle.setProperty('--font-scale', fontScaleVal.toFixed(2));
   rootStyle.setProperty('--font-weight-base', String(fontWeightVal));
+  // Top bar / dock focusables may have been reordered or hidden above; drop stale cache.
+  invalidateFocusZoneCache();
 }
 
 /** @param {string} elementId */
@@ -4795,15 +4797,17 @@ function setFocusElement(el) {
     el.focus({ preventScroll: true });
   }
   if (el.dataset.zone === 'dock' || el.dataset.zone === 'topBar') {
-    if (state.experimentalMode === true) {
-      // A smooth scroll animation started on every key press fought the next press and
-      // stalled the row. 'nearest' keeps the card in view without any animation.
-      el.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
-    } else {
-      // Centering on every key press scrolled (and re-laid-out) the dock even when the
-      // card was already visible, which read as a slow, stuttering row on a TV.
-      // 'nearest' only scrolls when the card really sits outside the visible strip.
-      el.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
+    // Only scroll when the element is actually outside the visible strip, to avoid
+    // a forced layout/scroll on every key press.
+    const scroller = el.parentElement;
+    if (scroller) {
+      const eRect = el.getBoundingClientRect();
+      const sRect = scroller.getBoundingClientRect();
+      const needsScroll =
+        eRect.left < sRect.left + 4 || eRect.right > sRect.right - 4;
+      if (needsScroll) {
+        el.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
+      }
     }
     return;
   }
@@ -4857,7 +4861,9 @@ function invalidateFocusZoneCache() {
 
 /** @param {string} zone */
 function getZoneElements(zone) {
-  if (!isPerfPackActive() && state.experimentalMode !== true) {
+  // Cache the top bar by default too: it is rebuilt only in applyLayoutVisibilityPrefs,
+  // and caching avoids a querySelectorAll + hidden filter on every D-pad press.
+  if (!isPerfPackActive() && state.experimentalMode !== true && zone !== 'topBar') {
     return /** @type {HTMLElement[]} */ (
       Array.from(document.querySelectorAll(`.focusable[data-zone="${zone}"]`)).filter(
         (el) => !el.closest('[hidden]')
@@ -7857,8 +7863,15 @@ function handleKeyDown(e) {
   if (zone === 'topBar') {
     const topItems = getZoneElements('topBar');
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
-      const nextEl = findNearestInDirection(topItems, current, /** @type {any} */ (key));
-      if (nextEl) setFocusElement(nextEl);
+      // Index-based navigation (O(1), no layout reads) instead of geometric nearest.
+      const idx = topItems.indexOf(current);
+      if (idx >= 0 && topItems.length > 1) {
+        // RTL visual order: ArrowLeft moves to the next item, ArrowRight to the previous.
+        const nextIdx = key === 'ArrowLeft'
+          ? Math.min(topItems.length - 1, idx + 1)
+          : Math.max(0, idx - 1);
+        if (nextIdx !== idx && topItems[nextIdx]) setFocusElement(topItems[nextIdx]);
+      }
       return;
     }
     if (key === 'ArrowDown') {
