@@ -1282,28 +1282,44 @@ function getActiveTabOrder() {
   return list.length > 0 ? list : [ordered[0] || 'prayer'];
 }
 
+function isRealDevice() {
+  const bridge = /** @type {any} */ (window).AndroidTV;
+  return Boolean(bridge && typeof bridge.getInstalledApps === 'function');
+}
+
 function getAllAvailableApps() {
   const custom = Array.isArray(state.customApps) ? state.customApps : [];
+  // On a real Android device the static TV app catalog (mock/test apps) is
+  // excluded entirely; only the user's real installed/favorited apps remain.
+  if (isRealDevice()) return [...custom];
   return [...TV_APPS, ...custom];
 }
 
 /**
  * Read the TV's installed apps through the Android wrapper bridge. The browser preview
  * has no bridge, so the static app catalog remains the fallback grid.
+ * Uses a cache (liveStore.deviceApps) to avoid a synchronous bridge call on every
+ * apps-modal open; pass force=true to re-read from the device.
+ * @param {boolean} [force]
  * @returns {any[]}
  */
-function readDeviceApps() {
+function readDeviceApps(force) {
+  if (!force && Array.isArray(liveStore.deviceApps) && liveStore.deviceApps.length > 0) {
+    return liveStore.deviceApps;
+  }
   const bridge = /** @type {any} */ (window).AndroidTV;
   if (!bridge || typeof bridge.getInstalledApps !== 'function') return [];
   try {
     const parsed = JSON.parse(bridge.getInstalledApps());
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    const filtered = parsed.filter(
       (/** @type {any} */ app) =>
         app && typeof app.packageName === 'string' && typeof app.name === 'string'
     );
+    if (filtered.length > 0) liveStore.deviceApps = filtered;
+    return filtered;
   } catch {
-    return [];
+    return Array.isArray(liveStore.deviceApps) ? liveStore.deviceApps : [];
   }
 }
 
@@ -1313,6 +1329,28 @@ function readDeviceApps() {
  * @param {string} id
  * @returns {any | null}
  */
+/**
+ * On a real device, seed the dock with the first installed apps when no valid
+ * favorite exists yet, so the dock is never empty on first run.
+ * @param {any[]} deviceApps
+ */
+function ensureDeviceDockDefaults(deviceApps) {
+  if (!isRealDevice()) return;
+  const allApps = getAllAvailableApps();
+  const idSet = new Set(allApps.map((a) => a.id));
+  const enabled = Array.isArray(state.enabledAppIds) ? state.enabledAppIds : [];
+  const validEnabled = enabled.filter((id) => idSet.has(id));
+  if (validEnabled.length > 0) return;
+  const first = (Array.isArray(deviceApps) ? deviceApps : [])
+    .slice(0, 4)
+    .map((a) => 'device:' + a.packageName);
+  if (first.length === 0) return;
+  state.enabledAppIds = first;
+  state.dockOrder = [...first];
+  renderAppDock();
+  savePreferences();
+}
+
 function getMenuAppById(id) {
   if (!id) return null;
   const known = getAllAvailableApps().find((a) => a.id === id);
@@ -1332,7 +1370,7 @@ function getMenuAppById(id) {
         iconType: dev.iconType || (dev.banner ? 'banner' : 'adaptive'),
         dominantColor: dev.dominantColor || '',
         category: 'تطبيق مثبّت',
-        bg: 'rgba(255, 255, 255, 0.08)',
+        bg: (dev.dominantColor ? dev.dominantColor : '#1e293b'),
         color: '#f8fafc',
         glowRgb: dev.dominantColor ? hexToRgbCss(dev.dominantColor) : '96, 178, 224',
         badgeText: dev.name,
@@ -2989,7 +3027,7 @@ function renderAppDock() {
         role="listitem"
       >
         <div class="app-card-media">
-          ${banner ? '' : (isPhone ? `<img class="app-card-icon app-card-icon--center" src="${escapePlain(icon)}" alt="" />` : (app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType)))}
+          ${banner ? '' : (isPhone ? (icon ? `<img class="app-card-icon app-card-icon--center" src="${escapePlain(icon)}" alt="" />` : renderAppIcon(app.iconType)) : (app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType)))}
         </div>
         ${showName ? `<span class="app-card-label app-card-label--external">${escapePlain(app.badgeText || app.name)}</span>` : ''}
       </button>
@@ -4616,6 +4654,8 @@ function openModal(modalType) {
   if (modalType === 'apps') {
     const fetchedApps = readDeviceApps();
     if (fetchedApps.length > 0) liveStore.deviceApps = fetchedApps;
+    // On a real device, make sure the dock is not empty after the first fetch.
+    if (isRealDevice() && fetchedApps.length > 0) ensureDeviceDockDefaults(fetchedApps);
   }
 
   const activeLoc = getActiveLocation();
@@ -6286,7 +6326,7 @@ function handleActionElement(el) {
             id: appId,
             name: label,
             category: 'تطبيق مثبّت',
-            bg: 'rgba(255, 255, 255, 0.10)',
+            bg: (app.dominantColor ? app.dominantColor : '#1e293b'),
             color: '#f8fafc',
             glowRgb: '96, 178, 224',
             badgeText: label.length > 14 ? `${label.slice(0, 14)}..` : label,
@@ -9083,6 +9123,15 @@ function init() {
     liveStore.markets = structuredClone(state.forexItems);
   }
   applyLayoutVisibilityPrefs();
+  // On a real Android device, fetch installed apps up front so the dock is
+  // populated on first paint instead of showing an empty bar.
+  if (isRealDevice()) {
+    const fetched = readDeviceApps();
+    if (fetched.length > 0) {
+      liveStore.deviceApps = fetched;
+      ensureDeviceDockDefaults(fetched);
+    }
+  }
   renderAppDock();
   renderMarqueeTicker();
   renderToolsInlineBar(false);

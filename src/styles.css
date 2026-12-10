@@ -1204,11 +1204,19 @@ body,
 
 .app-card.is-focused,
 .app-card:hover {
-  transform: scale(var(--dock-focus-scale, 1.06)) translateY(-3px);
-  border-color: rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-border-alpha, 0.8)) !important;
+  transform: scale(var(--dock-focus-scale, 1.06)) translateY(-6px);
+  border-color: rgba(104, 166, 213, 0.24) !important;
   box-shadow:
-    0 0 0 1.5px rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-ring-alpha, 0.35)),
-    0 0 var(--dock-focus-glow-px, 10px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-focus-glow-alpha, 0.2)) !important;
+    0 18px 36px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* Remove the stray global focus frame/ring on dock (favorite bar) apps; the
+   launcher's own .is-focused state provides the Apple TV lift + glow instead. */
+.app-card:focus:not(.is-focused),
+.app-card:focus-visible:not(.is-focused) {
+  outline: none !important;
+  box-shadow: none !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
 }
 
 .app-card.is-compact-shape .app-card-label {
@@ -4147,9 +4155,38 @@ body,
 }
 
 .apps-drawer-item.is-device {
-  background: rgba(255, 255, 255, 0.06);
+  background: #1e293b;
   border-color: rgba(255, 255, 255, 0.16);
   color: var(--text-primary);
+}
+
+.apps-drawer-icon--fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.apps-empty-state {
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--text-secondary, #94a3b8);
+  font-size: 16px;
+}
+
+.apps-drawer-item.is-focused,
+.apps-drawer-item:focus-visible {
+  transform: translateY(-4px) scale(1.03);
+  box-shadow:
+    0 14px 30px rgba(0, 0, 0, 0.4),
+    0 0 0 1.5px rgba(var(--accent-rgb), 0.62);
+  z-index: 5;
 }
 
 .apps-drawer-name {
@@ -4232,7 +4269,7 @@ html.is-tv-smooth .pill-btn:focus-visible {
 
 html.is-tv-smooth .app-card.is-focused,
 html.is-tv-smooth .app-card:hover {
-  box-shadow: 0 0 0 2px rgba(var(--dock-glow-rgb, var(--accent-rgb)), 0.85) !important;
+  box-shadow: none !important;
 }
 
 html.is-tv-smooth .main-info-card {

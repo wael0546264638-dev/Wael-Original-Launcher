@@ -835,8 +835,21 @@ class MainActivity : AppCompatActivity() {
                 val size = 32
                 val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
-                d.setBounds(0, 0, size, size)
-                d.draw(canvas)
+                // AdaptiveIconDrawable must be drawn layer-by-layer, otherwise the
+                // average color comes out empty/transparent.
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && d is android.graphics.drawable.AdaptiveIconDrawable) {
+                    d.background?.let { bg ->
+                        bg.setBounds(0, 0, size, size)
+                        bg.draw(canvas)
+                    }
+                    d.foreground?.let { fg ->
+                        fg.setBounds(0, 0, size, size)
+                        fg.draw(canvas)
+                    }
+                } else {
+                    d.setBounds(0, 0, size, size)
+                    d.draw(canvas)
+                }
                 var r = 0L; var g = 0L; var b = 0L; var n = 0L
                 for (y in 0 until size) for (x in 0 until size) {
                     val c = bmp.getPixel(x, y)
