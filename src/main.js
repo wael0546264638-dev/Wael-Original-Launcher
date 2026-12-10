@@ -2133,13 +2133,13 @@ function applyActiveThemeColors() {
     const accent = normalizeAccentForDarkGlass(rgb);
     applyAdaptiveTheme(rgb, accent, state.colorPullDegree);
     if (state.tickerAdaptiveColor === false) {
-      document.documentElement.style.setProperty('--ticker-glass-rgb', '22, 28, 42');
+      document.documentElement.style.removeProperty('--ticker-glass-rgb');
     }
     return;
   }
   applyAdaptiveTheme(lastExtractedColors.dominantRgb, lastExtractedColors.accentRgb, state.colorPullDegree);
   if (state.tickerAdaptiveColor === false) {
-    document.documentElement.style.setProperty('--ticker-glass-rgb', '22, 28, 42');
+    document.documentElement.style.removeProperty('--ticker-glass-rgb');
   }
 }
 
@@ -4776,8 +4776,8 @@ function closeModal() {
     container.style.margin = '';
   }
   const overlay = document.getElementById('modal-overlay');
-  // Drop the settings-open state first, so the wallpaper unblurs and the home UI
-  // returns while the veil still covers them — avoids a flash of distorted bg.
+  // Drop the settings-open state first, so the home UI returns while the veil
+  // still covers it — avoids a flash of the settings surface.
   document.documentElement.classList.remove('is-settings-open');
   if (overlay) {
     overlay.hidden = true;
@@ -5387,7 +5387,7 @@ function handleActionElement(el) {
     if (state.tickerAdaptiveColor) {
       applyActiveThemeColors();
     } else {
-      document.documentElement.style.setProperty('--ticker-glass-rgb', '22, 28, 42');
+      document.documentElement.style.removeProperty('--ticker-glass-rgb');
     }
     savePreferences();
     openModal('settings');
@@ -7651,6 +7651,19 @@ function handleKeyDown(e) {
           if (key === 'ArrowRight') return;
         }
 
+        // Third layer: open directional navigation in all four directions.
+        // It is separate from the second layer (headings) and from the
+        // row-by-row fallback used by simple/grid modes.
+        if (inDetail && activeFocusEl && activeFocusEl.closest('.settings-inline-body')) {
+          const thirdNext = findNearestInDirection(
+            detailItems,
+            activeFocusEl,
+            /** @type {any} */ (key)
+          );
+          if (thirdNext) setFocusElement(thirdNext);
+          return;
+        }
+
         if (inDetail && (state.simpleListMode === true || state.gridListMode === true)) {
           // Two-column screens (the heading grid, the compact button grid) need spatial
           // movement; single-column contents stay linear so that no row is skipped.
@@ -8355,6 +8368,18 @@ function wireEvents() {
   // WebView wrapper dispatches them straight to window with bubbles: false.
   window.addEventListener('keydown', handleKeyDown, { capture: true });
   window.addEventListener('keyup', handleKeyUp, { capture: true });
+
+  // Preview-only test pad: dispatch the same arrow keys the TV remote sends.
+  document.querySelectorAll('#arrow-test-pad [data-arrow]').forEach((btn) => {
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', () => {
+      const key = /** @type {HTMLElement} */ (btn).dataset.arrow;
+      if (!key) return;
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      );
+    });
+  });
   // Entry point used by the Android TV wrapper's Back key bridge.
   /** @type {any} */ (window).__tvBack = handleBackRequest;
   /** @type {any} */ (window).__tvLocationPermissionResult = handleNativeLocationPermissionResult;

@@ -26,16 +26,30 @@ class SetupActivity : Activity() {
         layout.addView(status)
         scroll.addView(layout)
         setContentView(scroll)
-        Thread { runSetup() }.start()
+        val undo = intent?.getBooleanExtra("undo", false) == true
+        Thread { runSetup(undo) }.start()
     }
 
     private fun log(s: String) {
         runOnUiThread { status.append(s + "\n") }
     }
 
-    private fun runSetup() {
+    /** Runs one shell command and logs its output, so a failed step is visible. */
+    private fun runChecked(client: AdbClient, label: String, command: String): Boolean {
+        return try {
+            val result = client.run(command)
+            val out = result.output.trim()
+            log("$label: ${if (out.isEmpty()) "تم" else out} (code ${result.code})")
+            result.code == 0
+        } catch (t: Throwable) {
+            log("$label: فشل (${t.message ?: "خطأ"})")
+            false
+        }
+    }
+
+    private fun runSetup(undo: Boolean) {
         try {
-            log("جاري الاتصال بـ ADB المحلي 127.0.0.1:5555 ...")
+            log(if (undo) "جاري التراجع عبر ADB المحلي 127.0.0.1:5555 ..." else "جاري الاتصال بـ ADB المحلي 127.0.0.1:5555 ...")
             val keys = AdbKeys.load(this)
             val client = AdbClient.connect(
                 "127.0.0.1", 5555, keys, Build.VERSION.SDK_INT, 15000,
@@ -43,25 +57,39 @@ class SetupActivity : Activity() {
                 object : AdbClient.Base64Coder { override fun encode(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP) }
             )
             client.use {
-                // Backup screensaver
+                if (undo) {
+                    runUndo(it)
+                    return@use
+                }
+
                 val before = it.run("settings get secure screensaver_components").output.trim()
                 File(filesDir, "screensaver-before.txt").writeText(before)
                 log("النسخة الاحتياطية: $before")
 
-                // Backup home resolution
                 val homeBefore = it.run("cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN").output.trim()
                 File(filesDir, "home-before.txt").writeText(homeBefore)
                 log("Home before: $homeBefore")
 
-                log("تفعيل شاشة التوقف...")
-                it.run("settings put secure screensaver_components com.wael.tvlauncher/.ScreensaverDreamService")
+                val screensaverOk = runChecked(it, "تفعيل شاشة التوقف", "settings put secure screensaver_components com.wael.tvlauncher/.ScreensaverDreamService")
+                runChecked(it, "تشغيل شاشة التوقف", "settings put secure screensaver_enabled 1")
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    log("تعيين كواجهة رئيسية (role)...")
-                    it.run("cmd role add-role-holder android.app.role.HOME com.wael.tvlauncher")
+                    runChecked(it, "دور HOME", "cmd role add-role-holder android.app.role.HOME com.wael.tvlauncher")
                 }
-                log("تعيين نشاط Home...")
-                it.run("cmd package set-home-activity com.wael.tvlauncher/.MainActivity")
+                val homeOk = runChecked(it, "تعيين نشاط Home", "cmd package set-home-activity com.wael.tvlauncher/.MainActivity")
+
+                val homeAfter = it.run("cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN").output.trim()
+                val ssAfter = it.run("settings get secure screensaver_components").output.trim()
+                log("التحقق من Home: $homeAfter")
+                log("التحقق من شاشة التوقف: $ssAfter")
+
+                if (!homeOk && !homeAfter.contains(packageName)) {
+                    log("فشل: لم يتم تعيين الواجهة الرئيسية.")
+                    return@use
+                }
+                if (!screensaverOk && !ssAfter.contains(packageName)) {
+                    log("تحذير: لم يتم تعيين شاشة التوقف.")
+                }
 
                 armDeadman()
                 File(filesDir, "home-switch.json").writeText("{\"done\":true}")
@@ -70,6 +98,22 @@ class SetupActivity : Activity() {
         } catch (e: Exception) {
             log("فشل: ${e.message}")
         }
+    }
+
+    private fun runUndo(client: AdbClient) {
+        disarmDeadman()
+        val before = File(filesDir, "screensaver-before.txt")
+        if (before.exists()) {
+            val saved = before.readText().trim()
+            if (saved.isNotEmpty() && saved != "null") {
+                runChecked(client, "استعادة شاشة التوقف", "settings put secure screensaver_components $saved")
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runChecked(client, "إزالة دور HOME", "cmd role remove-role-holder android.app.role.HOME com.wael.tvlauncher")
+        }
+        File(filesDir, "home-switch.json").delete()
+        log("تم التراجع.")
     }
 
     private fun armDeadman() {

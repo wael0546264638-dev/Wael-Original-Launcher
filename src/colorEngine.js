@@ -222,7 +222,8 @@ function tintDarkGlass(dominantRgb, ratio) {
  */
 export function applyAdaptiveTheme(dominantRgb, accentRgb, tintStrength = 1) {
   const root = document.documentElement;
-  const ts = Math.max(0, Math.min(2, Number(tintStrength) || 1));
+  const rawTint = Number(tintStrength);
+  const ts = Math.max(0, Math.min(2, Number.isFinite(rawTint) ? rawTint : 1));
   const cardGlass = tintDarkGlass(dominantRgb, 0.12 * ts);
   const tickerGlass = tintDarkGlass(dominantRgb, 0.15 * ts);
   const dividerTint = tintDarkGlass(dominantRgb, 0.18 * ts);

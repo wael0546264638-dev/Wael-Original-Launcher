@@ -658,9 +658,9 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val roleManager = getSystemService(Context.ROLE_SERVICE) as? RoleManager
                     if (roleManager != null) {
-                        // Already the default home: nothing to do.
-                        if (roleManager.isRoleHeld(RoleManager.ROLE_HOME)) return "ok"
-                        if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                        // If we are already home, still open the system page below so
+                        // the button never looks like it did nothing.
+                        if (!roleManager.isRoleHeld(RoleManager.ROLE_HOME) && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
                             val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
                             if (intent != null) {
                                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -714,7 +714,16 @@ class MainActivity : AppCompatActivity() {
                 Intent(android.provider.Settings.ACTION_DREAM_SETTINGS),
                 Intent("android.settings.DREAM_SETTINGS").setPackage("com.android.tv.settings"),
                 Intent("android.settings.DREAM_SETTINGS").setPackage("com.google.android.tv.settings"),
-                Intent("android.settings.DREAM_SETTINGS")
+                Intent("android.settings.DREAM_SETTINGS"),
+                // AOSP TV exposes the screen saver page directly under this activity.
+                Intent(Intent.ACTION_MAIN).setClassName(
+                    "com.android.tv.settings",
+                    "com.android.tv.settings.device.display.daydream.DaydreamActivity"
+                ),
+                Intent(Intent.ACTION_MAIN).setClassName(
+                    "com.google.android.tv.settings",
+                    "com.google.android.tv.settings.device.display.daydream.DaydreamActivity"
+                )
             )
             if (startFirstAvailable(dreamPages)) return "ok"
             // Some TVs only expose the screen saver inside Display settings.

@@ -591,6 +591,14 @@ body,
   contain: layout style;
 }
 
+/* Home card: anchor the top so a long tab grows downward only and never
+   stretches up over the top weather badge. The screensaver keeps its own
+   top-aligned layout. */
+.launcher-root:not([data-screensaver="true"]) .card-column {
+  align-items: flex-start;
+  padding-top: clamp(10px, 3.5vh, 34px);
+}
+
 /* Adaptive Main Info Card */
 .main-info-card {
   width: min(calc(760px * var(--card-scale, 1)), 100%);
@@ -662,9 +670,9 @@ body,
 
 .card-header {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
 .card-title {
@@ -682,14 +690,17 @@ body,
 }
 
 .card-header-divider {
-  height: 1px;
-  margin: 9px 0 6px;
+  height: 2px;
+  margin: 10px 0 8px;
+  border-radius: 999px;
   background: linear-gradient(
     to left,
-    rgba(var(--accent-rgb), 0.8),
-    rgba(255, 255, 255, 0.26) 45%,
+    rgba(var(--accent-rgb), 0.95) 0%,
+    rgba(var(--accent-rgb), 0.45) 35%,
+    rgba(255, 255, 255, 0.22) 70%,
     transparent 100%
   );
+  box-shadow: 0 1px 8px rgba(var(--accent-rgb), 0.16);
   transition: background 0.6s ease;
 }
 
@@ -3208,8 +3219,14 @@ body,
 
 .ss-weather-rule {
   width: clamp(140px, 15vw, 220px);
-  height: 1px;
-  background: rgba(255, 255, 255, 0.5);
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to left,
+    rgba(255, 255, 255, 0.62),
+    rgba(var(--accent-rgb), 0.42) 42%,
+    transparent 100%
+  );
 }
 
 .ss-weather-sub {
@@ -3617,6 +3634,9 @@ body,
 .launcher-root[data-screensaver="true"] .card-column {
   order: 1;
   align-self: flex-start;
+  /* Keep the card below the fixed weather/date overlay so the header divider
+     is not hidden behind the weather text. */
+  padding-top: clamp(84px, 13vh, 140px);
 }
 
 .launcher-root[data-screensaver="true"] .hero-clock-column {
@@ -4586,7 +4606,7 @@ html.is-perf-pack:not(.is-ultra-smooth) .main-info-card {
 }
 
 .modal-overlay:has(.modal-container.is-settings-modal) .modal-veil {
-  background: rgba(6, 9, 15, 0.32);
+  background: rgba(6, 9, 15, 0.55);
 }
 
 /* Settings backdrop must appear instantly so the device wallpaper cannot leak
@@ -4620,12 +4640,9 @@ html.is-settings-open .top-bar .weather-badge {
 }
 
 html.is-settings-open .wallpaper-stage {
-  /* !important: the smooth/ultra-smooth packs force filter:none on every element.
-     The blur applies to a still image while the panel is open, so it costs nothing
-     per frame and keeps the frozen backdrop soft. */
-  filter: blur(4px) brightness(0.86) !important;
-  transform: scale(1.02);
-  transform-origin: center;
+  /* No full-screen blur: on TV it rasterizes late and makes the panel open/close
+     look delayed. The darker veil keeps the backdrop calm at no GPU cost. */
+  filter: brightness(0.72) !important;
 }
 
 html.is-settings-open .wallpaper-img {
@@ -5191,4 +5208,38 @@ html body .top-bar .weather-badge:focus-visible {
   box-shadow: none !important;
   outline: none !important;
   transform: none !important;
+}
+
+/* Preview-only D-pad test pad for the third-layer settings navigation. */
+#arrow-test-pad {
+  position: fixed;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(8, 12, 20, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  z-index: 9999;
+}
+
+html.is-settings-open #arrow-test-pad {
+  display: flex;
+}
+
+#arrow-test-pad button {
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
 }

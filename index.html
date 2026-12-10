@@ -324,8 +324,8 @@
             <span class="ss-weather-temp" id="ss-weather-temp">19°</span>
             <span class="ss-weather-cond" id="ss-weather-cond">غائم</span>
           </div>
-          <span class="ss-weather-rule" aria-hidden="true"></span>
           <span class="ss-weather-sub" id="ss-weather-sub">أريحا · 19° / 14°</span>
+          <span class="ss-weather-rule" aria-hidden="true"></span>
         </div>
 
         <div class="ss-date">
@@ -343,6 +343,14 @@
       <!-- Hidden Device Wallpaper & Folder Pickers -->
       <input type="file" id="wallpaper-file-input" accept="image/*" multiple hidden />
       <input type="file" id="wallpaper-folder-input" webkitdirectory accept="image/*" multiple hidden />
+    </div>
+
+    <!-- Preview-only: small D-pad buttons to test third-layer arrow navigation. -->
+    <div id="arrow-test-pad" aria-label="اختبار الأسهم">
+      <button type="button" data-arrow="ArrowUp" tabindex="-1" aria-label="أعلى">▲</button>
+      <button type="button" data-arrow="ArrowLeft" tabindex="-1" aria-label="يسار">◄</button>
+      <button type="button" data-arrow="ArrowRight" tabindex="-1" aria-label="يمين">►</button>
+      <button type="button" data-arrow="ArrowDown" tabindex="-1" aria-label="أسفل">▼</button>
     </div>
 
     <script type="module" src="/src/main.js"></script>

@@ -17,9 +17,22 @@ class SetupRevertReceiver : BroadcastReceiver() {
                 object : AdbClient.Base64Coder { override fun encode(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP) }
             )
             client.use {
+                // Safety check: if our launcher is already the current home, the setup
+                // worked. Keep it instead of reverting it after the 5-minute watchdog.
+                val home = it.run(
+                    "cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN"
+                ).output
+                if (home.contains(context.packageName)) {
+                    File(context.filesDir, "home-switch.json").delete()
+                    return@use
+                }
+
                 val before = File(context.filesDir, "screensaver-before.txt")
                 if (before.exists()) {
-                    it.run("settings put secure screensaver_components ${before.readText().trim()}")
+                    val saved = before.readText().trim()
+                    if (saved.isNotEmpty() && saved != "null") {
+                        it.run("settings put secure screensaver_components $saved")
+                    }
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     it.run("cmd role remove-role-holder android.app.role.HOME com.wael.tvlauncher")
