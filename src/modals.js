@@ -4999,7 +4999,7 @@ export function renderModalContent(ctx) {
   const deviceBtnHtml = activeSec.id === 'device'
     ? `<button type="button" class="modal-tab-btn focusable is-active" data-modal-action="open-real-device-settings">فتح إعدادات الجهاز</button>`
     : '';
-  const sectionHeadingHtml = `<span class="settings-nav-icon">${(settingsSectionIcon as any)[activeSec.id] || '⚙️'}</span> ${activeSec.label}`;
+  const sectionHeadingHtml = `<span class="settings-nav-icon">${settingsSectionIcon[activeSec.id] || '⚙️'}</span> ${activeSec.label}`;
 
   // Second level: the section's headings replace the settings list.
   if (showGroupList) {

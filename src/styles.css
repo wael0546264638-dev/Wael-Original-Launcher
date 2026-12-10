@@ -2759,6 +2759,29 @@ body,
   padding: 0;
 }
 
+/* Third layer only: keep original light borders, remove shadows/rings. */
+.settings-inline-body .modal-tab-btn {
+  box-shadow: none;
+  background: transparent;
+}
+
+.settings-inline-body .modal-tab-btn.is-active {
+  box-shadow: none;
+  background: rgba(var(--accent-rgb), 0.12);
+}
+
+.settings-inline-body .modal-tab-btn.is-focused,
+.settings-inline-body .modal-tab-btn:focus-visible {
+  box-shadow: none !important;
+  background: rgba(var(--accent-rgb), 0.1);
+}
+
+.settings-inline-body .modal-tab-btn.is-active.is-focused,
+.settings-inline-body .modal-tab-btn.is-active:focus-visible {
+  box-shadow: none !important;
+  background: rgba(var(--accent-rgb), 0.18);
+}
+
 /* Middle level of the drill-down: one row per heading of the open section. */
 .settings-group-list {
   display: flex;
