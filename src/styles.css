@@ -244,6 +244,7 @@ body,
   padding: 8px 6px;
   margin: -8px -6px;
   contain: layout style;
+  scroll-snap-type: x mandatory;
 }
 
 .top-actions::-webkit-scrollbar {
@@ -260,6 +261,7 @@ body,
   padding: 0 var(--pill-px);
   border-radius: var(--pill-h);
   background: rgba(22, 28, 42, var(--topbar-bg-alpha));
+  transform: translateZ(0);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, calc(0.08 + var(--topbar-bg-alpha) * 0.14));
@@ -299,13 +301,15 @@ body,
 .pill-btn.is-tools-active {
   background: rgba(var(--accent-rgb), max(0.22, var(--topbar-bg-alpha) * 0.48));
   border-color: rgba(var(--accent-rgb), 0.7);
-  transform: translateY(-1px);
+  transform: translate3d(0, -1px, 0);
 }
 
-/* GPU layer only while focused to keep memory low on TV. */
+/* GPU layer promoted permanently for cheaper focus moves on TV. */
+.pill-btn,
 .pill-btn.is-focused,
 .pill-btn:focus-visible {
   will-change: transform;
+  scroll-snap-align: center;
 }
 
 .pill-icon {
@@ -393,6 +397,7 @@ body,
   padding: calc(clamp(5px, 0.8vh, 8px) * var(--topbar-scale)) calc(clamp(10px, 1.2vw, 16px) * var(--topbar-scale));
   border-radius: 12px;
   background: rgba(22, 28, 42, var(--topbar-bg-alpha));
+  transform: translateZ(0);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, calc(0.08 + var(--topbar-bg-alpha) * 0.14));
@@ -4202,7 +4207,9 @@ html.is-tv-smooth .focusable:focus-visible {
 
 html.is-tv-smooth .pill-btn.is-focused,
 html.is-tv-smooth .pill-btn:focus-visible {
-  box-shadow: 0 0 0 1.5px rgba(var(--accent-rgb), 0.9) !important;
+  box-shadow: none !important;
+  outline: 2px solid rgba(var(--accent-rgb), 0.9) !important;
+  outline-offset: 0 !important;
 }
 
 html.is-tv-smooth .app-card.is-focused,

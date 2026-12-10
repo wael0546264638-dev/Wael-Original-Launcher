@@ -7367,6 +7367,8 @@ function handleKeyUp(e) {
 
 /** @param {KeyboardEvent} e */
 let rapidNavTimer = null;
+let topBarLastNavTs = 0;
+let topBarFocusedIndex = -1;
 function markRapidNav() {
   document.documentElement.classList.add('is-rapid-nav');
   if (rapidNavTimer) window.clearTimeout(rapidNavTimer);
@@ -7863,14 +7865,28 @@ function handleKeyDown(e) {
   if (zone === 'topBar') {
     const topItems = getZoneElements('topBar');
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
-      // Index-based navigation (O(1), no layout reads) instead of geometric nearest.
-      const idx = topItems.indexOf(current);
+      // Coalesce rapid key-repeat presses to avoid redundant focus work on TV.
+      const nowTs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      if (nowTs - topBarLastNavTs < 55) {
+        e.preventDefault();
+        return;
+      }
+      topBarLastNavTs = nowTs;
+      // Cached index (O(1)) instead of indexOf on every press.
+      let idx = topBarFocusedIndex;
+      if (idx < 0 || idx >= topItems.length || topItems[idx] !== current) {
+        idx = topItems.indexOf(current);
+        topBarFocusedIndex = idx;
+      }
       if (idx >= 0 && topItems.length > 1) {
         // RTL visual order: ArrowLeft moves to the next item, ArrowRight to the previous.
         const nextIdx = key === 'ArrowLeft'
           ? Math.min(topItems.length - 1, idx + 1)
           : Math.max(0, idx - 1);
-        if (nextIdx !== idx && topItems[nextIdx]) setFocusElement(topItems[nextIdx]);
+        if (nextIdx !== idx && topItems[nextIdx]) {
+          topBarFocusedIndex = nextIdx;
+          setFocusElement(topItems[nextIdx]);
+        }
       }
       return;
     }
