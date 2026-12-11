@@ -1210,8 +1210,9 @@ export function renderModalContent(ctx) {
         const showName = exp ? state.expShowAppNames !== false : true;
         const expClass = exp ? ' apps-drawer-item--exp' : '';
         const solidBg = dominant || '#1e293b';
-        const bgStyle = exp && banner
-          ? `style="background-image:url('${escapeHtml(banner)}');"`
+        const useBanner = !!banner;
+        const bgStyle = useBanner
+          ? `style="background-image:url('${escapeHtml(banner)}');background-size:cover;background-position:center;"`
           : exp && isPhone
           ? `style="background:linear-gradient(135deg, ${escapeHtml(dominant || '#38bdf8')}, rgba(0,0,0,0.55));"`
           : `style="background:${escapeHtml(solidBg)};"`;
@@ -1226,7 +1227,7 @@ export function renderModalContent(ctx) {
           data-app-name="${escapeHtml(app.name)}"
         >
           ${inDock ? favoriteBadge : ''}
-          ${icon ? (exp && isPhone ? `<img class="apps-drawer-icon apps-drawer-icon--center" src="${escapeHtml(icon)}" alt="" loading="lazy" decoding="async" />` : `<img class="apps-drawer-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" decoding="async" />`) : `<span class="apps-drawer-icon apps-drawer-icon--fallback">${escapeHtml((app.name || '?').charAt(0))}</span>`}
+          ${useBanner ? '' : (icon ? (exp && isPhone ? `<img class="apps-drawer-icon apps-drawer-icon--center" src="${escapeHtml(icon)}" alt="" loading="lazy" decoding="async" />` : `<img class="apps-drawer-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" decoding="async" />`) : `<span class="apps-drawer-icon apps-drawer-icon--fallback">${escapeHtml((app.name || '?').charAt(0))}</span>`)}
           ${showName ? `<span class="apps-drawer-name">${escapeHtml(app.name)}</span>` : ''}
         </button>`;
       })

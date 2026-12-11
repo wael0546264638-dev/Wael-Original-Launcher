@@ -621,7 +621,7 @@ body,
     var(--card-glass-bg);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: var(--card-border-px, 1.3px) solid rgba(var(--accent-rgb), var(--card-border-alpha, 0.37));
+  border: var(--card-border-px, 1px) solid rgba(var(--accent-rgb), var(--card-border-alpha, 0.37));
   box-shadow:
     0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)),
     0 12px 28px rgba(0, 0, 0, 0.38);
@@ -639,7 +639,7 @@ body,
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  border: calc(var(--card-border-px, 1.3px) + 0.2px) solid rgba(var(--accent-rgb), var(--card-border-strong-alpha, 0.55));
+  border: var(--card-border-px, 1px) solid rgba(var(--accent-rgb), var(--card-border-strong-alpha, 0.55));
   box-shadow: 0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)) !important;
   text-shadow:
     0 2px 10px rgba(0, 0, 0, 0.94),
@@ -5215,3 +5215,29 @@ html body .top-bar .weather-badge:focus-visible {
 }
 
 
+
+/* Final override: settings third layer focus must not show a ring and must differ from selected. */
+html body .settings-inline-body .modal-tab-btn:focus-visible,
+html body .settings-inline-body .modal-tab-btn.is-focused {
+  outline: none !important;
+  box-shadow: none !important;
+  border: none !important;
+  background: rgba(255, 255, 255, 0.18) !important;
+  color: var(--text-primary) !important;
+}
+html body .settings-inline-body .modal-tab-btn.is-active:focus-visible,
+html body .settings-inline-body .modal-tab-btn.is-active.is-focused,
+html body .settings-inline-body .modal-tab-btn.is-active {
+  outline: none !important;
+  box-shadow: none !important;
+  border: none !important;
+  background: #ffffff !important;
+  color: #000000 !important;
+}
+
+/* Remove any remaining focus ring on all controls in settings third layer. */
+html body .settings-inline-body .focusable:focus-visible,
+html body .settings-inline-body .focusable.is-focused {
+  outline: none !important;
+  box-shadow: none !important;
+}

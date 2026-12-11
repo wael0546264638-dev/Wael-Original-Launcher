@@ -1691,7 +1691,7 @@ function applyLayoutVisibilityPrefs() {
   const cardFrame = Math.min(CARD_MAX_FRAME, Math.max(CARD_MIN_FRAME, Number(state.cardFrame ?? 1.3)));
   const cardBorderAlpha = Math.min(0.9, 0.18 + cardGlow * 0.32);
   const cardBorderStrongAlpha = Math.min(0.95, 0.36 + cardGlow * 0.32);
-  const cardBorderPx = Number(cardFrame.toFixed(2));
+  const cardBorderPx = Math.max(1, Math.round(cardFrame));
   const cardGlowSpread = Math.round(cardGlow * 20);
   const cardGlowAlpha = Math.min(0.55, cardGlow * 0.26);
   const cardInsetAlpha = Math.min(0.2, cardGlow * 0.08);
@@ -3076,6 +3076,10 @@ function renderAppDock() {
         const glowRgb = (state.expGlowColorMode === 'unified') ? '56, 189, 248' : baseGlow;
         const showName = exp ? state.expShowAppNames !== false : true;
         if (!exp) {
+          const banner = app.banner || '';
+          const bgStyle = banner
+            ? `background-image:url('${escapePlain(banner)}');background-size:cover;background-position:center;`
+            : `background:${escapePlain(app.bg)};`;
           return `
       <button
         type="button"
@@ -3084,10 +3088,10 @@ function renderAppDock() {
         data-action="launch-app"
         data-app-id="${escapePlain(app.id)}"
         data-app-name="${escapePlain(app.name)}"
-        style="background:${escapePlain(app.bg)};color:${escapePlain(app.color)};--card-glow-rgb:${escapePlain(app.glowRgb || '96, 178, 224')};"
+        style="${bgStyle}color:${escapePlain(app.color)};--card-glow-rgb:${escapePlain(app.glowRgb || '96, 178, 224')};"
         role="listitem"
       >
-        ${app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType)}
+        ${banner ? '' : (app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType))}
         <span class="app-card-label">${escapePlain(app.badgeText)}</span>
       </button>
     `;
