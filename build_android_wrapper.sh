@@ -81,6 +81,8 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.webkit:webkit:1.10.0'
+    implementation 'androidx.media:media:1.7.0'
+    implementation 'com.google.android.exoplayer:exoplayer:2.19.1'
 }
 EOF
 
@@ -106,6 +108,15 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Adhan notifications + overlay (SaudiTV-style). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Location for the "detect my position" button (GPS or coarse network fix). -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -211,6 +222,29 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
                 android:resource="@xml/dream_info" />
         </service>
 
+        <!-- Adhan overlay service (SaudiTV-style): foreground service + overlay window. -->
+        <service
+            android:name=".athan.AthanService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <!-- Adhan exact-alarm receiver. -->
+        <receiver
+            android:name=".athan.AdhanAlarmReceiver"
+            android:exported="false" />
+        <!-- Boot receiver: reschedule stored adhan alarms after reboot. -->
+        <receiver
+            android:name=".athan.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <!-- Adhan background audio service. -->
+        <service
+            android:name=".athan.AdhanAudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <!-- Accessibility service: optional fallback to force this launcher as
              the default home screen on devices that restrict direct changes. -->
         <service
@@ -228,6 +262,10 @@ cat << 'EOF' > tv-wrapper/app/src/main/AndroidManifest.xml
         </service>
             <activity
             android:name=".setup.SetupActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AppCompat.NoActionBar" />
+        <activity
+            android:name=".DuaActivity"
             android:exported="false"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
         <receiver
@@ -315,6 +353,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(TVBridge(), "AndroidTV")
+        webView.addJavascriptInterface(com.wael.tvlauncher.bridge.AdhanBridge(this), "AdhanTV")
         // WebView only hands out a location fix after this prompt is answered, so the
         // app requests the Android runtime permission and keeps the callback open.
         webView.webChromeClient = object : WebChromeClient() {

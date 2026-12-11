@@ -1196,10 +1196,22 @@ export function renderModalContent(ctx) {
     const filteredInstalled = exp
       ? installedApps.filter((/** @type {any} */ a) => !hiddenSet.has(`device:${a.packageName}`) && !hiddenSet.has(a.packageName))
       : installedApps;
-    const appsGridVisible = Math.max(8, Number(state?.appsGridVisible || 8));
-    const visibleInstalled = filteredInstalled.slice(0, appsGridVisible);
+    const appsSearchQuery = String(state?.appsSearchQuery || '').trim().toLowerCase();
+    const searchedInstalled = appsSearchQuery
+      ? filteredInstalled.filter((/** @type {any} */ a) =>
+          String(a?.name || '').toLowerCase().includes(appsSearchQuery) ||
+          String(a?.packageName || '').toLowerCase().includes(appsSearchQuery)
+        )
+      : filteredInstalled;
+    const appsGridVisible = Math.max(12, Number(state?.appsGridVisible || 12));
+    const visibleInstalled = searchedInstalled.slice(0, appsGridVisible);
     const deviceGrid = visibleInstalled
-      .map((app) => {
+      .map((app, idx) => {
+        const _letter = String(app?.name || '?').trim().charAt(0).toUpperCase() || '#';
+        const _prevLetter = idx > 0 ? String(visibleInstalled[idx - 1]?.name || '?').trim().charAt(0).toUpperCase() || '#' : '';
+        const _groupHeader = _letter !== _prevLetter
+          ? `<div class="apps-group-header" style="grid-column:1/-1;font-weight:700;padding:4px 2px;opacity:.75;font-size:12px;">${escapeHtml(_letter)}</div>`
+          : '';
         const id = `device:${app.packageName}`;
         const inDock = favoriteIds.includes(id);
         const dominant = app.dominantColor || '';
@@ -1214,7 +1226,7 @@ export function renderModalContent(ctx) {
           : exp && isPhone
           ? `style="background:linear-gradient(135deg, ${escapeHtml(dominant || '#38bdf8')}, rgba(0,0,0,0.55));"`
           : `style="background:${escapeHtml(solidBg)};"`;
-        return `
+        return `${_groupHeader}
         <button
           type="button"
           class="apps-drawer-item is-device focusable ${inDock ? 'is-favorite' : ''}${expClass} ${exp && isPhone ? 'is-phone-app' : ''}"
@@ -1264,8 +1276,11 @@ export function renderModalContent(ctx) {
       ${renderModalHeader(useDevice ? `التطبيقات المثبّتة (${total})` : `كل التطبيقات (${total})`, -1, 6, state.showNavHints !== false)}
       <div class="modal-glass-panel apps-panel">
         <div class="apps-hint">اضغط OK للتشغيل · اضغط مطولاً على OK لخيارات التطبيق وإلغاء التثبيت</div>
+        <div class="settings-inline-form" style="margin-bottom:8px;">
+          <input type="text" id="apps-search-input" class="settings-text-input focusable" placeholder="بحث عن تطبيق..." value="${escapeHtml(state.appsSearchQuery || '')}" />
+        </div>
         ${emptyState ? emptyState : `<div class="apps-drawer-grid">${useDevice ? deviceGrid : catalogGrid}</div>`}
-        ${useDevice && filteredInstalled.length > appsGridVisible ? `<div style="margin-top:10px;text-align:center;"><button type="button" class="modal-tab-btn focusable" data-modal-action="apps-grid-load-more">عرض المزيد (${filteredInstalled.length - appsGridVisible} متبقي)</button></div>` : ''}
+        ${useDevice && searchedInstalled.length > appsGridVisible ? `<div style="margin-top:10px;text-align:center;"><button type="button" class="modal-tab-btn focusable" data-modal-action="apps-grid-load-more">عرض المزيد (${searchedInstalled.length - appsGridVisible} متبقي)</button></div>` : ''}
       </div>
     `;
   }

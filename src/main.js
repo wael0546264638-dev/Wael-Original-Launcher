@@ -496,6 +496,7 @@ function loadPreferences() {
     showAppDock: true,
     openAppsGridOnDockDown: true,
     appsGridVisible: 8,
+    appsSearchQuery: '',
     /** @type {any[]} */
     customApps: [],
     appOptionsId: '',
@@ -1309,7 +1310,20 @@ function readDeviceApps(force) {
     return liveStore.deviceApps;
   }
   const bridge = /** @type {any} */ (window).AndroidTV;
-  if (!bridge || typeof bridge.getInstalledApps !== 'function') return [];
+  if (!bridge || typeof bridge.getInstalledApps !== 'function') {
+    // Fall back to the cached device app list (icons included) when the bridge
+    // is unavailable, so the grid/dock never go empty offline.
+    try {
+      const cached = JSON.parse(localStorage.getItem('wael_device_apps_cache_v1') || '[]');
+      if (Array.isArray(cached) && cached.length > 0) {
+        liveStore.deviceApps = cached;
+        return cached;
+      }
+    } catch {
+      // ignore cache parse errors
+    }
+    return Array.isArray(liveStore.deviceApps) ? liveStore.deviceApps : [];
+  }
   try {
     const parsed = JSON.parse(bridge.getInstalledApps());
     if (!Array.isArray(parsed)) return [];
@@ -1317,7 +1331,14 @@ function readDeviceApps(force) {
       (/** @type {any} */ app) =>
         app && typeof app.packageName === 'string' && typeof app.name === 'string'
     );
-    if (filtered.length > 0) liveStore.deviceApps = filtered;
+    if (filtered.length > 0) {
+      liveStore.deviceApps = filtered;
+      try {
+        localStorage.setItem('wael_device_apps_cache_v1', JSON.stringify(filtered));
+      } catch {
+        // ignore quota errors
+      }
+    }
     return filtered;
   } catch {
     return Array.isArray(liveStore.deviceApps) ? liveStore.deviceApps : [];
@@ -1851,6 +1872,50 @@ function getActiveLocation() {
     return state.location;
   }
   return buildDefaultLocation(state.cityId || 'jericho');
+}
+
+function getAdhanVoiceForPrayer(prayerId) {
+  if (prayerId === 'fajr') {
+    const v = FAJR_ADHANS.find((f) => f.id === state.selectedFajrAdhanId);
+    if (v && v.audioUrl) return v;
+  }
+  return FAMOUS_ADHANS.find((a) => a.id === state.selectedAdhanId) || FAMOUS_ADHANS[0];
+}
+
+function scheduleNativeAdhanAlarms(prayers) {
+  const bridge = /** @type {any} */ (window).AdhanTV;
+  if (!bridge || typeof bridge.scheduleAdhan !== 'function') return;
+  if (state.adhanEnabled === false) return;
+  const allowedIds = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+  const prayerModes =
+    state.adhanPrayerModes && typeof state.adhanPrayerModes === 'object'
+      ? state.adhanPrayerModes
+      : {};
+  const prayerConf =
+    state.adhanPrayers && typeof state.adhanPrayers === 'object' ? state.adhanPrayers : {};
+  const tz =
+    state.location?.timeZone && state.location.timeZone !== 'auto'
+      ? state.location.timeZone
+      : 'Asia/Hebron';
+  const { nowMinutes } = getNowPartsInTimeZone(tz);
+  const list = Array.isArray(prayers) ? prayers : [];
+  for (const p of list) {
+    if (!p || !allowedIds.includes(p.id)) continue;
+    const pMode = prayerModes[p.id] || (prayerConf[p.id] === false ? 'off' : 'full');
+    if (pMode === 'off') continue;
+    const voice = getAdhanVoiceForPrayer(p.id);
+    const url = String(voice?.audioUrl || '').trim();
+    const minutes = Number(p.minutes);
+    if (!Number.isFinite(minutes)) continue;
+    let delta = minutes - nowMinutes;
+    if (delta < 0) delta += 1440;
+    const triggerAt = Date.now() + delta * 60000;
+    try {
+      bridge.scheduleAdhan(triggerAt, p.id, url);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 /** @param {any} loc */
@@ -3955,6 +4020,16 @@ function playAdhanForPrayer(prayerObj, opts = {}) {
   audio.currentTime = 0;
   audio.volume = Math.max(0.1, Math.min(1, Number(state.adhanVolume ?? 0.8)));
 
+  // Mirror the adhan on the native overlay (SaudiTV-style) when running in the wrapper.
+  try {
+    const nb = /** @type {any} */ (window).AdhanTV;
+    if (nb && typeof nb.startAthanOverlay === 'function' && !isTest) {
+      nb.startAthanOverlay(prayerObj.id);
+    }
+  } catch {
+    // ignore
+  }
+
   liveStore.adhanPlaying = true;
   liveStore.adhanStatus = isSnippet ? `مقطع (${snippetSec} ث)` : 'أذان كامل';
   pendingAutoplayPrayer = null;
@@ -4736,6 +4811,24 @@ function openModal(modalType) {
       container.querySelector('.focusable.is-active, .focusable.is-selected, .focusable')
     );
   if (firstFocusable) setFocusElement(firstFocusable);
+  // Auto-load-more for the apps grid (virtualization-lite): fetch the next page
+  // when the "load more" button scrolls into view, so large grids feel smooth.
+  if (modalType === 'apps') {
+    const loadMoreBtn = /** @type {HTMLElement | null} */ (
+      container.querySelector('[data-modal-action="apps-grid-load-more"]')
+    );
+    if (loadMoreBtn && typeof IntersectionObserver === 'function') {
+      const obs = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            try { loadMoreBtn.click(); } catch (e) { /* ignore */ }
+            obs.disconnect();
+          }
+        }
+      });
+      obs.observe(loadMoreBtn);
+    }
+  }
 }
 
 /**
@@ -8411,6 +8504,17 @@ function wireEvents() {
     } else if (t.id === 'location-search-input') {
       state.locationSearchQuery = t.value;
       state.locationSearchDone = false;
+    } else if (t.id === 'apps-search-input') {
+      state.appsSearchQuery = t.value;
+      if (state.modalType === 'apps') {
+        const prevPos = t.selectionStart || t.value.length;
+        openModal('apps');
+        const reFocus = /** @type {HTMLInputElement | null} */ (document.getElementById('apps-search-input'));
+        if (reFocus) {
+          setFocusElement(reFocus);
+          reFocus.setSelectionRange(prevPos, prevPos);
+        }
+      }
     } else if (t.id === 'custom-app-name-input') {
       state.draftCustomAppName = t.value;
     } else if (t.id === 'radio-search-input') {
@@ -9015,6 +9119,7 @@ async function refreshCityLiveFeeds(locParam) {
   if (prayerRes.status === 'fulfilled') {
     targetEntry.prayers = prayerRes.value.prayers;
     applyPrayerOffsetsToEntry(targetEntry);
+    try { scheduleNativeAdhanAlarms(targetEntry.prayers); } catch (e) { }
     const _tz =
       state.location?.timeZone && state.location.timeZone !== 'auto'
         ? state.location.timeZone
@@ -9024,6 +9129,15 @@ async function refreshCityLiveFeeds(locParam) {
     lastPrayerFetchYmd = getNowPartsInTimeZone(_tz).ymd;
     if (prayerRes.value.hijriFormatted) {
       liveStore.hijriDate = prayerRes.value.hijriFormatted;
+    } else {
+      // Native offline fallback (SaudiTV parity) when Aladhan is unavailable.
+      const bridge = /** @type {any} */ (window).AdhanTV;
+      try {
+        const h = bridge && typeof bridge.getHijriDate === 'function' ? bridge.getHijriDate() : '';
+        if (h) liveStore.hijriDate = h;
+      } catch {
+        // ignore
+      }
     }
     if (
       prayerRes.value.metaTimezone &&
@@ -9223,6 +9337,20 @@ function init() {
 }
 
 init();
+
+// Settings watch: keep this tab in sync when prefs change in another tab/window.
+window.addEventListener('storage', (e) => {
+  if (e.key !== STORAGE_KEY || !e.newValue) return;
+  try {
+    const saved = JSON.parse(e.newValue);
+    if (saved && typeof saved === 'object') {
+      Object.assign(state, saved);
+      renderAppDock();
+    }
+  } catch {
+    // ignore malformed storage events
+  }
+});
 
 // Back key handling for Android TV wrapper: never exit launcher on Home screen.
 // One shared handler, so the remote Back key and the wrapper's bridge behave the same
