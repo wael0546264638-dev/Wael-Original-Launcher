@@ -9347,6 +9347,12 @@ function init() {
   window.setInterval(() => refreshCityLiveFeeds(getActiveLocation()), 10 * 60 * 1000);
   window.setInterval(() => refreshGlobalLiveFeeds(), 5 * 60 * 1000);
 
+  // Persist settings on exit/background so nothing is lost between sessions.
+  window.addEventListener('pagehide', () => { try { savePreferences(); } catch (e) {} });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { try { savePreferences(); } catch (e) {} }
+  });
+
   lastFrameTs = performance.now();
   requestAnimationFrame(animationTick);
 
