@@ -424,9 +424,10 @@ export function renderModalContent(ctx) {
           <div class="settings-counter-pill">الموقع الحالي: ${escapeHtml(loc.cityName)} · ${escapeHtml(loc.countryName)}</div>
           <div class="modal-tabs-strip">
             <button type="button" class="modal-tab-btn focusable" data-modal-action="detect-device-location">
-              📡 تحديد موقعي تلقائياً عبر الجهاز
+              📡 طلب إذن الموقع وتحديد موقعي (اختياري)
             </button>
           </div>
+          <div class="onboarding-hint">هذا الإذن اختياري — يمكنك تخطي هذه الخطوة وضبط الموقع يدوياً.</div>
         </div>
       `;
     } else if (obStep === 2) {
