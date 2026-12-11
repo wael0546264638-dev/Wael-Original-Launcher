@@ -14,7 +14,7 @@
   --card-glass-bg: rgba(var(--card-glass-rgb), var(--card-bg-alpha));
   --ticker-bg-alpha: 0.76;
   --ticker-scale: 1;
-  --ticker-glass-rgb: 46, 44, 46;
+  --ticker-glass-rgb: 14, 18, 28;
   --ticker-glass-bg: rgba(var(--ticker-glass-rgb), var(--ticker-bg-alpha));
   --dock-scale: 1;
   --dock-glow: 0.45;
@@ -110,6 +110,7 @@ button {
   z-index: 0;
   pointer-events: none;
   background: #0b0f17;
+  transition: none;
 }
 
 .wallpaper-img {
@@ -4643,6 +4644,7 @@ html.is-settings-open .wallpaper-stage {
   /* No full-screen blur: on TV it rasterizes late and makes the panel open/close
      look delayed. The darker veil keeps the backdrop calm at no GPU cost. */
   filter: brightness(0.72) !important;
+  transition: none !important;
 }
 
 html.is-settings-open .wallpaper-img {
@@ -5210,36 +5212,4 @@ html body .top-bar .weather-badge:focus-visible {
   transform: none !important;
 }
 
-/* Preview-only D-pad test pad for the third-layer settings navigation. */
-#arrow-test-pad {
-  position: fixed;
-  bottom: 8px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: none;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  border-radius: 8px;
-  background: rgba(8, 12, 20, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  z-index: 9999;
-}
 
-html.is-settings-open #arrow-test-pad {
-  display: flex;
-}
-
-#arrow-test-pad button {
-  width: 28px;
-  height: 28px;
-  min-height: 0;
-  padding: 0;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
-}

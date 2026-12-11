@@ -100,6 +100,54 @@
       <td>✅ مطبق للمعاينة</td>
       <td>الخط بعد اسم المنطقة والبطاقة لا تغطيه</td>
     </tr>
+    <tr style="background:#e6ffe6">
+      <td>15</td>
+      <td>معالج الإعداد الكامل: خطوات ظاهرة وحالة لكل خطوة</td>
+      <td>✅ مطبق محليًا (يحتاج تجميع)</td>
+      <td>`SetupActivity` جديد: اتصال، نسخة احتياطية، شاشة توقف، مفتاح أمان، Home، تحقق</td>
+    </tr>
+    <tr style="background:#e6ffe6">
+      <td>16</td>
+      <td>التحقق من الرسم بعد تعيين Home</td>
+      <td>✅ مطبق محليًا (يحتاج تجميع)</td>
+      <td>3 محاولات × 6 ثوانٍ، ثم تراجع تلقائي</td>
+    </tr>
+    <tr style="background:#e6ffe6">
+      <td>17</td>
+      <td>التراجع يعيد الشاشة الأصلية وشاشة التوقف</td>
+      <td>✅ مطبق محليًا (يحتاج تجميع)</td>
+      <td>`home-before` + `screensaver-enabled-before` في `restore`</td>
+    </tr>
+    <tr style="background:#e6ffe6">
+      <td>18</td>
+      <td>الإقران اللاسلكي بالرمز</td>
+      <td>✅ مطبق لاسلكيًا (يحتاج تجربة على تلفاز)</td>
+      <td>`AdbMdns` + `AdbTls` + `Spake2` + `AdbPair`: يبحث عن `_adb-tls-pairing._tcp`، يقرن بالرمز، ثم يتصل</td>
+    </tr>
+    <tr style="background:#e6ffe6">
+      <td>19</td>
+      <td>اختبار تشفير الإقران على JVM</td>
+      <td>✅ 15 فحصًا ناجحًا</td>
+      <td>`tests/PairingCryptoTest.java`: SPAKE2، X25519 (RFC 7748)، الشهادة، PSS، HKDF</td>
+    </tr>
+    <tr style="background:#e6ffe6">
+      <td>20</td>
+      <td>مراقب صدفة (deadman.sh) على التلفاز</td>
+      <td>✅ مطبق محليًا (يحتاج تجربة)</td>
+      <td>يكتب `/data/local/tmp/deadman.sh`، ينتظر `home_ok` 300 ثانية، ثم يعيد Home الأصلي</td>
+    </tr>
+    <tr style="background:#e6ffe6">
+      <td>21</td>
+      <td>فحص WebView (≥ 88) قبل الإعداد</td>
+      <td>✅ مطبق محليًا</td>
+      <td>خطوة جديدة في المعالج: `dumpsys package com.google.android.webview`</td>
+    </tr>
+    <tr style="background:#e6ffe6">
+      <td>22</td>
+      <td>تفعيل ADB TCP (5555) بعد الإعداد</td>
+      <td>✅ مطبق محليًا</td>
+      <td>`setprop service.adb.tcp.port 5555` + restart adbd (آخر خطوة)</td>
+    </tr>
   </tbody>
 </table>
 
@@ -131,8 +179,8 @@
     </tr>
     <tr>
       <td>4</td>
-      <td>التحقق من تجميع Kotlin</td>
-      <td>⚠️ يحتاج GitHub Actions</td>
+      <td>تجربة المعالج والإقران على تلفاز حقيقي</td>
+      <td>⚠️ لم تُجرّب بعد</td>
     </tr>
   </tbody>
 </table>

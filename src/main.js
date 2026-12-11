@@ -378,9 +378,9 @@ function loadPreferences() {
     proMode: false,
     customMode: false,
     experimentalMode: false,
-    simpleListMode: false,
+    simpleListMode: true,
     gridListMode: false,
-    proListMode: true,
+    proListMode: false,
     // Experimental mode sub-settings (gated behind experimentalMode)
     expShowAppNames: true,
     expCardScale: 1.08,
@@ -779,9 +779,9 @@ function loadPreferences() {
       proMode: saved.proMode === true,
       customMode: saved.customMode === true,
       experimentalMode: saved.experimentalMode === true,
-      simpleListMode: saved.simpleListMode === true,
+      simpleListMode: saved.simpleListMode !== false && saved.gridListMode !== true && saved.proListMode !== true,
       gridListMode: saved.gridListMode === true,
-      proListMode: saved.proListMode !== false && saved.simpleListMode !== true && saved.gridListMode !== true,
+      proListMode: saved.proListMode === true && saved.simpleListMode !== true && saved.gridListMode !== true,
       expShowAppNames: saved.expShowAppNames !== false,
       expCardScale: Math.min(1.6, Math.max(0.6, typeof saved.expCardScale === 'number' ? saved.expCardScale : 1.08)),
       expCardGap: Math.min(40, Math.max(4, typeof saved.expCardGap === 'number' ? saved.expCardGap : 12)),
@@ -2133,13 +2133,13 @@ function applyActiveThemeColors() {
     const accent = normalizeAccentForDarkGlass(rgb);
     applyAdaptiveTheme(rgb, accent, state.colorPullDegree);
     if (state.tickerAdaptiveColor === false) {
-      document.documentElement.style.removeProperty('--ticker-glass-rgb');
+      document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
     }
     return;
   }
   applyAdaptiveTheme(lastExtractedColors.dominantRgb, lastExtractedColors.accentRgb, state.colorPullDegree);
   if (state.tickerAdaptiveColor === false) {
-    document.documentElement.style.removeProperty('--ticker-glass-rgb');
+    document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
   }
 }
 
@@ -4964,7 +4964,7 @@ function findNearestInDirection(candidates, current, dir) {
 
     const primaryDist = dir === 'ArrowLeft' || dir === 'ArrowRight' ? Math.abs(dx) : Math.abs(dy);
     const crossDist = dir === 'ArrowLeft' || dir === 'ArrowRight' ? Math.abs(dy) : Math.abs(dx);
-    const score = primaryDist + crossDist * 2.2;
+    const score = primaryDist + crossDist * 4;
     if (score < bestScore) {
       bestScore = score;
       best = el;
@@ -5387,7 +5387,7 @@ function handleActionElement(el) {
     if (state.tickerAdaptiveColor) {
       applyActiveThemeColors();
     } else {
-      document.documentElement.style.removeProperty('--ticker-glass-rgb');
+      document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
     }
     savePreferences();
     openModal('settings');
@@ -7604,17 +7604,14 @@ function handleKeyDown(e) {
       const detailPane = /** @type {HTMLElement | null} */ (
         container.querySelector('.settings-detail-pane, .settings-detail-view')
       );
-      // Cache focusable lists per render to avoid repeated querySelectorAll.
-      if (!container._settingsNavItems) {
-        container._settingsNavItems = navPane
-          ? /** @type {HTMLElement[]} */ (Array.from(navPane.querySelectorAll('.focusable')))
-          : [];
-      }
-      if (!container._settingsDetailItems) {
-        container._settingsDetailItems = detailPane
-          ? /** @type {HTMLElement[]} */ (Array.from(detailPane.querySelectorAll('.focusable')))
-          : [];
-      }
+      // Recompute focusable lists every key press: a stale cache (e.g. after a toggle
+      // reveals/hides controls) caused arrow navigation to skip or jump over elements.
+      container._settingsNavItems = navPane
+        ? /** @type {HTMLElement[]} */ (Array.from(navPane.querySelectorAll('.focusable')))
+        : [];
+      container._settingsDetailItems = detailPane
+        ? /** @type {HTMLElement[]} */ (Array.from(detailPane.querySelectorAll('.focusable')))
+        : [];
       // In the drill-down layout only one pane exists at a time (the list is replaced by
       // the section), so require either pane, not both.
       if (navPane || detailPane) {
@@ -7655,11 +7652,20 @@ function handleKeyDown(e) {
         // It is separate from the second layer (headings) and from the
         // row-by-row fallback used by simple/grid modes.
         if (inDetail && activeFocusEl && activeFocusEl.closest('.settings-inline-body')) {
-          const thirdNext = findNearestInDirection(
+          let thirdNext = findNearestInDirection(
             detailItems,
             activeFocusEl,
             /** @type {any} */ (key)
           );
+          // Fallback: if spatial search finds nothing (or would skip), move one
+          // step in DOM order so no control is unreachable.
+          if (!thirdNext) {
+            const idx = detailItems.indexOf(/** @type {HTMLElement} */ (activeFocusEl));
+            thirdNext =
+              idx >= 0
+                ? detailItems[idx + (key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1)] || null
+                : null;
+          }
           if (thirdNext) setFocusElement(thirdNext);
           return;
         }
@@ -8369,17 +8375,6 @@ function wireEvents() {
   window.addEventListener('keydown', handleKeyDown, { capture: true });
   window.addEventListener('keyup', handleKeyUp, { capture: true });
 
-  // Preview-only test pad: dispatch the same arrow keys the TV remote sends.
-  document.querySelectorAll('#arrow-test-pad [data-arrow]').forEach((btn) => {
-    btn.addEventListener('mousedown', (e) => e.preventDefault());
-    btn.addEventListener('click', () => {
-      const key = /** @type {HTMLElement} */ (btn).dataset.arrow;
-      if (!key) return;
-      window.dispatchEvent(
-        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
-      );
-    });
-  });
   // Entry point used by the Android TV wrapper's Back key bridge.
   /** @type {any} */ (window).__tvBack = handleBackRequest;
   /** @type {any} */ (window).__tvLocationPermissionResult = handleNativeLocationPermissionResult;

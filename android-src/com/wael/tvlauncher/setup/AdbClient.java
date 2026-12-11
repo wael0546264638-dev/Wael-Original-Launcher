@@ -24,6 +24,7 @@ import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 
 import javax.crypto.Cipher;
@@ -39,7 +40,7 @@ import javax.crypto.Cipher;
 final class AdbClient implements Closeable {
     static final int CNXN = 0x4e584e43, AUTH = 0x48545541, OPEN = 0x4e45504f, OKAY = 0x59414b4f,
             CLSE = 0x45534c43, WRTE = 0x45545257, STLS = 0x534c5453;
-    static final int VERSION = 0x01000001, MAX_DATA = 256 * 1024;
+    static final int VERSION = 0x01000001, STLS_VERSION = 0x01000001, MAX_DATA = 256 * 1024;
     static final int AUTH_TOKEN = 1, AUTH_SIGNATURE = 2, AUTH_RSAPUBLICKEY = 3;
     /** Start of the PKCS#1 block of a SHA-1 signature (adbd treats the token as if it were the digest). */
     static final byte[] SHA1_PREFIX = {0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14};
@@ -74,8 +75,10 @@ final class AdbClient implements Closeable {
     }
 
     private final Socket socket;
-    private final DataInputStream in;
-    private final OutputStream out;
+    private DataInputStream in;
+    private OutputStream out;
+    /** True after the connection was upgraded to TLS (wireless debugging). */
+    private boolean tls;
     private int nextLocalId = 1;
     /** The most data one message may carry, as the TV said in its CNXN (older adbd: 4096); a stream is cut in pieces of this size. */
     private int maxPayload = 4096;
@@ -169,6 +172,63 @@ final class AdbClient implements Closeable {
             adb.close();
             throw e;
         }
+    }
+
+    /**
+     * Connects to adbd's wireless debugging port, which speaks TLS only: CNXN, then STLS, then the TLS 1.3 handshake
+     * with our own certificate, then CNXN again over the encrypted channel. Used after pairing.
+     */
+    static AdbClient connectTls(String host, int port, KeyPair keys, int connectMs) throws IOException {
+        Socket s = new Socket();
+        try {
+            s.setTcpNoDelay(true);
+            s.connect(new InetSocketAddress(host, port), connectMs > 0 ? connectMs : 5000);
+            s.setSoTimeout(15_000);
+            AdbClient adb = new AdbClient(s);
+            adb.upgrade(AdbCert.selfSigned(keys), (RSAPrivateKey) keys.getPrivate());
+            s.setSoTimeout(60_000);
+            return adb;
+        } catch (IOException | RuntimeException e) {
+            try {
+                s.close();
+            } catch (IOException ignored) {
+            }
+            throw e instanceof IOException ? (IOException) e : new IOException(String.valueOf(e));
+        } catch (java.security.GeneralSecurityException e) {
+            try {
+                s.close();
+            } catch (IOException ignored) {
+            }
+            throw new IOException("certificate: " + e.getMessage());
+        }
+    }
+
+    private void upgrade(byte[] certificate, RSAPrivateKey key) throws IOException {
+        send(CNXN, VERSION, MAX_DATA, "host::\0".getBytes(StandardCharsets.US_ASCII));
+        Message first = read();
+        if (first.command != STLS) {
+            throw new IOException("not a TLS port: 0x" + Integer.toHexString(first.command));
+        }
+        send(STLS, STLS_VERSION, 0, null);
+        AdbTls channel;
+        try {
+            channel = AdbTls.handshake(in, out, certificate, key, new java.security.SecureRandom());
+        } catch (AdbTls.Alert | EOFException | java.net.SocketException e) {
+            throw new IOException("the TV does not know the app's key");
+        }
+        in = new DataInputStream(channel.input());
+        out = channel.output();
+        tls = true;
+        Message second = read();
+        if (second.command != CNXN) {
+            throw new IOException("unexpected ADB message after TLS");
+        }
+        payload(second.arg1);
+    }
+
+    /** True when this connection runs over TLS (wireless debugging). */
+    boolean isTls() {
+        return tls;
     }
 
     /** A new connection that only signs (it never offers the key, so no second prompt); null while the TV does not know it. */
@@ -354,6 +414,10 @@ final class AdbClient implements Closeable {
 
     /** Public key in adbd's format (the RSAPublicKey struct in base64, plus a name, NUL-terminated). */
     static byte[] publicKeyBlob(PublicKey key, Base64Coder b64) {
+        return publicKeyBlob(key, b64, KEY_NAME);
+    }
+
+    static byte[] publicKeyBlob(PublicKey key, Base64Coder b64, String name) {
         RSAPublicKey rsa = (RSAPublicKey) key;
         BigInteger n = rsa.getModulus();
         BigInteger r32 = BigInteger.ONE.shiftLeft(32);
@@ -365,7 +429,7 @@ final class AdbClient implements Closeable {
         b.put(littleEndian(n, 256));
         b.put(littleEndian(rr, 256));
         b.putInt(rsa.getPublicExponent().intValue());
-        String text = b64.encode(b.array()) + " " + KEY_NAME + "\0";
+        String text = b64.encode(b.array()) + " " + name + "\0";
         return text.getBytes(StandardCharsets.US_ASCII);
     }
 

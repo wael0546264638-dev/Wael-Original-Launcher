@@ -7,6 +7,10 @@ import android.os.Build
 import android.util.Base64
 import java.io.File
 
+/**
+ * The safety timer. If the launcher is not the home screen when it fires, the
+ * setup did not finish, so put the saved home screen and screen saver back.
+ */
 class SetupRevertReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         try {
@@ -14,11 +18,11 @@ class SetupRevertReceiver : BroadcastReceiver() {
             val client = AdbClient.connect(
                 "127.0.0.1", 5555, keys, Build.VERSION.SDK_INT, 15000,
                 AdbClient.Approval { },
-                object : AdbClient.Base64Coder { override fun encode(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP) }
+                object : AdbClient.Base64Coder {
+                    override fun encode(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                }
             )
             client.use {
-                // Safety check: if our launcher is already the current home, the setup
-                // worked. Keep it instead of reverting it after the 5-minute watchdog.
                 val home = it.run(
                     "cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN"
                 ).output
@@ -26,21 +30,10 @@ class SetupRevertReceiver : BroadcastReceiver() {
                     File(context.filesDir, "home-switch.json").delete()
                     return@use
                 }
-
-                val before = File(context.filesDir, "screensaver-before.txt")
-                if (before.exists()) {
-                    val saved = before.readText().trim()
-                    if (saved.isNotEmpty() && saved != "null") {
-                        it.run("settings put secure screensaver_components $saved")
-                    }
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    it.run("cmd role remove-role-holder android.app.role.HOME com.wael.tvlauncher")
-                }
+                SetupActivity.restore(it, context.filesDir)
             }
-            File(context.filesDir, "home-switch.json").delete()
         } catch (e: Exception) {
-            // Best effort.
+            // Best effort: the user can still press «تراجع» in the setup screen.
         }
     }
 }
