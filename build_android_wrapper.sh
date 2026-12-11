@@ -697,9 +697,9 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val roleManager = getSystemService(Context.ROLE_SERVICE) as? RoleManager
                     if (roleManager != null) {
-                        // If we are already home, still open the system page below so
-                        // the button never looks like it did nothing.
-                        if (!roleManager.isRoleHeld(RoleManager.ROLE_HOME) && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                        // Request the role whenever it is available; the system shows the
+                        // confirmation dialog (or the current holder) either way.
+                        if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
                             val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
                             if (intent != null) {
                                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

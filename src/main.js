@@ -1293,7 +1293,24 @@ function getAllAvailableApps() {
   const custom = Array.isArray(state.customApps) ? state.customApps : [];
   // On a real Android device the static TV app catalog (mock/test apps) is
   // excluded entirely; only the user's real installed/favorited apps remain.
-  if (isRealDevice()) return [...custom];
+  if (isRealDevice()) {
+    const deviceApps = Array.isArray(liveStore.deviceApps) ? liveStore.deviceApps : [];
+    const mapped = deviceApps.map((/** @type {any} */ a) => ({
+      id: 'device:' + a.packageName,
+      name: a.name,
+      packageName: a.packageName,
+      iconUrl: a.icon || '',
+      banner: a.banner || '',
+      iconType: a.iconType || (a.banner ? 'banner' : 'adaptive'),
+      dominantColor: a.dominantColor || '',
+      category: 'تطبيق مثبّت',
+      bg: (a.dominantColor ? a.dominantColor : '#1e293b'),
+      color: '#f8fafc',
+      glowRgb: a.dominantColor ? hexToRgbCss(a.dominantColor) : '96, 178, 224',
+      badgeText: a.name,
+    }));
+    return [...custom, ...mapped];
+  }
   return [...TV_APPS, ...custom];
 }
 
@@ -4023,7 +4040,7 @@ function playAdhanForPrayer(prayerObj, opts = {}) {
   // Mirror the adhan on the native overlay (SaudiTV-style) when running in the wrapper.
   try {
     const nb = /** @type {any} */ (window).AdhanTV;
-    if (nb && typeof nb.startAthanOverlay === 'function' && !isTest) {
+    if (nb && typeof nb.startAthanOverlay === 'function') {
       nb.startAthanOverlay(prayerObj.id);
     }
   } catch {
@@ -4651,6 +4668,7 @@ function openModal(modalType) {
   delete container._settingsDetailItems;
 
   // Capture focused control attributes when refreshing the same modal so D-pad focus stays put
+  const prevFocusedAction = (prevModalType === modalType && activeFocusEl) ? (activeFocusEl.dataset?.modalAction || '') : '';
   let focusMatchSelector = '';
   if (prevModalType === modalType && activeFocusEl && container.contains(activeFocusEl)) {
     const action = activeFocusEl.dataset.modalAction;
@@ -4782,9 +4800,16 @@ function openModal(modalType) {
     container.style.margin = '';
   }
 
-  const restored = focusMatchSelector
+  let restored = focusMatchSelector
     ? /** @type {HTMLElement | null} */ (container.querySelector(focusMatchSelector))
     : null;
+  // Fallback: if the exact attribute match failed, try the same action alone so
+  // focus does not jump to the top/title of the list.
+  if (!restored && prevFocusedAction) {
+    restored = /** @type {HTMLElement | null} */ (
+      container.querySelector(`[data-modal-action="${prevFocusedAction}"]`)
+    );
+  }
   // Opening a window must land on the first item at the head of its list (the first
   // section of Settings, the first app of the grid), not on the close button or on a
   // detail control inside the branches.

@@ -2785,13 +2785,15 @@ body,
 .settings-inline-body .modal-tab-btn.is-focused,
 .settings-inline-body .modal-tab-btn:focus-visible {
   box-shadow: none !important;
-  background: rgba(var(--accent-rgb), 0.1);
+  outline: none !important;
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .settings-inline-body .modal-tab-btn.is-active.is-focused,
 .settings-inline-body .modal-tab-btn.is-active:focus-visible {
   box-shadow: none !important;
-  background: rgba(var(--accent-rgb), 0.18);
+  outline: none !important;
+  background: rgba(var(--accent-rgb), 0.28);
 }
 
 /* Middle level of the drill-down: one row per heading of the open section. */
