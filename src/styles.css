@@ -1533,6 +1533,7 @@ body,
 .modal-container {
   margin: 0 auto 28px;
   max-height: calc(100vh - 56px);
+  min-height: 0;
 }
 
 .modal-overlay[hidden] {
@@ -1567,6 +1568,7 @@ body,
   z-index: 2;
   width: min(1240px, 94vw);
   max-height: 88vh;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
