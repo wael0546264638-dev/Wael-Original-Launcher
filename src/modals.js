@@ -4204,18 +4204,8 @@ export function renderModalContent(ctx) {
             </div>
 
             <div style="font-size:12.5px;color:var(--text-secondary);">طريقة التشغيل عند دخول الوقت (لكل الصلوات الخمس):</div>
-            <div class="modal-tabs-strip">
-              <button type="button" class="modal-tab-btn focusable ${adhanAutoPlay === 'auto' ? 'is-active' : ''}" data-modal-action="set-adhan-autoplay" data-mode="auto">
-                تشغيل تلقائي فور دخول الوقت
-              </button>
-              <button type="button" class="modal-tab-btn focusable ${adhanAutoPlay === 'notify' ? 'is-active' : ''}" data-modal-action="set-adhan-autoplay" data-mode="notify">
-                إشعار فقط + زر «تشغيل الأذان الآن»
-              </button>
-            </div>
             <div class="onboarding-hint" style="margin-bottom:4px;">
-              ${adhanAutoPlay === 'auto'
-                ? 'يشغّل الأذان وحده عند دخول الوقت. إذا منع المتصفح أو النظام التشغيل التلقائي قبل أي لمسة على الشاشة فسيظهر إشعار بزر تشغيل — اضغط أي زر مرة واحدة بعد التشغيل لتفعيل الصوت تلقائياً لبقية الأوقات.'
-                : 'لا يشغّل الصوت تلقائياً أبداً؛ يظهر إشعار فقط بزر «تشغيل الأذان الآن» وتختار أنت موعد السماع.'}
+              يشغّل الأذان تلقائياً عند دخول الوقت. إذا منع المتصفح أو النظام التشغيل التلقائي قبل أي لمسة على الشاشة فسيظهر إشعار بزر تشغيل — اضغط أي زر مرة واحدة بعد التشغيل لتفعيل الصوت تلقائياً لبقية الأوقات.
             </div>
 
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">

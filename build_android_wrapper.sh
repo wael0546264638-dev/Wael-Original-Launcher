@@ -354,6 +354,13 @@ class MainActivity : AppCompatActivity() {
 
         webView.addJavascriptInterface(TVBridge(), "AndroidTV")
         webView.addJavascriptInterface(com.wael.tvlauncher.bridge.AdhanBridge(this), "AdhanTV")
+        // Let the floating adhan card stop the web adhan audio when the user presses
+        // OK / Back or the notification's stop button.
+        com.wael.tvlauncher.athan.AthanService.onStopCallback = Runnable {
+            runOnUiThread {
+                try { webView.evaluateJavascript("if (window.__tvBack) window.__tvBack();", null) } catch (t: Throwable) { }
+            }
+        }
         // WebView only hands out a location fix after this prompt is answered, so the
         // app requests the Android runtime permission and keeps the callback open.
         webView.webChromeClient = object : WebChromeClient() {

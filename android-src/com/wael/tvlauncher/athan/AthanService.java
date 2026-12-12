@@ -37,6 +37,10 @@ public class AthanService extends Service {
     private WindowManager windowManager;
     private View overlayView;
     private android.os.PowerManager.WakeLock wakeLock;
+    // When true, stopping the service also stops the adhan audio (user pressed OK/Back
+    // or the notification's stop button). Auto-timeout only closes the overlay.
+    private boolean stopAudioOnDestroy = false;
+    public static Runnable onStopCallback = null;
 
     @Override
     public void onCreate() {
@@ -55,6 +59,7 @@ public class AthanService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            stopAudioOnDestroy = true;
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -74,8 +79,9 @@ public class AthanService extends Service {
         // volume here: ducking made the adhan quiet or inaudible.
         if (shortMode) {
             if (overlayView != null) {
-                overlayView.postDelayed(this::stopSelf, 30000L);
+                overlayView.postDelayed(() -> { stopAudioOnDestroy = false; stopSelf(); }, 30000L);
             } else {
+                stopAudioOnDestroy = false;
                 stopSelf();
             }
         }
@@ -88,6 +94,17 @@ public class AthanService extends Service {
             try { wakeLock.release(); } catch (Throwable t) { }
         }
         hideOverlay();
+        if (stopAudioOnDestroy) {
+            // Stop the web adhan audio (and any native adhan audio) as well.
+            try {
+                android.content.Intent stopAudio = new android.content.Intent(this, com.wael.tvlauncher.athan.AdhanAudioService.class);
+                stopAudio.setAction("STOP");
+                startService(stopAudio);
+            } catch (Throwable t) { }
+            if (onStopCallback != null) {
+                try { onStopCallback.run(); } catch (Throwable t) { }
+            }
+        }
         super.onDestroy();
     }
 
@@ -255,12 +272,13 @@ public class AthanService extends Service {
             card.setClickable(true);
             card.setFocusable(true);
             card.setFocusableInTouchMode(true);
-            card.setOnClickListener(v -> stopSelf());
+            card.setOnClickListener(v -> { stopAudioOnDestroy = true; stopSelf(); });
             card.setOnKeyListener((v, keyCode, event) -> {
                 if (event.getAction() == KeyEvent.ACTION_DOWN &&
                         (keyCode == KeyEvent.KEYCODE_ENTER ||
                          keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                          keyCode == KeyEvent.KEYCODE_BACK)) {
+                    stopAudioOnDestroy = true;
                     stopSelf();
                     return true;
                 }
@@ -272,9 +290,10 @@ public class AthanService extends Service {
             card.setAlpha(0f);
             card.animate().alpha(1f).setDuration(220).start();
             card.requestFocus();
-            card.postDelayed(this::stopSelf, OVERLAY_MS);
+            card.postDelayed(() -> { stopAudioOnDestroy = false; stopSelf(); }, OVERLAY_MS);
         } catch (Throwable t) {
             overlayView = null;
+            stopAudioOnDestroy = false;
             stopSelf();
         }
     }

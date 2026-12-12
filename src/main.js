@@ -965,7 +965,7 @@ function loadPreferences() {
       adhanScope: ['both', 'screensaver', 'main', 'off'].includes(saved.adhanScope)
         ? saved.adhanScope
         : 'both',
-      adhanAutoPlay: saved.adhanAutoPlay === 'notify' ? 'notify' : 'auto',
+      adhanAutoPlay: 'auto',
       adhanPlayMode: saved.adhanPlayMode === 'snippet' ? 'snippet' : 'full',
       adhanSnippetSeconds: [15, 25, 40].includes(Number(saved.adhanSnippetSeconds))
         ? Number(saved.adhanSnippetSeconds)
@@ -4097,32 +4097,8 @@ function playAdhanForPrayer(prayerObj, opts = {}) {
     return;
   }
 
-  // "إشعار فقط": the user deliberately chose to press the play button instead of
-  // auto-playing, so show the notification and wait — never start audio here.
-  if (state.adhanAutoPlay === 'notify' && !isTest && !opts.forcePlay) {
-    if (liveStore.activeAdhanTimerId !== null) {
-      window.clearTimeout(liveStore.activeAdhanTimerId);
-      liveStore.activeAdhanTimerId = null;
-    }
-    notifyOnlyPendingPrayer = { prayerObj, opts };
-    showAdhanBanner({
-      title: `حان الآن موعد أذان ${prayerObj.name} · ${loc.cityName}`,
-      sub: `إشعار فقط حسب إعدادك — اضغط «تشغيل الأذان الآن» للسماع (${voice.name})`,
-      showStopButton: false,
-      showRetryPlayButton: true,
-      autoHideMs: 240000,
-    });
-    recordAdhanLog({
-      prayerName: prayerObj.name,
-      scheduledTime: prayerObj.adhan,
-      cityName: loc.cityName,
-      modeLabel,
-      voiceName: voice.name,
-      statusText: 'إشعار فقط — بانتظار الضغط',
-    });
-    if (state.modalType === 'settings') openModal('settings');
-    return;
-  }
+  // Auto-play is now the only mode: the adhan starts by itself at prayer time.
+  // The play button only appears if the browser blocked autoplay below.
 
   if (liveStore.activeAdhanTimerId !== null) {
     window.clearTimeout(liveStore.activeAdhanTimerId);
