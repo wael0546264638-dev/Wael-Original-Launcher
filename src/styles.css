@@ -5320,3 +5320,11 @@ html body .settings-inline-body .focusable.is-focused {
   outline: none !important;
   box-shadow: none !important;
 }
+
+/* Speed: contain layout/paint for app surfaces (no icon change) */
+.app-dock, .apps-drawer-grid, .apps-drawer-item, .app-card {
+  contain: layout paint style;
+}
+.apps-drawer-item img, .app-card img {
+  decoding: async;
+}

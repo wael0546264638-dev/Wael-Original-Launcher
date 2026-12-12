@@ -1297,7 +1297,7 @@ export function renderModalContent(ctx) {
         data-app-name="${escapeHtml(app.name)}"
       >
         ${inDock ? favoriteBadge : ''}
-        ${app.iconUrl ? `<img class="apps-drawer-icon" src="${escapeHtml(app.iconUrl)}" alt="" loading="lazy" />` : renderAppIcon(app.iconType)}
+        ${app.iconUrl ? `<img class="apps-drawer-icon" src="${escapeHtml(app.iconUrl)}" alt="" loading="lazy" decoding="async" />` : renderAppIcon(app.iconType)}
         ${showName ? `<span class="apps-drawer-name">${escapeHtml(app.name)}</span>` : ''}
       </button>`;
       })
