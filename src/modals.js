@@ -716,6 +716,14 @@ export function renderModalContent(ctx) {
           <tbody>${rowsHtml}</tbody>
         </table>
       </div>
+      ${Array.isArray(cityData.prayerDays) && cityData.prayerDays.length > 1 ? cityData.prayerDays.slice(1).map((/** @type {any} */ day) => `
+        <div class="modal-glass-panel" style="margin-top:12px;">
+          <div style="font-size:15px;font-weight:700;color:var(--accent-color);margin-bottom:8px;">${escapeHtml(day.label || '')}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;">
+            ${(Array.isArray(day.prayers) ? day.prayers : []).map((/** @type {any} */ p) => `<span>${escapeHtml(p.name)}: ${escapeHtml(p.adhan)}</span>`).join('')}
+          </div>
+        </div>
+      `).join('') : ''}
     `;
   }
 

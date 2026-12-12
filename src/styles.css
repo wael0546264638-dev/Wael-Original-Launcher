@@ -1526,7 +1526,7 @@ body,
   align-items: flex-start;
   justify-content: center;
   padding: 28px 44px 44px;
-  overflow-y: auto;
+  overflow-y: hidden;
   animation: modalFadeIn 220ms var(--ease-tv) forwards;
 }
 

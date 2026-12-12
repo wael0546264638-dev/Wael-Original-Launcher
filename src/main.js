@@ -1458,9 +1458,9 @@ function getOrderedActiveDockIds() {
 }
 
 function getVisibleExpandedModals() {
-  const ordered = normalizeOrderList(state.modalOrder, DEFAULT_MODAL_ORDER);
+  // Flip expanded windows following the top dots (enabled tab order), independent of the card.
   const hidden = Array.isArray(state.hiddenModalIds) ? state.hiddenModalIds : [];
-  return ordered.filter((id) => !hidden.includes(id));
+  return getActiveTabOrder().filter((id) => !hidden.includes(id));
 }
 
 function getCardRotateMs() {
@@ -8209,11 +8209,7 @@ function handleKeyDown(e) {
       const delta = key === 'ArrowLeft' ? 1 : -1;
       const nextModalId =
         visibleModalOrder[(modalIdx + delta + visibleModalOrder.length) % visibleModalOrder.length];
-      const activeTabOrder = getActiveTabOrder();
-      const syncedTabIdx = activeTabOrder.indexOf(nextModalId);
-      if (syncedTabIdx !== -1) {
-        switchCardTab(syncedTabIdx);
-      }
+      // Independent from the card: only the expanded window (and its top dots) advances.
       openModal(nextModalId);
     }
     return;
@@ -8662,11 +8658,7 @@ function animationTick(nowTs) {
       if (modalElapsedMs >= modalRotateMs) {
         modalElapsedMs = 0;
         const nextModalId = visibleModalOrder[(modalIdx + 1) % visibleModalOrder.length];
-        const activeTabOrder = getActiveTabOrder();
-        const syncedTabIdx = activeTabOrder.indexOf(nextModalId);
-        if (syncedTabIdx !== -1) {
-          switchCardTab(syncedTabIdx, false);
-        }
+        // Independent from the card: only the expanded window advances.
         openModal(nextModalId);
       } else if (modalFill) {
         const mPct = Math.min(1, Math.max(0, modalElapsedMs / modalRotateMs));
@@ -9319,9 +9311,11 @@ async function refreshCityLiveFeeds(locParam) {
         : getActiveLocation();
   const cacheKey = getLocationCacheKey(loc);
 
-  const [weatherRes, prayerRes] = await Promise.allSettled([
+  const [weatherRes, prayerRes, prayerRes1, prayerRes2] = await Promise.allSettled([
     fetchLiveWeather(loc),
-    fetchLivePrayers(loc, state.prayerMethod || 'auto'),
+    fetchLivePrayers(loc, state.prayerMethod || 'auto', 0),
+    fetchLivePrayers(loc, state.prayerMethod || 'auto', 1),
+    fetchLivePrayers(loc, state.prayerMethod || 'auto', 2),
   ]);
 
   let changed = false;
@@ -9350,6 +9344,17 @@ async function refreshCityLiveFeeds(locParam) {
   if (prayerRes.status === 'fulfilled') {
     targetEntry.prayers = prayerRes.value.prayers;
     applyPrayerOffsetsToEntry(targetEntry);
+    const _prayerDays = [];
+    for (const [idx, _res] of [prayerRes, prayerRes1, prayerRes2].entries()) {
+      if (_res.status === 'fulfilled') {
+        _prayerDays.push({
+          offset: idx,
+          label: _res.value.hijriFormatted || (idx === 0 ? 'اليوم' : `+${idx} يوم`),
+          prayers: _res.value.prayers,
+        });
+      }
+    }
+    if (_prayerDays.length) targetEntry.prayerDays = _prayerDays;
     try { scheduleNativeAdhanAlarms(targetEntry.prayers); } catch (e) { }
     const _tz =
       state.location?.timeZone && state.location.timeZone !== 'auto'

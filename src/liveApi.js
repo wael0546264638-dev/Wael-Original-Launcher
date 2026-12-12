@@ -276,7 +276,7 @@ export async function fetchLiveWeather(locOrId) {
  * @param {string | any} locOrId
  * @param {string | number} [prayerMethodOverride]
  */
-export async function fetchLivePrayers(locOrId, prayerMethodOverride = 'auto') {
+export async function fetchLivePrayers(locOrId, prayerMethodOverride = 'auto', dateOffset = 0) {
   const loc = resolveLocParams(locOrId);
   const resolvedTz =
     loc.timeZone && loc.timeZone !== 'auto'
@@ -291,13 +291,14 @@ export async function fetchLivePrayers(locOrId, prayerMethodOverride = 'auto') {
   const tzPart = resolvedTz ? `&timezonestring=${encodeURIComponent(resolvedTz)}` : '';
   let localDdMmYyyy = '';
   try {
-    const now = new Date();
+    const targetDate = new Date();
+    targetDate.setDate(targetDate.getDate() + (Number(dateOffset) || 0));
     const parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: loc.timeZone && loc.timeZone !== 'auto' ? loc.timeZone : undefined,
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
-    }).formatToParts(now);
+    }).formatToParts(targetDate);
     const dd = parts.find((p) => p.type === 'day')?.value;
     const mm = parts.find((p) => p.type === 'month')?.value;
     const yyyy = parts.find((p) => p.type === 'year')?.value;
@@ -310,6 +311,8 @@ export async function fetchLivePrayers(locOrId, prayerMethodOverride = 'auto') {
     prayerMethodOverride && String(prayerMethodOverride) !== 'auto'
       ? Number(prayerMethodOverride) || (loc.method || 4)
       : loc.method || 4;
+  const offlineDate = new Date();
+  offlineDate.setDate(offlineDate.getDate() + (Number(dateOffset) || 0));
 
   const tunePart = loc.tune ? `&tune=${encodeURIComponent(loc.tune)}` : '';
   const url = `https://api.aladhan.com/v1/timings${localDdMmYyyy}?latitude=${loc.lat}&longitude=${loc.lon}&method=${effectiveMethod}${tzPart}${tunePart}`;
@@ -318,10 +321,12 @@ export async function fetchLivePrayers(locOrId, prayerMethodOverride = 'auto') {
     json = await fetchJson(url);
   } catch (e) {
     // Offline fallback (SaudiTV parity): compute locally when API is unavailable.
-    return calcPrayerTimesOffline(loc, effectiveMethod);
+    const _r = calcPrayerTimesOffline(loc, effectiveMethod, offlineDate);
+    _r.dateOffset = Number(dateOffset) || 0;
+    return _r;
   }
   const timings = json?.data?.timings;
-  if (!timings) return calcPrayerTimesOffline(loc, effectiveMethod);
+  if (!timings) return calcPrayerTimesOffline(loc, effectiveMethod, offlineDate);
 
   const specs = [
     { id: 'fajr', key: 'Fajr', name: 'الفجر', iqamaDelay: 20 },
@@ -365,6 +370,7 @@ export async function fetchLivePrayers(locOrId, prayerMethodOverride = 'auto') {
     hijriFormatted,
     metaTimezone: String(json?.data?.meta?.timezone || ''),
     effectiveMethod,
+    dateOffset: Number(dateOffset) || 0,
   };
 }
 
@@ -1879,22 +1885,21 @@ export async function fetchLiveQuranReciters() {
  * Offline prayer times calculation (SaudiTV parity).
  * Uses a compact PrayTimes-style solar algorithm.
  */
-export function calcPrayerTimesOffline(loc, method) {
+export function calcPrayerTimesOffline(loc, method, date = null) {
   const lat = Number(loc?.lat) || 0;
   const lng = Number(loc?.lon) || 0;
   const tz = loc?.timeZone && loc.timeZone !== 'auto' ? loc.timeZone : 'UTC';
+  const baseDate = date ? new Date(date) : new Date();
   let tzOffset = 0;
   try {
-    const now = new Date();
-    tzOffset = -new Date(now.toLocaleString('en-US', { timeZone: tz })).getTimezoneOffset() / 60;
+    tzOffset = -new Date(baseDate.toLocaleString('en-US', { timeZone: tz })).getTimezoneOffset() / 60;
   } catch (e) {
     tzOffset = -new Date().getTimezoneOffset() / 60;
   }
 
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth() + 1;
-  const d = now.getDate();
+  const y = baseDate.getFullYear();
+  const m = baseDate.getMonth() + 1;
+  const d = baseDate.getDate();
 
   // Method params
   const methods = {
@@ -1995,5 +2000,6 @@ export function calcPrayerTimesOffline(loc, method) {
     hijriFormatted: '',
     metaTimezone: tz,
     effectiveMethod: method,
+    dateOffset: 0,
   };
 }
