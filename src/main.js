@@ -6583,7 +6583,8 @@ function handleActionElement(el) {
     }
     renderAppDock();
     savePreferences();
-    openModal('app-options');
+    state.appOptionsId = '';
+    closeModal();
     showToast(has ? 'تمت إزالة التطبيق من المفضلة' : 'تمت إضافة التطبيق إلى المفضلة');
   } else if (modalAction === 'toggle-hide-app' && el.dataset.appId) {
     const appId = el.dataset.appId;
@@ -7653,6 +7654,12 @@ function wireAppLongPress() {
     const card = cardFromEvent(event);
     if (!card) return;
     event.preventDefault();
+    // If the long-press timer already opened the menu, do not open it again.
+    if (dockHoldTriggered) {
+      dockHoldTriggered = false;
+      dockHoldTarget = null;
+      return;
+    }
     cancelDockLongPress();
     suppressAppLaunchClick = true;
     window.setTimeout(() => {
