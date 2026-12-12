@@ -623,8 +623,7 @@ body,
   -webkit-backdrop-filter: blur(10px);
   border: var(--card-border-px, 1px) solid rgba(var(--accent-rgb), var(--card-border-alpha, 0.37));
   box-shadow:
-    0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)),
-    0 12px 28px rgba(0, 0, 0, 0.38);
+    0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16));
   text-shadow: var(--text-shadow);
   cursor: pointer;
   transition:
@@ -661,8 +660,7 @@ body,
   border-color: rgba(var(--accent-rgb), 0.62);
   box-shadow:
     0 0 0 2px rgba(var(--accent-rgb), 0.38),
-    0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16)),
-    0 12px 28px rgba(0, 0, 0, 0.38);
+    0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16));
 }
 
 .main-info-card.is-tabs-active .card-subtitle {
