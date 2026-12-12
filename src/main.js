@@ -3078,7 +3078,7 @@ function renderAppDock() {
         if (!exp) {
           const banner = app.banner || '';
           const bgStyle = banner
-            ? `background-image:url('${escapePlain(banner)}');background-size:contain;background-repeat:no-repeat;background-position:center;background-color:#0f172a;`
+            ? `background-image:url('${escapePlain(banner)}');background-size:cover;background-repeat:no-repeat;background-position:center;background-color:#0f172a;`
             : `background:${escapePlain(app.bg)};`;
           return `
       <button
@@ -3091,14 +3091,14 @@ function renderAppDock() {
         style="${bgStyle}color:${escapePlain(app.color)};--card-glow-rgb:${escapePlain(app.glowRgb || '96, 178, 224')};"
         role="listitem"
       >
-        ${banner ? '' : (app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType))}
+        ${banner ? '' : (app.iconUrl ? `<img class="app-card-icon${app.packageName ? ' app-card-icon--fill' : ''}" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType))}
         ${banner ? '' : `<span class="app-card-label">${escapePlain(app.badgeText)}</span>`}
       </button>
     `;
         }
         // Experimental full-bleed card
         const bgStyle = banner
-          ? `background-image:url('${escapePlain(banner)}');`
+          ? `background-image:url('${escapePlain(banner)}');background-size:cover;background-position:center;`
           : isPhone
           ? `background:linear-gradient(135deg, ${escapePlain(dominant)}, rgba(0,0,0,0.6));`
           : `background:${escapePlain(app.bg)};`;
@@ -5033,29 +5033,21 @@ function setFocusElement(el) {
   // hadith list, mushaf sidebar, long modal content). Without this the D-pad can move
   // onto items below the fold while the pane never scrolls, so the end of a list is
   // unreachable on a TV.
-  const scroller = /** @type {HTMLElement | null} */ (
-    el.closest(
-      '.settings-nav-pane, .settings-detail-pane, .settings-accordion-list, .settings-detail-view, ' +
-        '.modal-glass-panel, .hadith-sidebar-list, .hadith-detail-panel, .mushaf-sidebar-scroll, ' +
-        '.mushaf-page-panel, .modal-container'
-    )
-  );
-  if (scroller) {
-    // Sections nest small scrollers (radio stations, tab strips) inside the panel. Reveal
-    // the item in every scrollable ancestor from the inside out, otherwise an item near
-    // the end stays clipped and cannot be seen even though it has focus.
-    /** @type {HTMLElement[]} */
-    const scrollers = [];
-    let node = /** @type {HTMLElement | null} */ (el.parentElement);
-    while (node) {
-      const style = getComputedStyle(node);
-      if (/(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) {
-        scrollers.push(node);
-      }
-      if (node === scroller) break;
-      node = node.parentElement;
+  // Sections nest small scrollers (radio stations, tab strips) inside the panel, and the
+  // apps grid puts its items inside a transparent panel that does not scroll. Walk every
+  // ancestor and reveal the item in each real scroller, otherwise the modal container is
+  // never reached and the bottom rows cannot be reached with the D-pad.
+  /** @type {HTMLElement[]} */
+  const scrollers = [];
+  let node = /** @type {HTMLElement | null} */ (el.parentElement);
+  while (node && node !== document.body) {
+    const style = getComputedStyle(node);
+    if (/(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) {
+      scrollers.push(node);
     }
-    if (!scrollers.includes(scroller)) scrollers.push(scroller);
+    node = node.parentElement;
+  }
+  if (scrollers.length) {
     const margin = 10;
     for (const box of scrollers) {
       const elRect = el.getBoundingClientRect();
