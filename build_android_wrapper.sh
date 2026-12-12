@@ -702,18 +702,10 @@ class MainActivity : AppCompatActivity() {
             } catch (t: Throwable) {
                 // Continue to the pickers below.
             }
-            // 2. Force the system home chooser first. It is the most reliable path
-            //    on TV firmwares that hide the dedicated home-settings page.
-            try {
-                val selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_HOME)
-                selector.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(selector)
-                return "ok"
-            } catch (t: Throwable) {
-                // Fall through to the role request and settings pages below.
-            }
-            // 3. Modern Android (10+) role request: shows a direct system dialog to
+            // 2. Modern Android (10+) role request: shows a direct system dialog to
             //    make this app the default home launcher, instead of a settings page.
+            //    Never start the home chooser directly: on TVs without a chooser
+            //    Android opens the current home app and this app disappears.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try {
                     val roleManager = getSystemService(Context.ROLE_SERVICE) as? RoleManager

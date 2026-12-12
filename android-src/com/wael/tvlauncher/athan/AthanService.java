@@ -8,14 +8,17 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.PixelFormat;
-import android.media.AudioManager;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.IBinder;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.LayoutInflater;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 public class AthanService extends Service {
@@ -23,21 +26,22 @@ public class AthanService extends Service {
     public static final String ACTION_START = "com.wael.tvlauncher.athan.START";
     public static final String ACTION_STOP = "com.wael.tvlauncher.athan.STOP";
     public static final String EXTRA_PRAYER = "prayer";
+    public static final String EXTRA_TIME = "time";
+    public static final String EXTRA_CITY = "city";
     public static final String EXTRA_REMINDER_MIN = "reminder_min";
     public static final String EXTRA_SHORT = "short_mode";
+    public static final String EXTRA_TEST = "test_mode";
+
+    private static final long OVERLAY_MS = 20000L;
 
     private WindowManager windowManager;
     private View overlayView;
-    private AudioManager audioManager;
     private android.os.PowerManager.WakeLock wakeLock;
-    private int savedVolume = -1;
-    private int savedRingerMode = -1;
 
     @Override
     public void onCreate() {
         super.onCreate();
         windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         try {
             android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
@@ -55,6 +59,8 @@ public class AthanService extends Service {
             return START_NOT_STICKY;
         }
         String prayer = intent != null ? intent.getStringExtra(EXTRA_PRAYER) : null;
+        String time = intent != null ? intent.getStringExtra(EXTRA_TIME) : null;
+        String city = intent != null ? intent.getStringExtra(EXTRA_CITY) : null;
         int reminder = intent != null ? intent.getIntExtra(EXTRA_REMINDER_MIN, 0) : 0;
         boolean shortMode = intent != null && intent.getBooleanExtra(EXTRA_SHORT, false);
         startForeground(1, buildNotification(prayer));
@@ -62,11 +68,16 @@ public class AthanService extends Service {
             try { wakeLock.acquire(10 * 60 * 1000L); } catch (Throwable t) { }
         }
         if (canDrawOverlays()) {
-            showOverlay(prayer, reminder);
+            showOverlay(prayer, time, city, reminder);
         }
-        duckVolume();
+        // The adhan itself plays through the media stream, so do not lower the
+        // volume here: ducking made the adhan quiet or inaudible.
         if (shortMode) {
-            overlayView.postDelayed(this::stopSelf, 30000L);
+            if (overlayView != null) {
+                overlayView.postDelayed(this::stopSelf, 30000L);
+            } else {
+                stopSelf();
+            }
         }
         return START_STICKY;
     }
@@ -77,7 +88,6 @@ public class AthanService extends Service {
             try { wakeLock.release(); } catch (Throwable t) { }
         }
         hideOverlay();
-        restoreVolume();
         super.onDestroy();
     }
 
@@ -103,7 +113,7 @@ public class AthanService extends Service {
                 : new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.ic_dialog_info)
          .setContentTitle("الأذان")
-         .setContentText(prayer != null ? prayer : "حان وقت الأذان")
+         .setContentText(prayerArabic(prayer) + " — حان وقت الصلاة")
          .setOngoing(true)
          .addAction(android.R.drawable.ic_menu_close_clear_cancel, "إيقاف", pi);
         return b.build();
@@ -116,7 +126,25 @@ public class AthanService extends Service {
         return true;
     }
 
-    private void showOverlay(String prayer, int reminder) {
+    private static String prayerArabic(String prayer) {
+        if (prayer == null || prayer.trim().isEmpty()) return "الأذان";
+        switch (prayer.trim().toLowerCase()) {
+            case "fajr": return "الفجر";
+            case "sunrise": return "الشروق";
+            case "dhuhr":
+            case "zuhr": return "الظهر";
+            case "asr": return "العصر";
+            case "maghrib": return "المغرب";
+            case "isha": return "العشاء";
+            default: return prayer;
+        }
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void showOverlay(String prayer, String time, String city, int reminder) {
         if (overlayView != null) return;
         try {
             int type = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
@@ -126,39 +154,95 @@ public class AthanService extends Service {
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     type,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                             | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
                     PixelFormat.TRANSLUCENT);
             params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            params.y = 40;
-            TextView tv = new TextView(this);
-            tv.setText((prayer != null ? prayer : "الأذان") + " — حان وقت الصلاة");
-            tv.setTextSize(20f);
-            tv.setTextColor(0xFFFFFFFF);
-            tv.setPadding(40, 20, 40, 20);
-            tv.setBackgroundColor(0xCC000000);
-            tv.setClickable(true);
-            tv.setFocusable(true);
-            tv.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { stopSelf(); }
-            });
-            tv.setOnKeyListener(new View.OnKeyListener() {
-                @Override public boolean onKey(View v, int keyCode, android.view.KeyEvent event) {
-                    if (event.getAction() == android.view.KeyEvent.ACTION_DOWN &&
-                        (keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
-                         keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER)) {
-                        stopSelf();
-                        return true;
-                    }
-                    return false;
+            params.y = dp(48);
+            params.setTitle("AthanOverlay");
+
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
+            card.setPadding(dp(34), dp(22), dp(34), dp(18));
+            card.setMinimumWidth(dp(340));
+            card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xF2101822);
+            bg.setCornerRadius(dp(22));
+            bg.setStroke(dp(2), 0xFFD4AF37);
+            card.setBackground(bg);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                card.setElevation(dp(10));
+            }
+
+            TextView label = new TextView(this);
+            label.setText("حان الآن وقت الصلاة");
+            label.setTextSize(15f);
+            label.setTextColor(0xFFD4AF37);
+            label.setGravity(Gravity.CENTER);
+            card.addView(label);
+
+            TextView name = new TextView(this);
+            name.setText(prayerArabic(prayer));
+            name.setTextSize(30f);
+            name.setTextColor(0xFFFFFFFF);
+            name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            name.setGravity(Gravity.CENTER);
+            name.setPadding(0, dp(4), 0, dp(2));
+            card.addView(name);
+
+            if (!TextUtils.isEmpty(time)) {
+                TextView timeView = new TextView(this);
+                timeView.setText(time);
+                timeView.setTextSize(17f);
+                timeView.setTextColor(0xFFE8EDF3);
+                timeView.setGravity(Gravity.CENTER);
+                card.addView(timeView);
+            }
+            if (!TextUtils.isEmpty(city)) {
+                TextView cityView = new TextView(this);
+                cityView.setText(city);
+                cityView.setTextSize(13f);
+                cityView.setTextColor(0xFF9FB0C3);
+                cityView.setGravity(Gravity.CENTER);
+                cityView.setPadding(0, dp(3), 0, 0);
+                card.addView(cityView);
+            }
+
+            TextView hint = new TextView(this);
+            hint.setText("اضغط OK للإغلاق");
+            hint.setTextSize(11f);
+            hint.setTextColor(0xFF7F8FA3);
+            hint.setGravity(Gravity.CENTER);
+            hint.setPadding(0, dp(10), 0, 0);
+            card.addView(hint);
+
+            card.setClickable(true);
+            card.setFocusable(true);
+            card.setFocusableInTouchMode(true);
+            card.setOnClickListener(v -> stopSelf());
+            card.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() == KeyEvent.ACTION_DOWN &&
+                        (keyCode == KeyEvent.KEYCODE_ENTER ||
+                         keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                         keyCode == KeyEvent.KEYCODE_BACK)) {
+                    stopSelf();
+                    return true;
                 }
+                return false;
             });
-            overlayView = tv;
+
+            overlayView = card;
             windowManager.addView(overlayView, params);
-            // auto-hide after 12s
-            overlayView.postDelayed(this::hideOverlay, 12000L);
+            card.setAlpha(0f);
+            card.animate().alpha(1f).setDuration(220).start();
+            card.requestFocus();
+            card.postDelayed(this::stopSelf, OVERLAY_MS);
         } catch (Throwable t) {
             overlayView = null;
+            stopSelf();
         }
     }
 
@@ -167,25 +251,5 @@ public class AthanService extends Service {
             try { windowManager.removeView(overlayView); } catch (Throwable t) { }
             overlayView = null;
         }
-    }
-
-    private void duckVolume() {
-        try {
-            savedVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
-            savedRingerMode = audioManager.getRingerMode();
-            int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, Math.max(1, max / 4), 0);
-        } catch (Throwable t) { }
-    }
-
-    private void restoreVolume() {
-        try {
-            if (savedVolume >= 0) {
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0);
-            }
-            if (savedRingerMode >= 0) {
-                audioManager.setRingerMode(savedRingerMode);
-            }
-        } catch (Throwable t) { }
     }
 }

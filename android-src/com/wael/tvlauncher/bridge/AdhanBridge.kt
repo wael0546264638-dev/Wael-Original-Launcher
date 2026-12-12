@@ -19,10 +19,25 @@ class AdhanBridge(private val context: Context) {
 
     @JavascriptInterface
     fun startAthanOverlay(prayer: String, shortMode: Boolean): Boolean {
+        return startAthanOverlayInfo(prayer, "", "", shortMode, false)
+    }
+
+    /** Full overlay call: Arabic name, prayer time, city, short mode and test mode. */
+    @JavascriptInterface
+    fun startAthanOverlayInfo(
+        prayer: String,
+        time: String,
+        city: String,
+        shortMode: Boolean,
+        testMode: Boolean
+    ): Boolean {
         return try {
             val svc = android.content.Intent(context, com.wael.tvlauncher.athan.AthanService::class.java)
             svc.putExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_PRAYER, prayer)
+            svc.putExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_TIME, time)
+            svc.putExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_CITY, city)
             svc.putExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_SHORT, shortMode)
+            svc.putExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_TEST, testMode)
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 context.startForegroundService(svc)
             } else {

@@ -3932,21 +3932,49 @@ function preloadAdhanAudioForPrayer(prayerObj) {
 }
 
 /**
- * The native adhan overlay needs the "display over other apps" permission.
- * Ask for it once when the user tests the overlay; return false so the caller
- * can stop and let the user grant it before the test starts.
+ * Start the native floating adhan card. It never blocks the test: the web audio
+ * and the in-page banner run even when the overlay cannot be drawn.
+ * @param {{ id?: string, name?: string, adhan?: string } | null} prayerObj
+ * @param {{ shortMode?: boolean, testMode?: boolean }} [opts]
  * @returns {boolean}
  */
-function ensureAthanOverlayPermission() {
+function startNativeAthanOverlay(prayerObj, opts = {}) {
   const bridge = /** @type {any} */ (window).AdhanTV;
-  if (!bridge) return true; // web preview: no native overlay to test
+  if (!bridge) return false;
+  const name = prayerObj?.name || prayerObj?.id || '';
+  const time = prayerObj?.adhan || '';
+  const city = getActiveLocation().cityName || '';
   try {
-    if (typeof bridge.canDrawOverlays === 'function' && bridge.canDrawOverlays()) return true;
-    if (typeof bridge.requestOverlayPermission === 'function') bridge.requestOverlayPermission();
-    showToast('اسمح «العرض فوق التطبيقات» ليظهر إشعار الأذان فوق التطبيقات، ثم اضغط التجربة مرة أخرى.');
-    return false;
+    if (typeof bridge.startAthanOverlayInfo === 'function') {
+      return Boolean(
+        bridge.startAthanOverlayInfo(name, time, city, Boolean(opts.shortMode), Boolean(opts.testMode))
+      );
+    }
+    if (typeof bridge.startAthanOverlay === 'function') {
+      return Boolean(bridge.startAthanOverlay(name, Boolean(opts.shortMode)));
+    }
   } catch {
-    return true;
+    // The in-page banner still reports the test.
+  }
+  return false;
+}
+
+/** Open the system page for the "display over other apps" permission. */
+function requestAthanOverlayPermission() {
+  const bridge = /** @type {any} */ (window).AdhanTV;
+  if (!bridge || typeof bridge.requestOverlayPermission !== 'function') {
+    showToast('هذه الميزة تحتاج نسخة APK الجديدة.');
+    return;
+  }
+  try {
+    const opened = bridge.requestOverlayPermission();
+    showToast(
+      opened
+        ? 'افتح «العرض فوق التطبيقات» وامنحه ثم عُد. إن ظهرت معلومات التطبيق فابحث عن الإذن هناك.'
+        : 'لم تتوفر صفحة الإذن على هذا الجهاز. افتح معلومات التطبيق وامنح الإذن.'
+    );
+  } catch {
+    showToast('تعذّر فتح صفحة الإذن.');
   }
 }
 
@@ -4061,13 +4089,9 @@ function playAdhanForPrayer(prayerObj, opts = {}) {
   audio.volume = Math.max(0.1, Math.min(1, Number(state.adhanVolume ?? 0.8)));
 
   // Mirror the adhan on the native overlay (SaudiTV-style) when running in the wrapper.
-  try {
-    const nb = /** @type {any} */ (window).AdhanTV;
-    if (nb && typeof nb.startAthanOverlay === 'function') {
-      nb.startAthanOverlay(prayerObj.id);
-    }
-  } catch {
-    // ignore
+  // Tests call the overlay themselves with testMode so the volume is not ducked.
+  if (!isTest) {
+    startNativeAthanOverlay(prayerObj);
   }
 
   liveStore.adhanPlaying = true;
@@ -7251,17 +7275,17 @@ function handleActionElement(el) {
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'test-adhan') {
-    if (!ensureAthanOverlayPermission()) return;
     const nextPrayer = getNextPrayerInfo().prayer;
+    startNativeAthanOverlay(nextPrayer, { testMode: true });
     playAdhanForPrayer(nextPrayer, { isTest: true });
   } else if (modalAction === 'test-fajr-adhan') {
-    if (!ensureAthanOverlayPermission()) return;
     const city = getCityData();
     const fajrPrayer = (city?.prayers || []).find((/** @type {any} */ p) => p.id === 'fajr') || {
       id: 'fajr',
       name: 'الفجر',
       adhan: '5:04 ص',
     };
+    startNativeAthanOverlay(fajrPrayer, { testMode: true });
     playAdhanForPrayer(fajrPrayer, { isTest: true, forceFajrVoice: true });
   } else if (modalAction === 'play-pending-adhan') {
     const pending = notifyOnlyPendingPrayer || pendingAutoplayPrayer;
@@ -7280,22 +7304,28 @@ function handleActionElement(el) {
     const nextPrayer = getNextPrayerInfo().prayer;
     const remMin = Number(state.adhanReminderMinutes ?? 10);
     if (state.adhanReminderSound) playNotificationChime();
-    if (ensureAthanOverlayPermission()) {
-      try {
-        const nb = /** @type {any} */ (window).AdhanTV;
-        if (nb && typeof nb.startAthanOverlay === 'function') {
-          nb.startAthanOverlay(nextPrayer.id, true);
-        }
-      } catch {
-        // ignore; the in-page banner below still gives feedback
-      }
-    }
+    startNativeAthanOverlay(nextPrayer, { shortMode: true, testMode: true });
     showAdhanBanner({
       title: `تجربة تذكير قبل الأذان · ${nextPrayer.name}`,
       sub: `سوف ينبّهك الجهاز قبل الأذان بـ ${remMin} دقائق حسب توقيت ${loc.cityName} (${nextPrayer.adhan})`,
       showStopButton: false,
       autoHideMs: 10000,
     });
+  } else if (modalAction === 'request-overlay-permission') {
+    requestAthanOverlayPermission();
+  } else if (modalAction === 'check-overlay-permission') {
+    const bridge = /** @type {any} */ (window).AdhanTV;
+    if (!bridge || typeof bridge.canDrawOverlays !== 'function') {
+      showToast('الفحص يعمل داخل تطبيق التلفزيون فقط.');
+    } else {
+      let granted = false;
+      try { granted = Boolean(bridge.canDrawOverlays()); } catch { granted = false; }
+      showToast(
+        granted
+          ? 'النظام يقول: إذن الظهور فوق التطبيقات ممنوح.'
+          : 'النظام يقول: الإذن غير ممنوح. افتح صفحة الإذن وامنحه.'
+      );
+    }
   } else if (modalAction === 'dismiss-adhan-banner') {
     hideAdhanBanner();
   } else if (modalAction === 'tap-dhikr' && el.dataset.dhikrId) {

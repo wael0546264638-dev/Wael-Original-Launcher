@@ -4241,6 +4241,15 @@ export function renderModalContent(ctx) {
                 <button type="button" class="modal-tab-btn focusable" data-modal-action="test-adhan-reminder">
                   تجربة إشعار التذكير
                 </button>
+                <button type="button" class="modal-tab-btn focusable" data-modal-action="request-overlay-permission">
+                  السماح بالعرض فوق التطبيقات
+                </button>
+                <button type="button" class="modal-tab-btn focusable" data-modal-action="check-overlay-permission">
+                  فحص إذن النافذة
+                </button>
+                <button type="button" class="modal-tab-btn focusable" data-modal-action="open-app-info-settings">
+                  معلومات التطبيق (الأذونات)
+                </button>
               </div>
             </div>
             <div class="radio-station-compact-list" style="max-height:175px;">
