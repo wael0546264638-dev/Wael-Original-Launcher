@@ -1575,13 +1575,17 @@ body,
   gap: 18px;
   color: var(--text-primary);
   text-shadow: var(--text-shadow);
-  transition: width 220ms var(--ease-tv), max-height 220ms var(--ease-tv);
+  transition: width 220ms var(--ease-tv), max-height 220ms var(--ease-tv), opacity 200ms var(--ease-tv);
 }
 
 .modal-container.is-mushaf-fullscreen {
   width: 98vw;
   max-height: 95vh;
   gap: 10px;
+}
+
+.modal-container.is-fading {
+  opacity: 0;
 }
 
 .modal-top-bar {

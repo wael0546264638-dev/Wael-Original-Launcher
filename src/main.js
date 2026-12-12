@@ -258,6 +258,7 @@ let activeFocusEl = null;
 let cardTabsActive = false;
 let cardElapsedMs = 0;
 let modalElapsedMs = 0;
+let lastModalWindowSwitchAt = 0;
 // True only while a modal really auto-rotates: that bar is painted per frame, so it is
 // the one case that still needs frames on the home screen.
 let modalNeedsFrames = false;
@@ -4865,6 +4866,12 @@ function openModal(modalType) {
   }
 
   const activeLoc = getActiveLocation();
+  // Preserve scroll position when refreshing the same expanded window, and
+  // fade the container in when switching between different expanded windows.
+  const preserveScroll = prevModalType === modalType;
+  const savedScrollTop = preserveScroll ? container.scrollTop : 0;
+  const switchingWindows = Boolean(prevModalType && prevModalType !== modalType);
+  if (switchingWindows) container.classList.add('is-fading');
   container.innerHTML = renderModalContent({
     modalType,
     state,
@@ -4900,6 +4907,10 @@ function openModal(modalType) {
     markets: liveStore.markets,
   });
   overlay.hidden = false;
+  if (preserveScroll) container.scrollTop = savedScrollTop;
+  if (switchingWindows) {
+    requestAnimationFrame(() => requestAnimationFrame(() => container.classList.remove('is-fading')));
+  }
   overlay.classList.toggle('is-app-context-menu', modalType === 'app-options');
   overlay.classList.toggle('is-apps-grid', modalType === 'apps');
   container.classList.toggle('is-apps-modal', modalType === 'apps');
@@ -8206,6 +8217,8 @@ function handleKeyDown(e) {
 
     // If at edge with ArrowLeft / ArrowRight inside an expanded window, cycle through visible expanded windows
     if (modalIdx !== -1 && visibleModalOrder.length > 1 && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+      if (Date.now() - lastModalWindowSwitchAt < 300) return;
+      lastModalWindowSwitchAt = Date.now();
       const delta = key === 'ArrowLeft' ? 1 : -1;
       const nextModalId =
         visibleModalOrder[(modalIdx + delta + visibleModalOrder.length) % visibleModalOrder.length];
