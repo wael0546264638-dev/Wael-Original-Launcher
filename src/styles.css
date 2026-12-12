@@ -4960,9 +4960,10 @@ html.is-experimental .app-dock {
 html.is-experimental .app-card.app-card--exp {
   position: relative;
   overflow: hidden;
-  background-size: cover;
+  background-size: contain;
   background-position: center;
   background-repeat: no-repeat;
+  background-color: rgba(15, 23, 42, 0.85);
   border-radius: var(--exp-card-radius, 16px);
   transform: translateZ(0);
   /* No will-change here: it gave every tile its own GPU layer and that is what made
@@ -5054,8 +5055,10 @@ html.is-experimental[data-exp-glow-shape="border"] .app-card.app-card--exp:focus
 html.is-experimental .apps-drawer-item.apps-drawer-item--exp {
   position: relative;
   overflow: hidden;
-  background-size: cover;
+  background-size: contain;
+  background-repeat: no-repeat;
   background-position: center;
+  background-color: rgba(15, 23, 42, 0.85);
   border-radius: var(--exp-card-radius, 16px);
   transform: translateZ(0);
 }

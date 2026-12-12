@@ -1207,12 +1207,12 @@ export function renderModalContent(ctx) {
         const banner = app.banner || '';
         const icon = app.icon || '';
         const isPhone = !banner;
-        const showName = exp ? state.expShowAppNames !== false : true;
+        const showName = !banner && (exp ? state.expShowAppNames !== false : true);
         const expClass = exp ? ' apps-drawer-item--exp' : '';
         const solidBg = dominant || '#1e293b';
         const useBanner = !!banner;
         const bgStyle = useBanner
-          ? `style="background-image:url('${escapeHtml(banner)}');background-size:cover;background-position:center;"`
+          ? `style="background-image:url('${escapeHtml(banner)}');background-size:contain;background-repeat:no-repeat;background-position:center;background-color:${escapeHtml(solidBg)};"`
           : exp && isPhone
           ? `style="background:linear-gradient(135deg, ${escapeHtml(dominant || '#38bdf8')}, rgba(0,0,0,0.55));"`
           : `style="background:${escapeHtml(solidBg)};"`;

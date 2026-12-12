@@ -3078,7 +3078,7 @@ function renderAppDock() {
         if (!exp) {
           const banner = app.banner || '';
           const bgStyle = banner
-            ? `background-image:url('${escapePlain(banner)}');background-size:cover;background-position:center;`
+            ? `background-image:url('${escapePlain(banner)}');background-size:contain;background-repeat:no-repeat;background-position:center;background-color:#0f172a;`
             : `background:${escapePlain(app.bg)};`;
           return `
       <button
@@ -3092,7 +3092,7 @@ function renderAppDock() {
         role="listitem"
       >
         ${banner ? '' : (app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType))}
-        <span class="app-card-label">${escapePlain(app.badgeText)}</span>
+        ${banner ? '' : `<span class="app-card-label">${escapePlain(app.badgeText)}</span>`}
       </button>
     `;
         }
@@ -3116,7 +3116,7 @@ function renderAppDock() {
         <div class="app-card-media">
           ${banner ? '' : (isPhone ? (icon ? `<img class="app-card-icon app-card-icon--center" src="${escapePlain(icon)}" alt="" />` : renderAppIcon(app.iconType)) : (app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType)))}
         </div>
-        ${showName ? `<span class="app-card-label app-card-label--external">${escapePlain(app.badgeText || app.name)}</span>` : ''}
+        ${showName && !banner ? `<span class="app-card-label app-card-label--external">${escapePlain(app.badgeText || app.name)}</span>` : ''}
       </button>
     `;
       }
@@ -3928,6 +3928,25 @@ function preloadAdhanAudioForPrayer(prayerObj) {
     }
   } catch {
     // ignore preload errors — playback path still retries normally
+  }
+}
+
+/**
+ * The native adhan overlay needs the "display over other apps" permission.
+ * Ask for it once when the user tests the overlay; return false so the caller
+ * can stop and let the user grant it before the test starts.
+ * @returns {boolean}
+ */
+function ensureAthanOverlayPermission() {
+  const bridge = /** @type {any} */ (window).AdhanTV;
+  if (!bridge) return true; // web preview: no native overlay to test
+  try {
+    if (typeof bridge.canDrawOverlays === 'function' && bridge.canDrawOverlays()) return true;
+    if (typeof bridge.requestOverlayPermission === 'function') bridge.requestOverlayPermission();
+    showToast('اسمح «العرض فوق التطبيقات» ليظهر إشعار الأذان فوق التطبيقات، ثم اضغط التجربة مرة أخرى.');
+    return false;
+  } catch {
+    return true;
   }
 }
 
@@ -7232,9 +7251,11 @@ function handleActionElement(el) {
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'test-adhan') {
+    if (!ensureAthanOverlayPermission()) return;
     const nextPrayer = getNextPrayerInfo().prayer;
     playAdhanForPrayer(nextPrayer, { isTest: true });
   } else if (modalAction === 'test-fajr-adhan') {
+    if (!ensureAthanOverlayPermission()) return;
     const city = getCityData();
     const fajrPrayer = (city?.prayers || []).find((/** @type {any} */ p) => p.id === 'fajr') || {
       id: 'fajr',
@@ -7259,6 +7280,16 @@ function handleActionElement(el) {
     const nextPrayer = getNextPrayerInfo().prayer;
     const remMin = Number(state.adhanReminderMinutes ?? 10);
     if (state.adhanReminderSound) playNotificationChime();
+    if (ensureAthanOverlayPermission()) {
+      try {
+        const nb = /** @type {any} */ (window).AdhanTV;
+        if (nb && typeof nb.startAthanOverlay === 'function') {
+          nb.startAthanOverlay(nextPrayer.id, true);
+        }
+      } catch {
+        // ignore; the in-page banner below still gives feedback
+      }
+    }
     showAdhanBanner({
       title: `تجربة تذكير قبل الأذان · ${nextPrayer.name}`,
       sub: `سوف ينبّهك الجهاز قبل الأذان بـ ${remMin} دقائق حسب توقيت ${loc.cityName} (${nextPrayer.adhan})`,
@@ -8845,17 +8876,19 @@ const SYSTEM_SETTINGS_PAGES = {
 };
 
 /**
- * Normalize a bridge result: new APKs return 'ok' | 'fallback' | 'failed',
+ * Normalize a bridge result: new APKs return 'ok' | 'already' | 'fallback' | 'failed',
  * older ones return a boolean. 'fallback' means the TV settings app opened
  * instead of the dedicated page, so the user must pick it up manually.
  * @param {any} value
- * @returns {'ok' | 'fallback' | 'failed'}
+ * @returns {'ok' | 'already' | 'fallback' | 'failed'}
  */
 function normalizeBridgeStatus(value) {
   if (value === true) return 'ok';
   if (value === false || value === null || value === undefined) return 'failed';
   const text = String(value);
-  return text === 'ok' || text === 'fallback' || text === 'failed' ? text : 'ok';
+  return text === 'ok' || text === 'already' || text === 'fallback' || text === 'failed'
+    ? text
+    : 'ok';
 }
 
 /**
@@ -8866,7 +8899,7 @@ function normalizeBridgeStatus(value) {
 function openSystemSettingsPage(page) {
   const target = SYSTEM_SETTINGS_PAGES[page] || SYSTEM_SETTINGS_PAGES.device;
   const bridge = /** @type {any} */ (window).AndroidTV;
-  /** @type {'ok' | 'fallback' | 'failed'} */
+  /** @type {'ok' | 'already' | 'fallback' | 'failed'} */
   let status = 'failed';
   if (bridge && typeof bridge[target.method] === 'function') {
     try {
@@ -8877,6 +8910,8 @@ function openSystemSettingsPage(page) {
   }
   if (status === 'ok') {
     showToast(`تم فتح ${target.label}`);
+  } else if (status === 'already') {
+    showToast('هذا التطبيق هو الواجهة الأساسية بالفعل.');
   } else if (status === 'fallback') {
     showToast(`تعذّر فتح ${target.label} مباشرة — فُتحت إعدادات التلفاز، اخترها من هناك يدوياً.`);
   } else {
@@ -9328,10 +9363,9 @@ function init() {
     openModal('onboarding');
   }
 
-  // Radical location bootstrap: try to obtain the device's precise coordinates
-  // automatically so weather, prayer times and local news match the real place
-  // from the first moment (falls back to the saved city when unavailable).
-  autoDetectLocationOnStartup();
+  // Location is optional and user-driven: the onboarding location step (or the
+  // settings button) asks for the device permission only when the user chooses it.
+  // Do not prompt on every launcher start.
 
   // Kick off non-blocking live API hydration (with retries so the first paint
   // does not stay on stale sample data when the first request is dropped).

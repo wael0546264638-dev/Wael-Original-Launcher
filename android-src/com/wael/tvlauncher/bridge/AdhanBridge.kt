@@ -92,4 +92,30 @@ class AdhanBridge(private val context: Context) {
         return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M)
             android.provider.Settings.canDrawOverlays(context) else true
     }
+
+    /** Open the system page that lets the user allow floating windows over other apps. */
+    @JavascriptInterface
+    fun requestOverlayPermission(): Boolean {
+        return try {
+            val intent = android.content.Intent(
+                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:" + context.packageName)
+            )
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        } catch (t: Throwable) {
+            try {
+                val info = android.content.Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + context.packageName)
+                )
+                info.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(info)
+                true
+            } catch (t2: Throwable) {
+                false
+            }
+        }
+    }
 }

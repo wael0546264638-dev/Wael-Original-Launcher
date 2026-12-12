@@ -691,14 +691,33 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openHomeSettings(): String {
-            // 1. Modern Android (10+) role request: shows a direct system dialog to
+            // 1. Already the default home? Say so; the role dialog would only
+            //    show the current holder and look like nothing happened.
+            try {
+                val currentHome = packageManager.resolveActivity(
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                    PackageManager.MATCH_DEFAULT_ONLY
+                )?.activityInfo?.packageName
+                if (currentHome == packageName) return "already"
+            } catch (t: Throwable) {
+                // Continue to the pickers below.
+            }
+            // 2. Force the system home chooser first. It is the most reliable path
+            //    on TV firmwares that hide the dedicated home-settings page.
+            try {
+                val selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_HOME)
+                selector.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(selector)
+                return "ok"
+            } catch (t: Throwable) {
+                // Fall through to the role request and settings pages below.
+            }
+            // 3. Modern Android (10+) role request: shows a direct system dialog to
             //    make this app the default home launcher, instead of a settings page.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try {
                     val roleManager = getSystemService(Context.ROLE_SERVICE) as? RoleManager
                     if (roleManager != null) {
-                        // Request the role whenever it is available; the system shows the
-                        // confirmation dialog (or the current holder) either way.
                         if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
                             val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
                             if (intent != null) {
