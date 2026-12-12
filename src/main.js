@@ -9448,6 +9448,20 @@ function init() {
     }
   }
   renderAppDock();
+  // Prefetch app icons during idle so the dock/grid show instantly later.
+  const prefetchIcons = () => {
+    try {
+      const apps = getAllAvailableApps();
+      const urls = new Set();
+      for (const a of apps) {
+        if (a && a.iconUrl) urls.add(a.iconUrl);
+        if (a && a.banner) urls.add(a.banner);
+      }
+      urls.forEach((u) => { const i = new Image(); i.src = u; });
+    } catch (e) {}
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(prefetchIcons, { timeout: 3000 });
+  else setTimeout(prefetchIcons, 1500);
   renderMarqueeTicker();
   renderToolsInlineBar(false);
   updateTopWeatherBadge();

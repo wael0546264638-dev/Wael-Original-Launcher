@@ -1186,6 +1186,7 @@ body,
 }
 
 .app-card {
+  will-change: transform;
   contain: layout style paint;
   --app-h: calc(clamp(46px, 7.6vh, 80px) * var(--dock-scale, 1));
   --app-w-rect: calc(clamp(114px, 10.5vw, 160px) * var(--dock-scale, 1));
@@ -1921,6 +1922,7 @@ body,
 }
 
 .apps-drawer-item {
+  will-change: transform;
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
   scroll-snap-align: start;
@@ -4211,6 +4213,7 @@ body,
 }
 
 .apps-drawer-item {
+  will-change: transform;
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
   scroll-snap-align: start;
@@ -4985,6 +4988,7 @@ html.is-settings-open #main-info-card {
 }
 
 .apps-drawer-item {
+  will-change: transform;
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
   scroll-snap-align: start;
