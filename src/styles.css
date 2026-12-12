@@ -1186,6 +1186,7 @@ body,
 }
 
 .app-card {
+  contain: layout style paint;
   --app-h: calc(clamp(46px, 7.6vh, 80px) * var(--dock-scale, 1));
   --app-w-rect: calc(clamp(114px, 10.5vw, 160px) * var(--dock-scale, 1));
   --app-w: calc(var(--app-w-rect) * (1 - var(--dock-circle-mix, 0)) + var(--app-h) * var(--dock-circle-mix, 0));
@@ -1920,6 +1921,10 @@ body,
 }
 
 .apps-drawer-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+  scroll-snap-align: start;
+  contain: layout style paint;
   height: 92px;
   border-radius: 14px;
   display: flex;
@@ -4200,11 +4205,16 @@ body,
 }
 
 .apps-drawer-grid {
+  scroll-snap-type: y proximity;
   padding: 4px;
   gap: 16px;
 }
 
 .apps-drawer-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+  scroll-snap-align: start;
+  contain: layout style paint;
   height: clamp(116px, 16vh, 150px);
   flex-direction: column;
   justify-content: center;
@@ -4969,11 +4979,16 @@ html.is-settings-open #main-info-card {
 }
 
 .apps-drawer-grid {
+  scroll-snap-type: y proximity;
   gap: 14px;
   padding: 6px;
 }
 
 .apps-drawer-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+  scroll-snap-align: start;
+  contain: layout style paint;
   position: relative;
   /* 16:10 is close to the shape of TV app banners, so images get cropped less. */
   height: auto;

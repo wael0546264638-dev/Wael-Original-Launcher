@@ -386,6 +386,24 @@ class MainActivity : AppCompatActivity() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? =
                 assetLoader.shouldInterceptRequest(r.url)
         }
+        // Request the permissions the adhan needs on first launch: notifications
+        // (Android 13+) so the adhan notification with its stop button can appear,
+        // and the floating-window permission so the adhan card can show.
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2001)
+            }
+        }
+        try {
+            val prefs = getSharedPreferences("athan_perms", Context.MODE_PRIVATE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !android.provider.Settings.canDrawOverlays(this) && !prefs.getBoolean("overlay_prompted", false)) {
+                prefs.edit().putBoolean("overlay_prompted", true).apply()
+                val intent = Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+            }
+        } catch (t: Throwable) { }
+
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
         webView.isFocusable = true
         webView.requestFocus()

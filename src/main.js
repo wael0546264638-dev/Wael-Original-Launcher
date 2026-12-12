@@ -1289,8 +1289,13 @@ function isRealDevice() {
   return Boolean(bridge && typeof bridge.getInstalledApps === 'function');
 }
 
+let _cachedApps = null;
+let _cachedAppsSig = '';
 function getAllAvailableApps() {
   const custom = Array.isArray(state.customApps) ? state.customApps : [];
+  const sig = JSON.stringify([isRealDevice(), custom.length, Array.isArray(liveStore.deviceApps) ? liveStore.deviceApps.length : 0]);
+  if (_cachedApps && sig === _cachedAppsSig) return _cachedApps;
+  _cachedAppsSig = sig;
   // On a real Android device the static TV app catalog (mock/test apps) is
   // excluded entirely; only the user's real installed/favorited apps remain.
   if (isRealDevice()) {
@@ -1309,9 +1314,11 @@ function getAllAvailableApps() {
       glowRgb: a.dominantColor ? hexToRgbCss(a.dominantColor) : '96, 178, 224',
       badgeText: a.name,
     }));
-    return [...custom, ...mapped];
+    _cachedApps = [...custom, ...mapped];
+    return _cachedApps;
   }
-  return [...TV_APPS, ...custom];
+  _cachedApps = [...TV_APPS, ...custom];
+  return _cachedApps;
 }
 
 /**
@@ -3037,9 +3044,22 @@ function switchCardTab(nextIdx, resetTimer = true) {
    Bottom App Dock & Continuous Marquee Ticker
    ========================================================================== */
 
+let _lastDockSignature = '';
 function renderAppDock() {
   const dockEl = document.getElementById('app-dock');
   if (!dockEl) return;
+  // Skip re-rendering the whole dock when nothing that affects its markup changed.
+  const _sig = JSON.stringify([
+    getOrderedActiveDockIds(),
+    state.experimentalMode === true,
+    Array.isArray(state.expAppHidden) ? state.expAppHidden : [],
+    state.dockShape,
+    Number(state.dockRoundness ?? 25),
+    state.dockGlowColorMode,
+    Number(state.dockBgAlpha ?? 0),
+  ]);
+  if (_sig === _lastDockSignature) return;
+  _lastDockSignature = _sig;
   const allApps = getAllAvailableApps();
   const appMap = new Map(allApps.map((a) => [a.id, a]));
   const orderedIds = getOrderedActiveDockIds();
@@ -3091,7 +3111,7 @@ function renderAppDock() {
         style="${bgStyle}color:${escapePlain(app.color)};--card-glow-rgb:${escapePlain(app.glowRgb || '96, 178, 224')};"
         role="listitem"
       >
-        ${banner ? '' : (app.iconUrl ? `<img class="app-card-icon${app.packageName ? ' app-card-icon--fill' : ''}" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType))}
+        ${banner ? '' : (app.iconUrl ? `<img class="app-card-icon${app.packageName ? ' app-card-icon--fill' : ''}" src="${escapePlain(app.iconUrl)}" alt="" loading="lazy" decoding="async" />` : renderAppIcon(app.iconType))}
         ${banner ? '' : `<span class="app-card-label">${escapePlain(app.badgeText)}</span>`}
       </button>
     `;
@@ -3114,7 +3134,7 @@ function renderAppDock() {
         role="listitem"
       >
         <div class="app-card-media">
-          ${banner ? '' : (isPhone ? (icon ? `<img class="app-card-icon app-card-icon--center" src="${escapePlain(icon)}" alt="" />` : renderAppIcon(app.iconType)) : (app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" />` : renderAppIcon(app.iconType)))}
+          ${banner ? '' : (isPhone ? (icon ? `<img class="app-card-icon app-card-icon--center" src="${escapePlain(icon)}" alt="" loading="lazy" decoding="async" />` : renderAppIcon(app.iconType)) : (app.iconUrl ? `<img class="app-card-icon" src="${escapePlain(app.iconUrl)}" alt="" loading="lazy" decoding="async" />` : renderAppIcon(app.iconType)))}
         </div>
         ${showName && !banner ? `<span class="app-card-label app-card-label--external">${escapePlain(app.badgeText || app.name)}</span>` : ''}
       </button>
