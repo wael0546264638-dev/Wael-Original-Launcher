@@ -8110,6 +8110,15 @@ function handleKeyDown(e) {
       return;
     }
 
+    // No focusable target in this direction: still let the user read long modal content
+    // by scrolling the modal container up/down with the D-pad.
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      const scroller = container;
+      const step = Math.max(120, Math.round(scroller.clientHeight * 0.6));
+      scroller.scrollTop += key === 'ArrowDown' ? step : -step;
+      return;
+    }
+
     // If at edge with ArrowLeft / ArrowRight inside an expanded window, cycle through visible expanded windows
     if (modalIdx !== -1 && visibleModalOrder.length > 1 && (key === 'ArrowLeft' || key === 'ArrowRight')) {
       const delta = key === 'ArrowLeft' ? 1 : -1;
