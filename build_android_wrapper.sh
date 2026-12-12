@@ -618,8 +618,12 @@ class MainActivity : AppCompatActivity() {
                     } catch (t: Throwable) {
                         pkg
                     }
+                    // Prefer the app-wide banner, then the activity banner, then the
+                    // icon. Many TV apps set only the app-wide banner.
                     val banner = try {
-                        info.activityInfo?.loadBanner(pm)?.let { toBase64(it, 640) }
+                        val appBanner = pm.getApplicationBanner(pkg)
+                        val activityBanner = info.activityInfo?.loadBanner(pm)
+                        (appBanner ?: activityBanner)?.let { toBase64(it, 512) }
                     } catch (t: Throwable) {
                         ""
                     } ?: ""

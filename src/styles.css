@@ -4977,7 +4977,9 @@ html.is-settings-open #main-info-card {
 
 .apps-drawer-item {
   position: relative;
-  height: clamp(132px, 18vh, 170px);
+  /* 16:10 is close to the shape of TV app banners, so images get cropped less. */
+  height: auto;
+  aspect-ratio: 16 / 10;
   border-radius: 22px;
 }
 

@@ -37,6 +37,44 @@ import { ARAB_COUNTRIES, getCountryByCode } from './locationsData.js';
 import { renderAppIcon, renderWeatherIcon } from './icons.js';
 
 /**
+ * Device images arrive from Android as base64 data URLs. Decoding one on every
+ * redraw is slow on a TV, so each image becomes a blob URL once and is reused
+ * until the app list changes.
+ * @type {Map<string, { source: string, url: string }>}
+ */
+const deviceImageCache = new Map();
+
+/**
+ * @param {string} key Unique cache key (package name, plus a suffix for the icon).
+ * @param {string} dataUrl Base64 data URL from the Android bridge.
+ * @returns {string} A cached blob URL, or the original data URL.
+ */
+function deviceImageUrl(key, dataUrl) {
+  if (!dataUrl) return '';
+  const cached = deviceImageCache.get(key);
+  if (cached && cached.source === dataUrl) return cached.url;
+  let url = dataUrl;
+  try {
+    const comma = dataUrl.indexOf(',');
+    const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : '';
+    if (comma >= 0 && base64) {
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      const mime = /^data:([^;,]+)/.exec(dataUrl);
+      const blob = new Blob([bytes], { type: mime ? mime[1] : 'image/png' });
+      const blobUrl = URL.createObjectURL(blob);
+      if (cached && String(cached.url).startsWith('blob:')) URL.revokeObjectURL(cached.url);
+      url = blobUrl;
+    }
+  } catch (err) {
+    url = dataUrl;
+  }
+  deviceImageCache.set(key, { source: dataUrl, url });
+  return url;
+}
+
+/**
  * Safely escape user-entered plain text for HTML interpolation.
  * @param {string} raw
  * @returns {string}
@@ -1204,8 +1242,8 @@ export function renderModalContent(ctx) {
         const id = `device:${app.packageName}`;
         const inDock = favoriteIds.includes(id);
         const dominant = app.dominantColor || '';
-        const banner = app.banner || '';
-        const icon = app.icon || '';
+        const banner = deviceImageUrl(app.packageName, app.banner || '');
+        const icon = deviceImageUrl(`${app.packageName}:icon`, app.icon || '');
         const isPhone = !banner;
         const showName = !banner && (exp ? state.expShowAppNames !== false : true);
         const expClass = exp ? ' apps-drawer-item--exp' : '';
