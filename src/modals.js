@@ -1945,13 +1945,6 @@ export function renderModalContent(ctx) {
       jumpLabel: 'الانتقال إلى الأوضاع',
     },
     {
-      id: 'launcher',
-      label: 'اللانشر',
-      meta: 'إعدادات اللانشر (فارغ حالياً)',
-      linkedArea: 'اللانشر',
-      jumpLabel: 'فتح إعدادات اللانشر',
-    },
-    {
       id: 'location',
       label: 'الموقع',
       meta: `${loc.cityName} · ${loc.countryName}`,
@@ -2043,8 +2036,8 @@ export function renderModalContent(ctx) {
     },
     {
       id: 'setup',
-      label: 'الإعداد (Quick/Full)',
-      meta: 'الإعداد السريع · الإعداد الكامل عبر ADB المحلي · التراجع',
+      label: 'الإعداد الكامل',
+      meta: 'الإعداد الكامل عبر ADB المحلي · شاشة التوقف · الواجهة الأساسية · التراجع',
       linkedArea: 'إعدادات التلفاز الفعلية · الواجهة الأساسية · شاشة التوقف',
       jumpLabel: 'فتح الإعداد',
     },
@@ -2088,7 +2081,6 @@ export function renderModalContent(ctx) {
   const settingsSectionIcon = {
     device: '📺',
     modes: '⚡',
-    launcher: '🖥️',
     location: '📍',
     appearance: '🎨',
     topbar: '📊',
@@ -4900,17 +4892,6 @@ export function renderModalContent(ctx) {
   } else if (activeSec.id === 'setup') {
     detailBodyHtml = `
       <div class="settings-group-block">
-        <div class="settings-group-title">الإعداد السريع (Quick Setup)</div>
-        <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;">
-          فتح صفحات إعدادات التلفاز (الواجهة الأساسية، شاشة التوقف، تسهيلات الوصول، إلخ) مع ✓ لكل خطوة.
-        </div>
-        <div class="modal-tabs-strip">
-          <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="set-default-launcher">تعيين كواجهة أساسية</button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-screensaver">تعيين شاشة التوقف</button>
-          <button type="button" class="modal-tab-btn focusable" data-modal-action="open-real-device-settings">فتح إعدادات الجهاز</button>
-        </div>
-      </div>
-      <div class="settings-group-block">
         <div class="settings-group-title">الإعداد الكامل (Full Setup عبر ADB المحلي)</div>
         <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;">
           يتطلب تفعيل تصحيح USB (USB debugging) على التلفاز. يُنفّذ تلقائياً ويُتيح التراجع ومؤقت أمان 300 ثانية.
@@ -4918,6 +4899,8 @@ export function renderModalContent(ctx) {
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="run-full-setup">جهّز كل شي</button>
           <button type="button" class="modal-tab-btn focusable" data-modal-action="undo-full-setup">تراجع</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-screensaver">تعيين شاشة التوقف</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-launcher">تعيين كواجهة أساسية</button>
         </div>
       </div>
     `;

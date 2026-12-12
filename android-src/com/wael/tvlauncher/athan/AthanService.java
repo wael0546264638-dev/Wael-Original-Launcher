@@ -108,14 +108,29 @@ public class AthanService extends Service {
         stop.setAction(ACTION_STOP);
         PendingIntent pi = PendingIntent.getService(this, 0, stop,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String name = prayerArabic(prayer);
+        String body = "حان الآن وقت صلاة " + name + " — حيّ على الصلاة";
         Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        b.setSmallIcon(android.R.drawable.ic_dialog_info)
-         .setContentTitle("الأذان")
-         .setContentText(prayerArabic(prayer) + " — حان وقت الصلاة")
+        b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+         .setContentTitle("الأذان · " + name)
+         .setContentText(body)
+         .setTicker(body)
+         .setColor(0xFFD4AF37)
+         .setAutoCancel(false)
          .setOngoing(true)
+         .setCategory(Notification.CATEGORY_ALARM)
+         .setVisibility(Notification.VISIBILITY_PUBLIC)
+         .setWhen(System.currentTimeMillis())
+         .setShowWhen(true)
          .addAction(android.R.drawable.ic_menu_close_clear_cancel, "إيقاف", pi);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
+            Notification.BigTextStyle style = new Notification.BigTextStyle();
+            style.setBigContentTitle("الأذان · " + name);
+            style.bigText(body);
+            b.setStyle(style);
+        }
         return b.build();
     }
 
@@ -168,21 +183,30 @@ public class AthanService extends Service {
             card.setPadding(dp(34), dp(22), dp(34), dp(18));
             card.setMinimumWidth(dp(340));
             card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xF2101822);
-            bg.setCornerRadius(dp(22));
+            GradientDrawable bg = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[] { 0xFF16223A, 0xFF0A1120 });
+            bg.setCornerRadius(dp(26));
             bg.setStroke(dp(2), 0xFFD4AF37);
             card.setBackground(bg);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                card.setElevation(dp(10));
+                card.setElevation(dp(14));
             }
 
             TextView label = new TextView(this);
             label.setText("حان الآن وقت الصلاة");
-            label.setTextSize(15f);
+            label.setTextSize(14.5f);
             label.setTextColor(0xFFD4AF37);
+            label.setLetterSpacing(0.06f);
             label.setGravity(Gravity.CENTER);
             card.addView(label);
+
+            View divider = new View(this);
+            LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(dp(54), dp(2));
+            dividerParams.topMargin = dp(8);
+            divider.setLayoutParams(dividerParams);
+            divider.setBackgroundColor(0x66D4AF37);
+            card.addView(divider);
 
             TextView name = new TextView(this);
             name.setText(prayerArabic(prayer));
@@ -212,11 +236,20 @@ public class AthanService extends Service {
             }
 
             TextView hint = new TextView(this);
-            hint.setText("اضغط OK للإغلاق");
-            hint.setTextSize(11f);
-            hint.setTextColor(0xFF7F8FA3);
+            hint.setText("OK للإغلاق");
+            hint.setTextSize(11.5f);
+            hint.setTextColor(0xFF0B1220);
             hint.setGravity(Gravity.CENTER);
-            hint.setPadding(0, dp(10), 0, 0);
+            GradientDrawable pill = new GradientDrawable();
+            pill.setColor(0xFFD4AF37);
+            pill.setCornerRadius(dp(20));
+            hint.setBackground(pill);
+            hint.setPadding(dp(14), dp(5), dp(14), dp(5));
+            LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            hintParams.topMargin = dp(14);
+            hint.setLayoutParams(hintParams);
             card.addView(hint);
 
             card.setClickable(true);

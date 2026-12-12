@@ -3581,7 +3581,70 @@ function unlockAudioPlaybackOnce() {
   }
 }
 
+let chimeAudioEl = null;
+let chimeDataUri = '';
+
+/**
+ * Short two-tone bell as a WAV data URI. It plays through an <audio> element, which
+ * the TV WebView allows without a real touch gesture; WebAudio stays suspended there.
+ * @returns {string}
+ */
+function buildChimeDataUri() {
+  if (chimeDataUri) return chimeDataUri;
+  const rate = 22050;
+  const seconds = 1.2;
+  const total = Math.floor(rate * seconds);
+  const bytes = new Uint8Array(44 + total * 2);
+  const view = new DataView(bytes.buffer);
+  const ascii = (offset, text) => {
+    for (let i = 0; i < text.length; i += 1) bytes[offset + i] = text.charCodeAt(i);
+  };
+  ascii(0, 'RIFF');
+  view.setUint32(4, 36 + total * 2, true);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  ascii(36, 'data');
+  view.setUint32(40, total * 2, true);
+  for (let i = 0; i < total; i += 1) {
+    const t = i / rate;
+    // Two notes: E6 then A6, each with a soft decay.
+    const first = Math.sin(2 * Math.PI * 1318.5 * t) * Math.exp(-6 * t);
+    const local = Math.max(0, t - 0.28);
+    const second = t < 0.28 ? 0 : Math.sin(2 * Math.PI * 1760 * local) * Math.exp(-6 * local);
+    const sample = Math.max(-1, Math.min(1, (first + second) * 0.42));
+    view.setInt16(44 + i * 2, Math.round(sample * 32767), true);
+  }
+  chimeDataUri = `data:audio/wav;base64,${btoa(String.fromCharCode(...bytes))}`;
+  return chimeDataUri;
+}
+
 function playNotificationChime() {
+  try {
+    if (!chimeAudioEl) {
+      chimeAudioEl = new Audio(buildChimeDataUri());
+      chimeAudioEl.preload = 'auto';
+    }
+    chimeAudioEl.volume = 0.65;
+    chimeAudioEl.currentTime = 0;
+    const played = chimeAudioEl.play();
+    if (played && typeof played.catch === 'function') {
+      played.catch(() => playChimeWithWebAudio());
+    }
+    return;
+  } catch {
+    // Fall back to the oscillator path below.
+  }
+  playChimeWithWebAudio();
+}
+
+function playChimeWithWebAudio() {
   try {
     const ctx = getSharedAudioContext();
     if (!ctx) return;
@@ -3725,6 +3788,12 @@ function showAdhanBanner({
           ? `<button type="button" class="modal-tab-btn is-active focusable" data-modal-action="play-pending-adhan">▶ تشغيل الأذان الآن</button>`
           : ''
       }
+      ${
+        showStopButton
+          ? `<button type="button" class="modal-tab-btn focusable" data-modal-action="stop-adhan">إيقاف</button>`
+          : ''
+      }
+      <button type="button" class="modal-tab-btn focusable" data-modal-action="dismiss-adhan-banner">حسناً</button>
     </div>
   `;
   banner.hidden = false;
@@ -7268,8 +7337,13 @@ function handleActionElement(el) {
     openModal('settings');
   } else if (modalAction === 'test-adhan') {
     const nextPrayer = getNextPrayerInfo().prayer;
-    startNativeAthanOverlay(nextPrayer, { testMode: true });
+    const overlayOk = startNativeAthanOverlay(nextPrayer, { testMode: true });
     playAdhanForPrayer(nextPrayer, { isTest: true });
+    showToast(
+      overlayOk
+        ? 'بدأت تجربة الأذان: شريط على الشاشة + نافذة النظام + الصوت.'
+        : 'بدأت تجربة الأذان بالشريط والصوت. النافذة العائمة تحتاج إذن «العرض فوق التطبيقات».'
+    );
   } else if (modalAction === 'test-fajr-adhan') {
     const city = getCityData();
     const fajrPrayer = (city?.prayers || []).find((/** @type {any} */ p) => p.id === 'fajr') || {
@@ -7295,14 +7369,15 @@ function handleActionElement(el) {
     const loc = getActiveLocation();
     const nextPrayer = getNextPrayerInfo().prayer;
     const remMin = Number(state.adhanReminderMinutes ?? 10);
-    if (state.adhanReminderSound) playNotificationChime();
+    playNotificationChime();
     startNativeAthanOverlay(nextPrayer, { shortMode: true, testMode: true });
     showAdhanBanner({
       title: `تجربة تذكير قبل الأذان · ${nextPrayer.name}`,
       sub: `سوف ينبّهك الجهاز قبل الأذان بـ ${remMin} دقائق حسب توقيت ${loc.cityName} (${nextPrayer.adhan})`,
       showStopButton: false,
-      autoHideMs: 10000,
+      autoHideMs: 20000,
     });
+    showToast('هذا هو إشعار التذكير: شريط ذهبي أعلى الشاشة + نغمة تنبيه.');
   } else if (modalAction === 'request-overlay-permission') {
     requestAthanOverlayPermission();
   } else if (modalAction === 'check-overlay-permission') {

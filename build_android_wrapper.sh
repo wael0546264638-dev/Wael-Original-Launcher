@@ -711,10 +711,19 @@ class MainActivity : AppCompatActivity() {
                     val roleManager = getSystemService(Context.ROLE_SERVICE) as? RoleManager
                     if (roleManager != null) {
                         if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                            if (roleManager.isRoleHeld(RoleManager.ROLE_HOME)) return "already"
                             val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
                             if (intent != null) {
                                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                startActivity(intent)
+                                // Bridges run on a WebView worker thread; some TV
+                                // firmwares only show the role dialog from the UI thread.
+                                runOnUiThread {
+                                    try {
+                                        startActivity(intent)
+                                    } catch (t: Throwable) {
+                                        // The settings fallbacks below still run.
+                                    }
+                                }
                                 return "ok"
                             }
                         }
@@ -753,6 +762,24 @@ class MainActivity : AppCompatActivity() {
                 )
             )
             if (startFirstAvailable(primary)) return "ok"
+            // Last real chance: the system home chooser lets the user pick this
+            // launcher as default even on firmwares with no "Home" settings page.
+            try {
+                val chooser = Intent.createChooser(
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                    "اختر الواجهة الأساسية"
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runOnUiThread {
+                    try {
+                        startActivity(chooser)
+                    } catch (t: Throwable) {
+                        // Fall through to the generic settings pages.
+                    }
+                }
+                return "ok"
+            } catch (t: Throwable) {
+                // Fall through to the generic settings pages.
+            }
             if (startFirstAvailable(settingsIntents())) return "fallback"
             if (startFirstAvailable(extendedSettingsIntents())) return "fallback"
             return "failed"

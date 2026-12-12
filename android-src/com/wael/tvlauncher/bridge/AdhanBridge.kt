@@ -111,26 +111,37 @@ class AdhanBridge(private val context: Context) {
     /** Open the system page that lets the user allow floating windows over other apps. */
     @JavascriptInterface
     fun requestOverlayPermission(): Boolean {
-        return try {
-            val intent = android.content.Intent(
+        // Some TV firmwares reject the package-scoped page but accept the general
+        // "Display over other apps" list, so try both before giving up.
+        val candidates = listOf(
+            android.content.Intent(
                 android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 android.net.Uri.parse("package:" + context.packageName)
+            ),
+            android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+        )
+        for (intent in candidates) {
+            try {
+                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (intent.resolveActivity(context.packageManager) != null) {
+                    context.startActivity(intent)
+                    return true
+                }
+            } catch (t: Throwable) {
+                // Try the next candidate.
+            }
+        }
+        // Last resort: the app info page, where most TVs still list the permission.
+        return try {
+            val info = android.content.Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:" + context.packageName)
             )
-            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            info.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(info)
             true
         } catch (t: Throwable) {
-            try {
-                val info = android.content.Intent(
-                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    android.net.Uri.parse("package:" + context.packageName)
-                )
-                info.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(info)
-                true
-            } catch (t2: Throwable) {
-                false
-            }
+            false
         }
     }
 }
