@@ -5649,6 +5649,58 @@ function handleActionElement(el) {
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
+  } else if (modalAction === 'set-screensaver-timeout') {
+    state.screensaverTimeout = Number(el.dataset.val || 0);
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-screensaver-sleep') {
+    state.screensaverSleepTimeout = Number(el.dataset.val || 0);
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-screensaver-oled') {
+    state.screensaverOledProtection = !state.screensaverOledProtection;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-screensaver-rotate-seconds') {
+    state.screensaverRotateSeconds = Number(el.dataset.sec || 10);
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-screensaver-tab') {
+    if (!Array.isArray(state.screensaverTabs)) state.screensaverTabs = [...(state.enabledTabs || [])];
+    const tid = el.dataset.tabId;
+    const idx = state.screensaverTabs.indexOf(tid);
+    if (idx >= 0) state.screensaverTabs = state.screensaverTabs.filter((/** @type {string} */ x) => x !== tid);
+    else state.screensaverTabs = [...state.screensaverTabs, tid];
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-screensaver-font-scale') {
+    state.screensaverFontSize = Number(el.dataset.scale || 1);
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-screensaver-card-alpha') {
+    state.screensaverCardAlpha = Number(el.dataset.alpha || 0);
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-screensaver-clock-style') {
+    state.screensaverClockStyle = el.dataset.style || state.screensaverClockStyle;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-screensaver-clock-scale') {
+    state.screensaverClockScale = Number(el.dataset.scale || 1.1);
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-screensaver-clock-alpha') {
+    state.screensaverClockAlpha = Number(el.dataset.alpha || 0);
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-screensaver-ticker-mode') {
+    state.screensaverTickerMode = el.dataset.mode || state.screensaverTickerMode;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-screensaver-infobar') {
+    state.screensaverShowInfobar = state.screensaverShowInfobar === false;
+    savePreferences();
+    openModal('settings');
   } else if (modalAction === 'toggle-screensaver-layout') {
     state.screensaverSwapLayout = !state.screensaverSwapLayout;
     applyScreensaverLayout();
