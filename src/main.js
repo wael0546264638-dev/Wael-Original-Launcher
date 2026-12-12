@@ -5052,6 +5052,11 @@ function setScreensaver(enabled) {
   // The compact bar renders as ambient info cards in screensaver mode, so rebuild its
   // markup right away instead of waiting for the next clock/weather tick.
   renderCompactInfoBar();
+  if (enabled) {
+    if (screensaverIdleTimer) { clearTimeout(screensaverIdleTimer); screensaverIdleTimer = null; }
+  } else {
+    scheduleScreensaverIdle();
+  }
 }
 
 /* ==========================================================================
@@ -5652,6 +5657,7 @@ function handleActionElement(el) {
   } else if (modalAction === 'set-screensaver-timeout') {
     state.screensaverTimeout = Number(el.dataset.val || 0);
     savePreferences();
+    scheduleScreensaverIdle();
     openModal('settings');
   } else if (modalAction === 'set-screensaver-sleep') {
     state.screensaverSleepTimeout = Number(el.dataset.val || 0);
@@ -9492,6 +9498,21 @@ async function refreshGlobalLiveFeeds(forceRefresh = false) {
   }
 }
 
+let screensaverIdleTimer = null;
+function scheduleScreensaverIdle() {
+  if (screensaverIdleTimer) {
+    clearTimeout(screensaverIdleTimer);
+    screensaverIdleTimer = null;
+  }
+  const mins = Number(state.screensaverTimeout || 0);
+  if (state.screensaver || state.screensaverEnabled === false || mins <= 0) return;
+  screensaverIdleTimer = setTimeout(() => {
+    try {
+      if (!state.screensaver && state.screensaverEnabled !== false) setScreensaver(true);
+    } catch (e) {}
+  }, mins * 60 * 1000);
+}
+
 function init() {
   if (Array.isArray(state.forexItems) && state.forexItems.length > 0) {
     liveStore.markets = structuredClone(state.forexItems);
@@ -9578,6 +9599,13 @@ function init() {
       setTimeout(() => { try { setScreensaver(true); } catch (e) {} }, 250);
     }
   } catch (e) {}
+
+  // Auto-start screensaver after idle (screensaverTimeout minutes).
+  const resetIdle = () => { scheduleScreensaverIdle(); };
+  window.addEventListener('keydown', resetIdle, { capture: true, passive: true });
+  document.addEventListener('pointerdown', resetIdle, { capture: true, passive: true });
+  document.addEventListener('mousemove', resetIdle, { passive: true });
+  scheduleScreensaverIdle();
 }
 
 init();
