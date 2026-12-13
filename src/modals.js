@@ -3061,19 +3061,17 @@ export function renderModalContent(ctx) {
       <div class="settings-group-block">
         <div class="settings-group-title">بطاقة الصور (تجربة)</div>
         <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.9;margin-bottom:8px;">
-          وضع عرض: إيقاف / تبديل (صور مكان المعلومات) / كلاهما (شريط صغير).
+          وضع عرض: إيقاف / تبديل (صور مكان المعلومات).
         </div>
         <div style="font-size:13px;font-weight:600;margin-bottom:4px;">الشاشة الرئيسية</div>
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable ${state.photoCardModeHome === 'off' ? 'is-active' : ''}" data-modal-action="set-photo-mode-home" data-mode="off">إيقاف</button>
           <button type="button" class="modal-tab-btn focusable ${state.photoCardModeHome === 'replace' ? 'is-active' : ''}" data-modal-action="set-photo-mode-home" data-mode="replace">تبديل</button>
-          <button type="button" class="modal-tab-btn focusable ${state.photoCardModeHome === 'both' ? 'is-active' : ''}" data-modal-action="set-photo-mode-home" data-mode="both">كلاهما</button>
         </div>
         <div style="font-size:13px;font-weight:600;margin:8px 0 4px;">شاشة التوقف</div>
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable ${state.photoCardModeSs === 'off' ? 'is-active' : ''}" data-modal-action="set-photo-mode-ss" data-mode="off">إيقاف</button>
           <button type="button" class="modal-tab-btn focusable ${state.photoCardModeSs === 'replace' ? 'is-active' : ''}" data-modal-action="set-photo-mode-ss" data-mode="replace">تبديل</button>
-          <button type="button" class="modal-tab-btn focusable ${state.photoCardModeSs === 'both' ? 'is-active' : ''}" data-modal-action="set-photo-mode-ss" data-mode="both">كلاهما</button>
         </div>
         <div style="font-size:13px;font-weight:600;margin:8px 0 4px;">وقت التبديل</div>
         <div class="modal-tabs-strip">

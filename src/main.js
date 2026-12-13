@@ -855,8 +855,8 @@ function loadPreferences() {
       cardLight: Math.min(CARD_MAX_LIGHT, Math.max(CARD_MIN_LIGHT, rawCardLight)),
       cardFrame: Math.min(CARD_MAX_FRAME, Math.max(CARD_MIN_FRAME, rawCardFrame)),
       showMainCard: typeof saved.showMainCard === 'boolean' ? saved.showMainCard : true,
-      photoCardModeHome: ['off','replace','both'].includes(saved.photoCardModeHome) ? saved.photoCardModeHome : 'off',
-      photoCardModeSs: ['off','replace','both'].includes(saved.photoCardModeSs) ? saved.photoCardModeSs : 'off',
+      photoCardModeHome: saved.photoCardModeHome === 'replace' ? 'replace' : 'off',
+      photoCardModeSs: saved.photoCardModeSs === 'replace' ? 'replace' : 'off',
       photoCardIntervalSec: [2,3,5,8,10,15,30,60].includes(Number(saved.photoCardIntervalSec)) ? Number(saved.photoCardIntervalSec) : 5,
       photoCardShowDots: saved.photoCardShowDots !== false,
       photoCardShowProgress: saved.photoCardShowProgress !== false,
@@ -1604,6 +1604,12 @@ function updatePhotoCardView() {
   const fillParent = document.getElementById('photo-card-progress')?.parentElement;
   if (fillParent) fillParent.style.display = state.photoCardShowProgress !== false ? '' : 'none';
   resetPhotoProgress();
+  // Preload the next image to avoid black flash on transition.
+  if (imgs.length > 1) {
+    const nextIdx = (state.photoCardIndex + 1) % imgs.length;
+    const pre = new Image();
+    pre.src = imgs[nextIdx];
+  }
 }
 
 function resetPhotoProgress() {
@@ -1620,36 +1626,44 @@ function resetPhotoProgress() {
   });
 }
 
-function advancePhotoCard() {
+function advancePhotoCard(done) {
   const imgs = state.photoCardImages || [];
-  if (!imgs.length) return;
+  if (!imgs.length) { if (done) done(); return; }
   const transition = state.photoCardTransition || 'fade';
   const card = document.getElementById('photo-card');
   const strip = document.getElementById('photo-strip');
+  const nextIndex = ((state.photoCardIndex || 0) + 1) % imgs.length;
   if (transition !== 'none') {
     if (card) card.classList.add('is-photo-changing');
     if (strip) strip.classList.add('is-photo-changing');
     setTimeout(() => {
-      state.photoCardIndex = ((state.photoCardIndex || 0) + 1) % imgs.length;
+      state.photoCardIndex = nextIndex;
       updatePhotoCardView();
       if (card) card.classList.remove('is-photo-changing');
       if (strip) strip.classList.remove('is-photo-changing');
+      if (done) done();
     }, 220);
   } else {
-    state.photoCardIndex = ((state.photoCardIndex || 0) + 1) % imgs.length;
+    state.photoCardIndex = nextIndex;
     updatePhotoCardView();
+    if (done) done();
   }
 }
 
 function startPhotoCardTimer() {
   stopPhotoCardTimer();
   const sec = Number(state.photoCardIntervalSec || 5);
-  photoCardTimer = setInterval(advancePhotoCard, sec * 1000);
   resetPhotoProgress();
+  photoCardTimer = setTimeout(function tick() {
+    advancePhotoCard(() => {
+      const nextSec = Number(state.photoCardIntervalSec || 5);
+      photoCardTimer = setTimeout(tick, nextSec * 1000);
+    });
+  }, sec * 1000);
 }
 
 function stopPhotoCardTimer() {
-  if (photoCardTimer) { clearInterval(photoCardTimer); photoCardTimer = null; }
+  if (photoCardTimer) { clearTimeout(photoCardTimer); photoCardTimer = null; }
 }
 
 function applyScreensaverLayout() {
@@ -1851,7 +1865,7 @@ function applyLayoutVisibilityPrefs() {
   const photoCard = document.getElementById('photo-card');
   const photoStrip = document.getElementById('photo-strip');
   if (photoCard) photoCard.hidden = !(photoMode === 'replace');
-  if (photoStrip) photoStrip.hidden = !(photoMode === 'both');
+  if (photoStrip) photoStrip.hidden = true;
   const transition = state.photoCardTransition || 'fade';
   ['fade','slide','zoom','none'].forEach((t) => {
     if (photoCard) photoCard.classList.toggle('photo-transition-' + t, t === transition);
@@ -2386,10 +2400,9 @@ function getNextPrayerInfo() {
         nowMinutes,
         isIqamaPhase,
         remainingLabel,
-        countdownSummary:
-          p.iqamaDelay > 0
-            ? `${p.name} ${p.adhan} · الإقامة بعد ${diffMin + p.iqamaDelay} د`
-            : `${p.name} ${p.adhan} · بعد ${remainingLabel}`,
+        countdownSummary: isIqamaPhase
+          ? `${p.name} ${p.adhan} · الإقامة بعد ${p.iqamaDelay} د`
+          : `${p.name} ${p.adhan} · بعد ${remainingLabel}`,
       };
     }
   }
@@ -5399,6 +5412,7 @@ function setScreensaver(enabled) {
     }
   }
   updateScreensaverWorshipStatus();
+  applyLayoutVisibilityPrefs();
   const ssEl = document.getElementById('screensaver-overlay');
   const rootEl = document.getElementById('app');
   if (ssEl) ssEl.hidden = !enabled;
@@ -6220,13 +6234,13 @@ function handleActionElement(el) {
     openModal('settings');
   } else if (modalAction === 'set-photo-mode-home') {
     const mode = el.dataset.mode;
-    if (['off','replace','both'].includes(mode)) state.photoCardModeHome = mode;
+    if (['off','replace'].includes(mode)) state.photoCardModeHome = mode;
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'set-photo-mode-ss') {
     const mode = el.dataset.mode;
-    if (['off','replace','both'].includes(mode)) state.photoCardModeSs = mode;
+    if (['off','replace'].includes(mode)) state.photoCardModeSs = mode;
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
@@ -10586,16 +10600,21 @@ function init() {
     return 'menu';
   };
   document.addEventListener('focusin', (e) => {
-    if (state.modalType) return;
     const t = e.target;
     if (!(t instanceof HTMLElement)) return;
     if (t.tagName !== 'BUTTON' && !t.classList.contains('focusable')) return;
     playUiSound(uiSoundScopeFor(t));
   });
   document.addEventListener('click', (e) => {
-    if (state.modalType) return;
     const t = e.target instanceof HTMLElement ? e.target.closest('button, .focusable') : null;
     if (!t) return;
+    playUiSound(uiSoundScopeFor(t));
+  }, true);
+  const navSoundKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Backspace']);
+  document.addEventListener('keydown', (e) => {
+    if (!navSoundKeys.has(e.key)) return;
+    const t = document.activeElement;
+    if (t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     playUiSound(uiSoundScopeFor(t));
   }, true);
   startPerfHintWatch();
