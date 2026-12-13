@@ -101,20 +101,6 @@ export function hexToRgb(hex) {
 }
 
 /**
- * Convert [r, g, b] to #rrggbb hex string.
- * @param {[number, number, number]} rgb
- * @returns {string}
- */
-export function rgbToHex(rgb) {
-  return (
-    '#' +
-    rgb
-      .map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0'))
-      .join('')
-  );
-}
-
-/**
  * Extract the dominant vibrant accent RGB color from an HTMLImageElement via HTML5 Canvas.
  * Falls back gracefully to the wallpaper's curated fallback RGB if Canvas fails.
  * @param {HTMLImageElement} imgEl

@@ -3,13 +3,6 @@
 import { FOREX_COMMODITIES_CATALOG, FOREX_CURRENCIES_AR, TICKER_MARKETS } from './data.js';
 import { ARAB_COUNTRIES, findCountryAndCityById, getCountryByCode } from './locationsData.js';
 
-const CITY_COORDS = {
-  jericho: { lat: 31.8611, lon: 35.4618, name: 'أريحا', timeZone: 'Asia/Hebron', method: 4 },
-  jerusalem: { lat: 31.7683, lon: 35.2137, name: 'القدس', timeZone: 'Asia/Hebron', method: 4 },
-  ramallah: { lat: 31.9038, lon: 35.2034, name: 'رام الله والبيرة', timeZone: 'Asia/Hebron', method: 4 },
-  gaza: { lat: 31.5017, lon: 34.4668, name: 'غزة', timeZone: 'Asia/Gaza', method: 4 },
-};
-
 /**
  * Normalize either a legacy cityId string or a full location object.
  * @param {string | { lat?: number, lon?: number, name?: string, cityName?: string, countryName?: string, countryCode?: string, timeZone?: string, method?: number }} locOrId

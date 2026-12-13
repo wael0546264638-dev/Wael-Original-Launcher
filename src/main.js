@@ -99,8 +99,6 @@ const TAB_TITLES = {
   techNews: 'الأخبار التقنية',
 };
 
-const CARD_ROTATE_MS = 10000;
-const WALLPAPER_ROTATE_MS = 45000;
 const STORAGE_KEY = 'mihwar_tv_launcher_prefs_v1';
 const TOP_BAR_DEFAULT_ORDER = ['settings', 'apps', 'tools', 'wifi'];
 const TOOLS_DEFAULT_ORDER = ['mushaf', 'hadith', 'radio', 'device'];
@@ -270,8 +268,6 @@ let cardProgressDuration = 0;
 let cardProgressFillEl = null;
 /** @type {WeakMap<Element, string>} */
 const lastHtmlCache = new WeakMap();
-/** @type {WeakMap<Element, string>} */
-const lastClassCache = new WeakMap();
 let lastFrameTs = performance.now();
 let activeWallpaperLayer = 'a';
 /** @type {number | null} */
@@ -9250,54 +9246,6 @@ function handleNativeLocationPermissionResult(granted, permanentlyDenied) {
   if (state.modalType === 'settings') openModal('settings');
   showToast(state.locationStatusText);
   if (permanentlyDenied) openSystemSettingsPage('appInfo');
-}
-
-/** Read coordinates from the WebView and resolve them to an Arabic city. */
-async function autoDetectLocationOnStartup() {
-  const bridge = /** @type {any} */ (window).AndroidTV;
-  if (bridge && typeof bridge.requestLocationPermission === 'function') {
-    let status = 'failed';
-    try {
-      status = String(bridge.requestLocationPermission());
-    } catch {
-      status = 'failed';
-    }
-    if (status === 'granted') {
-      requestDeviceCoordinates();
-      return;
-    }
-    if (status === 'requested') {
-      // Permission dialog shown; handleNativeLocationPermissionResult will
-      // call requestDeviceCoordinates() once the user answers.
-      return;
-    }
-    // Permission denied/failed: keep the saved city (no intrusive prompts).
-    return;
-  }
-  // Web/preview fallback (may prompt the user once).
-  if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const lat = Number(pos.coords.latitude);
-          const lon = Number(pos.coords.longitude);
-          const acc = Number(pos.coords.accuracy || 0);
-          const detected = await reverseGeocodeLocation(lat, lon);
-          applySelectedLocation({
-            ...detected,
-            accuracyMeters: acc > 0 ? acc : null,
-            source: 'gps',
-          });
-        } catch {
-          // Keep saved location on reverse-geocode failure.
-        }
-      },
-      () => {
-        // Keep saved location on geolocation failure.
-      },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
-    );
-  }
 }
 
 function requestDeviceCoordinates() {
