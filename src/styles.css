@@ -5408,3 +5408,193 @@ html body .settings-inline-body .focusable.is-focused {
 .apps-drawer-item img, .app-card img {
   decoding: async;
 }
+
+
+/* ==========================================================================
+   New feature styles (search, smart favorites, screensaver, polish)
+   ========================================================================== */
+
+.search-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 10, 20, 0.72);
+  backdrop-filter: blur(12px);
+}
+.search-overlay[hidden] { display: none; }
+.search-panel {
+  width: min(720px, 92vw);
+  max-height: 80vh;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 20px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+}
+.search-head { display: flex; justify-content: space-between; align-items: baseline; }
+.search-title { font-size: 22px; font-weight: 700; margin: 0; }
+.search-hint { font-size: 12px; color: var(--text-secondary); }
+.search-input {
+  width: 100%;
+  padding: 12px 16px;
+  font-size: 18px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  outline: none;
+}
+.search-input:focus { border-color: var(--accent-color, #38bdf8); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25); }
+.search-results {
+  overflow-y: auto;
+  max-height: 52vh;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.search-result {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 16px;
+  text-align: right;
+}
+.search-result.is-focused {
+  border-color: var(--accent-color, #38bdf8);
+  background: rgba(56, 189, 248, 0.12);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+}
+.search-result-sub { font-size: 12px; color: var(--text-secondary); }
+.search-empty { text-align: center; padding: 16px; color: var(--text-secondary); }
+
+/* Smart favorites */
+.smart-favorites {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 8px;
+  overflow: hidden;
+}
+.smart-favorites[hidden] { display: none; }
+.smart-favorites-label { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.smart-favorites-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.smart-favorites-row::-webkit-scrollbar { display: none; }
+.smart-fav-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 64px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 11px;
+}
+.smart-fav-card.is-focused {
+  border-color: var(--accent-color, #38bdf8);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.4);
+  transform: scale(1.06);
+}
+.smart-fav-icon { width: 32px; height: 32px; object-fit: contain; }
+.smart-fav-label { max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Screensaver smooth transition */
+.launcher-root[data-screensaver="true"] .main-info-card,
+.launcher-root[data-screensaver="true"] .compact-info-bar,
+.launcher-root[data-screensaver="true"] .ticker-bar {
+  transition: opacity 360ms ease, transform 360ms ease;
+}
+.launcher-root .main-info-card,
+.launcher-root .compact-info-bar,
+.launcher-root .ticker-bar { transition: opacity 260ms ease, transform 260ms ease; }
+
+/* Clock minute pulse */
+.digital-clock.is-minute-pulse .clock-time {
+  animation: clock-pulse 900ms ease;
+}
+@keyframes clock-pulse {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+/* Weather icon float */
+.weather-badge-icon, .ss-weather-icon {
+  animation: weather-float 4s ease-in-out infinite;
+}
+@keyframes weather-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+html.is-safe-pack .weather-badge-icon,
+html.is-safe-pack .ss-weather-icon,
+html.is-ultra-smooth .weather-badge-icon,
+html.is-ultra-smooth .ss-weather-icon { animation: none; }
+
+/* Ticker progress */
+.ticker-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  pointer-events: none;
+}
+.ticker-bar { position: relative; }
+.ticker-progress-fill {
+  height: 100%;
+  width: 100%;
+  transform: scaleX(0);
+  transform-origin: right;
+  background: linear-gradient(90deg, var(--accent-color, #38bdf8), rgba(255,255,255,0.6));
+  transition: transform 1s linear;
+}
+
+/* Screensaver prayer line */
+.ss-prayer-line {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  letter-spacing: 0.3px;
+}
+
+/* Focus glow by icon color for app cards */
+.app-card.is-focused,
+.smart-fav-card.is-focused {
+  box-shadow: 0 0 0 2px rgba(var(--card-glow-rgb, 96, 178, 224), 0.55),
+              0 18px 40px rgba(var(--card-glow-rgb, 96, 178, 224), 0.45);
+}
+
+/* Card footer progress glow */
+.card-progress-fill {
+  box-shadow: 0 0 8px rgba(var(--card-glow-rgb, 96, 178, 224), 0.6);
+  transition: transform 0.6s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .weather-badge-icon, .ss-weather-icon,
+  .digital-clock.is-minute-pulse .clock-time { animation: none; }
+}

@@ -2087,6 +2087,13 @@ export function renderModalContent(ctx) {
       linkedArea: 'إعدادات التلفاز الفعلية · الواجهة الأساسية · شاشة التوقف',
       jumpLabel: 'فتح الإعداد',
     },
+    {
+      id: 'backup',
+      label: 'النسخ الاحتياطي والفحص',
+      meta: 'نسخة احتياطية · استعادة · إعادة ضبط · فحص داخلي',
+      linkedArea: 'النسخ الاحتياطي والفحص',
+      jumpLabel: 'فتح النسخ الاحتياطي',
+    },
   ];
 
   let activeSecIdx = Math.max(
@@ -2140,6 +2147,7 @@ export function renderModalContent(ctx) {
     notifications: '🔔',
     screensaver: '💤',
     setup: '🛠️',
+    backup: '💾',
   };
 
   // navItemsHtml is built after detailBodyHtml below (accordion layout).
@@ -2147,6 +2155,34 @@ export function renderModalContent(ctx) {
 
   if (activeSec.id === 'modes') {
     detailBodyHtml = `
+      <div class="settings-group-block">
+        <div class="settings-group-title">الوضع الخفيف (يدوي بالكامل)</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.9;margin-bottom:8px;">
+          لا يشتغل وحده أبداً. لا كشف تلقائي، لا تشغيل تلقائي. اختره بحرية، وأوقفه من هنا في أي وقت.
+          الحزم الخمس (الآمنة، المتوازنة، الأداء، السلاسة الفائقة، برو) كلها اختيارية ومستقلة.
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable ${state.safePackMode === true ? 'is-active' : ''}" data-modal-action="toggle-light-mode">
+            الوضع الخفيف: ${state.safePackMode === true ? 'مُفعّل' : 'متوقف'}
+          </button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="clear-smart-favorites">
+            مسح ما تعلّمت المفضلة الذكية
+          </button>
+        </div>
+      </div>
+
+      <div class="settings-group-block">
+        <div class="settings-group-title">المفضلة الذكية</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;">
+          تتعلّم من كثرة الفتح وترفع الأكثر استعمالاً إلى صف «الأكثر استعمالاً».
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable ${state.smartFavoritesEnabled !== false ? 'is-active' : ''}" data-modal-action="toggle-smart-favorites">
+            المفضلة الذكية: ${state.smartFavoritesEnabled !== false ? 'مُفعّلة' : 'متوقفة'}
+          </button>
+        </div>
+      </div>
+
               <div class="settings-group-block">
         <div class="modal-tabs-strip">
           <button
@@ -4924,6 +4960,106 @@ export function renderModalContent(ctx) {
             مربوط بإعدادات العبادة والأذان · يُرفع الأذان تلقائياً مع خفض الصوت المحيطي
           </span>
         </div>
+      </div>
+
+      <div class="settings-group-block">
+        <div class="settings-group-title">10. مصدر المعلومات في شاشة التوقف</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;">اختر «مثل الرئيسية» لتستخدم نفس الخانات، أو «مخصص» لاختيار أنواع خاصة.</div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable ${state.screensaverInfoSource !== 'custom' ? 'is-active' : ''}" data-modal-action="set-screensaver-info-source" data-source="main">
+            مثل الرئيسية
+          </button>
+          <button type="button" class="modal-tab-btn focusable ${state.screensaverInfoSource === 'custom' ? 'is-active' : ''}" data-modal-action="set-screensaver-info-source" data-source="custom">
+            مخصص
+          </button>
+        </div>
+        ${state.screensaverInfoSource === 'custom' ? `
+          <div style="margin-top:8px;">
+            ${(() => {
+              const opts = [
+                { id: 'prayer', label: 'الصلاة القادمة' },
+                { id: 'islamicEvents', label: 'المناسبات الدينية' },
+                { id: 'match', label: 'المباريات' },
+                { id: 'notes', label: 'المهام' },
+                { id: 'birthdays', label: 'أعياد الميلاد' },
+                { id: 'nationalEvents', label: 'الوطنية' },
+                { id: 'globalEvents', label: 'العالمية' },
+                { id: 'weather', label: 'الطقس' },
+              ];
+              const posNames = ['المكان الأول', 'المكان الثاني', 'المكان الثالث'];
+              const slots = Array.isArray(state.screensaverSlots) ? state.screensaverSlots : [];
+              return slots
+                .map((/** @type {any} */ s, /** @type {number} */ idx) => `
+                <div class="settings-slot-row">
+                  <span class="settings-slot-badge">${posNames[idx] || `خانة ${idx + 1}`}</span>
+                  <select class="settings-select-input settings-slot-select focusable" data-ss-slot-idx="${idx}" aria-label="${posNames[idx]}">
+                    ${opts.map((o) => `<option value="${o.id}" ${s.type === o.id ? 'selected' : ''}>${o.label}</option>`).join('')}
+                  </select>
+                  <div class="settings-reorder-controls">
+                    <button type="button" class="settings-mini-btn focusable" data-modal-action="set-screensaver-slot" data-slot-idx="${idx}">تطبيق</button>
+                    <button type="button" class="settings-mini-btn focusable ${s.visible !== false ? 'is-active' : ''}" data-modal-action="toggle-screensaver-slot-vis" data-slot-idx="${idx}">
+                      ${s.visible !== false ? 'ظاهرة' : 'مخفية'}
+                    </button>
+                  </div>
+                </div>
+              `)
+                .join('');
+            })()}
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="settings-group-block">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <span style="font-size:12.5px;color:var(--text-secondary);">سطر الصلاة القادمة بجانب الساعة في شاشة التوقف:</span>
+          <button type="button" class="modal-tab-btn focusable ${state.screensaverShowPrayerLine !== false ? 'is-active' : ''}" data-modal-action="toggle-screensaver-prayer-line">
+            ${state.screensaverShowPrayerLine !== false ? 'مُفعّل' : 'مخفي'}
+          </button>
+        </div>
+      </div>
+    `;
+  } else if (activeSec.id === 'backup') {
+    const sc = Array.isArray(state.selfCheckResults) ? state.selfCheckResults : [];
+    const scHtml = sc.length
+      ? sc
+          .map(
+            (/** @type {any} */ r) => `
+        <div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06);">
+          <span>${r.ok ? '✅' : '❌'} ${escapeHtml(r.label)}</span>
+          <span style="color:var(--text-secondary);font-size:12px;">${escapeHtml(r.detail)}</span>
+        </div>`
+          )
+          .join('')
+      : '<div style="font-size:12.5px;color:var(--text-secondary);">اضغط «تشغيل الفحص» لعرض النتائج.</div>';
+    detailBodyHtml = `
+      <div class="settings-group-block">
+        <div class="settings-group-title">نسخة احتياطية للإعدادات</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;">
+          تنزيل ملف JSON يحتوي كل إعداداتك. استخدمه لنقلها إلى جهاز آخر أو للحفظ.
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="download-settings-backup">تنزيل نسخة</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="restore-settings-backup">استعادة من ملف</button>
+        </div>
+      </div>
+      <div class="settings-group-block">
+        <div class="settings-group-title">إعادة ضبط</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;">
+          يمسح التفضيلات ويعيد التطبيق إلى حالتها الأولى. اضغط مرتين للتأكيد.
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="reset-all-settings">إعادة ضبط كل الإعدادات</button>
+        </div>
+      </div>
+      <div class="settings-group-block">
+        <div class="settings-group-title">فحص داخلي</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;">
+          يفحص التخزين، العناصر، الأذان، والجهاز، ويعرض النتيجة.
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="run-self-check">تشغيل الفحص</button>
+        </div>
+        <div style="margin-top:10px;">${scHtml}</div>
       </div>
     `;
   } else if (activeSec.id === 'setup') {

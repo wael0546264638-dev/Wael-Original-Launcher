@@ -65,6 +65,25 @@ import {
 import { ARAB_COUNTRIES, findCountryAndCityById, getCountryByCode } from './locationsData.js';
 import { renderModalContent } from './modals.js';
 
+const SETTINGS_SECTION_TITLES = {
+  device: 'إعدادات الجهاز',
+  modes: 'الأوضاع',
+  location: 'الموقع',
+  appearance: 'الخلفيات والساعة',
+  topbar: 'الشريط العلوي',
+  card: 'البطاقة والتبويبات',
+  modals: 'نوافذ التوسعة',
+  dock: 'شريط التطبيقات المفضلة',
+  infobar: 'شريط المعلومات',
+  ticker: 'الشريط المتحرك',
+  fonts: 'الخطوط',
+  radioWorship: 'الإذاعة والعبادة',
+  notifications: 'الإشعارات',
+  screensaver: 'شاشة التوقف',
+  setup: 'الإعداد الكامل',
+  backup: 'النسخ الاحتياطي والفحص',
+};
+
 const TAB_ORDER = [
   'prayer',
   'weather',
@@ -100,7 +119,7 @@ const TAB_TITLES = {
 };
 
 const STORAGE_KEY = 'mihwar_tv_launcher_prefs_v1';
-const TOP_BAR_DEFAULT_ORDER = ['settings', 'apps', 'tools', 'wifi'];
+const TOP_BAR_DEFAULT_ORDER = ['search', 'settings', 'apps', 'tools', 'wifi'];
 const TOOLS_DEFAULT_ORDER = ['mushaf', 'hadith', 'radio', 'device'];
 const TOPBAR_MIN_ALPHA = 0.15;
 const TOPBAR_MAX_ALPHA = 0.95;
@@ -570,6 +589,17 @@ function loadPreferences() {
     screensaverShowInfobar: true,
     screensaverSwapLayout: false,
     screensaverTabs: [...TAB_ORDER],
+    screensaverInfoSource: 'main',
+    screensaverSlots: structuredClone(DEFAULT_COMPACT_SLOTS),
+    screensaverShowPrayerLine: true,
+    smartFavoritesEnabled: true,
+    appLaunchCounts: {},
+    searchOpen: false,
+    searchQuery: '',
+    searchIndex: 0,
+    perfHintShown: false,
+    resetArmed: false,
+    selfCheckResults: [],
     mushafSelectedAyah: null,
     matchesFilterMode: 'all',
     toolsOpen: false,
@@ -1072,6 +1102,14 @@ function loadPreferences() {
       screensaverTickerMode: saved.screensaverTickerMode || 'all',
       screensaverShowInfobar: typeof saved.screensaverShowInfobar === 'boolean' ? saved.screensaverShowInfobar : true,
       screensaverSwapLayout: Boolean(saved.screensaverSwapLayout),
+      screensaverInfoSource: saved.screensaverInfoSource === 'custom' ? 'custom' : 'main',
+      screensaverSlots: Array.isArray(saved.screensaverSlots) && saved.screensaverSlots.length === 3
+        ? saved.screensaverSlots
+        : structuredClone(DEFAULT_COMPACT_SLOTS),
+      screensaverShowPrayerLine: saved.screensaverShowPrayerLine !== false,
+      smartFavoritesEnabled: saved.smartFavoritesEnabled !== false,
+      appLaunchCounts: saved.appLaunchCounts && typeof saved.appLaunchCounts === 'object' ? saved.appLaunchCounts : {},
+      perfHintShown: saved.perfHintShown === true,
       screensaverTabs: Array.isArray(saved.screensaverTabs) ? saved.screensaverTabs : [...validTabs],
       matchesFilterMode: saved.matchesFilterMode === 'fav' ? 'fav' : 'all',
     };
@@ -1247,6 +1285,12 @@ function savePreferences() {
         screensaverTickerMode: state.screensaverTickerMode,
         screensaverShowInfobar: state.screensaverShowInfobar,
         screensaverSwapLayout: state.screensaverSwapLayout,
+        screensaverInfoSource: state.screensaverInfoSource === 'custom' ? 'custom' : 'main',
+        screensaverSlots: state.screensaverSlots,
+        screensaverShowPrayerLine: state.screensaverShowPrayerLine !== false,
+        smartFavoritesEnabled: state.smartFavoritesEnabled !== false,
+        appLaunchCounts: state.appLaunchCounts,
+        perfHintShown: state.perfHintShown === true,
         screensaverTabs: state.screensaverTabs,
         matchesFilterMode: state.matchesFilterMode,
         onboardingDone: state.onboardingDone,
@@ -1430,6 +1474,7 @@ function getMenuAppById(id) {
  */
 function launchAppById(appId) {
   const app = getMenuAppById(appId);
+  if (app) recordAppLaunch(appId);
   const bridge = /** @type {any} */ (window).AndroidTV;
   if (!app?.packageName || !bridge || typeof bridge.launchApp !== 'function') return false;
   try {
@@ -1597,6 +1642,7 @@ function applyLayoutVisibilityPrefs() {
 
   /** @type {Record<string, HTMLElement | null>} */
   const topNodes = {
+    search: document.getElementById('btn-search'),
     settings: document.getElementById('btn-settings'),
     apps: document.getElementById('btn-apps'),
     tools: document.getElementById('btn-tools'),
@@ -1631,6 +1677,7 @@ function applyLayoutVisibilityPrefs() {
     }
   }
 
+  if (topNodes.search) topNodes.search.hidden = hiddenIds.includes('search');
   if (topNodes.settings) topNodes.settings.hidden = false;
   if (topNodes.apps) topNodes.apps.hidden = hiddenIds.includes('apps');
   if (topNodes.tools) topNodes.tools.hidden = hiddenIds.includes('tools');
@@ -2438,6 +2485,7 @@ function setTextIfChanged(el, value) {
   if (el.textContent !== next) el.textContent = next;
 }
 
+let lastClockMinuteKey = '';
 function updateClockAndDates() {
   // The clock and the Ramadan countdown stay visible behind the settings panel, so they
   // keep ticking. The hidden parts of the home screen are skipped below instead.
@@ -2489,6 +2537,12 @@ function updateClockAndDates() {
       const nextOpacity = alpha > 0 ? String(1 - alpha) : '';
       if (clockWrap.style.opacity !== nextOpacity) clockWrap.style.opacity = nextOpacity;
       setClassIfChanged(clockWrap, `digital-clock clock-style-${activeClockStyle || 'classic'}`);
+      if (lastClockMinuteKey && lastClockMinuteKey !== formattedClock && clockWrap) {
+        clockWrap.classList.remove('is-minute-pulse');
+        void clockWrap.offsetWidth;
+        clockWrap.classList.add('is-minute-pulse');
+      }
+      lastClockMinuteKey = formattedClock;
     }
   }
 
@@ -2537,6 +2591,26 @@ function updateClockAndDates() {
   if (adhkarMeta) adhkarMeta.textContent = `${totalRem} ذكراً · اضغط موافق`;
 
   updateScreensaverWorshipStatus();
+  // Prayer line on screensaver
+  const ssPrayerLine = document.getElementById('ss-prayer-line');
+  if (ssPrayerLine) {
+    const showLine = state.screensaver && state.screensaverShowPrayerLine !== false;
+    ssPrayerLine.hidden = !showLine;
+    if (showLine) {
+      try {
+        const n = getNextPrayerInfo();
+        ssPrayerLine.textContent = `${n.prayer.name} ${n.prayer.adhan} · بعد ${n.remainingLabel}`;
+      } catch {}
+    }
+  }
+  // Ticker progress bar
+  try {
+    const fill = document.getElementById('ticker-progress-fill');
+    if (fill && tickerAnimation && tickerDurationMs > 0) {
+      const ct = Number(tickerAnimation.currentTime || 0) % tickerDurationMs;
+      fill.style.transform = `scaleX(${Math.max(0, Math.min(1, ct / tickerDurationMs))})`;
+    }
+  } catch {}
   // Everything below writes to home elements that are hidden behind the panel.
   if (settingsOpen) return;
   renderCompactInfoBar();
@@ -2552,8 +2626,14 @@ function renderCompactInfoBar() {
 
   const loc = getActiveLocation();
   const city = getCityData();
+  const useCustomScreensaverSlots =
+    state.screensaver && state.screensaverInfoSource === 'custom';
   const slots =
-    Array.isArray(state.compactBarSlots) && state.compactBarSlots.length === 3
+    useCustomScreensaverSlots &&
+    Array.isArray(state.screensaverSlots) &&
+    state.screensaverSlots.length === 3
+      ? state.screensaverSlots
+      : Array.isArray(state.compactBarSlots) && state.compactBarSlots.length === 3
       ? state.compactBarSlots
       : DEFAULT_COMPACT_SLOTS;
 
@@ -5370,6 +5450,10 @@ function handleActionElement(el) {
     openModal('settings');
     return;
   }
+  if (action === 'open-search') {
+    openSearch();
+    return;
+  }
   if (action === 'open-apps') {
     openModal('apps');
     return;
@@ -5861,6 +5945,72 @@ function handleActionElement(el) {
     state.screensaverShowInfobar = state.screensaverShowInfobar === false;
     applyScreensaverLayout();
     savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-screensaver-info-source') {
+    state.screensaverInfoSource = el.dataset.source === 'custom' ? 'custom' : 'main';
+    if (state.screensaverInfoSource === 'custom' && (!Array.isArray(state.screensaverSlots) || state.screensaverSlots.length !== 3)) {
+      state.screensaverSlots = structuredClone(DEFAULT_COMPACT_SLOTS);
+    }
+    applyScreensaverLayout();
+    renderCompactInfoBar();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-screensaver-slot') {
+    const idx = Number(el.dataset.slotIdx);
+    const sel = /** @type {HTMLSelectElement | null} */ (document.querySelector(`select[data-ss-slot-idx="${idx}"]`));
+    if (sel) state.screensaverSlots[idx].type = sel.value;
+    renderCompactInfoBar();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-screensaver-slot-vis') {
+    const idx = Number(el.dataset.slotIdx);
+    state.screensaverSlots[idx].visible = state.screensaverSlots[idx].visible === false;
+    renderCompactInfoBar();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-screensaver-prayer-line') {
+    state.screensaverShowPrayerLine = state.screensaverShowPrayerLine === false;
+    updateClockAndDates();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-light-mode') {
+    state.safePackMode = state.safePackMode !== true;
+    if (!state.safePackMode) state.balancedPackMode = false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+    showToast(state.safePackMode ? 'الوضع الخفيف مُفعّل — أوقفه من هنا في أي وقت' : 'الوضع الخفيف متوقف');
+  } else if (modalAction === 'toggle-smart-favorites') {
+    state.smartFavoritesEnabled = state.smartFavoritesEnabled === false;
+    renderSmartFavorites();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'clear-smart-favorites') {
+    state.appLaunchCounts = {};
+    renderSmartFavorites();
+    savePreferences();
+    showToast('تم مسح المفضلة الذكية');
+    openModal('settings');
+  } else if (modalAction === 'download-settings-backup') {
+    downloadSettingsBackup();
+  } else if (modalAction === 'restore-settings-backup') {
+    document.getElementById('restore-prefs-input')?.click();
+  } else if (modalAction === 'reset-all-settings') {
+    if (state.resetArmed !== true) {
+      state.resetArmed = true;
+      showToast('اضغط مرة أخرى خلال 5 ثوانٍ لتأكيد إعادة الضبط');
+      setTimeout(() => { state.resetArmed = false; }, 5000);
+      openModal('settings');
+    } else {
+      state.resetArmed = false;
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      location.reload();
+    }
+  } else if (modalAction === 'run-self-check') {
+    runSelfCheck();
+    state.settingsView = 'detail';
+    state.settingsGroupIdx = 2;
+    state.settingsGroupSec = 'backup';
     openModal('settings');
   } else if (modalAction === 'toggle-screensaver-layout') {
     state.screensaverSwapLayout = !state.screensaverSwapLayout;
@@ -7950,6 +8100,15 @@ function handleKeyDown(e) {
     setScreensaver(false);
     return;
   }
+  if (state.searchOpen) {
+    handleSearchKey(e);
+    return;
+  }
+  if (e.key === '/' && !state.modalType) {
+    e.preventDefault();
+    openSearch();
+    return;
+  }
   if (e.key && e.key.startsWith('Arrow')) markRapidNav();
 
   const targetEl = /** @type {HTMLElement | null} */ (e.target);
@@ -8422,8 +8581,12 @@ function handleKeyDown(e) {
     }
     if (key === 'ArrowDown') {
       setCardTabsActive(false);
-      const dockItems = getZoneElements('dock');
-      if (dockItems[0]) setFocusElement(dockItems[0]);
+      const favItems = getZoneElements('favs');
+      if (favItems[0]) setFocusElement(favItems[0]);
+      else {
+        const dockItems = getZoneElements('dock');
+        if (dockItems[0]) setFocusElement(dockItems[0]);
+      }
       return;
     }
   }
@@ -8489,6 +8652,25 @@ function handleKeyDown(e) {
         const card = document.getElementById('main-info-card');
         if (card) setFocusElement(card);
       }
+      return;
+    }
+  }
+
+  if (zone === 'favs') {
+    const favItems = getZoneElements('favs');
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const nextEl = findNearestInDirection(favItems, current, /** @type {any} */ (key));
+      if (nextEl) setFocusElement(nextEl);
+      return;
+    }
+    if (key === 'ArrowUp') {
+      const target = getDefaultHomeFocusElement();
+      if (target) setFocusElement(target);
+      return;
+    }
+    if (key === 'ArrowDown') {
+      const dockItems = getZoneElements('dock');
+      if (dockItems[0]) setFocusElement(dockItems[0]);
       return;
     }
   }
@@ -9270,6 +9452,7 @@ const SETTINGS_SECTION_IDS = [
   'notifications',
   'screensaver',
   'setup',
+  'backup',
 ];
 
 /**
@@ -9644,6 +9827,292 @@ function scheduleScreensaverIdle() {
   }, mins * 60 * 1000);
 }
 
+/* ==========================================================================
+   البحث الشامل (Search)
+   ========================================================================== */
+/** @param {any} raw */
+function normalizeArabicText(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+let searchReturnFocus = /** @type {HTMLElement | null} */ (null);
+function openSearch() {
+  if (state.screensaver) return;
+  searchReturnFocus = activeFocusEl;
+  state.searchOpen = true;
+  state.searchQuery = '';
+  state.searchIndex = 0;
+  const overlay = document.getElementById('search-overlay');
+  const input = /** @type {HTMLInputElement | null} */ (document.getElementById('search-input'));
+  if (overlay) overlay.hidden = false;
+  if (input) { input.value = ''; input.focus(); }
+  renderSearchResults();
+}
+function closeSearch() {
+  const overlay = document.getElementById('search-overlay');
+  if (overlay) overlay.hidden = true;
+  state.searchOpen = false;
+  state.searchQuery = '';
+  if (searchReturnFocus && searchReturnFocus.isConnected) setFocusElement(searchReturnFocus);
+  else { const f = getDefaultHomeFocusElement(); if (f) setFocusElement(f); }
+  searchReturnFocus = null;
+}
+/** @returns {any[]} */
+function buildSearchEntries() {
+  const q = normalizeArabicText(state.searchQuery || '');
+  const entries = [];
+  try {
+    for (const a of getAllAvailableApps()) {
+      entries.push({ id: 'app:' + a.id, kind: 'app', label: a.name || a.badgeText || a.id, sub: a.category || 'تطبيق', hay: normalizeArabicText((a.name || '') + ' ' + (a.badgeText || '') + ' ' + (a.category || '')), action: () => { launchAppById(a.id); showToast(`جاري تشغيل تطبيق ${a.name || a.id}...`); } });
+    }
+  } catch {}
+  try {
+    for (const r of getAllRadioStations()) {
+      entries.push({ id: 'radio:' + r.id, kind: 'radio', label: r.name || r.id, sub: r.city || 'إذاعة', hay: normalizeArabicText((r.name || '') + ' ' + (r.city || '')), action: () => { playRadioStation(r.id); showToast(`جاري تشغيل ${r.name || r.id}`); } });
+    }
+  } catch {}
+  try {
+    const tasks = Array.isArray(state.notesTasks) ? state.notesTasks : [];
+    for (const t of tasks) {
+      entries.push({ id: 'task:' + (t.id || t.text), kind: 'task', label: t.text || 'مهمة', sub: 'مهمة', hay: normalizeArabicText(t.text || ''), action: () => { openSettingsSectionById('notes'); } });
+    }
+  } catch {}
+  try {
+    const markets = Array.isArray(state.forexItems) ? state.forexItems : [];
+    for (const m of markets) {
+      entries.push({ id: 'market:' + m.id, kind: 'market', label: m.name || m.id, sub: 'سوق', hay: normalizeArabicText(m.name || ''), action: () => { openSettingsSectionById('ticker'); } });
+    }
+  } catch {}
+  try {
+    for (const [id, label] of Object.entries(SETTINGS_SECTION_TITLES)) {
+      entries.push({ id: 'sec:' + id, kind: 'section', label, sub: 'إعدادات', hay: normalizeArabicText(label), action: () => { openSettingsSectionById(id); } });
+    }
+  } catch {}
+  if (!q) return entries.slice(0, 12);
+  const filtered = entries.filter((e) => e.hay.includes(q));
+  return filtered.slice(0, 18);
+}
+function renderSearchResults() {
+  const input = /** @type {HTMLInputElement | null} */ (document.getElementById('search-input'));
+  const box = document.getElementById('search-results');
+  const empty = document.getElementById('search-empty');
+  if (input) state.searchQuery = input.value;
+  const results = buildSearchEntries();
+  if (box) {
+    box.innerHTML = results
+      .map((r, i) => `<button type="button" class="search-result focusable ${i === state.searchIndex ? 'is-focused' : ''}" data-search-idx="${i}" data-zone="search">${escapePlain(r.label)}<span class="search-result-sub">${escapePlain(r.sub)}</span></button>`)
+      .join('');
+    // focus highlight
+    const nodes = Array.from(box.querySelectorAll('.search-result'));
+    if (nodes[state.searchIndex]) setFocusElement(/** @type {HTMLElement} */ (nodes[state.searchIndex]));
+  }
+  if (empty) empty.hidden = results.length > 0;
+}
+/** @param {any} idx */
+function runSearchResult(idx) {
+  const results = buildSearchEntries();
+  const r = results[idx];
+  if (!r) return;
+  closeSearch();
+  try { r.action(); } catch {}
+}
+/** @param {any} e */
+function handleSearchKey(e) {
+  const input = /** @type {HTMLInputElement | null} */ (document.getElementById('search-input'));
+  const box = document.getElementById('search-results');
+  const nodes = box ? Array.from(box.querySelectorAll('.search-result')) : [];
+  if (isBackKey(e)) { e.preventDefault(); closeSearch(); return; }
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (document.activeElement === input) {
+      state.searchIndex = 0;
+      if (nodes[0]) setFocusElement(/** @type {HTMLElement} */ (nodes[0]));
+    } else {
+      state.searchIndex = Math.min(nodes.length - 1, state.searchIndex + 1);
+      if (nodes[state.searchIndex]) setFocusElement(/** @type {HTMLElement} */ (nodes[state.searchIndex]));
+    }
+    return;
+  }
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (state.searchIndex > 0) {
+      state.searchIndex -= 1;
+      if (nodes[state.searchIndex]) setFocusElement(/** @type {HTMLElement} */ (nodes[state.searchIndex]));
+    } else if (input) {
+      input.focus();
+    }
+    return;
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('search-result')) {
+      const idx = Number((/** @type {any} */ (document.activeElement)).dataset.searchIdx);
+      runSearchResult(Number.isNaN(idx) ? state.searchIndex : idx);
+    } else {
+      runSearchResult(0);
+    }
+    return;
+  }
+  // typing while a result is focused: redirect to input
+  if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && document.activeElement && document.activeElement !== input) {
+    e.preventDefault();
+    if (input) { input.focus(); input.value += e.key; state.searchQuery = input.value; renderSearchResults(); }
+    return;
+  }
+  // let input handle typing; re-render on input event
+}
+// wire input event
+setTimeout(() => {
+  const input = /** @type {HTMLInputElement | null} */ (document.getElementById('search-input'));
+  if (input) input.addEventListener('input', () => { state.searchIndex = 0; renderSearchResults(); });
+  const overlay = document.getElementById('search-overlay');
+  if (overlay) overlay.addEventListener('click', (ev) => { if (ev.target === overlay) closeSearch(); });
+  const restore = document.getElementById('restore-prefs-input');
+  if (restore) restore.addEventListener('change', handleRestorePrefsFile);
+}, 0);
+
+/* ==========================================================================
+   المفضلة الذكية (Smart Favorites)
+   ========================================================================== */
+/** @param {any} appId */
+function recordAppLaunch(appId) {
+  if (!appId) return;
+  const counts = Object.assign({}, state.appLaunchCounts || {});
+  counts[appId] = Number(counts[appId] || 0) + 1;
+  state.appLaunchCounts = counts;
+  renderSmartFavorites();
+  savePreferences();
+}
+/** @param {any} limit */
+function getSmartFavoriteIds(limit) {
+  if (state.smartFavoritesEnabled === false) return [];
+  const all = getAllAvailableApps();
+  const idSet = new Set(all.map((/** @type {any} */ a) => a.id));
+  return Object.entries(state.appLaunchCounts || {})
+    .filter(([id, c]) => idSet.has(id) && Number(c) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+    .slice(0, limit || 6)
+    .map(([id]) => id);
+}
+function renderSmartFavorites() {
+  const wrap = document.getElementById('smart-favorites');
+  const row = document.getElementById('smart-favorites-row');
+  if (!wrap || !row) return;
+  const ids = getSmartFavoriteIds(6);
+  if (ids.length === 0) { wrap.hidden = true; row.innerHTML = ''; invalidateFocusZoneCache(); return; }
+  const all = getAllAvailableApps();
+  const map = new Map(all.map((/** @type {any} */ a) => [a.id, a]));
+  row.innerHTML = ids
+    .map((id) => {
+      const a = map.get(id);
+      if (!a) return '';
+      const icon = a.iconUrl ? `<img class="smart-fav-icon" src="${escapePlain(a.iconUrl)}" alt="" loading="lazy" />` : renderAppIcon(a.iconType);
+      return `<button type="button" class="smart-fav-card focusable" data-zone="favs" data-action="launch-app" data-app-id="${escapePlain(a.id)}" data-app-name="${escapePlain(a.name || a.id)}">${icon}<span class="smart-fav-label">${escapePlain(a.badgeText || a.name || a.id)}</span></button>`;
+    })
+    .join('');
+  wrap.hidden = false;
+  invalidateFocusZoneCache();
+}
+
+/* ==========================================================================
+   نسخ احتياطي / استعادة / إعادة ضبط / فحص داخلي
+   ========================================================================== */
+function downloadSettingsBackup() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY) || '{}';
+    const blob = new Blob([raw], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const d = new Date();
+    a.download = `wael-tv-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('تم تنزيل النسخة الاحتياطية');
+  } catch { showToast('تعذّر تنزيل النسخة'); }
+}
+/** @param {any} ev */
+function handleRestorePrefsFile(ev) {
+  const input = /** @type {HTMLInputElement} */ (ev.target);
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const obj = JSON.parse(String(reader.result || '{}'));
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('bad');
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+      showToast('تمت الاستعادة — جارٍ إعادة التحميل');
+      setTimeout(() => location.reload(), 400);
+    } catch { showToast('ملف غير صالح'); }
+    input.value = '';
+  };
+  reader.readAsText(file);
+}
+function runSelfCheck() {
+   const results = /** @type {any[]} */ ([]);
+  const add = (/** @type {any} */ label, /** @type {any} */ ok, /** @type {any} */ detail) => results.push({ label, ok: Boolean(ok), detail: detail || '' });
+  let parsed = null;
+  try { parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); add('قراءة التفضيلات', true, 'localStorage OK'); }
+  catch (e) { add('قراءة التفضيلات', false, String(e)); }
+  add('تحليل JSON', parsed && typeof parsed === 'object', parsed ? 'صالح' : 'غير صالح');
+  add('عنصر الساعة', !!document.getElementById('digital-clock'), '');
+  add('شريط المعلومات', !!document.getElementById('compact-info-bar'), '');
+  add('شريط التطبيقات', !!document.getElementById('app-dock'), '');
+  add('شريط البحث', !!document.getElementById('btn-search'), '');
+  const apps = (Array.isArray(state.enabledAppIds) ? state.enabledAppIds.length : 0);
+  add('التطبيقات المفضلة', apps > 0, `${apps} تطبيق`);
+  add('الأذان مُهيأ', !!state.selectedAdhanId, state.selectedAdhanId || '—');
+  add('الجسر (Android)', !!(/** @type {any} */ (window)).AndroidTV, (/** @type {any} */ (window)).AndroidTV ? 'موجود' : 'غير موجود (متصفح)');
+  let kb = 0;
+  try { kb = Math.round((localStorage.getItem(STORAGE_KEY) || '').length / 1024); } catch {}
+  add('حجم التخزين', kb < 4000, `${kb} كيلوبايت`);
+  try { localStorage.setItem('__sc_test', '1'); localStorage.removeItem('__sc_test'); add('كتابة التخزين', true, 'OK'); }
+  catch (e) { add('كتابة التخزين', false, String(e)); }
+  state.selfCheckResults = results;
+  showToast('تم الفحص الداخلي');
+}
+
+/* ==========================================================================
+   الوضع الخفيف: اقتراح اختياري مرة واحدة
+   ========================================================================== */
+let perfHintStarted = false;
+function startPerfHintWatch() {
+  if (perfHintStarted || state.perfHintShown === true) return;
+  perfHintStarted = true;
+  const startTs = performance.now();
+  let last = startTs;
+  let slow = 0;
+  const tick = () => {
+    const now = performance.now();
+    const gap = now - last;
+    last = now;
+    if (state.screensaver || document.hidden) slow = 0;
+    else if (gap > 40) slow += 1;
+    else if (gap < 25) slow = Math.max(0, slow - 1);
+    if (slow >= 10 && !state.modalType && state.perfHintShown !== true) {
+      state.perfHintShown = true;
+      savePreferences();
+      showToast('الجهاز يعمل ببطء. الإعدادات ← الأوضاع ← الوضع الخفيف (يدوي).');
+      return;
+    }
+    if (now - startTs < 300000) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 function init() {
   if (Array.isArray(state.forexItems) && state.forexItems.length > 0) {
     liveStore.markets = structuredClone(state.forexItems);
@@ -9659,6 +10128,7 @@ function init() {
     }
   }
   renderAppDock();
+  renderSmartFavorites();
   // A different screen size moves every tile, so drop the saved positions.
   window.addEventListener('resize', clearRectMeasureCache);
   // Prefetch app icons during idle so the dock/grid show instantly later.
@@ -9684,6 +10154,7 @@ function init() {
   switchCardTab(0, true);
   wireEvents();
   wireAppLongPress();
+  startPerfHintWatch();
 
   const initialFocus = getDefaultHomeFocusElement();
   if (initialFocus) setFocusElement(initialFocus);
