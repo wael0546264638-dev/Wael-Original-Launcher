@@ -3772,6 +3772,28 @@ function getSharedAudioContext() {
 }
 
 let lastUiSoundAt = 0;
+let uiSoundAudioEl = null;
+function buildUiBeepDataUri() {
+  const rate = 22050;
+  const seconds = 0.16;
+  const total = Math.floor(rate * seconds);
+  const bytes = new Uint8Array(44 + total * 2);
+  const view = new DataView(bytes.buffer);
+  const ascii = (offset, text) => { for (let i = 0; i < text.length; i += 1) bytes[offset + i] = text.charCodeAt(i); };
+  ascii(0, 'RIFF'); view.setUint32(4, 36 + total * 2, true);
+  ascii(8, 'WAVE'); ascii(12, 'fmt '); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  ascii(36, 'data'); view.setUint32(40, total * 2, true);
+  for (let i = 0; i < total; i += 1) {
+    const t = i / rate;
+    const env = Math.exp(-4 * t);
+    const sample = Math.max(-1, Math.min(1, Math.sin(2 * Math.PI * 880 * t) * 0.6 * env));
+    view.setInt16(44 + i * 2, Math.round(sample * 32767), true);
+  }
+  return `data:audio/wav;base64,${btoa(String.fromCharCode(...bytes))}`;
+}
 function playUiSound(scope) {
   try {
     if (state.uiSoundsEnabled === false) return;
@@ -3781,21 +3803,14 @@ function playUiSound(scope) {
     const now = Date.now();
     if (now - lastUiSoundAt < 70) return;
     lastUiSoundAt = now;
-    const ctx = getSharedAudioContext();
-    if (!ctx) return;
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    const t = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(scope === 'apps' ? 880 : 660, t);
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.07, t + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + 0.09);
+    if (!uiSoundAudioEl) {
+      uiSoundAudioEl = new Audio(buildUiBeepDataUri());
+      uiSoundAudioEl.preload = 'auto';
+    }
+    uiSoundAudioEl.volume = 0.9;
+    uiSoundAudioEl.currentTime = 0;
+    const p = uiSoundAudioEl.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
   } catch {
     // ignore
   }
