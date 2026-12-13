@@ -3400,16 +3400,9 @@ function renderAppDock() {
   // The dock markup changed: the cached focusable list for the dock is stale now.
   invalidateFocusZoneCache();
   applyExperimentalCardVars();
-  const _dockEl = document.getElementById('app-dock');
-  if (_dockEl) {
-    _dockEl.classList.remove('is-nav-paused');
-    if (dockNavPauseTimer) clearTimeout(dockNavPauseTimer);
-    dockNavPauseTimer = setTimeout(() => _dockEl.classList.add('is-nav-paused'), 220);
-  }
 }
 
 let lastCardProgressTransform = '';
-let dockNavPauseTimer = null;
 let lastModalProgressTransform = '';
 
 /** @type {Animation | null} */
@@ -5099,19 +5092,6 @@ function getAppsGridViewKey() {
 
 /** @param {string} modalType */
 function openModal(modalType) {
-  const softEl = lastSettingsActionEl;
-  lastSettingsActionEl = null;
-  if (
-    modalType === 'settings' &&
-    state.modalType === 'settings' &&
-    softEl &&
-    softEl.isConnected &&
-    performance.now() - lastSettingsActionAt < 1000 &&
-    canSoftUpdateSettings(softEl.dataset.modalAction || '')
-  ) {
-    softUpdateSettingsButton(softEl);
-    return;
-  }
   invalidateFocusZoneCache();
   const prevModalType = state.modalType;
   if (prevModalType !== modalType) {
@@ -5122,7 +5102,6 @@ function openModal(modalType) {
   if (!overlay || !container) return;
   delete container._settingsNavItems;
   delete container._settingsDetailItems;
-  delete container._modalFocusables;
 
   // Capture focused control attributes when refreshing the same modal so D-pad focus stays put
   const prevFocusedAction = (prevModalType === modalType && activeFocusEl) ? (activeFocusEl.dataset?.modalAction || '') : '';
@@ -5581,8 +5560,15 @@ function measureElementRect(el) {
 
 /** @param {string} zone */
 function getZoneElements(zone) {
-  // Cache every zone. Renders call invalidateFocusZoneCache(), so the cached list
-  // stays fresh without a document-wide querySelectorAll on every D-pad press.
+  // Cache the top bar by default too: it is rebuilt only in applyLayoutVisibilityPrefs,
+  // and caching avoids a querySelectorAll + hidden filter on every D-pad press.
+  if (!isPerfPackActive() && state.experimentalMode !== true && zone !== 'topBar') {
+    return /** @type {HTMLElement[]} */ (
+      Array.from(document.querySelectorAll(`.focusable[data-zone="${zone}"]`)).filter(
+        (el) => !el.closest('[hidden]')
+      )
+    );
+  }
   let cached = focusZoneCache.get(zone);
   if (!cached) {
     cached = /** @type {HTMLElement[]} */ (
@@ -5660,10 +5646,6 @@ function findNearestInDirection(candidates, current, dir) {
 /** @param {HTMLElement | null} el */
 function handleActionElement(el) {
   if (!el) return;
-  if (el.dataset.modalAction) {
-    lastSettingsActionEl = el;
-    lastSettingsActionAt = performance.now();
-  }
 
   const action = el.dataset.action;
   if (action === 'expand-active-tab') {
@@ -8493,53 +8475,6 @@ function handleKeyUp(e) {
 let rapidNavTimer = null;
 let topBarLastNavTs = 0;
 let topBarFocusedIndex = -1;
-let lastNavMoveTs = 0;
-let lastSettingsActionEl = null;
-let lastSettingsActionAt = 0;
-
-// Actions that only change the pressed button's state. Everything else still
-// rebuilds the settings modal because it can add, remove, or reorder controls.
-const STRUCTURAL_SETTINGS_ACTIONS = new Set([
-  'toggle-simple-list', 'toggle-grid-list', 'toggle-pro-list',
-  'toggle-tv-smooth', 'toggle-ultra-smooth', 'toggle-experimental-mode',
-  'toggle-pro-mode', 'toggle-custom-mode',
-  'toggle-modal-visibility', 'toggle-move-menu', 'toggle-top-visibility',
-  'toggle-info-slot-visibility', 'toggle-news-source', 'toggle-ticker-section',
-  'toggle-screensaver-tab', 'toggle-screensaver-slot-vis',
-  'toggle-add-note-form', 'toggle-add-birthday-form',
-  'toggle-favorite-app', 'toggle-hide-app',
-  'set-adhan-subpanel', 'set-radio-catalog-tab', 'set-screensaver-slot',
-  'set-city', 'set-catalog-city', 'select-searched-location',
-  'set-default-launcher', 'set-default-screensaver',
-]);
-
-function canSoftUpdateSettings(action) {
-  if (!action) return false;
-  if (!action.startsWith('toggle-') && !action.startsWith('set-')) return false;
-  return !STRUCTURAL_SETTINGS_ACTIONS.has(action);
-}
-
-function softUpdateSettingsButton(el) {
-  const container = document.getElementById('modal-container');
-  if (!container || !container.contains(el)) return;
-  const action = el.dataset.modalAction || '';
-  const peers = /** @type {HTMLElement[]} */ (
-    Array.from(container.querySelectorAll(`[data-modal-action="${action}"]`))
-  );
-  if (peers.length > 1) {
-    for (const peer of peers) peer.classList.toggle('is-active', peer === el);
-  } else {
-    el.classList.toggle('is-active');
-  }
-  const text = el.textContent || '';
-  const colon = text.indexOf(':');
-  if (colon > 0) {
-    const prefix = text.slice(0, colon);
-    const on = el.classList.contains('is-active');
-    const isVisibility = prefix.includes('النقاط') || prefix.includes('التقدم');
-    el.textContent = `${prefix}: ${on ? (isVisibility ? 'ظاهر' : 'مُفعّل') : (isVisibility ? 'مخفي' : 'متوقف')}`;
-  }
-}
 function markRapidNav() {
   document.documentElement.classList.add('is-rapid-nav');
   if (rapidNavTimer) window.clearTimeout(rapidNavTimer);
@@ -8547,42 +8482,6 @@ function markRapidNav() {
     document.documentElement.classList.remove('is-rapid-nav');
     rapidNavTimer = null;
   }, 320);
-}
-
-function installPerfOverlayIfRequested() {
-  try {
-    if (!new URLSearchParams(location.search).has('perf')) return;
-    const box = document.createElement('div');
-    box.id = 'perf-overlay';
-    box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99999;background:rgba(0,0,0,.82);color:#6f6;font:600 12px/1.4 monospace;padding:4px 8px;border-radius:6px;pointer-events:none';
-    document.body.appendChild(box);
-    let last = performance.now();
-    let frames = 0;
-    let worst = 0;
-    let longTasks = 0;
-    let acc = 0;
-    const tick = (now) => {
-      const dt = now - last;
-      last = now;
-      frames += 1;
-      acc += dt;
-      if (dt > worst) worst = dt;
-      if (acc >= 500) {
-        const fps = Math.round((frames * 1000) / acc);
-        box.textContent = `FPS ${fps} · worst ${Math.round(worst)}ms · long ${longTasks}`;
-        frames = 0;
-        acc = 0;
-        worst = 0;
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-    if ('PerformanceObserver' in window) {
-      try {
-        new PerformanceObserver((list) => { longTasks += list.getEntries().length; }).observe({ entryTypes: ['longtask'] });
-      } catch {}
-    }
-  } catch {}
 }
 
 function handleKeyDown(e) {
@@ -8712,11 +8611,6 @@ function handleKeyDown(e) {
 
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return;
   e.preventDefault();
-  // Coalesce key-repeat bursts to one move per frame. TV remotes can fire arrows
-  // faster than the WebView can lay out and paint the next focused element.
-  const moveTs = performance.now();
-  if (moveTs - lastNavMoveTs < 30) return;
-  lastNavMoveTs = moveTs;
 
   // Modal D-pad navigation (including ◄ ► switching between visible expanded modals in user-defined order)
   if (state.modalType) {
@@ -8724,15 +8618,9 @@ function handleKeyDown(e) {
     const modalIdx = visibleModalOrder.indexOf(state.modalType);
     const container = document.getElementById('modal-container');
     if (!container) return;
-    if (
-      !container._modalFocusables ||
-      container._modalFocusables.some((el) => !el.isConnected)
-    ) {
-      container._modalFocusables = /** @type {HTMLElement[]} */ (
-        Array.from(container.querySelectorAll('.focusable'))
-      );
-    }
-    const modalFocusables = container._modalFocusables;
+    const modalFocusables = /** @type {HTMLElement[]} */ (
+      Array.from(container.querySelectorAll('.focusable'))
+    );
     // Settings has a fixed two-pane layout (sections right, details left). Pure geometric
     // navigation can strand focus on the wrong pane and skip the end of the section list,
     // so navigate it with explicit pane-aware arrows. OK is what opens a section; merely
@@ -8748,25 +8636,14 @@ function handleKeyDown(e) {
       const detailPane = /** @type {HTMLElement | null} */ (
         container.querySelector('.settings-detail-pane, .settings-detail-view')
       );
-      // Build the focusable lists once per rendered pane. openModal() deletes them
-      // on every rebuild, and the isConnected check catches a replaced pane. Reading
-      // and filtering every control on every arrow press was the main settings cost.
-      const navCacheStale =
-        !container._settingsNavItems ||
-        container._settingsNavItems.some((el) => !el.isConnected);
-      const detailCacheStale =
-        !container._settingsDetailItems ||
-        container._settingsDetailItems.some((el) => !el.isConnected);
-      if (navCacheStale) {
-        container._settingsNavItems = navPane
-          ? /** @type {HTMLElement[]} */ (Array.from(navPane.querySelectorAll('.focusable')))
-          : [];
-      }
-      if (detailCacheStale) {
-        container._settingsDetailItems = detailPane
-          ? /** @type {HTMLElement[]} */ (Array.from(detailPane.querySelectorAll('.focusable')))
-          : [];
-      }
+      // Recompute focusable lists every key press: a stale cache (e.g. after a toggle
+      // reveals/hides controls) caused arrow navigation to skip or jump over elements.
+      container._settingsNavItems = navPane
+        ? /** @type {HTMLElement[]} */ (Array.from(navPane.querySelectorAll('.focusable')))
+        : [];
+      container._settingsDetailItems = detailPane
+        ? /** @type {HTMLElement[]} */ (Array.from(detailPane.querySelectorAll('.focusable')))
+        : [];
       // In the drill-down layout only one pane exists at a time (the list is replaced by
       // the section), so require either pane, not both.
       if (navPane || detailPane) {
@@ -9193,12 +9070,6 @@ function handleKeyDown(e) {
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       const nextEl = findNearestInDirection(dockItems, current, /** @type {any} */ (key));
       if (nextEl) setFocusElement(nextEl);
-      const dockEl = document.getElementById('app-dock');
-      if (dockEl) {
-        dockEl.classList.remove('is-nav-paused');
-        if (dockNavPauseTimer) clearTimeout(dockNavPauseTimer);
-        dockNavPauseTimer = setTimeout(() => dockEl.classList.add('is-nav-paused'), 180);
-      }
       return;
     }
     if (key === 'ArrowUp') {
@@ -10570,7 +10441,7 @@ function renderSmartFavorites() {
     .map((id) => {
       const a = map.get(id);
       if (!a) return '';
-      const icon = a.iconUrl ? `<img class="smart-fav-icon" src="${escapePlain(a.iconUrl)}" alt="" loading="lazy" decoding="async" />` : renderAppIcon(a.iconType);
+      const icon = a.iconUrl ? `<img class="smart-fav-icon" src="${escapePlain(a.iconUrl)}" alt="" loading="lazy" />` : renderAppIcon(a.iconType);
       return `<button type="button" class="smart-fav-card focusable" data-zone="favs" data-action="launch-app" data-app-id="${escapePlain(a.id)}" data-app-name="${escapePlain(a.name || a.id)}">${icon}<span class="smart-fav-label">${escapePlain(a.badgeText || a.name || a.id)}</span></button>`;
     })
     .join('');
@@ -10708,7 +10579,6 @@ function init() {
   switchCardTab(0, true);
   wireEvents();
   wireAppLongPress();
-  installPerfOverlayIfRequested();
 
   const uiSoundScopeFor = (target) => {
     if (!target || !(target instanceof HTMLElement)) return 'menu';

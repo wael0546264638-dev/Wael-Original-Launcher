@@ -246,7 +246,7 @@ body,
   padding: 8px 6px;
   margin: -8px -6px;
   contain: layout style;
-  scroll-snap-type: none;
+  scroll-snap-type: x mandatory;
 }
 
 .top-actions::-webkit-scrollbar {
@@ -307,13 +307,12 @@ body,
   transform: translate3d(0, -1px, 0);
 }
 
-/* Do not reserve a GPU layer for every top-bar button. It costs texture memory
-   on WebView. The focused button alone gets a hint during movement. */
+/* GPU layer promoted permanently for cheaper focus moves on TV. */
 .pill-btn,
 .pill-btn.is-focused,
 .pill-btn:focus-visible {
-  will-change: auto;
-  scroll-snap-align: none;
+  will-change: transform;
+  scroll-snap-align: center;
 }
 
 .pill-icon {
@@ -1187,11 +1186,11 @@ body,
   margin: -4px -2px;
   border-radius: 20px;
   background: rgba(var(--card-glass-rgb, 16, 20, 30), var(--dock-bg-alpha, 0));
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  backdrop-filter: blur(var(--dock-bg-blur, 0px));
+  -webkit-backdrop-filter: blur(var(--dock-bg-blur, 0px));
   border: 1px solid rgba(255, 255, 255, var(--dock-bg-border-alpha, 0));
   scrollbar-width: none;
-  transition: none;
+  transition: background-color 0.35s ease, border-color 0.35s ease;
 }
 
 .app-dock.is-bg-transparent {
@@ -1228,22 +1227,27 @@ body,
   gap: calc(8px * (1 - var(--dock-circle-mix, 0)));
   padding: 0 calc(12px * (1 - var(--dock-circle-mix, 0)));
   border: 1px solid rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-border-alpha, 0.24));
-  box-shadow: none;
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.36),
+    0 0 var(--dock-glow-px, 8px) rgba(var(--dock-glow-rgb, var(--accent-rgb)), var(--dock-glow-alpha, 0.2));
   overflow: hidden;
-  transition: none;
+  /* flex-basis and height stay out of the transition list: animating them re-laid out
+     the whole dock on every key press, and that is what made focus feel heavy on a TV. */
+  /* Only the transform animates. Animating box-shadow and border-color forced the dock
+     to re-composite the glow of every tile on each key press. */
+  transition:
+    transform 90ms var(--ease-tv),
+    border-radius 160ms var(--ease-tv);
 }
 
 .app-card.is-focused,
 .app-card:hover {
-  will-change: auto;
-  transform: scale(1.02);
+  will-change: transform;
+  transform: scale(min(var(--dock-focus-scale, 1.06), 1.05)) translateY(-3px);
   border-color: rgba(104, 166, 213, 0.24) !important;
-  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.45) !important;
-}
-
-/* App-color glow appears only after navigation pauses (cached per-app color). */
-.app-dock.is-nav-paused .app-card.is-focused {
-  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.45), 0 0 8px rgba(var(--dock-glow-rgb, var(--accent-rgb)), 0.35) !important;
+  box-shadow:
+    0 8px 18px rgba(0, 0, 0, 0.34),
+    0 0 0 1.5px rgba(var(--accent-rgb), 0.5) !important;
 }
 
 /* Remove the stray global focus frame/ring on dock (favorite bar) apps; the
@@ -4282,6 +4286,7 @@ body,
 }
 
 .apps-drawer-grid {
+  scroll-snap-type: y proximity;
   padding: 4px;
   gap: 16px;
 }
@@ -4291,6 +4296,7 @@ body,
   will-change: auto;
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
+  scroll-snap-align: start;
   contain: layout style paint;
   height: clamp(116px, 16vh, 150px);
   flex-direction: column;
@@ -4300,7 +4306,7 @@ body,
   border-radius: 18px;
   text-align: center;
   overflow: hidden;
-  box-shadow: none;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.26);
 }
 
 /* Device icons fill the tile and take its shape; edges may be cropped. */
@@ -4369,10 +4375,13 @@ body,
 
 .apps-drawer-item.is-focused,
 .apps-drawer-item:focus-visible {
-  will-change: auto;
-  transform: scale(1.01);
-  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.6);
-  transition: none;
+  will-change: transform;
+  /* Light lift plus a quick glow: no big shadow, no slow move. */
+  transform: scale(1.02);
+  box-shadow:
+    0 0 0 1.5px rgba(var(--accent-rgb), 0.72),
+    0 0 14px rgba(var(--accent-rgb), 0.28);
+  transition: transform 90ms var(--ease-tv), box-shadow 90ms var(--ease-tv);
   z-index: 5;
 }
 
@@ -5057,6 +5066,7 @@ html.is-settings-open #main-info-card {
 }
 
 .apps-drawer-grid {
+  scroll-snap-type: y proximity;
   gap: 14px;
   padding: 6px;
 }
@@ -5066,6 +5076,7 @@ html.is-settings-open #main-info-card {
   will-change: auto;
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
+  scroll-snap-align: start;
   contain: layout style paint;
   position: relative;
   /* 16:10 is close to the shape of TV app banners, so images get cropped less. */
@@ -5247,38 +5258,8 @@ html.is-rapid-nav .focusable:focus-visible {
   text-shadow: none !important;
 }
 html.is-rapid-nav .app-card.app-card--exp,
-html.is-rapid-nav .apps-drawer-item,
-html.is-rapid-nav .smart-fav-card,
-html.is-rapid-nav .app-card,
-html.is-rapid-nav .settings-nav-item,
-html.is-rapid-nav .settings-group-item,
-html.is-rapid-nav .settings-inline-body .focusable,
-html.is-rapid-nav .settings-detail-pane .focusable,
-html.is-rapid-nav .settings-nav-pane .focusable {
+html.is-rapid-nav .apps-drawer-item {
   transition: none !important;
-  animation: none !important;
-  will-change: auto !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-/* Pause ambient motion while the D-pad is moving. One less paint job per frame. */
-html.is-rapid-nav .ticker-track,
-html.is-rapid-nav .weather-badge-icon,
-html.is-rapid-nav .ss-weather-icon,
-html.is-rapid-nav .weather-icon-slot,
-html.is-rapid-nav .digital-clock.is-minute-pulse .clock-time {
-  animation-play-state: paused !important;
-}
-html.is-rapid-nav .app-dock,
-html.is-rapid-nav .apps-drawer-grid,
-html.is-rapid-nav .top-actions {
-  scroll-snap-type: none !important;
-  scroll-behavior: auto !important;
-}
-html.is-rapid-nav .modal-container *,
-html.is-rapid-nav .app-dock *,
-html.is-rapid-nav .apps-drawer-grid * {
-  text-shadow: none !important;
 }
 
 /* Stop default browser scroll in experimental mode */
@@ -5717,4 +5698,3 @@ html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot * { animation:
 .photo-strip-dots span.is-active { background: #fff; }
 .photo-strip-progress { height:3px; background: rgba(0,0,0,0.35); border-radius:2px; position:absolute; left:8px; right:8px; bottom:4px; margin:0; overflow:hidden; z-index:2; }
 .photo-strip-progress-fill { height:100%; width:0%; background: #fff; transition: width linear; transform:none !important; }
-
