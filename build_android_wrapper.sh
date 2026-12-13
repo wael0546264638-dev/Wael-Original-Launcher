@@ -648,7 +648,7 @@ class MainActivity : AppCompatActivity() {
                     val banner = try {
                         val appBanner = pm.getApplicationBanner(pkg)
                         val activityBanner = info.activityInfo?.loadBanner(pm)
-                        (appBanner ?: activityBanner)?.let { toBase64(it, 512) }
+                        (appBanner ?: activityBanner)?.let { toBase64(it, 128) }
                     } catch (t: Throwable) {
                         ""
                     } ?: ""
@@ -663,7 +663,7 @@ class MainActivity : AppCompatActivity() {
                         else -> "legacy"
                     }
                     val icon = try {
-                        toBase64(adaptiveIcon, if (iconType == "adaptive") 512 else 192)
+                        toBase64(adaptiveIcon, 128)
                     } catch (t: Throwable) {
                         ""
                     }
@@ -944,7 +944,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        private fun toBase64(d: Drawable?, target: Int = 192): String {
+        // 128px is the fixed icon size for every app (banner, adaptive or legacy).
+        // Memory is set by the pixel count, so 128x128 keeps a full grid small.
+        private fun toBase64(d: Drawable?, target: Int = 128): String {
             if (d == null) return ""
             return try {
                 val scale = target.coerceAtLeast(64)
@@ -972,7 +974,7 @@ class MainActivity : AppCompatActivity() {
                     d.draw(canvas)
                 }
                 val out = ByteArrayOutputStream()
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                bmp.compress(Bitmap.CompressFormat.PNG, 92, out)
                 "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
             } catch (t: Throwable) {
                 ""

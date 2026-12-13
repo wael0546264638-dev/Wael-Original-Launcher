@@ -4767,6 +4767,29 @@ function renderToolsInlineBar(focusFirst = true) {
   }
 }
 
+/** Kept apps-grid markup (detached) so reopening the grid costs nothing. */
+/** @type {DocumentFragment | null} */
+let appsGridViewCache = null;
+let appsGridViewCacheKey = '';
+let appsGridViewScrollTop = 0;
+
+/**
+ * Everything that changes the apps grid markup. When it stays the same, the kept
+ * nodes are reused as they are.
+ * @returns {string}
+ */
+function getAppsGridViewKey() {
+  return [
+    Array.isArray(liveStore.deviceApps) ? liveStore.deviceApps.length : 0,
+    getAllAvailableApps().length,
+    (Array.isArray(state.enabledAppIds) ? state.enabledAppIds : []).join(','),
+    state.experimentalMode === true ? 'exp' : 'std',
+    state.expShowAppNames !== false ? 'names' : 'nonames',
+    (Array.isArray(state.expAppHidden) ? state.expAppHidden : []).join(','),
+    state.showNavHints !== false ? 'hints' : 'nohints',
+  ].join('|');
+}
+
 /** @param {string} modalType */
 function openModal(modalType) {
   invalidateFocusZoneCache();
@@ -4871,8 +4894,20 @@ function openModal(modalType) {
   const preserveScroll = prevModalType === modalType;
   const savedScrollTop = preserveScroll ? container.scrollTop : 0;
   const switchingWindows = Boolean(prevModalType && prevModalType !== modalType);
+  // The apps grid is built once and kept. Reopening it puts the same nodes back,
+  // so no markup is built and no icon is decoded again.
+  const reuseAppsView =
+    modalType === 'apps' &&
+    Boolean(appsGridViewCache) &&
+    appsGridViewCacheKey === getAppsGridViewKey();
   if (switchingWindows) container.classList.add('is-fading');
-  container.innerHTML = renderModalContent({
+  if (reuseAppsView && appsGridViewCache) {
+    container.replaceChildren(appsGridViewCache);
+    appsGridViewCache = null;
+    container.scrollTop = appsGridViewScrollTop;
+  } else {
+    if (modalType === 'apps') appsGridViewCache = null;
+    container.innerHTML = renderModalContent({
     modalType,
     state,
     cityData: getCityData(),
@@ -4905,9 +4940,10 @@ function openModal(modalType) {
     activeLocation: activeLoc,
     localTimeLabel: getFormattedLocalTimeLabel(activeLoc.timeZone),
     markets: liveStore.markets,
-  });
+    });
+  }
   overlay.hidden = false;
-  if (preserveScroll) container.scrollTop = savedScrollTop;
+  if (preserveScroll && !reuseAppsView) container.scrollTop = savedScrollTop;
   if (switchingWindows) {
     requestAnimationFrame(() => requestAnimationFrame(() => container.classList.remove('is-fading')));
   }
@@ -5007,8 +5043,21 @@ function closeModal() {
     mushafAudio.pause();
   }
   modalElapsedMs = 0;
-  state.modalType = null;
   const container = document.getElementById('modal-container');
+  // Move the built apps grid aside instead of throwing it away. The next open
+  // reuses these same nodes when nothing about the apps changed.
+  if (
+    state.modalType === 'apps' &&
+    container &&
+    container.querySelector('.apps-drawer-grid, .apps-empty-state')
+  ) {
+    appsGridViewScrollTop = container.scrollTop;
+    appsGridViewCacheKey = getAppsGridViewKey();
+    const kept = document.createDocumentFragment();
+    while (container.firstChild) kept.appendChild(container.firstChild);
+    appsGridViewCache = kept;
+  }
+  state.modalType = null;
   if (container) {
     container.classList.remove('is-mushaf-fullscreen', 'is-apps-modal');
     container.style.position = '';
@@ -5145,9 +5194,52 @@ function setFocusElement(el) {
 /** @type {Map<string, HTMLElement[]>} */
 const focusZoneCache = new Map();
 
-/** Invalidate the cached focusable lists (call after any DOM rebuild). */
+/**
+ * Positions measured once per element. Arrow keys reuse them instead of reading the
+ * layout of every tile on each press. A position is stored inside its scroll box, so
+ * scrolling does not make the numbers wrong.
+ * @type {WeakMap<Element, { cont: HTMLElement | null, x: number, y: number, w: number, h: number }>}
+ */
+let rectMeasureCache = new WeakMap();
+
+function clearRectMeasureCache() {
+  rectMeasureCache = new WeakMap();
+}
+
+/** Invalidate the cached focusable lists and positions (call after any DOM rebuild). */
 function invalidateFocusZoneCache() {
   focusZoneCache.clear();
+  clearRectMeasureCache();
+}
+
+/** @param {Element} el @returns {HTMLElement | null} */
+function nearestScrollBox(el) {
+  let node = /** @type {HTMLElement | null} */ (el.parentElement);
+  while (node && node !== document.body) {
+    const style = getComputedStyle(node);
+    if (/(auto|scroll|overlay)/.test(`${style.overflowY} ${style.overflowX}`)) return node;
+    node = node.parentElement;
+  }
+  return null;
+}
+
+/** @param {Element} el */
+function measureElementRect(el) {
+  const hit = rectMeasureCache.get(el);
+  if (hit && (!hit.cont || hit.cont.isConnected)) return hit;
+  const cont = nearestScrollBox(el);
+  const r = el.getBoundingClientRect();
+  let x = r.left;
+  let y = r.top;
+  if (cont) {
+    const cr = cont.getBoundingClientRect();
+    x = r.left - cr.left + cont.scrollLeft;
+    y = r.top - cr.top + cont.scrollTop;
+  }
+  /** @type {{ cont: HTMLElement | null, x: number, y: number, w: number, h: number }} */
+  const rec = { cont, x, y, w: r.width, h: r.height };
+  rectMeasureCache.set(el, rec);
+  return rec;
 }
 
 /** @param {string} zone */
@@ -5179,7 +5271,30 @@ function getZoneElements(zone) {
  * @param {'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'} dir
  */
 function findNearestInDirection(candidates, current, dir) {
-  const curRect = current.getBoundingClientRect();
+  // One scroll-box read per pass, then only cached tile positions are used.
+  /** @type {Map<HTMLElement, { left: number, top: number }>} */
+  const boxOffsets = new Map();
+  /**
+   * @param {Element} el
+   * @returns {{ left: number, top: number, width: number, height: number }}
+   */
+  const viewportRect = (el) => {
+    const m = measureElementRect(el);
+    let left = m.x;
+    let top = m.y;
+    if (m.cont) {
+      let off = boxOffsets.get(m.cont);
+      if (!off) {
+        const cr = m.cont.getBoundingClientRect();
+        off = { left: cr.left - m.cont.scrollLeft, top: cr.top - m.cont.scrollTop };
+        boxOffsets.set(m.cont, off);
+      }
+      left += off.left;
+      top += off.top;
+    }
+    return { left, top, width: m.w, height: m.h };
+  };
+  const curRect = viewportRect(current);
   const cx = curRect.left + curRect.width / 2;
   const cy = curRect.top + curRect.height / 2;
 
@@ -5188,7 +5303,7 @@ function findNearestInDirection(candidates, current, dir) {
 
   for (const el of candidates) {
     if (el === current) continue;
-    const r = el.getBoundingClientRect();
+    const r = viewportRect(el);
     if (r.width === 0 || r.height === 0) continue;
     const ex = r.left + r.width / 2;
     const ey = r.top + r.height / 2;
@@ -7879,21 +7994,12 @@ function handleKeyDown(e) {
         showToast('اختر التبويب بـ ◄ ► ثم اضغط OK لعرض التفاصيل');
         return;
       }
-      // Any launch tile (dock or apps grid) supports press-and-hold for its options.
-      // Starting on the first keydown and tolerating repeat events matters: several
-      // Android TV WebViews mark even the first OK event as repeat, so the old
-      // `!e.repeat` guard never armed the hold timer at all.
-      if (
-        activeFocusEl.dataset.appId &&
-        (activeFocusEl.dataset.action === 'launch-app' ||
-          activeFocusEl.dataset.modalAction === 'launch-app' ||
-          activeFocusEl.dataset.modalAction === 'launch-device-app')
-      ) {
-        if (!dockHoldTimerId || dockHoldTarget !== activeFocusEl) {
-          beginDockLongPress(activeFocusEl, true);
-        }
-        return;
-      }
+      // OK runs on the key down: launch tiles open at once instead of waiting for the
+      // key release. The press is marked as used, so the key repeats do nothing and
+      // the matching keyup cannot run the action a second time.
+      confirmHoldConsumed = true;
+      lastConfirmKeydownTs = nowTs;
+      // Long press (touch or context menu) still opens the app options.
       handleActionElement(activeFocusEl);
     }
     return;
@@ -9546,6 +9652,8 @@ function init() {
     }
   }
   renderAppDock();
+  // A different screen size moves every tile, so drop the saved positions.
+  window.addEventListener('resize', clearRectMeasureCache);
   // Prefetch app icons during idle so the dock/grid show instantly later.
   const prefetchIcons = () => {
     try {
