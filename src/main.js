@@ -5099,6 +5099,19 @@ function getAppsGridViewKey() {
 
 /** @param {string} modalType */
 function openModal(modalType) {
+  const softEl = lastSettingsActionEl;
+  lastSettingsActionEl = null;
+  if (
+    modalType === 'settings' &&
+    state.modalType === 'settings' &&
+    softEl &&
+    softEl.isConnected &&
+    performance.now() - lastSettingsActionAt < 1000 &&
+    canSoftUpdateSettings(softEl.dataset.modalAction || '')
+  ) {
+    softUpdateSettingsButton(softEl);
+    return;
+  }
   invalidateFocusZoneCache();
   const prevModalType = state.modalType;
   if (prevModalType !== modalType) {
@@ -5647,6 +5660,10 @@ function findNearestInDirection(candidates, current, dir) {
 /** @param {HTMLElement | null} el */
 function handleActionElement(el) {
   if (!el) return;
+  if (el.dataset.modalAction) {
+    lastSettingsActionEl = el;
+    lastSettingsActionAt = performance.now();
+  }
 
   const action = el.dataset.action;
   if (action === 'expand-active-tab') {
@@ -8477,6 +8494,52 @@ let rapidNavTimer = null;
 let topBarLastNavTs = 0;
 let topBarFocusedIndex = -1;
 let lastNavMoveTs = 0;
+let lastSettingsActionEl = null;
+let lastSettingsActionAt = 0;
+
+// Actions that only change the pressed button's state. Everything else still
+// rebuilds the settings modal because it can add, remove, or reorder controls.
+const STRUCTURAL_SETTINGS_ACTIONS = new Set([
+  'toggle-simple-list', 'toggle-grid-list', 'toggle-pro-list',
+  'toggle-tv-smooth', 'toggle-ultra-smooth', 'toggle-experimental-mode',
+  'toggle-pro-mode', 'toggle-custom-mode',
+  'toggle-modal-visibility', 'toggle-move-menu', 'toggle-top-visibility',
+  'toggle-info-slot-visibility', 'toggle-news-source', 'toggle-ticker-section',
+  'toggle-screensaver-tab', 'toggle-screensaver-slot-vis',
+  'toggle-add-note-form', 'toggle-add-birthday-form',
+  'toggle-favorite-app', 'toggle-hide-app',
+  'set-adhan-subpanel', 'set-radio-catalog-tab', 'set-screensaver-slot',
+  'set-city', 'set-catalog-city', 'select-searched-location',
+  'set-default-launcher', 'set-default-screensaver',
+]);
+
+function canSoftUpdateSettings(action) {
+  if (!action) return false;
+  if (!action.startsWith('toggle-') && !action.startsWith('set-')) return false;
+  return !STRUCTURAL_SETTINGS_ACTIONS.has(action);
+}
+
+function softUpdateSettingsButton(el) {
+  const container = document.getElementById('modal-container');
+  if (!container || !container.contains(el)) return;
+  const action = el.dataset.modalAction || '';
+  const peers = /** @type {HTMLElement[]} */ (
+    Array.from(container.querySelectorAll(`[data-modal-action="${action}"]`))
+  );
+  if (peers.length > 1) {
+    for (const peer of peers) peer.classList.toggle('is-active', peer === el);
+  } else {
+    el.classList.toggle('is-active');
+  }
+  const text = el.textContent || '';
+  const colon = text.indexOf(':');
+  if (colon > 0) {
+    const prefix = text.slice(0, colon);
+    const on = el.classList.contains('is-active');
+    const isVisibility = prefix.includes('النقاط') || prefix.includes('التقدم');
+    el.textContent = `${prefix}: ${on ? (isVisibility ? 'ظاهر' : 'مُفعّل') : (isVisibility ? 'مخفي' : 'متوقف')}`;
+  }
+}
 function markRapidNav() {
   document.documentElement.classList.add('is-rapid-nav');
   if (rapidNavTimer) window.clearTimeout(rapidNavTimer);
