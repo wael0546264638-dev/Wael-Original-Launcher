@@ -7712,6 +7712,10 @@ let dockHoldTriggered = false;
 // card, so a held OK showed "choose the tab you want to enter" instead of app options.
 let confirmHoldConsumed = false;
 let lastConfirmKeydownTs = 0;
+// Set once the WebView sends an OK key release. Without it a tap and a hold look the same.
+let confirmKeyupSeen = false;
+// Hold time on the remote's OK key before the app options menu opens.
+const OK_HOLD_MS = 350;
 
 let suppressAppLaunchClick = false;
 /** @type {DOMRect | null} */
@@ -7766,14 +7770,24 @@ function cancelDockLongPress() {
  * @param {HTMLElement} el
  * @param {boolean} [fromKeyPress] true only for a held remote OK key (never for touch),
  *   so a touch long press does not swallow the next OK press.
+ * @param {number} [holdMs] how long the press must last before the options menu opens.
  */
-function beginDockLongPress(el, fromKeyPress = false) {
+function beginDockLongPress(el, fromKeyPress = false, holdMs = 500) {
   if (dockHoldTimerId) window.clearTimeout(dockHoldTimerId);
   dockHoldTarget = el;
   dockHoldTriggered = false;
   dockHoldTimerId = window.setTimeout(() => {
     dockHoldTimerId = null;
     if (dockHoldTarget !== el) return;
+    if (fromKeyPress && !confirmKeyupSeen) {
+      // This WebView sends no OK release, so a tap and a hold look the same.
+      // Launch at once instead of trapping the viewer in the options menu.
+      dockHoldTarget = null;
+      confirmHoldConsumed = true;
+      lastConfirmKeydownTs = performance.now();
+      handleActionElement(el);
+      return;
+    }
     dockHoldTriggered = true;
     confirmHoldConsumed = fromKeyPress;
     lastConfirmKeydownTs = performance.now();
@@ -7783,7 +7797,7 @@ function beginDockLongPress(el, fromKeyPress = false) {
       suppressAppLaunchClick = false;
     }, 700);
     openDockAppOptions(el);
-  }, 500);
+  }, holdMs);
 }
 
 /**
@@ -7869,6 +7883,7 @@ function isConfirmKey(e) {
 /** @param {KeyboardEvent} e */
 function handleKeyUp(e) {
   if (!isConfirmKey(e)) return;
+  confirmKeyupSeen = true;
   // The held key is released: the next OK press is a fresh one again.
   confirmHoldConsumed = false;
   if (!dockHoldTarget) return;
@@ -7990,12 +8005,23 @@ function handleKeyDown(e) {
         showToast('اختر التبويب بـ ◄ ► ثم اضغط OK لعرض التفاصيل');
         return;
       }
-      // OK runs on the key down: launch tiles open at once instead of waiting for the
-      // key release. The press is marked as used, so the key repeats do nothing and
-      // the matching keyup cannot run the action a second time.
+      // On an app tile a short OK press launches on release, and a 350 ms hold opens
+      // the app options. Every other control still acts at once on the key down.
+      const appTile =
+        /** @type {HTMLElement | null} */ (
+          activeFocusEl.closest('.app-card, .apps-drawer-item[data-app-id]')
+        ) || null;
+      if (appTile) {
+        e.preventDefault();
+        // Key repeats belong to the press that already started the hold timer.
+        if (e.repeat) return;
+        beginDockLongPress(appTile, true, OK_HOLD_MS);
+        return;
+      }
+      // The press is marked as used, so key repeats do nothing and the matching
+      // keyup cannot run the action a second time.
       confirmHoldConsumed = true;
       lastConfirmKeydownTs = nowTs;
-      // Long press (touch or context menu) still opens the app options.
       handleActionElement(activeFocusEl);
     }
     return;
