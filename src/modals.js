@@ -3049,7 +3049,73 @@ export function renderModalContent(ctx) {
         <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:12px;">ملف وبيانات الفريق المفضل المختار (${escapeHtml(state.favoriteTeam || 'ريال مدريد')}):</div>
         ${renderTeamSpotlightCard(state.favoriteTeam || 'ريال مدريد', loc.countryCode)}
       </div>
+      <div class="settings-group-block">
+        <div class="settings-group-title">بطاقة الصور (تجربة)</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.9;margin-bottom:8px;">
+          وضع عرض: إيقاف / تبديل (صور مكان المعلومات) / كلاهما (شريط صغير).
+        </div>
+        <div style="font-size:13px;font-weight:600;margin-bottom:4px;">الشاشة الرئيسية</div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardModeHome === 'off' ? 'is-active' : ''}" data-modal-action="set-photo-mode-home" data-mode="off">إيقاف</button>
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardModeHome === 'replace' ? 'is-active' : ''}" data-modal-action="set-photo-mode-home" data-mode="replace">تبديل</button>
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardModeHome === 'both' ? 'is-active' : ''}" data-modal-action="set-photo-mode-home" data-mode="both">كلاهما</button>
+        </div>
+        <div style="font-size:13px;font-weight:600;margin:8px 0 4px;">شاشة التوقف</div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardModeSs === 'off' ? 'is-active' : ''}" data-modal-action="set-photo-mode-ss" data-mode="off">إيقاف</button>
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardModeSs === 'replace' ? 'is-active' : ''}" data-modal-action="set-photo-mode-ss" data-mode="replace">تبديل</button>
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardModeSs === 'both' ? 'is-active' : ''}" data-modal-action="set-photo-mode-ss" data-mode="both">كلاهما</button>
+        </div>
+        <div style="font-size:13px;font-weight:600;margin:8px 0 4px;">وقت التبديل</div>
+        <div class="modal-tabs-strip">
+          ${[2,3,5,8,10,15,30,60].map((s) => `<button type="button" class="modal-tab-btn focusable ${Number(state.photoCardIntervalSec) === s ? 'is-active' : ''}" data-modal-action="set-photo-interval" data-sec="${s}">${s < 60 ? s + ' ث' : '1 د'}</button>`).join('')}
+        </div>
+        <div class="modal-tabs-strip" style="margin-top:8px;">
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardShowDots !== false ? 'is-active' : ''}" data-modal-action="toggle-photo-dots">النقاط: ${state.photoCardShowDots !== false ? 'ظاهر' : 'مخفي'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardShowProgress !== false ? 'is-active' : ''}" data-modal-action="toggle-photo-progress">التقدم: ${state.photoCardShowProgress !== false ? 'ظاهر' : 'مخفي'}</button>
+        </div>
+        <div style="font-size:13px;font-weight:600;margin:8px 0 4px;">انتقال الصور</div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardTransition === 'fade' ? 'is-active' : ''}" data-modal-action="set-photo-transition" data-transition="fade">تلاشي</button>
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardTransition === 'slide' ? 'is-active' : ''}" data-modal-action="set-photo-transition" data-transition="slide">انزلاق</button>
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardTransition === 'zoom' ? 'is-active' : ''}" data-modal-action="set-photo-transition" data-transition="zoom">تكبير</button>
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardTransition === 'none' ? 'is-active' : ''}" data-modal-action="set-photo-transition" data-transition="none">بلا حركة</button>
+        </div>
+        <div style="font-size:13px;font-weight:600;margin:8px 0 4px;">مصادر جلب الصور</div>
+        <div class="modal-tabs-strip" style="margin-bottom:8px;">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="fetch-card-reddit" ${wallpaperLoading ? 'disabled' : ''}>Reddit</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="fetch-card-bing" ${wallpaperLoading ? 'disabled' : ''}>Bing</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="fetch-card-wiki" ${wallpaperLoading ? 'disabled' : ''}>Wikipedia</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="fetch-card-unsplash" ${wallpaperLoading ? 'disabled' : ''}>Unsplash</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="fetch-card-nasa" ${wallpaperLoading ? 'disabled' : ''}>NASA</button>
+          <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="fetch-card-all" ${wallpaperLoading ? 'disabled' : ''}>${wallpaperLoading ? 'جاري الفحص...' : 'جلب من جميع'}</button>
+        </div>
+        <div style="font-size:13px;font-weight:600;margin:8px 0 4px;">ملاءمة الصورة</div>
+        <div class="modal-tabs-strip" style="margin-bottom:8px;">
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardFit === 'cover' ? 'is-active' : ''}" data-modal-action="set-photo-fit" data-fit="cover">ملء</button>
+          <button type="button" class="modal-tab-btn focusable ${state.photoCardFit === 'contain' ? 'is-active' : ''}" data-modal-action="set-photo-fit" data-fit="contain">احتواء</button>
+        </div>
+        <div style="font-size:13px;font-weight:600;margin:8px 0 4px;">صور البطاقة</div>
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          <input id="photo-card-url-input" type="text" placeholder="https://... أو /صورة.jpg" style="flex:1;min-width:0;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-primary);" />
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="add-photo-url">إضافة</button>
+        </div>
+        <div class="modal-tabs-strip" style="margin-bottom:8px;">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="add-photo-urls-bulk">إضافة عدة روابط</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="add-photo-files">اختيار ملفات</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="reset-photo-images">استعادة تجربة</button>
+        </div>
+        <div style="max-height:110px;overflow:auto;font-size:12px;">
+          ${(Array.isArray(state.photoCardImages) ? state.photoCardImages : []).map((u, i) => `
+            <div style="display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--border);">
+              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(String(u))}</span>
+              <button type="button" class="settings-mini-btn focusable" data-modal-action="remove-photo-image" data-index="${i}">حذف</button>
+            </div>
+          `).join('') || '<div style="color:var(--text-secondary);">لا توجد صور</div>'}
+        </div>
+      </div>
     `;
+
   } else if (activeSec.id === 'modals') {
     const veilMode = state.modalVeilMode || 'balanced';
     const modalAutoRotate = state.modalAutoRotate !== false;

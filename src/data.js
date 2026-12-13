@@ -1,4 +1,3 @@
-// @ts-check
 
 /**
  * Curated wallpapers generated locally in src/assets/images for reliable
@@ -2385,10 +2384,7 @@ export const PRAYER_CALCULATION_METHODS = [
   { id: '1', label: 'جامعة العلوم الإسلامية بكراتشي' },
 ];
 
-export const DEFAULT_NOTES_TASKS = [
-  { id: 'note-1', text: 'متابعة تحديثات القنوات والمباريات مساءً', done: false, kind: 'مهمة' },
-  { id: 'note-2', text: 'مراجعة مواعيد العائلة والارتباطات الأسبوعية', done: false, kind: 'مذكرة' },
-];
+export const DEFAULT_NOTES_TASKS = [];
 
 export const DEFAULT_BIRTHDAYS = [
   { id: 'bd-1', name: 'ذكرى عائلية خاصة', day: 18, month: 12 },

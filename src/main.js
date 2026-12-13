@@ -421,6 +421,20 @@ function loadPreferences() {
     cardLight: 1,
     cardFrame: 1.3,
     showMainCard: true,
+    photoCardModeHome: 'off',
+    photoCardModeSs: 'off',
+    photoCardIntervalSec: 5,
+    photoCardShowDots: true,
+    photoCardShowProgress: true,
+    photoCardFit: 'cover',
+    photoCardTransition: 'fade',
+    photoCardImages: [
+      'https://picsum.photos/seed/wael1/900/600',
+      'https://picsum.photos/seed/wael2/900/600',
+      'https://picsum.photos/seed/wael3/900/600',
+      'https://picsum.photos/seed/wael4/900/600',
+    ],
+    photoCardIndex: 0,
     swapCenterStage: false,
     notesTasks: structuredClone(DEFAULT_NOTES_TASKS),
     birthdays: structuredClone(DEFAULT_BIRTHDAYS),
@@ -837,8 +851,17 @@ function loadPreferences() {
       cardLight: Math.min(CARD_MAX_LIGHT, Math.max(CARD_MIN_LIGHT, rawCardLight)),
       cardFrame: Math.min(CARD_MAX_FRAME, Math.max(CARD_MIN_FRAME, rawCardFrame)),
       showMainCard: typeof saved.showMainCard === 'boolean' ? saved.showMainCard : true,
+      photoCardModeHome: ['off','replace','both'].includes(saved.photoCardModeHome) ? saved.photoCardModeHome : 'off',
+      photoCardModeSs: ['off','replace','both'].includes(saved.photoCardModeSs) ? saved.photoCardModeSs : 'off',
+      photoCardIntervalSec: [2,3,5,8,10,15,30,60].includes(Number(saved.photoCardIntervalSec)) ? Number(saved.photoCardIntervalSec) : 5,
+      photoCardShowDots: saved.photoCardShowDots !== false,
+      photoCardShowProgress: saved.photoCardShowProgress !== false,
+      photoCardFit: ['cover','contain'].includes(saved.photoCardFit) ? saved.photoCardFit : 'cover',
+      photoCardTransition: ['fade','slide','zoom','none'].includes(saved.photoCardTransition) ? saved.photoCardTransition : 'fade',
+      photoCardImages: Array.isArray(saved.photoCardImages) && saved.photoCardImages.length ? saved.photoCardImages : state.photoCardImages,
+      photoCardIndex: 0,
       swapCenterStage: Boolean(saved.swapCenterStage),
-      notesTasks: Array.isArray(saved.notesTasks) ? saved.notesTasks : defaults.notesTasks,
+      notesTasks: Array.isArray(saved.notesTasks) ? saved.notesTasks.filter((/** @type {any} */ n) => n && n.id !== 'note-1' && n.id !== 'note-2') : [],
       birthdays: Array.isArray(saved.birthdays) ? saved.birthdays : defaults.birthdays,
       selectedNewsSources,
       leagueId: saved.leagueId === 'epl' ? 'epl' : 'laliga',
@@ -1195,6 +1218,14 @@ function savePreferences() {
         cardLight: state.cardLight,
         cardFrame: state.cardFrame,
         showMainCard: state.showMainCard,
+        photoCardModeHome: state.photoCardModeHome,
+        photoCardModeSs: state.photoCardModeSs,
+        photoCardIntervalSec: state.photoCardIntervalSec,
+        photoCardShowDots: state.photoCardShowDots,
+        photoCardShowProgress: state.photoCardShowProgress,
+        photoCardFit: state.photoCardFit,
+        photoCardTransition: state.photoCardTransition,
+        photoCardImages: state.photoCardImages,
         swapCenterStage: state.swapCenterStage,
         notesTasks: state.notesTasks,
         birthdays: state.birthdays,
@@ -1537,6 +1568,78 @@ function getEffectiveTickerSpeed() {
  * Screensaver composition: the analog clock sits on the visual left and the rotating card
  * on the visual right by default; the setting flips the two sides.
  */
+let photoCardTimer = null;
+
+function updatePhotoCardView() {
+  const imgs = Array.isArray(state.photoCardImages) ? state.photoCardImages : [];
+  if (!imgs.length) return;
+  if (typeof state.photoCardIndex !== 'number') state.photoCardIndex = 0;
+  state.photoCardIndex = Math.max(0, Math.min(imgs.length - 1, state.photoCardIndex));
+  const src = imgs[state.photoCardIndex];
+  const img = document.getElementById('photo-card-img');
+  const stripImg = document.getElementById('photo-strip-img');
+  if (img) { img.src = src; img.style.objectFit = state.photoCardFit || 'cover'; }
+  if (stripImg) { stripImg.src = src; stripImg.style.objectFit = state.photoCardFit || 'cover'; }
+  const dots = document.getElementById('photo-card-dots');
+  if (dots) {
+    dots.innerHTML = imgs.map((_, i) => `<span class="card-dot ${i === state.photoCardIndex ? 'is-active' : ''}"></span>`).join('');
+    dots.style.display = state.photoCardShowDots !== false ? '' : 'none';
+  }
+  const stripDots = document.getElementById('photo-strip-dots');
+  if (stripDots) {
+    stripDots.innerHTML = imgs.map((_, i) => `<span class="${i === state.photoCardIndex ? 'is-active' : ''}"></span>`).join('');
+  }
+  const fillParent = document.getElementById('photo-card-progress')?.parentElement;
+  if (fillParent) fillParent.style.display = state.photoCardShowProgress !== false ? '' : 'none';
+  resetPhotoProgress();
+}
+
+function resetPhotoProgress() {
+  const fill = document.getElementById('photo-card-progress');
+  const stripFill = document.getElementById('photo-strip-progress');
+  const sec = Number(state.photoCardIntervalSec || 5);
+  [fill, stripFill].forEach((el) => {
+    if (!el) return;
+    el.style.setProperty('transition', 'none', 'important');
+    el.style.width = '0%';
+    void el.offsetWidth;
+    el.style.setProperty('transition', `width ${sec}s linear`, 'important');
+    el.style.width = '100%';
+  });
+}
+
+function advancePhotoCard() {
+  const imgs = state.photoCardImages || [];
+  if (!imgs.length) return;
+  const transition = state.photoCardTransition || 'fade';
+  const card = document.getElementById('photo-card');
+  const strip = document.getElementById('photo-strip');
+  if (transition !== 'none') {
+    if (card) card.classList.add('is-photo-changing');
+    if (strip) strip.classList.add('is-photo-changing');
+    setTimeout(() => {
+      state.photoCardIndex = ((state.photoCardIndex || 0) + 1) % imgs.length;
+      updatePhotoCardView();
+      if (card) card.classList.remove('is-photo-changing');
+      if (strip) strip.classList.remove('is-photo-changing');
+    }, 220);
+  } else {
+    state.photoCardIndex = ((state.photoCardIndex || 0) + 1) % imgs.length;
+    updatePhotoCardView();
+  }
+}
+
+function startPhotoCardTimer() {
+  stopPhotoCardTimer();
+  const sec = Number(state.photoCardIntervalSec || 5);
+  photoCardTimer = setInterval(advancePhotoCard, sec * 1000);
+  resetPhotoProgress();
+}
+
+function stopPhotoCardTimer() {
+  if (photoCardTimer) { clearInterval(photoCardTimer); photoCardTimer = null; }
+}
+
 function applyScreensaverLayout() {
   const rootEl = document.getElementById('app');
   if (!rootEl) return;
@@ -1719,7 +1822,9 @@ function applyLayoutVisibilityPrefs() {
   const compactBar = document.getElementById('compact-info-bar');
   const tickerBar = document.getElementById('ticker-bar');
 
-  const isCardVisible = state.showMainCard !== false;
+  const inSs = Boolean(state.screensaver);
+  const photoMode = inSs ? (state.photoCardModeSs || 'off') : (state.photoCardModeHome || 'off');
+  const isCardVisible = (state.showMainCard !== false) || photoMode !== 'off';
   if (cardColumn) cardColumn.hidden = !isCardVisible;
   if (centerStage) {
     centerStage.classList.toggle('is-card-hidden', !isCardVisible);
@@ -1727,7 +1832,21 @@ function applyLayoutVisibilityPrefs() {
   }
   if (mainCard) {
     mainCard.classList.toggle('is-no-blur', Boolean(state.cardNoBlur));
+    mainCard.hidden = !(state.showMainCard !== false) || photoMode === 'replace';
   }
+  const photoCardEl = document.getElementById('photo-card');
+  if (photoCardEl) photoCardEl.classList.toggle('is-no-blur', Boolean(state.cardNoBlur));
+  const photoCard = document.getElementById('photo-card');
+  const photoStrip = document.getElementById('photo-strip');
+  if (photoCard) photoCard.hidden = !(photoMode === 'replace');
+  if (photoStrip) photoStrip.hidden = !(photoMode === 'both');
+  const transition = state.photoCardTransition || 'fade';
+  ['fade','slide','zoom','none'].forEach((t) => {
+    if (photoCard) photoCard.classList.toggle('photo-transition-' + t, t === transition);
+    if (photoStrip) photoStrip.classList.toggle('photo-transition-' + t, t === transition);
+  });
+  if (photoMode !== 'off') startPhotoCardTimer(); else stopPhotoCardTimer();
+  updatePhotoCardView();
 
   if (dockWrap) dockWrap.hidden = state.showAppDock === false;
   if (compactBar) {
@@ -5854,6 +5973,24 @@ function handleActionElement(el) {
       'fetch-wp-all': 'all',
     };
     handleFetchOnlineWallpapers(srcMap[modalAction]);
+  } else if (
+    modalAction === 'fetch-card-reddit' ||
+    modalAction === 'fetch-card-bing' ||
+    modalAction === 'fetch-card-wiki' ||
+    modalAction === 'fetch-card-unsplash' ||
+    modalAction === 'fetch-card-nasa' ||
+    modalAction === 'fetch-card-all'
+  ) {
+    /** @type {Record<string, 'reddit' | 'bing' | 'wikipedia' | 'unsplash' | 'nasa' | 'all'>} */
+    const srcMap = {
+      'fetch-card-reddit': 'reddit',
+      'fetch-card-bing': 'bing',
+      'fetch-card-wiki': 'wikipedia',
+      'fetch-card-unsplash': 'unsplash',
+      'fetch-card-nasa': 'nasa',
+      'fetch-card-all': 'all',
+    };
+    handleFetchOnlineCardImages(srcMap[modalAction]);
   } else if (modalAction === 'reset-wallpapers') {
     state.customWallpapers = [];
     liveStore.sessionWallpapers = [];
@@ -6016,6 +6153,125 @@ function handleActionElement(el) {
     _lastDockSignature = '';
     renderAppDock();
     savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-photo-mode-home') {
+    const mode = el.dataset.mode;
+    if (['off','replace','both'].includes(mode)) state.photoCardModeHome = mode;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-photo-mode-ss') {
+    const mode = el.dataset.mode;
+    if (['off','replace','both'].includes(mode)) state.photoCardModeSs = mode;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-photo-interval') {
+    const sec = Number(el.dataset.sec);
+    if ([2,3,5,8,10,15,30,60].includes(sec)) state.photoCardIntervalSec = sec;
+    applyLayoutVisibilityPrefs();
+    const inSs = Boolean(state.screensaver);
+    const photoMode = inSs ? (state.photoCardModeSs || 'off') : (state.photoCardModeHome || 'off');
+    if (photoMode !== 'off') startPhotoCardTimer();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-photo-dots') {
+    state.photoCardShowDots = state.photoCardShowDots === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-photo-progress') {
+    state.photoCardShowProgress = state.photoCardShowProgress === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-photo-transition') {
+    const t = el.dataset.transition;
+    if (['fade','slide','zoom','none'].includes(t)) state.photoCardTransition = t;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-photo-fit') {
+    const f = el.dataset.fit;
+    if (['cover','contain'].includes(f)) state.photoCardFit = f;
+    updatePhotoCardView();
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'add-photo-url') {
+    const input = document.getElementById('photo-card-url-input');
+    const url = String(input && input.value ? input.value : '').trim();
+    if (url) {
+      if (!Array.isArray(state.photoCardImages)) state.photoCardImages = [];
+      state.photoCardImages.push(url);
+      updatePhotoCardView();
+      applyLayoutVisibilityPrefs();
+      savePreferences();
+    }
+    openModal('settings');
+  } else if (modalAction === 'add-photo-urls-bulk') {
+    const text = window.prompt('أدخل روابط الصور، كل رابط في سطر') || '';
+    const urls = text.split(/\n+/).map((s) => s.trim()).filter(Boolean);
+    if (urls.length) {
+      if (!Array.isArray(state.photoCardImages)) state.photoCardImages = [];
+      state.photoCardImages.push(...urls);
+      updatePhotoCardView();
+      applyLayoutVisibilityPrefs();
+      savePreferences();
+    }
+    openModal('settings');
+  } else if (modalAction === 'add-photo-files') {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.multiple = true;
+    input.onchange = () => {
+      const files = Array.from(input.files || []);
+      if (!files.length) { openModal('settings'); return; }
+      if (!Array.isArray(state.photoCardImages)) state.photoCardImages = [];
+      let pending = files.length;
+      files.forEach((file) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') state.photoCardImages.push(reader.result);
+          pending -= 1;
+          if (pending === 0) {
+            updatePhotoCardView();
+            applyLayoutVisibilityPrefs();
+            savePreferences();
+            openModal('settings');
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    };
+    input.click();
+  } else if (modalAction === 'reset-photo-images') {
+    state.photoCardImages = [
+      'https://picsum.photos/seed/wael1/900/600',
+      'https://picsum.photos/seed/wael2/900/600',
+      'https://picsum.photos/seed/wael3/900/600',
+      'https://picsum.photos/seed/wael4/900/600',
+    ];
+    state.photoCardIndex = 0;
+    updatePhotoCardView();
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'remove-photo-image') {
+    const idx = Number(el.dataset.index);
+    if (Array.isArray(state.photoCardImages) && idx >= 0 && idx < state.photoCardImages.length) {
+      state.photoCardImages.splice(idx, 1);
+      if (state.photoCardImages.length === 0) {
+        state.photoCardImages = [
+          'https://picsum.photos/seed/wael1/900/600',
+        ];
+      }
+      state.photoCardIndex = 0;
+      updatePhotoCardView();
+      applyLayoutVisibilityPrefs();
+      savePreferences();
+    }
     openModal('settings');
   } else if (modalAction === 'toggle-icon-motion-home') {
     state.iconMotionHome = state.iconMotionHome === false;
@@ -8914,6 +9170,38 @@ async function handleFetchOnlineWallpapers(source) {
     showToast(`تم جلب وفحص ${verifiedFresh.length} خلفية عالية الدقة خالية من التلف والغباش`);
   } catch {
     showToast('حدث خطأ أثناء جلب الخلفيات من الإنترنت');
+  } finally {
+    liveStore.wallpaperLoading = false;
+    if (state.modalType === 'settings') openModal('settings');
+  }
+}
+
+/** @param {'reddit' | 'bing' | 'wikipedia' | 'unsplash' | 'nasa' | 'all'} source */
+async function handleFetchOnlineCardImages(source) {
+  if (liveStore.wallpaperLoading) return;
+  liveStore.wallpaperLoading = true;
+  if (state.modalType === 'settings') openModal('settings');
+  try {
+    const fetched = await fetchOnlineWallpapers(source);
+    if (!fetched || fetched.length === 0) {
+      showToast('تعذّر جلب صور جديدة حالياً');
+      return;
+    }
+    const existing = new Set(Array.isArray(state.photoCardImages) ? state.photoCardImages : []);
+    const urls = fetched.map((w) => w && w.url).filter((u) => typeof u === 'string' && !existing.has(u));
+    if (!urls.length) {
+      showToast('لا توجد صور جديدة');
+      return;
+    }
+    if (!Array.isArray(state.photoCardImages)) state.photoCardImages = [];
+    state.photoCardImages.push(...urls.slice(0, 24));
+    state.photoCardIndex = 0;
+    updatePhotoCardView();
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    showToast(`تم جلب ${Math.min(urls.length, 24)} صورة للبطاقة`);
+  } catch {
+    showToast('حدث خطأ أثناء جلب الصور');
   } finally {
     liveStore.wallpaperLoading = false;
     if (state.modalType === 'settings') openModal('settings');

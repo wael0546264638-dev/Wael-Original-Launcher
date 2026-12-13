@@ -576,14 +576,19 @@ body,
   grid-template-columns: minmax(0, 1fr);
 }
 
-.card-column[hidden] {
+.card-column[hidden],
+.main-info-card[hidden],
+.photo-card[hidden],
+.photo-strip[hidden] {
   display: none !important;
 }
 
 .card-column {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: flex-start;
+  gap: 8px;
   height: 100%;
   max-height: 100%;
   min-width: 0;
@@ -5540,11 +5545,17 @@ html body .settings-inline-body .focusable.is-focused {
 
 /* Per-context icon motion toggles */
 html.no-icon-motion-home .top-bar .weather-icon-slot,
-html.no-icon-motion-home .top-bar .ss-weather-icon-slot { animation: none !important; }
+html.no-icon-motion-home .top-bar .weather-icon-slot *,
+html.no-icon-motion-home .top-bar .ss-weather-icon-slot,
+html.no-icon-motion-home .top-bar .ss-weather-icon-slot * { animation: none !important; }
 html.no-icon-motion-card .main-info-card .weather-icon-slot,
-html.no-icon-motion-card .main-info-card .ss-weather-icon-slot { animation: none !important; }
+html.no-icon-motion-card .main-info-card .weather-icon-slot *,
+html.no-icon-motion-card .main-info-card .ss-weather-icon-slot,
+html.no-icon-motion-card .main-info-card .ss-weather-icon-slot * { animation: none !important; }
 html.no-icon-motion-ss .screensaver-overlay .weather-icon-slot,
-html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot { animation: none !important; }
+html.no-icon-motion-ss .screensaver-overlay .weather-icon-slot *,
+html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot,
+html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot * { animation: none !important; }
 
 /* Weather icon slot hosts */
 .weather-icon-slot, .ss-weather-icon-slot {
@@ -5655,3 +5666,35 @@ html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot { animation: n
   .weather-icon-slot, .ss-weather-icon-slot,
   .digital-clock.is-minute-pulse .clock-time { animation: none; }
 }
+/* Photo card (trial) */
+.photo-card .card-body-content { display:flex; align-items:center; justify-content:center; min-height:0; }
+.photo-card { padding: 0; position: relative; }
+.photo-card .card-body-viewport { overflow: hidden; border-radius: var(--card-radius); }
+.photo-card .card-footer {
+  position: absolute;
+  left: 10px; right: 10px; bottom: 8px;
+  display: flex; flex-direction: column; gap: 4px;
+  z-index: 3;
+  pointer-events: none;
+}
+.photo-card .card-dots { height: 10px; gap: 6px; }
+.photo-card .card-dot { background: rgba(255,255,255,0.75); box-shadow: 0 0 4px rgba(0,0,0,0.7); }
+.photo-card .card-dot.is-active { background: #ffffff; box-shadow: 0 0 8px rgba(0,0,0,0.8); }
+.photo-card .card-progress-track { background: rgba(0,0,0,0.35); height: 3px; }
+.photo-card .card-progress-fill { background: #ffffff; box-shadow: 0 0 6px rgba(0,0,0,0.6); transform: none !important; will-change: width; }
+#photo-card-img { width:100%; height:100%; object-fit:cover; border-radius:0; display:block; transition: opacity 220ms ease, transform 220ms ease; }
+.photo-strip img { transition: opacity 220ms ease, transform 220ms ease; }
+
+.photo-transition-fade.is-photo-changing #photo-card-img,
+.photo-transition-fade.is-photo-changing .photo-strip img { opacity: 0; }
+.photo-transition-slide.is-photo-changing #photo-card-img,
+.photo-transition-slide.is-photo-changing .photo-strip img { opacity: 0; transform: translateX(24px); }
+.photo-transition-zoom.is-photo-changing #photo-card-img,
+.photo-transition-zoom.is-photo-changing .photo-strip img { opacity: 0; transform: scale(1.06); }
+.photo-strip { width: min(calc(760px * var(--card-scale, 1)), 100%); margin-top: 8px; border-radius: 10px; overflow: hidden; background: var(--card-glass-bg); padding: 0; position: relative; }
+.photo-strip img { width:100%; height: 90px; object-fit:cover; border-radius:6px; display:block; }
+.photo-strip-dots { display:flex; gap:4px; justify-content:center; position:absolute; left:8px; right:8px; bottom:8px; margin:0; z-index:2; }
+.photo-strip-dots span { width:6px; height:6px; border-radius:50%; background: rgba(255,255,255,0.75); box-shadow:0 0 4px rgba(0,0,0,0.7); }
+.photo-strip-dots span.is-active { background: #fff; }
+.photo-strip-progress { height:3px; background: rgba(0,0,0,0.35); border-radius:2px; position:absolute; left:8px; right:8px; bottom:4px; margin:0; overflow:hidden; z-index:2; }
+.photo-strip-progress-fill { height:100%; width:0%; background: #fff; transition: width linear; transform:none !important; }
