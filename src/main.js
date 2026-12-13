@@ -3387,9 +3387,16 @@ function renderAppDock() {
   // The dock markup changed: the cached focusable list for the dock is stale now.
   invalidateFocusZoneCache();
   applyExperimentalCardVars();
+  const _dockEl = document.getElementById('app-dock');
+  if (_dockEl) {
+    _dockEl.classList.remove('is-nav-paused');
+    if (dockNavPauseTimer) clearTimeout(dockNavPauseTimer);
+    dockNavPauseTimer = setTimeout(() => _dockEl.classList.add('is-nav-paused'), 220);
+  }
 }
 
 let lastCardProgressTransform = '';
+let dockNavPauseTimer = null;
 let lastModalProgressTransform = '';
 
 /** @type {Animation | null} */
@@ -9056,6 +9063,12 @@ function handleKeyDown(e) {
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       const nextEl = findNearestInDirection(dockItems, current, /** @type {any} */ (key));
       if (nextEl) setFocusElement(nextEl);
+      const dockEl = document.getElementById('app-dock');
+      if (dockEl) {
+        dockEl.classList.remove('is-nav-paused');
+        if (dockNavPauseTimer) clearTimeout(dockNavPauseTimer);
+        dockNavPauseTimer = setTimeout(() => dockEl.classList.add('is-nav-paused'), 180);
+      }
       return;
     }
     if (key === 'ArrowUp') {
@@ -10427,7 +10440,7 @@ function renderSmartFavorites() {
     .map((id) => {
       const a = map.get(id);
       if (!a) return '';
-      const icon = a.iconUrl ? `<img class="smart-fav-icon" src="${escapePlain(a.iconUrl)}" alt="" loading="lazy" />` : renderAppIcon(a.iconType);
+      const icon = a.iconUrl ? `<img class="smart-fav-icon" src="${escapePlain(a.iconUrl)}" alt="" loading="lazy" decoding="async" />` : renderAppIcon(a.iconType);
       return `<button type="button" class="smart-fav-card focusable" data-zone="favs" data-action="launch-app" data-app-id="${escapePlain(a.id)}" data-app-name="${escapePlain(a.name || a.id)}">${icon}<span class="smart-fav-label">${escapePlain(a.badgeText || a.name || a.id)}</span></button>`;
     })
     .join('');
