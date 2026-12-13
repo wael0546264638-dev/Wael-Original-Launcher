@@ -5109,6 +5109,7 @@ function openModal(modalType) {
   if (!overlay || !container) return;
   delete container._settingsNavItems;
   delete container._settingsDetailItems;
+  delete container._modalFocusables;
 
   // Capture focused control attributes when refreshing the same modal so D-pad focus stays put
   const prevFocusedAction = (prevModalType === modalType && activeFocusEl) ? (activeFocusEl.dataset?.modalAction || '') : '';
@@ -5567,15 +5568,8 @@ function measureElementRect(el) {
 
 /** @param {string} zone */
 function getZoneElements(zone) {
-  // Cache the top bar by default too: it is rebuilt only in applyLayoutVisibilityPrefs,
-  // and caching avoids a querySelectorAll + hidden filter on every D-pad press.
-  if (!isPerfPackActive() && state.experimentalMode !== true && zone !== 'topBar') {
-    return /** @type {HTMLElement[]} */ (
-      Array.from(document.querySelectorAll(`.focusable[data-zone="${zone}"]`)).filter(
-        (el) => !el.closest('[hidden]')
-      )
-    );
-  }
+  // Cache every zone. Renders call invalidateFocusZoneCache(), so the cached list
+  // stays fresh without a document-wide querySelectorAll on every D-pad press.
   let cached = focusZoneCache.get(zone);
   if (!cached) {
     cached = /** @type {HTMLElement[]} */ (
@@ -8482,6 +8476,7 @@ function handleKeyUp(e) {
 let rapidNavTimer = null;
 let topBarLastNavTs = 0;
 let topBarFocusedIndex = -1;
+let lastNavMoveTs = 0;
 function markRapidNav() {
   document.documentElement.classList.add('is-rapid-nav');
   if (rapidNavTimer) window.clearTimeout(rapidNavTimer);
@@ -8489,6 +8484,42 @@ function markRapidNav() {
     document.documentElement.classList.remove('is-rapid-nav');
     rapidNavTimer = null;
   }, 320);
+}
+
+function installPerfOverlayIfRequested() {
+  try {
+    if (!new URLSearchParams(location.search).has('perf')) return;
+    const box = document.createElement('div');
+    box.id = 'perf-overlay';
+    box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99999;background:rgba(0,0,0,.82);color:#6f6;font:600 12px/1.4 monospace;padding:4px 8px;border-radius:6px;pointer-events:none';
+    document.body.appendChild(box);
+    let last = performance.now();
+    let frames = 0;
+    let worst = 0;
+    let longTasks = 0;
+    let acc = 0;
+    const tick = (now) => {
+      const dt = now - last;
+      last = now;
+      frames += 1;
+      acc += dt;
+      if (dt > worst) worst = dt;
+      if (acc >= 500) {
+        const fps = Math.round((frames * 1000) / acc);
+        box.textContent = `FPS ${fps} · worst ${Math.round(worst)}ms · long ${longTasks}`;
+        frames = 0;
+        acc = 0;
+        worst = 0;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    if ('PerformanceObserver' in window) {
+      try {
+        new PerformanceObserver((list) => { longTasks += list.getEntries().length; }).observe({ entryTypes: ['longtask'] });
+      } catch {}
+    }
+  } catch {}
 }
 
 function handleKeyDown(e) {
@@ -8618,6 +8649,11 @@ function handleKeyDown(e) {
 
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return;
   e.preventDefault();
+  // Coalesce key-repeat bursts to one move per frame. TV remotes can fire arrows
+  // faster than the WebView can lay out and paint the next focused element.
+  const moveTs = performance.now();
+  if (moveTs - lastNavMoveTs < 30) return;
+  lastNavMoveTs = moveTs;
 
   // Modal D-pad navigation (including ◄ ► switching between visible expanded modals in user-defined order)
   if (state.modalType) {
@@ -8625,9 +8661,15 @@ function handleKeyDown(e) {
     const modalIdx = visibleModalOrder.indexOf(state.modalType);
     const container = document.getElementById('modal-container');
     if (!container) return;
-    const modalFocusables = /** @type {HTMLElement[]} */ (
-      Array.from(container.querySelectorAll('.focusable'))
-    );
+    if (
+      !container._modalFocusables ||
+      container._modalFocusables.some((el) => !el.isConnected)
+    ) {
+      container._modalFocusables = /** @type {HTMLElement[]} */ (
+        Array.from(container.querySelectorAll('.focusable'))
+      );
+    }
+    const modalFocusables = container._modalFocusables;
     // Settings has a fixed two-pane layout (sections right, details left). Pure geometric
     // navigation can strand focus on the wrong pane and skip the end of the section list,
     // so navigate it with explicit pane-aware arrows. OK is what opens a section; merely
@@ -8643,14 +8685,25 @@ function handleKeyDown(e) {
       const detailPane = /** @type {HTMLElement | null} */ (
         container.querySelector('.settings-detail-pane, .settings-detail-view')
       );
-      // Recompute focusable lists every key press: a stale cache (e.g. after a toggle
-      // reveals/hides controls) caused arrow navigation to skip or jump over elements.
-      container._settingsNavItems = navPane
-        ? /** @type {HTMLElement[]} */ (Array.from(navPane.querySelectorAll('.focusable')))
-        : [];
-      container._settingsDetailItems = detailPane
-        ? /** @type {HTMLElement[]} */ (Array.from(detailPane.querySelectorAll('.focusable')))
-        : [];
+      // Build the focusable lists once per rendered pane. openModal() deletes them
+      // on every rebuild, and the isConnected check catches a replaced pane. Reading
+      // and filtering every control on every arrow press was the main settings cost.
+      const navCacheStale =
+        !container._settingsNavItems ||
+        container._settingsNavItems.some((el) => !el.isConnected);
+      const detailCacheStale =
+        !container._settingsDetailItems ||
+        container._settingsDetailItems.some((el) => !el.isConnected);
+      if (navCacheStale) {
+        container._settingsNavItems = navPane
+          ? /** @type {HTMLElement[]} */ (Array.from(navPane.querySelectorAll('.focusable')))
+          : [];
+      }
+      if (detailCacheStale) {
+        container._settingsDetailItems = detailPane
+          ? /** @type {HTMLElement[]} */ (Array.from(detailPane.querySelectorAll('.focusable')))
+          : [];
+      }
       // In the drill-down layout only one pane exists at a time (the list is replaced by
       // the section), so require either pane, not both.
       if (navPane || detailPane) {
@@ -10592,6 +10645,7 @@ function init() {
   switchCardTab(0, true);
   wireEvents();
   wireAppLongPress();
+  installPerfOverlayIfRequested();
 
   const uiSoundScopeFor = (target) => {
     if (!target || !(target instanceof HTMLElement)) return 'menu';

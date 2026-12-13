@@ -246,7 +246,7 @@ body,
   padding: 8px 6px;
   margin: -8px -6px;
   contain: layout style;
-  scroll-snap-type: x mandatory;
+  scroll-snap-type: none;
 }
 
 .top-actions::-webkit-scrollbar {
@@ -307,12 +307,13 @@ body,
   transform: translate3d(0, -1px, 0);
 }
 
-/* GPU layer promoted permanently for cheaper focus moves on TV. */
+/* Do not reserve a GPU layer for every top-bar button. It costs texture memory
+   on WebView. The focused button alone gets a hint during movement. */
 .pill-btn,
 .pill-btn.is-focused,
 .pill-btn:focus-visible {
-  will-change: transform;
-  scroll-snap-align: center;
+  will-change: auto;
+  scroll-snap-align: none;
 }
 
 .pill-icon {
@@ -5246,8 +5247,38 @@ html.is-rapid-nav .focusable:focus-visible {
   text-shadow: none !important;
 }
 html.is-rapid-nav .app-card.app-card--exp,
-html.is-rapid-nav .apps-drawer-item {
+html.is-rapid-nav .apps-drawer-item,
+html.is-rapid-nav .smart-fav-card,
+html.is-rapid-nav .app-card,
+html.is-rapid-nav .settings-nav-item,
+html.is-rapid-nav .settings-group-item,
+html.is-rapid-nav .settings-inline-body .focusable,
+html.is-rapid-nav .settings-detail-pane .focusable,
+html.is-rapid-nav .settings-nav-pane .focusable {
   transition: none !important;
+  animation: none !important;
+  will-change: auto !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* Pause ambient motion while the D-pad is moving. One less paint job per frame. */
+html.is-rapid-nav .ticker-track,
+html.is-rapid-nav .weather-badge-icon,
+html.is-rapid-nav .ss-weather-icon,
+html.is-rapid-nav .weather-icon-slot,
+html.is-rapid-nav .digital-clock.is-minute-pulse .clock-time {
+  animation-play-state: paused !important;
+}
+html.is-rapid-nav .app-dock,
+html.is-rapid-nav .apps-drawer-grid,
+html.is-rapid-nav .top-actions {
+  scroll-snap-type: none !important;
+  scroll-behavior: auto !important;
+}
+html.is-rapid-nav .modal-container *,
+html.is-rapid-nav .app-dock *,
+html.is-rapid-nav .apps-drawer-grid * {
+  text-shadow: none !important;
 }
 
 /* Stop default browser scroll in experimental mode */
