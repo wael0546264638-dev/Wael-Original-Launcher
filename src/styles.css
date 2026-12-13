@@ -1588,6 +1588,15 @@ body,
   opacity: 0;
 }
 
+/* Keep expanded-window blocks at their natural height. Without this the
+   flex column shrinks every panel to fit the max-height, so tables look
+   cramped and the content never overflows (nothing to scroll). */
+.modal-container > .modal-top-bar,
+.modal-container > .weather-hero-row,
+.modal-container > .modal-glass-panel {
+  flex-shrink: 0;
+}
+
 .modal-top-bar {
   display: flex;
   align-items: center;
