@@ -2155,6 +2155,15 @@ export function renderModalContent(ctx) {
   if (activeSec.id === 'modes') {
     detailBodyHtml = `
       <div class="settings-group-block">
+        <div class="settings-group-title">أصوات الواجهة</div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable ${state.uiSoundsEnabled !== false ? 'is-active' : ''}" data-modal-action="toggle-ui-sounds">الصوت: ${state.uiSoundsEnabled !== false ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.uiSoundsMenu !== false ? 'is-active' : ''}" data-modal-action="toggle-ui-sounds-menu">قائمة: ${state.uiSoundsMenu !== false ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.uiSoundsTopbar !== false ? 'is-active' : ''}" data-modal-action="toggle-ui-sounds-topbar">علوي: ${state.uiSoundsTopbar !== false ? 'مُفعّل' : 'متوقف'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.uiSoundsApps !== false ? 'is-active' : ''}" data-modal-action="toggle-ui-sounds-apps">تطبيقات: ${state.uiSoundsApps !== false ? 'مُفعّل' : 'متوقف'}</button>
+        </div>
+      </div>
+      <div class="settings-group-block">
         <div class="settings-group-title">الوضع الخفيف (يدوي بالكامل)</div>
         <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.9;margin-bottom:8px;">
           لا يشتغل وحده أبداً. لا كشف تلقائي، لا تشغيل تلقائي. اختره بحرية، وأوقفه من هنا في أي وقت.

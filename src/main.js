@@ -435,6 +435,10 @@ function loadPreferences() {
       'https://picsum.photos/seed/wael4/900/600',
     ],
     photoCardIndex: 0,
+    uiSoundsEnabled: true,
+    uiSoundsMenu: true,
+    uiSoundsTopbar: true,
+    uiSoundsApps: true,
     swapCenterStage: false,
     notesTasks: structuredClone(DEFAULT_NOTES_TASKS),
     birthdays: structuredClone(DEFAULT_BIRTHDAYS),
@@ -860,6 +864,10 @@ function loadPreferences() {
       photoCardTransition: ['fade','slide','zoom','none'].includes(saved.photoCardTransition) ? saved.photoCardTransition : 'fade',
       photoCardImages: Array.isArray(saved.photoCardImages) && saved.photoCardImages.length ? saved.photoCardImages : state.photoCardImages,
       photoCardIndex: 0,
+      uiSoundsEnabled: saved.uiSoundsEnabled !== false,
+      uiSoundsMenu: saved.uiSoundsMenu !== false,
+      uiSoundsTopbar: saved.uiSoundsTopbar !== false,
+      uiSoundsApps: saved.uiSoundsApps !== false,
       swapCenterStage: Boolean(saved.swapCenterStage),
       notesTasks: Array.isArray(saved.notesTasks) ? saved.notesTasks.filter((/** @type {any} */ n) => n && n.id !== 'note-1' && n.id !== 'note-2') : [],
       birthdays: Array.isArray(saved.birthdays) ? saved.birthdays : defaults.birthdays,
@@ -1226,6 +1234,10 @@ function savePreferences() {
         photoCardFit: state.photoCardFit,
         photoCardTransition: state.photoCardTransition,
         photoCardImages: state.photoCardImages,
+        uiSoundsEnabled: state.uiSoundsEnabled,
+        uiSoundsMenu: state.uiSoundsMenu,
+        uiSoundsTopbar: state.uiSoundsTopbar,
+        uiSoundsApps: state.uiSoundsApps,
         swapCenterStage: state.swapCenterStage,
         notesTasks: state.notesTasks,
         birthdays: state.birthdays,
@@ -3759,6 +3771,36 @@ function getSharedAudioContext() {
   return sharedAudioCtx;
 }
 
+let lastUiSoundAt = 0;
+function playUiSound(scope) {
+  try {
+    if (state.uiSoundsEnabled === false) return;
+    if (scope === 'menu' && state.uiSoundsMenu === false) return;
+    if (scope === 'topbar' && state.uiSoundsTopbar === false) return;
+    if (scope === 'apps' && state.uiSoundsApps === false) return;
+    const now = Date.now();
+    if (now - lastUiSoundAt < 70) return;
+    lastUiSoundAt = now;
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(scope === 'apps' ? 880 : 660, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.07, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.09);
+  } catch {
+    // ignore
+  }
+}
+
 /**
  * Unlock HTML5 Audio + WebAudio on the earliest user interaction so scheduled Adhan plays reliably later.
  */
@@ -6196,6 +6238,22 @@ function handleActionElement(el) {
     if (['cover','contain'].includes(f)) state.photoCardFit = f;
     updatePhotoCardView();
     applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-ui-sounds') {
+    state.uiSoundsEnabled = state.uiSoundsEnabled === false;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-ui-sounds-menu') {
+    state.uiSoundsMenu = state.uiSoundsMenu === false;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-ui-sounds-topbar') {
+    state.uiSoundsTopbar = state.uiSoundsTopbar === false;
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-ui-sounds-apps') {
+    state.uiSoundsApps = state.uiSoundsApps === false;
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'add-photo-url') {
@@ -10492,6 +10550,26 @@ function init() {
   switchCardTab(0, true);
   wireEvents();
   wireAppLongPress();
+
+  const uiSoundScopeFor = (target) => {
+    if (!target || !(target instanceof HTMLElement)) return 'menu';
+    if (target.closest('#app-dock')) return 'apps';
+    if (target.closest('#top-bar')) return 'topbar';
+    return 'menu';
+  };
+  document.addEventListener('focusin', (e) => {
+    if (state.modalType) return;
+    const t = e.target;
+    if (!(t instanceof HTMLElement)) return;
+    if (t.tagName !== 'BUTTON' && !t.classList.contains('focusable')) return;
+    playUiSound(uiSoundScopeFor(t));
+  });
+  document.addEventListener('click', (e) => {
+    if (state.modalType) return;
+    const t = e.target instanceof HTMLElement ? e.target.closest('button, .focusable') : null;
+    if (!t) return;
+    playUiSound(uiSoundScopeFor(t));
+  }, true);
   startPerfHintWatch();
 
   const initialFocus = getDefaultHomeFocusElement();
