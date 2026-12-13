@@ -1,4 +1,3 @@
-// @ts-check
 
 import { FOREX_COMMODITIES_CATALOG, FOREX_CURRENCIES_AR, TICKER_MARKETS } from './data.js';
 import { ARAB_COUNTRIES, findCountryAndCityById, getCountryByCode } from './locationsData.js';

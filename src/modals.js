@@ -1,4 +1,3 @@
-// @ts-check
 import {
   ADHKAR_LIST,
   CITIES,
@@ -2171,18 +2170,6 @@ export function renderModalContent(ctx) {
         </div>
       </div>
 
-      <div class="settings-group-block">
-        <div class="settings-group-title">المفضلة الذكية</div>
-        <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;">
-          تتعلّم من كثرة الفتح وترفع الأكثر استعمالاً إلى صف «الأكثر استعمالاً».
-        </div>
-        <div class="modal-tabs-strip">
-          <button type="button" class="modal-tab-btn focusable ${state.smartFavoritesEnabled !== false ? 'is-active' : ''}" data-modal-action="toggle-smart-favorites">
-            المفضلة الذكية: ${state.smartFavoritesEnabled !== false ? 'مُفعّلة' : 'متوقفة'}
-          </button>
-        </div>
-      </div>
-
               <div class="settings-group-block">
         <div class="modal-tabs-strip">
           <button
@@ -2803,6 +2790,24 @@ export function renderModalContent(ctx) {
 
     detailBodyHtml = `
       <div class="settings-group-block">
+        <div class="settings-group-title">حركة الرموز (أيقونة الطقس)</div>
+        <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.9;margin-bottom:8px;">
+          أوقف حركة الأيقونة في أي شاشة بحسب رغبتك.
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable ${state.iconMotionHome !== false ? 'is-active' : ''}" data-modal-action="toggle-icon-motion-home">
+            الشاشة الرئيسية: ${state.iconMotionHome !== false ? 'مُفعّلة' : 'متوقفة'}
+          </button>
+          <button type="button" class="modal-tab-btn focusable ${state.iconMotionCard !== false ? 'is-active' : ''}" data-modal-action="toggle-icon-motion-card">
+            البطاقة: ${state.iconMotionCard !== false ? 'مُفعّلة' : 'متوقفة'}
+          </button>
+          <button type="button" class="modal-tab-btn focusable ${state.iconMotionSs !== false ? 'is-active' : ''}" data-modal-action="toggle-icon-motion-ss">
+            شاشة التوقف: ${state.iconMotionSs !== false ? 'مُفعّلة' : 'متوقفة'}
+          </button>
+        </div>
+      </div>
+
+      <div class="settings-group-block">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div class="settings-group-title">إطار البطاقة والوهج والإضاءة</div>
           <div class="settings-counter-pill">
@@ -3261,6 +3266,19 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable ${dockFocusPct === 106 ? 'is-active' : ''}" data-modal-action="dock-focus-reset">تركيز قياسي (106%)</button>
           <button type="button" class="modal-tab-btn focusable" data-modal-action="dock-focus-up">زيادة تكبير التركيز (+) · حد 124%</button>
         </div>
+      </div>
+
+      <div class="settings-group-block">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div class="settings-group-title">ترتيب شريط التطبيقات</div>
+          <div class="settings-counter-pill">${state.dockSortByUsage !== false ? 'حسب الاستعمال' : 'يدوي'}</div>
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable ${state.dockSortByUsage !== false ? 'is-active' : ''}" data-modal-action="toggle-dock-sort-by-usage">
+            ترتيب حسب الاستعمال (افتراضي)
+          </button>
+        </div>
+        <p style="font-size:12px;color:var(--text-muted);margin:6px 0 0;">عند التفعيل، تُرتَّب التطبيقات حسب كثرة الفتح (الأكثر استعمالاً أولاً). عند الإيقاف، يُستخدم الترتيب اليدوي.</p>
       </div>
 
       <div class="settings-group-block">

@@ -45,21 +45,6 @@
             type="button"
             class="pill-btn focusable"
             data-zone="topBar"
-            data-action="open-search"
-            data-top-id="search"
-            id="btn-search"
-          >
-            <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
-            </svg>
-            <span class="pill-label">بحث</span>
-          </button>
-
-          <button
-            type="button"
-            class="pill-btn focusable"
-            data-zone="topBar"
             data-action="open-settings"
             data-top-id="settings"
             id="btn-settings"
@@ -205,9 +190,7 @@
             <div class="weather-badge-main">
               <span class="weather-temp" id="top-weather-temp">19°</span>
               <span class="weather-cond" id="top-weather-cond">غائم</span>
-              <svg class="weather-badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
-              </svg>
+              <span id="top-weather-icon" class="weather-icon-slot" aria-hidden="true"></span>
             </div>
             <div class="weather-badge-sub" id="top-weather-sub">أريحا · 19° / 14°</div>
           </button>
@@ -282,11 +265,6 @@
 
       <!-- Bottom Section: App Dock + Compact Info Bar + Continuous Marquee Ticker -->
       <section class="bottom-chrome" aria-label="التطبيقات وشريط المعلومات">
-        <!-- Smart Favorites (most-used apps) -->
-        <div class="smart-favorites" id="smart-favorites" hidden>
-          <span class="smart-favorites-label">الأكثر استعمالاً</span>
-          <div class="smart-favorites-row" id="smart-favorites-row" role="list" aria-label="التطبيقات الأكثر استعمالاً"></div>
-        </div>
         <!-- App Dock -->
         <div class="dock-wrapper" id="dock-wrapper">
           <div class="app-dock" id="app-dock" role="list" aria-label="التطبيقات المفضلة"></div>
@@ -338,10 +316,7 @@
       <div id="screensaver-overlay" class="screensaver-overlay" hidden>
         <div class="ss-weather">
           <div class="ss-weather-main">
-            <svg class="ss-weather-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M14 14.76V5a2 2 0 0 0-4 0v9.76a4 4 0 1 0 4 0Z" />
-              <path d="M12 9v6" />
-            </svg>
+            <span id="ss-weather-icon" class="ss-weather-icon-slot" aria-hidden="true"></span>
             <span class="ss-weather-temp" id="ss-weather-temp">19°</span>
             <span class="ss-weather-cond" id="ss-weather-cond">غائم</span>
           </div>

@@ -5538,19 +5538,75 @@ html body .settings-inline-body .focusable.is-focused {
   100% { transform: scale(1); }
 }
 
-/* Weather icon float */
+/* Per-context icon motion toggles */
+html.no-icon-motion-home .top-bar .weather-icon-slot,
+html.no-icon-motion-home .top-bar .ss-weather-icon-slot { animation: none !important; }
+html.no-icon-motion-card .main-info-card .weather-icon-slot,
+html.no-icon-motion-card .main-info-card .ss-weather-icon-slot { animation: none !important; }
+html.no-icon-motion-ss .screensaver-overlay .weather-icon-slot,
+html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot { animation: none !important; }
+
+/* Weather icon slot hosts */
+.weather-icon-slot, .ss-weather-icon-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  animation: weather-float 3.2s ease-in-out infinite;
+  transform-origin: center;
+}
+
+/* Weather icon float (applied to host slot so it works even before/without SVG injection) */
 .weather-badge-icon, .ss-weather-icon {
-  animation: weather-float 4s ease-in-out infinite;
+  transform-origin: center;
 }
 @keyframes weather-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  25% { transform: translateY(-4px) rotate(-6deg) scale(1.03); }
+  50% { transform: translateY(-2px) rotate(0deg) scale(1.01); }
+  75% { transform: translateY(-4px) rotate(6deg) scale(1.03); }
 }
-html.is-safe-pack .weather-badge-icon,
-html.is-safe-pack .ss-weather-icon,
-html.is-ultra-smooth .weather-badge-icon,
-html.is-ultra-smooth .ss-weather-icon { animation: none; }
 
+/* Per-condition weather symbol animations */
+.weather-icon-sun .weather-sun-rays,
+.weather-icon-partly .weather-sun-rays {
+  transform-origin: 12px 12px;
+  animation: weather-sun-spin 6s linear infinite;
+}
+.weather-icon-sun .weather-sun-core,
+.weather-icon-partly .weather-sun-core {
+  animation: weather-sun-pulse 2.4s ease-in-out infinite;
+}
+@keyframes weather-sun-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes weather-sun-pulse {
+  0%, 100% { r: 4; }
+  50% { r: 4.6; }
+}
+.weather-icon-rain .weather-rain-drops {
+  animation: weather-rain-fall 1.1s linear infinite;
+}
+@keyframes weather-rain-fall {
+  0% { transform: translateY(-2px); opacity: 1; }
+  100% { transform: translateY(2px); opacity: 0.6; }
+}
+.weather-icon-night .weather-moon {
+  animation: weather-moon-glow 3s ease-in-out infinite;
+}
+@keyframes weather-moon-glow {
+  0%, 100% { opacity: 0.9; filter: drop-shadow(0 0 0 rgba(255,255,255,0)); }
+  50% { opacity: 1; filter: drop-shadow(0 0 4px rgba(255,255,255,0.5)); }
+}
+.weather-icon-cloudy .weather-cloud,
+.weather-icon-default .weather-cloud {
+  animation: weather-cloud-drift 4s ease-in-out infinite;
+}
+@keyframes weather-cloud-drift {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(1.5px); }
+}
 /* Ticker progress */
 .ticker-progress {
   position: absolute;
@@ -5596,5 +5652,6 @@ html.is-ultra-smooth .ss-weather-icon { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .weather-badge-icon, .ss-weather-icon,
+  .weather-icon-slot, .ss-weather-icon-slot,
   .digital-clock.is-minute-pulse .clock-time { animation: none; }
 }

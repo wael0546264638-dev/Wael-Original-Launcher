@@ -1,4 +1,3 @@
-// @ts-check
 import {
   applyAdaptiveTheme,
   extractDominantColors,
@@ -396,6 +395,9 @@ function loadPreferences() {
     experimentalMode: false,
     simpleListMode: true,
     gridListMode: false,
+    iconMotionHome: true,
+    iconMotionCard: true,
+    iconMotionSs: true,
     proListMode: false,
     // Experimental mode sub-settings (gated behind experimentalMode)
     expShowAppNames: true,
@@ -526,6 +528,7 @@ function loadPreferences() {
     dockBgAlpha: 0,
     dockShape: 'rounded',
     dockRoundness: 25,
+    dockSortByUsage: true,
     draftCustomAppName: '',
     draftCustomAppIcon: 'play',
     draftCustomAppColor: 'blue',
@@ -805,6 +808,9 @@ function loadPreferences() {
       balancedPackMode: saved.balancedPackMode === true,
       perfPackMode: saved.perfPackMode === true,
       proMode: saved.proMode === true,
+      iconMotionHome: saved.iconMotionHome !== false,
+      iconMotionCard: saved.iconMotionCard !== false,
+      iconMotionSs: saved.iconMotionSs !== false,
       customMode: saved.customMode === true,
       experimentalMode: saved.experimentalMode === true,
       simpleListMode: saved.simpleListMode !== false && saved.gridListMode !== true && saved.proListMode !== true,
@@ -938,6 +944,7 @@ function loadPreferences() {
       )
         ? saved.dockShape
         : 'rounded',
+      dockSortByUsage: saved.dockSortByUsage !== false,
       dockRoundness:
         typeof saved.dockRoundness === 'number'
           ? Math.min(100, Math.max(0, saved.dockRoundness))
@@ -1155,6 +1162,9 @@ function savePreferences() {
         tvSmoothMode: state.tvSmoothMode !== false,
         ultraSmoothMode: state.ultraSmoothMode !== false,
         balancedSmoothMode: state.balancedSmoothMode === true,
+        iconMotionHome: state.iconMotionHome !== false,
+        iconMotionCard: state.iconMotionCard !== false,
+        iconMotionSs: state.iconMotionSs !== false,
         safePackMode: state.safePackMode === true,
         balancedPackMode: state.balancedPackMode === true,
         perfPackMode: state.perfPackMode === true,
@@ -1231,6 +1241,7 @@ function savePreferences() {
         dockGlowColorHex: state.dockGlowColorHex,
         dockBgAlpha: state.dockBgAlpha,
         dockShape: state.dockShape,
+        dockSortByUsage: state.dockSortByUsage !== false,
         dockRoundness: state.dockRoundness,
         showCompactBar: state.showCompactBar,
         compactBarSlots: state.compactBarSlots,
@@ -1496,6 +1507,11 @@ function getOrderedActiveDockIds() {
   for (const id of enabled) {
     if (!ordered.includes(id)) ordered.push(id);
   }
+  // Sort dock by usage when enabled (stable: keep original order on ties).
+  if (state.dockSortByUsage !== false) {
+    const counts = state.appLaunchCounts || {};
+    ordered.sort((/** @type {string} */ a, /** @type {string} */ b) => Number(counts[b] || 0) - Number(counts[a] || 0));
+  }
   return ordered;
 }
 
@@ -1624,6 +1640,9 @@ function applyLayoutVisibilityPrefs() {
   document.documentElement.classList.toggle('custom-no-motion', cm && state.customMotion !== true);
   document.documentElement.classList.toggle('custom-ticker-fast', cm && state.customTickerFast === true);
   document.documentElement.classList.toggle('custom-perf', cm && state.customPerf !== false);
+  document.documentElement.classList.toggle('no-icon-motion-home', state.iconMotionHome === false);
+  document.documentElement.classList.toggle('no-icon-motion-card', state.iconMotionCard === false);
+  document.documentElement.classList.toggle('no-icon-motion-ss', state.iconMotionSs === false);
   applyScreensaverLayout();
   const topBar = document.getElementById('top-bar');
   const topActions = document.getElementById('top-actions');
@@ -2754,6 +2773,11 @@ function updateTopWeatherBadge() {
   if (condEl) condEl.textContent = w.condition;
   if (subEl) subEl.textContent = `${loc.cityName} · ${w.high}° / ${w.low}°`;
 
+  const topIconHost = document.getElementById('top-weather-icon');
+  if (topIconHost) topIconHost.innerHTML = renderWeatherIcon(w.icon || 'cloudy', 'weather-badge-icon');
+  const ssIconHost = document.getElementById('ss-weather-icon');
+  if (ssIconHost) ssIconHost.innerHTML = renderWeatherIcon(w.icon || 'cloudy', 'ss-weather-icon');
+
   const ssTemp = document.getElementById('ss-weather-temp');
   const ssCond = document.getElementById('ss-weather-cond');
   const ssSub = document.getElementById('ss-weather-sub');
@@ -3142,6 +3166,8 @@ function renderAppDock() {
     Number(state.dockRoundness ?? 25),
     state.dockGlowColorMode,
     Number(state.dockBgAlpha ?? 0),
+    state.dockSortByUsage !== false,
+    state.appLaunchCounts || {},
   ]);
   if (_sig === _lastDockSignature) return;
   _lastDockSignature = _sig;
@@ -5983,6 +6009,27 @@ function handleActionElement(el) {
   } else if (modalAction === 'toggle-smart-favorites') {
     state.smartFavoritesEnabled = state.smartFavoritesEnabled === false;
     renderSmartFavorites();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-dock-sort-by-usage') {
+    state.dockSortByUsage = state.dockSortByUsage === false;
+    _lastDockSignature = '';
+    renderAppDock();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-icon-motion-home') {
+    state.iconMotionHome = state.iconMotionHome === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-icon-motion-card') {
+    state.iconMotionCard = state.iconMotionCard === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-icon-motion-ss') {
+    state.iconMotionSs = state.iconMotionSs === false;
+    applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'clear-smart-favorites') {
@@ -9990,7 +10037,10 @@ function recordAppLaunch(appId) {
   const counts = Object.assign({}, state.appLaunchCounts || {});
   counts[appId] = Number(counts[appId] || 0) + 1;
   state.appLaunchCounts = counts;
-  renderSmartFavorites();
+  if (state.dockSortByUsage !== false) {
+    _lastDockSignature = '';
+    renderAppDock();
+  }
   savePreferences();
 }
 /** @param {any} limit */
