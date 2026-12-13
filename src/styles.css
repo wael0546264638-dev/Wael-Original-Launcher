@@ -5552,7 +5552,7 @@ html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot { animation: n
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  animation: weather-float 3.2s ease-in-out infinite;
+  animation: weather-float 4s ease-in-out infinite;
   transform-origin: center;
 }
 
@@ -5562,9 +5562,9 @@ html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot { animation: n
 }
 @keyframes weather-float {
   0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
-  25% { transform: translateY(-4px) rotate(-6deg) scale(1.03); }
-  50% { transform: translateY(-2px) rotate(0deg) scale(1.01); }
-  75% { transform: translateY(-4px) rotate(6deg) scale(1.03); }
+  25% { transform: translateY(-2px) rotate(-3deg) scale(1.015); }
+  50% { transform: translateY(-1px) rotate(0deg) scale(1.005); }
+  75% { transform: translateY(-2px) rotate(3deg) scale(1.015); }
 }
 
 /* Per-condition weather symbol animations */
