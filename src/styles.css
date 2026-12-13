@@ -246,7 +246,7 @@ body,
   padding: 8px 6px;
   margin: -8px -6px;
   contain: layout style;
-  scroll-snap-type: none;
+  scroll-snap-type: x mandatory;
 }
 
 .top-actions::-webkit-scrollbar {
@@ -264,8 +264,8 @@ body,
   border-radius: var(--pill-h);
   background: rgba(22, 28, 42, var(--topbar-bg-alpha));
   transform: translateZ(0);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: none;
   box-shadow: none;
   font-size: calc(clamp(12px, 1.05vw, 14px) * var(--topbar-scale));
@@ -274,7 +274,13 @@ body,
   text-shadow: var(--text-shadow);
   white-space: nowrap;
   flex-shrink: 0;
-  transition: none;
+  transition:
+    padding 160ms var(--ease-tv),
+    gap 160ms var(--ease-tv),
+    background-color 120ms var(--ease-tv),
+    border-color 120ms var(--ease-tv),
+    box-shadow 120ms var(--ease-tv),
+    transform 120ms var(--ease-tv);
   will-change: auto;
 }
 
@@ -290,7 +296,7 @@ body,
   overflow: hidden;
   white-space: nowrap;
   opacity: 1;
-  transition: none;
+  transition: max-width 240ms var(--ease-tv), opacity 200ms ease;
 }
 
 .pill-btn:hover,
@@ -298,15 +304,15 @@ body,
 .pill-btn.is-tools-active {
   background: rgba(var(--accent-rgb), max(0.22, var(--topbar-bg-alpha) * 0.48));
   border-color: rgba(var(--accent-rgb), 0.7);
-  transform: none;
+  transform: translate3d(0, -1px, 0);
 }
 
 /* GPU layer promoted permanently for cheaper focus moves on TV. */
 .pill-btn,
 .pill-btn.is-focused,
 .pill-btn:focus-visible {
-  will-change: auto;
-  scroll-snap-align: none;
+  will-change: transform;
+  scroll-snap-align: center;
 }
 
 .pill-icon {
@@ -326,8 +332,8 @@ body,
   padding: 0 calc(clamp(10px, 1.1vw, 15px) * var(--topbar-scale));
   border-radius: 999px;
   background: rgba(22, 28, 42, calc(var(--topbar-bg-alpha) * 0.92));
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   border: none;
   box-shadow: none;
   font-size: calc(clamp(11.5px, 1vw, 13px) * var(--topbar-scale));
@@ -336,7 +342,10 @@ body,
   text-shadow: var(--text-shadow);
   white-space: nowrap;
   flex-shrink: 0;
-  transition: none;
+  transition:
+    padding 240ms var(--ease-tv),
+    gap 240ms var(--ease-tv),
+    background-color 180ms ease;
 }
 
 .wifi-badge .pill-icon {
@@ -392,8 +401,8 @@ body,
   padding: calc(clamp(5px, 0.8vh, 8px) * var(--topbar-scale)) calc(clamp(10px, 1.2vw, 16px) * var(--topbar-scale));
   border-radius: 12px;
   background: rgba(22, 28, 42, var(--topbar-bg-alpha));
-  transform: none;
-  backdrop-filter: none;
+  transform: translateZ(0);
+  backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   border: none;
   box-shadow: none;
@@ -5678,34 +5687,3 @@ html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot * { animation:
 .photo-strip-progress { height:3px; background: rgba(0,0,0,0.35); border-radius:2px; position:absolute; left:8px; right:8px; bottom:4px; margin:0; overflow:hidden; z-index:2; }
 .photo-strip-progress-fill { height:100%; width:0%; background: #fff; transition: width linear; transform:none !important; }
 
-/* Settings menu: remove heavy visual/motion effects only (keep navigation/contain/layers). */
-html.is-settings-open .modal-overlay {
-  animation: none;
-}
-html.is-settings-open .modal-veil {
-  transition: none;
-}
-html.is-settings-open .modal-container {
-  transition: none;
-}
-html.is-settings-open .modal-glass-panel {
-  transition: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
-}
-html.is-settings-open .focusable {
-  transition: none;
-  will-change: auto;
-}
-html.is-settings-open .focusable.is-focused,
-html.is-settings-open .focusable:focus-visible {
-  transform: none;
-  box-shadow: none !important;
-  text-shadow: none !important;
-}
-html.is-settings-open .modal-container,
-html.is-settings-open .modal-glass-panel,
-html.is-settings-open .settings-inline-body {
-  text-shadow: none;
-}
