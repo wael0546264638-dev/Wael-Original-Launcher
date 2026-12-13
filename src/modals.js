@@ -2076,7 +2076,7 @@ export function renderModalContent(ctx) {
     {
       id: 'screensaver',
       label: 'شاشة التوقف',
-      meta: `${state.screensaverEnabled === false ? 'متوقفة' : `${state.screensaverTimeout || 5} د`} · ${state.screensaverClockStyle === 'analog-simple' ? 'عقارب بسيطة' : state.screensaverClockStyle === 'analog-classic' ? 'عقارب كلاسيكية' : 'رقمية'} · ${state.screensaverOledProtection ? 'حماية OLED' : 'عادي'}`,
+      meta: `${state.screensaverEnabled === false ? 'متوقفة' : `${state.screensaverTimeout || 5} د`} · ${state.screensaverClockStyle === 'analog-simple' ? 'عقارب بسيطة' : state.screensaverClockStyle === 'analog-classic' ? 'عقارب كلاسيكية' : state.screensaverClockStyle === 'digital-gradient' ? 'ساعة متدرجة' : 'رقمية'} · ${state.screensaverOledProtection ? 'حماية OLED' : 'عادي'}`,
       linkedArea: 'شاشة التوقف المحيطية + حماية شاشات OLED من التطبيع + إيقاف الشاشة التلقائي',
       jumpLabel: 'معاينة شاشة التوقف الآن',
     },
@@ -4610,6 +4610,7 @@ export function renderModalContent(ctx) {
       { id: 'digital-modern', label: 'رقمية حديثة' },
       { id: 'digital-wide', label: 'رقمية عريضة' },
       { id: 'digital-arabic', label: 'ديجيتال عربية' },
+      { id: 'digital-gradient', label: 'متدرّج بلون الخلفية' },
     ];
 
     const tabOptions = [

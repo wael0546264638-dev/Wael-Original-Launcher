@@ -1478,9 +1478,17 @@ function getEffectiveTickerSpeed() {
  */
 function applyScreensaverLayout() {
   const rootEl = document.getElementById('app');
-  if (rootEl) {
-    rootEl.setAttribute('data-screensaver-swap', state.screensaverSwapLayout ? 'true' : 'false');
-  }
+  if (!rootEl) return;
+  rootEl.setAttribute('data-screensaver-swap', state.screensaverSwapLayout ? 'true' : 'false');
+  // Every screensaver panel setting is written here, so one call is enough after a change
+  // and the stylesheet can pick the values up without a rebuild.
+  const cardAlpha = Number(state.screensaverCardAlpha ?? 0.8);
+  const fontScale = Number(state.screensaverFontSize ?? 1);
+  rootEl.style.setProperty('--ss-card-alpha', String(Math.max(0, Math.min(1, cardAlpha))));
+  rootEl.style.setProperty('--ss-font-scale', String(fontScale > 0 ? fontScale : 1));
+  rootEl.setAttribute('data-ss-card-alpha', cardAlpha <= 0.01 ? '0' : 'on');
+  rootEl.setAttribute('data-ss-ticker', state.screensaverTickerMode || 'all');
+  rootEl.setAttribute('data-ss-infobar', state.screensaverShowInfobar === false ? 'false' : 'true');
 }
 
 /**
@@ -3226,6 +3234,7 @@ function observeTickerSize(track) {
 function createTickerItem(kind) {
   const item = document.createElement('span');
   item.className = 'ticker-item';
+  item.dataset.kind = kind;
   if (kind === 'market') {
     const label = document.createElement('span');
     const value = document.createElement('span');
@@ -5107,6 +5116,8 @@ function setScreensaver(enabled) {
   if (rootEl) rootEl.setAttribute('data-screensaver', enabled ? 'true' : 'false');
   // The compact bar renders as ambient info cards in screensaver mode, so rebuild its
   // markup right away instead of waiting for the next clock/weather tick.
+  applyScreensaverLayout();
+  updateClockAndDates();
   renderCompactInfoBar();
   if (enabled) {
     if (screensaverIdleTimer) { clearTimeout(screensaverIdleTimer); screensaverIdleTimer = null; }
@@ -5142,15 +5153,18 @@ function setFocusElement(el) {
   }
   if (el.dataset.zone === 'dock' || el.dataset.zone === 'topBar') {
     // Only scroll when the element is actually outside the visible strip, to avoid
-    // a forced layout/scroll on every key press.
+    // a forced layout/scroll on every key press. scrollLeft is set directly instead of
+    // scrollIntoView(): that call can scroll ancestor boxes too and made the dock look
+    // like it jumped on a TV.
     const scroller = el.parentElement;
     if (scroller) {
       const eRect = el.getBoundingClientRect();
       const sRect = scroller.getBoundingClientRect();
-      const needsScroll =
-        eRect.left < sRect.left + 4 || eRect.right > sRect.right - 4;
-      if (needsScroll) {
-        el.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
+      const pad = 6;
+      if (eRect.left < sRect.left + pad) {
+        scroller.scrollLeft -= sRect.left + pad - eRect.left;
+      } else if (eRect.right > sRect.right - pad) {
+        scroller.scrollLeft += eRect.right - (sRect.right - pad);
       }
     }
     return;
@@ -5163,19 +5177,25 @@ function setFocusElement(el) {
   // apps grid puts its items inside a transparent panel that does not scroll. Walk every
   // ancestor and reveal the item in each real scroller, otherwise the modal container is
   // never reached and the bottom rows cannot be reached with the D-pad.
-  /** @type {HTMLElement[]} */
-  const scrollers = [];
-  let node = /** @type {HTMLElement | null} */ (el.parentElement);
-  while (node && node !== document.body) {
-    const style = getComputedStyle(node);
-    if (/(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) {
-      scrollers.push(node);
+  // The scroll-box walk costs one getComputedStyle per ancestor. It is cached per element
+  // because a D-pad press must not trigger a full style recalc of the modal tree.
+  let scrollers = scrollBoxCache.get(el);
+  if (!scrollers) {
+    scrollers = [];
+    let node = /** @type {HTMLElement | null} */ (el.parentElement);
+    while (node && node !== document.body) {
+      const style = getComputedStyle(node);
+      if (/(auto|scroll|overlay)/.test(style.overflowY)) {
+        scrollers.push(node);
+      }
+      node = node.parentElement;
     }
-    node = node.parentElement;
+    scrollBoxCache.set(el, scrollers);
   }
   if (scrollers.length) {
     const margin = 10;
     for (const box of scrollers) {
+      if (box.scrollHeight <= box.clientHeight + 1) continue;
       const elRect = el.getBoundingClientRect();
       const scRect = box.getBoundingClientRect();
       if (elRect.top < scRect.top + margin) {
@@ -5198,8 +5218,12 @@ const focusZoneCache = new Map();
  */
 let rectMeasureCache = new WeakMap();
 
+/** @type {WeakMap<HTMLElement, HTMLElement[]>} */
+let scrollBoxCache = new WeakMap();
+
 function clearRectMeasureCache() {
   rectMeasureCache = new WeakMap();
+  scrollBoxCache = new WeakMap();
 }
 
 /** Invalidate the cached focusable lists and positions (call after any DOM rebuild). */
@@ -5780,6 +5804,7 @@ function handleActionElement(el) {
     state.screensaverTimeout = Number(el.dataset.val || 0);
     savePreferences();
     scheduleScreensaverIdle();
+    applyScreensaverLayout();
     openModal('settings');
   } else if (modalAction === 'set-screensaver-sleep') {
     state.screensaverSleepTimeout = Number(el.dataset.val || 0);
@@ -5800,33 +5825,41 @@ function handleActionElement(el) {
     if (idx >= 0) state.screensaverTabs = state.screensaverTabs.filter((/** @type {string} */ x) => x !== tid);
     else state.screensaverTabs = [...state.screensaverTabs, tid];
     savePreferences();
+    invalidateFocusZoneCache();
     openModal('settings');
   } else if (modalAction === 'set-screensaver-font-scale') {
     state.screensaverFontSize = Number(el.dataset.scale || 1);
+    applyScreensaverLayout();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'set-screensaver-card-alpha') {
     state.screensaverCardAlpha = Number(el.dataset.alpha || 0);
+    applyScreensaverLayout();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'set-screensaver-clock-style') {
     state.screensaverClockStyle = el.dataset.style || state.screensaverClockStyle;
+    updateClockAndDates();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'set-screensaver-clock-scale') {
     state.screensaverClockScale = Number(el.dataset.scale || 1.1);
+    updateClockAndDates();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'set-screensaver-clock-alpha') {
     state.screensaverClockAlpha = Number(el.dataset.alpha || 0);
+    updateClockAndDates();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'set-screensaver-ticker-mode') {
     state.screensaverTickerMode = el.dataset.mode || state.screensaverTickerMode;
+    applyScreensaverLayout();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'toggle-screensaver-infobar') {
     state.screensaverShowInfobar = state.screensaverShowInfobar === false;
+    applyScreensaverLayout();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'toggle-screensaver-layout') {

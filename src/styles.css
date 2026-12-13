@@ -1065,6 +1065,26 @@ body,
   font-weight: 700;
 }
 
+/* Gradient clock: the time itself fades into the theme colour, like the main clock. */
+.digital-clock.clock-style-digital-gradient .clock-time {
+  font-weight: 800;
+  background: linear-gradient(
+    180deg,
+    #ffffff 8%,
+    var(--accent-color) 62%,
+    rgba(var(--dominant-rgb, var(--accent-rgb)), 0.85) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.6));
+}
+
+.digital-clock.clock-style-digital-gradient .clock-period {
+  color: var(--accent-color);
+  font-weight: 700;
+}
+
 .date-stack {
   display: flex;
   flex-direction: column;
@@ -1208,11 +1228,11 @@ body,
   overflow: hidden;
   /* flex-basis and height stay out of the transition list: animating them re-laid out
      the whole dock on every key press, and that is what made focus feel heavy on a TV. */
+  /* Only the transform animates. Animating box-shadow and border-color forced the dock
+     to re-composite the glow of every tile on each key press. */
   transition:
-    transform 120ms var(--ease-tv),
-    box-shadow 120ms var(--ease-tv),
-    border-color 120ms var(--ease-tv),
-    border-radius 180ms var(--ease-tv);
+    transform 90ms var(--ease-tv),
+    border-radius 160ms var(--ease-tv);
 }
 
 .app-card.is-focused,
@@ -1940,11 +1960,10 @@ body,
 }
 
 .apps-drawer-item {
-  /* Only the focused tile gets its own GPU layer (see the focus rules below). */
+  /* Only the focused tile gets its own GPU layer (see the focus rules below).
+     No content-visibility here: the estimated 120px height did not match the real 92px,
+     so every scroll corrected the rows and the grid looked like it jumped. */
   will-change: auto;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 120px;
-  scroll-snap-align: start;
   contain: layout style paint;
   height: 92px;
   border-radius: 14px;
@@ -3727,6 +3746,42 @@ body,
   height: auto;
 }
 
+/* Screensaver panel settings (card opacity, text size, bottom strip, info bar).
+   The values live in CSS variables written by applyScreensaverLayout(). */
+.launcher-root[data-screensaver="true"] .main-info-card {
+  background:
+    linear-gradient(
+      rgba(var(--card-light-rgb, 255, 255, 255), var(--card-light-alpha, 0)),
+      rgba(var(--card-light-rgb, 255, 255, 255), var(--card-light-alpha, 0))
+    ),
+    rgba(var(--card-glass-rgb, 16, 20, 30), var(--ss-card-alpha, 0.8));
+}
+
+.launcher-root[data-screensaver="true"][data-ss-card-alpha="0"] .main-info-card {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.launcher-root[data-screensaver="true"] .card-body-content {
+  zoom: var(--ss-font-scale, 1);
+}
+
+.launcher-root[data-screensaver="true"][data-ss-ticker="hidden"] .ticker-bar {
+  display: none !important;
+}
+
+.launcher-root[data-screensaver="true"][data-ss-ticker="markets"] .ticker-item[data-kind="news"],
+.launcher-root[data-screensaver="true"][data-ss-ticker="news"] .ticker-item[data-kind="market"],
+.launcher-root[data-screensaver="true"][data-ss-ticker="markets"] .ticker-dot,
+.launcher-root[data-screensaver="true"][data-ss-ticker="news"] .ticker-dot {
+  display: none !important;
+}
+
+.launcher-root[data-screensaver="true"][data-ss-infobar="false"] .compact-info-bar {
+  display: none !important;
+}
+
 /* Compact info bar -> three ambient cards above the market strip. */
 .launcher-root[data-screensaver="true"] .compact-info-bar {
   height: auto;
@@ -4432,7 +4487,8 @@ html.is-tv-smooth .top-bar .weather-badge {
 
 html.is-tv-smooth .app-card.shape-chamfer,
 html.is-tv-smooth .app-card.shape-hexagon,
-html.is-tv-smooth .digital-clock.clock-style-accent .clock-time {
+html.is-tv-smooth .digital-clock.clock-style-accent .clock-time,
+html.is-tv-smooth .digital-clock.clock-style-digital-gradient .clock-time {
   filter: none !important;
 }
 
