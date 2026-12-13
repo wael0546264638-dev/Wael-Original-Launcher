@@ -3788,7 +3788,7 @@ let lastUiSoundAt = 0;
 let uiSoundAudioEl = null;
 function buildUiBeepDataUri() {
   const rate = 22050;
-  const seconds = 0.16;
+  const seconds = 0.055;
   const total = Math.floor(rate * seconds);
   const bytes = new Uint8Array(44 + total * 2);
   const view = new DataView(bytes.buffer);
@@ -3801,8 +3801,14 @@ function buildUiBeepDataUri() {
   ascii(36, 'data'); view.setUint32(40, total * 2, true);
   for (let i = 0; i < total; i += 1) {
     const t = i / rate;
-    const env = Math.exp(-4 * t);
-    const sample = Math.max(-1, Math.min(1, Math.sin(2 * Math.PI * 880 * t) * 0.6 * env));
+    // Short soft tick used by TV launchers: a high click over a quiet low body.
+    const fadeIn = Math.min(1, t / 0.003);
+    const env = fadeIn * Math.exp(-48 * t);
+    const tone =
+      Math.sin(2 * Math.PI * 1320 * t) * 0.5 +
+      Math.sin(2 * Math.PI * 880 * t) * 0.22 +
+      Math.sin(2 * Math.PI * 440 * t) * 0.08;
+    const sample = Math.max(-1, Math.min(1, tone * env));
     view.setInt16(44 + i * 2, Math.round(sample * 32767), true);
   }
   return `data:audio/wav;base64,${btoa(String.fromCharCode(...bytes))}`;
@@ -3820,7 +3826,7 @@ function playUiSound(scope) {
       uiSoundAudioEl = new Audio(buildUiBeepDataUri());
       uiSoundAudioEl.preload = 'auto';
     }
-    uiSoundAudioEl.volume = 0.9;
+    uiSoundAudioEl.volume = 0.55;
     uiSoundAudioEl.currentTime = 0;
     const p = uiSoundAudioEl.play();
     if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -9317,6 +9323,17 @@ function getCardProgressFill() {
  * @param {boolean} running
  * @returns {Animation | null}
  */
+function isCardFocusInside() {
+  const active = document.activeElement;
+  if (!active) return false;
+  const card = document.getElementById('main-info-card');
+  const photoCard = document.getElementById('photo-card');
+  return Boolean(
+    (card && (card === active || card.contains(active))) ||
+    (photoCard && photoCard.hidden === false && (photoCard === active || photoCard.contains(active)))
+  );
+}
+
 function syncCardProgress(rotateMs, running) {
   const fill = getCardProgressFill();
   if (!fill || typeof fill.animate !== 'function') return null;
@@ -9338,6 +9355,7 @@ function syncCardProgress(rotateMs, running) {
         state.showMainCard !== false &&
         state.autoRotate &&
         !state.modalType &&
+        !isCardFocusInside() &&
         (!state.toolsOpen || state.toolsPinnedOpen);
       if (rotating) switchCardTab(state.activeTabIdx + 1, true);
     };
@@ -9379,12 +9397,12 @@ function animationTick(nowTs) {
   lastFrameTs = nowTs;
 
   const rotateMs = getCardRotateMs();
-  // The card keeps auto-rotating exactly as before; the home screen no longer pauses
-  // it just because the card holds the highlight.
+  // Pause the auto-flip while the user is inside the card, then resume on exit.
   const cardRotating =
     state.showMainCard !== false &&
     state.autoRotate &&
     !state.modalType &&
+    !isCardFocusInside() &&
     (!state.toolsOpen || state.toolsPinnedOpen);
 
   const progressAnim = syncCardProgress(rotateMs, cardRotating);

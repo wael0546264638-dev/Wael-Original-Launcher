@@ -1882,16 +1882,59 @@ export function calcPrayerTimesOffline(loc, method, date = null) {
   const lng = Number(loc?.lon) || 0;
   const tz = loc?.timeZone && loc.timeZone !== 'auto' ? loc.timeZone : 'UTC';
   const baseDate = date ? new Date(date) : new Date();
-  let tzOffset = 0;
-  try {
-    tzOffset = -new Date(baseDate.toLocaleString('en-US', { timeZone: tz })).getTimezoneOffset() / 60;
-  } catch (e) {
-    tzOffset = -new Date().getTimezoneOffset() / 60;
-  }
 
-  const y = baseDate.getFullYear();
-  const m = baseDate.getMonth() + 1;
-  const d = baseDate.getDate();
+  const getTzOffsetHours = (at) => {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        timeZoneName: 'longOffset',
+      }).formatToParts(at);
+      const name = parts.find((p) => p.type === 'timeZoneName')?.value || '';
+      const match = name.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+      if (match) {
+        const sign = match[1] === '-' ? -1 : 1;
+        return sign * (Number(match[2]) + Number(match[3] || 0) / 60);
+      }
+    } catch (e) {
+      // Older WebViews may not support longOffset.
+    }
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).formatToParts(at);
+      const get = (type) => Number(parts.find((p) => p.type === type)?.value || 0);
+      const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
+      return (asUtc - at.getTime()) / 3600000;
+    } catch (e) {
+      return -at.getTimezoneOffset() / 60;
+    }
+  };
+
+  const tzOffset = getTzOffsetHours(baseDate);
+
+  let y = baseDate.getFullYear();
+  let m = baseDate.getMonth() + 1;
+  let d = baseDate.getDate();
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(baseDate);
+    y = Number(parts.find((p) => p.type === 'year')?.value || y);
+    m = Number(parts.find((p) => p.type === 'month')?.value || m);
+    d = Number(parts.find((p) => p.type === 'day')?.value || d);
+  } catch (e) {
+    // Keep local date when the time zone is not available.
+  }
 
   // Method params
   const methods = {
@@ -1929,21 +1972,18 @@ export function calcPrayerTimesOffline(loc, method, date = null) {
     return Math.acos(clamped) / rad / 15; // hours
   }
 
-  const fajr = noon - hourAngle(mp.fajr);
-  const sunrise = noon - hourAngle(0.833);
-  // Asr: Shafi (factor 1)
-  const asrAngle = Math.atan(1 / (1 + Math.tan(Math.abs(lat - decl) * rad))) / rad;
-  // shadow factor 1 -> angle = arctan(1/(1+tan))... use standard: asr angle = arccot(shadow+ tan(lat-decl))
+  const fajr = noon - hourAngle(-mp.fajr);
+  const sunrise = noon - hourAngle(-0.833);
+  // Asr: Shafi (shadow factor 1). The sun altitude is positive after noon.
   const asrAlt = Math.atan(1 / (1 + Math.tan(Math.abs(lat - decl) * rad))) / rad;
-  const asr = noon + (Math.acos((Math.sin(asrAlt * rad) - Math.sin(lat * rad) * Math.sin(decl * rad)) / (Math.cos(lat * rad) * Math.cos(decl * rad))) / rad / 15);
-  const maghrib = noon + hourAngle(0.833);
+  const asr = noon + hourAngle(asrAlt);
+  const maghrib = noon + hourAngle(-0.833);
   let isha;
   if (mp.ishaMin > 0) {
     isha = maghrib + mp.ishaMin / 60;
   } else {
-    isha = noon + hourAngle(mp.isha);
+    isha = noon + hourAngle(-mp.isha);
   }
-  const dhuhr = noon + 0; // approximate (add 2 min typically)
   const dhuhrAdj = noon + (2 / 60);
 
   function toMinutes(h) {
