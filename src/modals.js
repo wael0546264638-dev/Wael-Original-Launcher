@@ -2222,6 +2222,32 @@ export function renderModalContent(ctx) {
         </div>` : ''}
       </div>
       <div class="settings-group-block" style="margin-top:6px;">
+        <div class="settings-group-title">معمل الأداء (قياس)</div>
+        <div class="modal-tabs-strip">
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.perfLabMode === true ? 'is-active' : ''}"
+            data-modal-action="toggle-perf-lab"
+            style="background:linear-gradient(135deg,#0e7490,#22d3ee);color:#fff;"
+          >
+            معمل الأداء: ${state.perfLabMode === true ? 'مُفعّل' : 'متوقف'}
+          </button>
+          ${state.perfLabMode === true ? `
+          <button type="button" class="modal-tab-btn focusable ${state.perfLabHud !== false ? 'is-active' : ''}" data-modal-action="toggle-perf-lab-hud">العدّاد: ${state.perfLabHud !== false ? 'ظاهر' : 'مخفي'}</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="reset-perf-lab" style="background:linear-gradient(135deg,#7f1d1d,#dc2626);color:#fff;">إرجاع كل شيء</button>` : ''}
+        </div>
+        ${state.perfLabMode === true ? `
+        <div class="settings-group-title" style="margin-top:6px;">كل التأثيرات تعمل الآن. أطفئ واحداً في كل مرة، وقارن رقم «أسوأ إطار».</div>
+        <div class="modal-tabs-strip" style="margin-top:8px;flex-wrap:wrap;">
+          <button type="button" class="modal-tab-btn focusable ${state.labNoBlur === true ? 'is-active' : ''}" data-modal-action="toggle-lab-blur">قطع التمويه: ${state.labNoBlur === true ? 'مقطوع' : 'يعمل'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.labNoShadow === true ? 'is-active' : ''}" data-modal-action="toggle-lab-shadow">قطع الظلال: ${state.labNoShadow === true ? 'مقطوع' : 'يعمل'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.labNoFocusShadowAnim === true ? 'is-active' : ''}" data-modal-action="toggle-lab-focus-shadow-anim">تحريك ظل التركيز: ${state.labNoFocusShadowAnim === true ? 'متوقف' : 'يعمل'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.labNoFilter === true ? 'is-active' : ''}" data-modal-action="toggle-lab-filter">الفلاتر (drop-shadow): ${state.labNoFilter === true ? 'مقطوعة' : 'تعمل'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.labNoMotion === true ? 'is-active' : ''}" data-modal-action="toggle-lab-motion">الحركات (transitions): ${state.labNoMotion === true ? 'مقطوعة' : 'تعمل'}</button>
+          <button type="button" class="modal-tab-btn focusable ${state.labNoAnim === true ? 'is-active' : ''}" data-modal-action="toggle-lab-anim">الشريط والوهج (animations): ${state.labNoAnim === true ? 'مقطوعة' : 'تعمل'}</button>
+        </div>` : ''}
+      </div>
+      <div class="settings-group-block" style="margin-top:6px;">
         <div class="settings-group-title">القائمة</div>
         <div class="modal-tabs-strip">
           <button

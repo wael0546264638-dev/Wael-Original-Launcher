@@ -417,6 +417,16 @@ function loadPreferences() {
     customMotion: true,
     customTickerFast: false,
     customPerf: true,
+    // Performance lab: measurement only, off by default.
+    perfLabMode: false,
+    perfLabHud: true,
+    perfLabPrevModes: null,
+    labNoBlur: false,
+    labNoShadow: false,
+    labNoFocusShadowAnim: false,
+    labNoFilter: false,
+    labNoMotion: false,
+    labNoAnim: false,
     cardGlow: 0.6,
     cardLight: 1,
     cardFrame: 1.3,
@@ -851,6 +861,14 @@ function loadPreferences() {
       customMotion: saved.customMotion !== false,
       customTickerFast: saved.customTickerFast === true,
       customPerf: saved.customPerf !== false,
+      perfLabMode: saved.perfLabMode === true,
+      perfLabHud: saved.perfLabHud !== false,
+      labNoBlur: saved.labNoBlur === true,
+      labNoShadow: saved.labNoShadow === true,
+      labNoFocusShadowAnim: saved.labNoFocusShadowAnim === true,
+      labNoFilter: saved.labNoFilter === true,
+      labNoMotion: saved.labNoMotion === true,
+      labNoAnim: saved.labNoAnim === true,
       cardGlow: Math.min(CARD_MAX_GLOW, Math.max(CARD_MIN_GLOW, rawCardGlow)),
       cardLight: Math.min(CARD_MAX_LIGHT, Math.max(CARD_MIN_LIGHT, rawCardLight)),
       cardFrame: Math.min(CARD_MAX_FRAME, Math.max(CARD_MIN_FRAME, rawCardFrame)),
@@ -1222,6 +1240,14 @@ function savePreferences() {
         customMotion: state.customMotion !== false,
         customTickerFast: state.customTickerFast === true,
         customPerf: state.customPerf !== false,
+        perfLabMode: state.perfLabMode === true,
+        perfLabHud: state.perfLabHud !== false,
+        labNoBlur: state.labNoBlur === true,
+        labNoShadow: state.labNoShadow === true,
+        labNoFocusShadowAnim: state.labNoFocusShadowAnim === true,
+        labNoFilter: state.labNoFilter === true,
+        labNoMotion: state.labNoMotion === true,
+        labNoAnim: state.labNoAnim === true,
         cardGlow: state.cardGlow,
         cardLight: state.cardLight,
         cardFrame: state.cardFrame,
@@ -1694,6 +1720,96 @@ function isPerfPackActive() {
   return state.perfPackMode === true;
 }
 
+/* ---------------------------------------------------------------------------
+   Performance lab: frame-time readout.
+   It answers one question on the real TV: which effect costs the most frames.
+   It changes nothing by itself; the switches next to it do.
+   --------------------------------------------------------------------------- */
+const PERF_LAB_SWITCH_KEYS = {
+  'toggle-lab-blur': 'labNoBlur',
+  'toggle-lab-shadow': 'labNoShadow',
+  'toggle-lab-focus-shadow-anim': 'labNoFocusShadowAnim',
+  'toggle-lab-filter': 'labNoFilter',
+  'toggle-lab-motion': 'labNoMotion',
+  'toggle-lab-anim': 'labNoAnim',
+};
+const perfLabStats = { settingsRebuilds: 0 };
+let perfLabHudEl = null;
+let perfLabRafId = 0;
+
+function perfLabRecordSettingsRebuild() {
+  perfLabStats.settingsRebuilds += 1;
+}
+
+function perfLabHudElement() {
+  if (perfLabHudEl && perfLabHudEl.isConnected) return perfLabHudEl;
+  if (!document.body) return null;
+  const el = document.createElement('div');
+  el.id = 'perf-lab-hud';
+  el.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(el);
+  perfLabHudEl = el;
+  return el;
+}
+
+function stopPerfLabHud() {
+  if (perfLabRafId) cancelAnimationFrame(perfLabRafId);
+  perfLabRafId = 0;
+  if (perfLabHudEl) perfLabHudEl.style.display = 'none';
+}
+
+function startPerfLabHud() {
+  if (perfLabRafId) return;
+  const el = perfLabHudElement();
+  if (!el) return;
+  el.style.display = 'block';
+  let prev = performance.now();
+  let winStart = prev;
+  let worst = 0;
+  let slow = 0;
+  let painted = 0;
+
+  const loop = (now) => {
+    if (state.perfLabMode !== true || state.perfLabHud === false) {
+      stopPerfLabHud();
+      return;
+    }
+    const dt = now - prev;
+    prev = now;
+    if (dt > 0 && dt < 400) {
+      if (now - winStart >= 10000) {
+        winStart = now;
+        worst = 0;
+        slow = 0;
+      }
+      if (dt > worst) worst = dt;
+      if (dt > 32) slow += 1;
+    }
+    if (now - painted > 250) {
+      painted = now;
+      el.textContent =
+        `الإطار ${Math.round(dt)}ms · أسوأ ${Math.round(worst)}ms · بطيء ${slow} · إعادة إعدادات ${perfLabStats.settingsRebuilds}`;
+    }
+    perfLabRafId = requestAnimationFrame(loop);
+  };
+  perfLabRafId = requestAnimationFrame(loop);
+}
+
+function applyPerfLabClasses() {
+  const root = document.documentElement;
+  const lab = state.perfLabMode === true;
+  root.classList.toggle('is-perf-lab', lab);
+  root.classList.toggle('lab-on', lab);
+  root.classList.toggle('lab-no-blur', lab && state.labNoBlur === true);
+  root.classList.toggle('lab-no-shadow', lab && state.labNoShadow === true);
+  root.classList.toggle('lab-no-focus-shadow-anim', lab && state.labNoFocusShadowAnim === true);
+  root.classList.toggle('lab-no-filter', lab && state.labNoFilter === true);
+  root.classList.toggle('lab-no-motion', lab && state.labNoMotion === true);
+  root.classList.toggle('lab-no-anim', lab && state.labNoAnim === true);
+  if (lab && state.perfLabHud !== false) startPerfLabHud();
+  else stopPerfLabHud();
+}
+
 /**
  * Push the experimental card values to CSS variables. Cheap: no DOM rebuild, no
  * layout read, so it can run on every key press in the settings list.
@@ -1743,6 +1859,18 @@ function refreshExpSettingLabels() {
 }
 
 function applyLayoutVisibilityPrefs() {
+  // Performance lab needs the heavy baseline: with "السلاسة الفائقة" on, every
+  // shadow and blur is already removed, so a switch would change nothing.
+  if (state.perfLabMode === true) {
+    state.ultraSmoothMode = false;
+    state.balancedSmoothMode = false;
+    state.proMode = false;
+    state.customMode = false;
+    state.tvSmoothMode = false;
+    state.safePackMode = false;
+    state.balancedPackMode = false;
+    state.perfPackMode = false;
+  }
   // Normalize mutually exclusive modes BEFORE touching the DOM, so the class toggles
   // below reflect the final state (previously the normalization ran after toggling,
   // leaving stale classes such as is-ultra-smooth on while Pro mode was active).
@@ -1769,6 +1897,7 @@ function applyLayoutVisibilityPrefs() {
   document.documentElement.classList.toggle('custom-no-motion', cm && state.customMotion !== true);
   document.documentElement.classList.toggle('custom-ticker-fast', cm && state.customTickerFast === true);
   document.documentElement.classList.toggle('custom-perf', cm && state.customPerf !== false);
+  applyPerfLabClasses();
   document.documentElement.classList.toggle('no-icon-motion-home', state.iconMotionHome === false);
   document.documentElement.classList.toggle('no-icon-motion-card', state.iconMotionCard === false);
   document.documentElement.classList.toggle('no-icon-motion-ss', state.iconMotionSs === false);
@@ -5106,6 +5235,8 @@ function openModal(modalType) {
   const overlay = document.getElementById('modal-overlay');
   const container = document.getElementById('modal-container');
   if (!overlay || !container) return;
+  // Lab readout: how many times the settings window is rebuilt from scratch.
+  if (modalType === 'settings' && state.perfLabMode === true) perfLabRecordSettingsRebuild();
   delete container._settingsNavItems;
   delete container._settingsDetailItems;
 
@@ -6637,6 +6768,49 @@ function handleActionElement(el) {
     applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
   } else if (modalAction === 'toggle-custom-perf') {
     state.customPerf = state.customPerf !== true;
+    applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
+  } else if (modalAction === 'toggle-perf-lab') {
+    state.perfLabMode = state.perfLabMode !== true;
+    if (state.perfLabMode) {
+      // Remember the mode the user had, so leaving the lab restores it.
+      state.perfLabPrevModes = {
+        ultra: state.ultraSmoothMode !== false,
+        balanced: state.balancedSmoothMode === true,
+        pro: state.proMode === true,
+        custom: state.customMode === true,
+        tv: state.tvSmoothMode !== false,
+      };
+      state.perfLabHud = true;
+      perfLabStats.settingsRebuilds = 0;
+    } else {
+      const p = state.perfLabPrevModes;
+      state.ultraSmoothMode = p ? p.ultra === true : true;
+      state.balancedSmoothMode = p ? p.balanced === true : false;
+      state.proMode = p ? p.pro === true : false;
+      state.customMode = p ? p.custom === true : false;
+      state.tvSmoothMode = p ? p.tv === true : true;
+      state.perfLabPrevModes = null;
+    }
+    applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
+    showToast(state.perfLabMode
+      ? 'معمل الأداء مُفعّل: كل التأثيرات تعمل الآن. أطفئ واحداً في كل مرة.'
+      : 'معمل الأداء متوقف: رجع الوضع السابق');
+  } else if (modalAction === 'toggle-perf-lab-hud') {
+    state.perfLabHud = state.perfLabHud === false;
+    applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
+  } else if (modalAction === 'reset-perf-lab') {
+    state.labNoBlur = false;
+    state.labNoShadow = false;
+    state.labNoFocusShadowAnim = false;
+    state.labNoFilter = false;
+    state.labNoMotion = false;
+    state.labNoAnim = false;
+    state.perfLabHud = true;
+    applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
+    showToast('أُعيدت كل مفاتيح المعمل');
+  } else if (modalAction && PERF_LAB_SWITCH_KEYS[modalAction]) {
+    const key = PERF_LAB_SWITCH_KEYS[modalAction];
+    state[key] = state[key] !== true;
     applyLayoutVisibilityPrefs(); savePreferences(); openModal('settings');
   } else if (modalAction === 'set-accessibility-launcher') {
     openSystemSettingsPage('accessibility');
