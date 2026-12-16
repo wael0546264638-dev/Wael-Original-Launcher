@@ -12,11 +12,12 @@ import androidx.webkit.WebViewAssetLoader
 object HomeModule {
     const val MODULE_NAME = "home"
 
-    /**
-     * Create the (unfocusable) WebView that renders the passive home display.
-     * Assets are served from the shared module's assets/www directory.
-     */
-    fun createWebView(context: Context): WebView {
+    /** Create the (unfocusable) WebView that renders the passive home display. */
+    fun createWebView(
+        context: Context,
+        onCardRect: (String) -> Unit = {},
+        onAdhkarRect: (String) -> Unit = {}
+    ): WebView {
         val webView = WebView(context)
         webView.setBackgroundColor(android.graphics.Color.BLACK)
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
@@ -50,20 +51,23 @@ object HomeModule {
                 assetLoader.shouldInterceptRequest(request.url)
         }
 
-        webView.addJavascriptInterface(HomeBridge(), "AndroidHome")
+        webView.addJavascriptInterface(HomeBridge(onCardRect, onAdhkarRect), "AndroidHome")
         return webView
     }
 }
 
 /** Bidirectional bridge between the passive WebView and Android. */
-class HomeBridge {
+class HomeBridge(
+    private val onCardRect: (String) -> Unit,
+    private val onAdhkarRect: (String) -> Unit
+) {
     @JavascriptInterface
     fun onCardRect(json: String) {
-        // Coordinates of the main info card; Android can position overlays.
+        try { onCardRect(json) } catch (_: Throwable) { }
     }
 
     @JavascriptInterface
     fun onAdhkarRect(json: String) {
-        // Coordinates of the adhkar pill; Android can position overlays.
+        try { onAdhkarRect(json) } catch (_: Throwable) { }
     }
 }
