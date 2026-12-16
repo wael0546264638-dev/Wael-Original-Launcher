@@ -1,6 +1,7 @@
 package com.wael.tvlauncher
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
@@ -16,6 +17,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -30,11 +32,14 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var root: FrameLayout
     private lateinit var topBar: LinearLayout
-    private lateinit var toolsPopup: LinearLayout
+    private lateinit var toolsInline: LinearLayout
     private lateinit var dock: LinearLayout
+
+    private var accentColor: Int = Color.rgb(56, 189, 248)
 
     private var arrowLeft: Button? = null
     private var arrowRight: Button? = null
+    private var toolsBtn: Button? = null
 
     private var cardGhost: View? = null
     private var adhkarGhost: View? = null
@@ -54,7 +59,8 @@ class MainActivity : Activity() {
         webView = HomeModule.createWebView(
             this,
             { json -> runOnUiThread { applyRect(json, true) } },
-            { json -> runOnUiThread { applyRect(json, false) } }
+            { json -> runOnUiThread { applyRect(json, false) } },
+            { rgb -> runOnUiThread { applyAccentColor(rgb) } }
         )
         root.addView(webView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -70,42 +76,33 @@ class MainActivity : Activity() {
         topBar.addView(glassPill("التطبيقات", "\uD83D\uDCF1") { startActivity(Intent(this@MainActivity, AppsGridActivity::class.java)) })
         topBar.addView(glassPill("الإعدادات", "\u2699\uFE0F") { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) })
         topBar.addView(glassPill("إعدادات الجهاز", "\uD83D\uDCFA") { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) })
-        val toolsBtn = glassPill("الأدوات", "\uD83E\uDDF0") { toggleTools() }
+        toolsBtn = glassPill("الأدوات", "\uD83E\uDDF0") { toggleTools() }
         topBar.addView(toolsBtn)
+
+        // Inline tools strip (same row, hidden until toggled).
+        toolsInline = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(dp(4), dp(0), dp(4), dp(0))
+        }
+        toolsInline.addView(glassPill("المصحف", "\uD83D\uDCD6") { openDetail("quran") })
+        toolsInline.addView(glassPill("الحديث", "\uD83D\uDCDC") { openDetail("hadith") })
+        toolsInline.addView(glassPill("الإذاعة", "\uD83D\uDCFB") { openDetail("radio") })
+        toolsInline.addView(glassPill("الواي فاي", "\uD83D\uDCF6") { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) })
+        topBar.addView(toolsInline)
 
         root.addView(topBar, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { gravity = Gravity.TOP or Gravity.START })
 
-        // Tools popup (horizontal, opens leftward visually).
-        toolsPopup = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            visibility = View.GONE
-            setPadding(dp(12), dp(4), dp(12), dp(4))
-        }
-        toolsPopup.addView(glassPill("المصحف", "\uD83D\uDCD6") { openDetail("quran") })
-        toolsPopup.addView(glassPill("الحديث", "\uD83D\uDCDC") { openDetail("hadith") })
-        toolsPopup.addView(glassPill("الإذاعة", "\uD83D\uDCFB") { openDetail("radio") })
-        toolsPopup.addView(glassPill("الواي فاي", "\uD83D\uDCF6") { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) })
-
-        root.addView(toolsPopup, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; topMargin = dp(56) })
-
-        // Dock (glass container, above bottom chrome).
+        // Dock (floating icons, no heavy box).
         dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(20).toFloat()
-                setColor(Color.argb(70, 20, 24, 40))
-                setStroke(dp(1), Color.argb(90, 255, 255, 255))
-            }
+            background = null
         }
         root.addView(dock, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -156,7 +153,7 @@ class MainActivity : Activity() {
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
 
         buildDock()
-        ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this))
+        ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor)
 
         // Initial focus.
         topBar.getChildAt(0)?.requestFocus()
@@ -196,24 +193,25 @@ class MainActivity : Activity() {
         b.setPadding(dp(14), dp(8), dp(14), dp(8))
         b.textSize = 13f
         b.setTextColor(Color.WHITE)
+        val topAlpha = SettingsStore.prefs(this).getString("topbarAlpha", "0.55")?.toFloatOrNull() ?: 0.55f
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(22).toFloat()
-            setColor(Color.argb(80, 255, 255, 255))
-            setStroke(dp(1), Color.argb(110, 255, 255, 255))
+            setColor(Color.argb((topAlpha * 255).toInt().coerceIn(0, 255), 22, 28, 42))
+            setStroke(dp(1), Color.argb(56, 255, 255, 255))
         }
         b.background = bg
         b.elevation = dp(3).toFloat()
         b.setOnFocusChangeListener { v, hasFocus ->
             val d = v.background as? GradientDrawable ?: return@setOnFocusChangeListener
             if (hasFocus) {
-                d.setColor(Color.argb(170, 100, 180, 255))
-                d.setStroke(dp(2), Color.argb(230, 100, 180, 255))
+                d.setColor(Color.argb(89, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                d.setStroke(dp(2), accentColor)
                 v.scaleX = 1.06f
                 v.scaleY = 1.06f
             } else {
-                d.setColor(Color.argb(80, 255, 255, 255))
-                d.setStroke(dp(1), Color.argb(110, 255, 255, 255))
+                d.setColor(Color.argb((topAlpha * 255).toInt().coerceIn(0, 255), 22, 28, 42))
+                d.setStroke(dp(1), Color.argb(56, 255, 255, 255))
                 v.scaleX = 1f
                 v.scaleY = 1f
             }
@@ -226,12 +224,14 @@ class MainActivity : Activity() {
     }
 
     private fun toggleTools() {
-        if (toolsPopup.visibility == View.VISIBLE) {
-            toolsPopup.visibility = View.GONE
+        if (toolsInline.visibility == View.VISIBLE) {
+            toolsInline.visibility = View.GONE
+            toolsBtn?.requestFocus()
         } else {
-            toolsPopup.visibility = View.VISIBLE
-            toolsPopup.getChildAt(0)?.requestFocus()
+            toolsInline.visibility = View.VISIBLE
+            toolsInline.getChildAt(0)?.requestFocus()
         }
+        updateFocusChains()
     }
 
     private fun openDetail(type: String) {
@@ -246,18 +246,41 @@ class MainActivity : Activity() {
         val pm = packageManager
         val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
         val list = pm.queryIntentActivities(intent, 0)
-        val chosen = list.take(8)
-        dockApps.addAll(chosen)
-        for (ri in chosen) {
+        val prefs = SettingsStore.prefs(this)
+        val orderStr = prefs.getString("dockOrder", "") ?: ""
+        val order = orderStr.split(",").filter { it.isNotBlank() }.toMutableList()
+        val chosen = mutableListOf<ResolveInfo>()
+        if (order.isNotEmpty()) {
+            for (pkg in order) {
+                val ri = list.firstOrNull { it.activityInfo.packageName == pkg }
+                if (ri != null) chosen.add(ri)
+            }
+        }
+        for (ri in list) {
+            if (chosen.size >= 8) break
+            if (ri.activityInfo.packageName !in chosen.map { it.activityInfo.packageName }) chosen.add(ri)
+        }
+        chosen.take(8).let { c ->
+            dockApps.clear(); dockApps.addAll(c)
+        }
+        val favorites = (prefs.getString("dockFavorites", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
+        for (ri in dockApps) {
             val btn = ImageButton(this)
-            val icon = ri.loadIcon(pm)
+            val banner = try { ri.loadBanner(pm) } catch (_: Throwable) { null }
+            val icon = banner ?: ri.loadIcon(pm)
             btn.setImageDrawable(icon)
-            btn.contentDescription = ri.loadLabel(pm).toString()
+            val pkg = ri.activityInfo.packageName
+            val customName = prefs.getString("dockName_$pkg", null)
+            btn.contentDescription = customName ?: ri.loadLabel(pm).toString()
             btn.scaleType = ImageView.ScaleType.CENTER_CROP
             btn.setPadding(dp(6), dp(6), dp(6), dp(6))
+            if (banner == null) {
+                // round corners for icons
+                btn.background = null
+            }
             btn.setOnClickListener {
                 try {
-                    val launch = pm.getLaunchIntentForPackage(ri.activityInfo.packageName)
+                    val launch = pm.getLaunchIntentForPackage(pkg)
                     if (launch != null) startActivity(launch)
                 } catch (_: Throwable) { }
             }
@@ -295,38 +318,100 @@ class MainActivity : Activity() {
     private fun showDockMenu(ri: ResolveInfo) {
         val pm = packageManager
         val pkg = ri.activityInfo.packageName
-        val labels = arrayOf("تحريك", "إزالة", "معلومات", "إلغاء تثبيت")
-        android.app.AlertDialog.Builder(this)
-            .setTitle(ri.loadLabel(pm))
-            .setItems(labels) { _, which ->
+        val prefs = SettingsStore.prefs(this)
+        val label = ri.loadLabel(pm).toString()
+        val favorites = (prefs.getString("dockFavorites", "") ?: "").split(",").filter { it.isNotBlank() }.toMutableSet()
+        val isFav = pkg in favorites
+        val items = arrayOf(
+            "تقديم",
+            "تأخير",
+            "تعديل الاسم",
+            if (isFav) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+            "معلومات التطبيق",
+            "إلغاء التثبيت",
+            "إزالة من الشريط"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(label)
+            .setItems(items) { _, which ->
                 when (which) {
-                    0 -> Toast.makeText(this, "تحريك غير مفعل", Toast.LENGTH_SHORT).show()
-                    1 -> {
-                        for (i in 0 until dock.childCount) {
-                            val v = dock.getChildAt(i)
-                            if (v is ImageButton && v.contentDescription == ri.loadLabel(pm).toString()) {
-                                dock.removeViewAt(i)
-                                break
-                            }
-                        }
-                        updateFocusChains()
+                    0 -> { moveDockItem(pkg, -1) }
+                    1 -> { moveDockItem(pkg, 1) }
+                    2 -> { renameDockItem(pkg, ri.loadLabel(pm).toString()) }
+                    3 -> {
+                        if (isFav) favorites.remove(pkg) else favorites.add(pkg)
+                        prefs.edit().putString("dockFavorites", favorites.joinToString(",")).apply()
+                        Toast.makeText(this, if (isFav) "أُزيل من المفضلة" else "أُضيف للمفضلة", Toast.LENGTH_SHORT).show()
                     }
-                    2 -> {
+                    4 -> {
                         try {
                             startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                                 data = Uri.parse("package:$pkg")
                             })
                         } catch (_: Throwable) { }
                     }
-                    3 -> {
+                    5 -> {
                         try {
                             startActivity(Intent(Intent.ACTION_DELETE).apply {
                                 data = Uri.parse("package:$pkg")
                             })
                         } catch (_: Throwable) { }
                     }
+                    6 -> {
+                        for (i in 0 until dock.childCount) {
+                            val v = dock.getChildAt(i)
+                            if (v is ImageButton && v.contentDescription == (prefs.getString("dockName_$pkg", null) ?: label)) {
+                                dock.removeViewAt(i)
+                                break
+                            }
+                        }
+                        dockApps.removeAll { it.activityInfo.packageName == pkg }
+                        saveDockOrder()
+                        updateFocusChains()
+                    }
                 }
             }
+            .show()
+    }
+
+    private fun moveDockItem(pkg: String, delta: Int) {
+        val idx = dockApps.indexOfFirst { it.activityInfo.packageName == pkg }
+        if (idx < 0) return
+        val target = (idx + delta).coerceIn(0, dockApps.lastIndex)
+        if (target == idx) return
+        val item = dockApps.removeAt(idx)
+        dockApps.add(target, item)
+        // rebuild views
+        val views = (0 until dock.childCount).map { dock.getChildAt(it) }
+        dock.removeAllViews()
+        // re-add in new order by matching pkg
+        val orderedPkgs = dockApps.map { it.activityInfo.packageName }
+        for (ri in dockApps) {
+            // find existing view? just rebuild via buildDock is simpler but loses nothing
+        }
+        saveDockOrder()
+        buildDock()
+    }
+
+    private fun saveDockOrder() {
+        val prefs = SettingsStore.prefs(this)
+        prefs.edit().putString("dockOrder", dockApps.joinToString(",") { it.activityInfo.packageName }).apply()
+    }
+
+    private fun renameDockItem(pkg: String, defaultLabel: String) {
+        val prefs = SettingsStore.prefs(this)
+        val input = EditText(this)
+        input.setText(prefs.getString("dockName_$pkg", defaultLabel) ?: defaultLabel)
+        AlertDialog.Builder(this)
+            .setTitle("تعديل الاسم")
+            .setView(input)
+            .setPositiveButton("حفظ") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank() || name == defaultLabel) prefs.edit().remove("dockName_$pkg").apply()
+                else prefs.edit().putString("dockName_$pkg", name).apply()
+                buildDock()
+            }
+            .setNegativeButton("إلغاء", null)
             .show()
     }
 
@@ -363,29 +448,30 @@ class MainActivity : Activity() {
     }
 
     private fun updateFocusChains() {
-        val topCount = topBar.childCount
-        val lastTop = if (topCount > 0) topBar.getChildAt(topCount - 1) else null
-        val firstDock = firstDockChild()
         val cardId = cardGhost?.id ?: View.NO_ID
-        val dockId = firstDock?.id ?: View.NO_ID
+        val dockId = firstDockChild()?.id ?: View.NO_ID
+        val downTarget = if (cardRectReady) cardId else dockId
 
-        // Top bar buttons: down -> card (if ready) else dock.
-        for (i in 0 until topCount) {
-            val btn = topBar.getChildAt(i)
-            btn.nextFocusDownId = if (cardRectReady) cardId else dockId
-            btn.nextFocusUpId = View.NO_ID
-            if (i > 0) btn.nextFocusLeftId = topBar.getChildAt(i - 1).id else btn.nextFocusLeftId = View.NO_ID
-            if (i < topCount - 1) btn.nextFocusRightId = topBar.getChildAt(i + 1).id else btn.nextFocusRightId = View.NO_ID
+        // Build the ordered list of top-bar focusable views (inline tools only when visible).
+        val topList = mutableListOf<View>()
+        for (i in 0 until topBar.childCount) {
+            val c = topBar.getChildAt(i)
+            if (c === toolsInline && c.visibility != View.VISIBLE) continue
+            if (c === toolsInline) {
+                for (j in 0 until toolsInline.childCount) topList.add(toolsInline.getChildAt(j))
+            } else {
+                topList.add(c)
+            }
         }
-
-        // Tools popup chain (horizontal).
-        for (i in 0 until toolsPopup.childCount) {
-            val v = toolsPopup.getChildAt(i)
-            v.nextFocusLeftId = if (i > 0) toolsPopup.getChildAt(i - 1).id else View.NO_ID
-            v.nextFocusRightId = if (i < toolsPopup.childCount - 1) toolsPopup.getChildAt(i + 1).id else View.NO_ID
+        // Wire horizontal chain across the combined top row.
+        for (i in topList.indices) {
+            val v = topList[i]
             v.nextFocusUpId = View.NO_ID
-            v.nextFocusDownId = View.NO_ID
+            v.nextFocusDownId = downTarget
+            v.nextFocusLeftId = if (i > 0) topList[i - 1].id else View.NO_ID
+            v.nextFocusRightId = if (i < topList.size - 1) topList[i + 1].id else View.NO_ID
         }
+        val lastTop = if (topList.isNotEmpty()) topList.last() else null
 
         // Card ghost.
         cardGhost?.let { cg ->
@@ -409,6 +495,20 @@ class MainActivity : Activity() {
             v.nextFocusLeftId = if (i > 0) dock.getChildAt(i - 1).id else View.NO_ID
             v.nextFocusRightId = if (i < dock.childCount - 1) dock.getChildAt(i + 1).id else View.NO_ID
         }
+    }
+
+    private fun applyAccentColor(rgb: String) {
+        try {
+            val parts = rgb.split(",")
+            if (parts.size == 3) {
+                accentColor = Color.rgb(
+                    parts[0].trim().toInt().coerceIn(0, 255),
+                    parts[1].trim().toInt().coerceIn(0, 255),
+                    parts[2].trim().toInt().coerceIn(0, 255)
+                )
+            }
+        } catch (_: Throwable) { }
+        ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor)
     }
 
     private fun flipCard(dir: String) {

@@ -2565,12 +2565,14 @@ function applyActiveThemeColors() {
     const rgb = hexToRgb(state.customColorHex || '#38bdf8');
     const accent = normalizeAccentForDarkGlass(rgb);
     applyAdaptiveTheme(rgb, accent, state.colorPullDegree);
+    try { window.AndroidHome && window.AndroidHome.onAccentColor && window.AndroidHome.onAccentColor(accent.join(',')); } catch (e) {}
     if (state.tickerAdaptiveColor === false) {
       document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
     }
     return;
   }
   applyAdaptiveTheme(lastExtractedColors.dominantRgb, lastExtractedColors.accentRgb, state.colorPullDegree);
+  try { window.AndroidHome && window.AndroidHome.onAccentColor && window.AndroidHome.onAccentColor(lastExtractedColors.accentRgb.join(',')); } catch (e) {}
   if (state.tickerAdaptiveColor === false) {
     document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
   }

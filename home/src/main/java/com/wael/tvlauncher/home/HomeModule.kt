@@ -16,7 +16,8 @@ object HomeModule {
     fun createWebView(
         context: Context,
         onCardRect: (String) -> Unit = {},
-        onAdhkarRect: (String) -> Unit = {}
+        onAdhkarRect: (String) -> Unit = {},
+        onAccentColor: (String) -> Unit = {}
     ): WebView {
         val webView = WebView(context)
         webView.setBackgroundColor(android.graphics.Color.BLACK)
@@ -51,7 +52,7 @@ object HomeModule {
                 assetLoader.shouldInterceptRequest(request.url)
         }
 
-        webView.addJavascriptInterface(HomeBridge(onCardRect, onAdhkarRect), "AndroidHome")
+        webView.addJavascriptInterface(HomeBridge(onCardRect, onAdhkarRect, onAccentColor), "AndroidHome")
         return webView
     }
 }
@@ -59,7 +60,8 @@ object HomeModule {
 /** Bidirectional bridge between the passive WebView and Android. */
 class HomeBridge(
     private val onCardRect: (String) -> Unit,
-    private val onAdhkarRect: (String) -> Unit
+    private val onAdhkarRect: (String) -> Unit,
+    private val onAccentColor: (String) -> Unit = {}
 ) {
     @JavascriptInterface
     fun onCardRect(json: String) {
@@ -69,5 +71,10 @@ class HomeBridge(
     @JavascriptInterface
     fun onAdhkarRect(json: String) {
         try { onAdhkarRect(json) } catch (_: Throwable) { }
+    }
+
+    @JavascriptInterface
+    fun onAccentColor(rgb: String) {
+        try { onAccentColor(rgb) } catch (_: Throwable) { }
     }
 }
