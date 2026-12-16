@@ -27,6 +27,11 @@ class ScreensaverDreamService : DreamService() {
 
         val prefs = SettingsStore.prefs(this)
         val r = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        r.isFocusable = true
+        r.isFocusableInTouchMode = true
+        r.setOnKeyListener { _, _, event ->
+            if (event != null && event.action == android.view.KeyEvent.ACTION_DOWN) { finish(); true } else false
+        }
         root = r
 
         val header = LinearLayout(this).apply {
@@ -75,10 +80,7 @@ class ScreensaverDreamService : DreamService() {
         try { root?.requestFocus() } catch (t: Throwable) { }
     }
 
-    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
-        finish()
-        return true
-    }
+    // key handling via root view listener (set in onAttachedToWindow)
 
     override fun onDetachedFromWindow() {
         try { pixelShiftRunnable?.let { handler.removeCallbacks(it) } } catch (t: Throwable) { }
