@@ -97,9 +97,21 @@ class RadioService : Service() {
         return START_STICKY
     }
 
-    private fun restoreVolume() {
+    private fun readRadioVolume(): Float {
+        // Web stores radioVolume as 0.0..1.0; native defaults use 0..100 percent.
         val prefs = SettingsStore.prefs(this)
-        val vol = (SettingsStore.getIntSafely(prefs, SettingsStore.KEY_RADIOVOLUME, 70).coerceIn(0, 100) / 100f)
+        val raw = try { prefs.all[SettingsStore.KEY_RADIOVOLUME] } catch (_: Throwable) { null }
+        val numeric = when (raw) {
+            is Number -> raw.toDouble()
+            is String -> raw.trim().toDoubleOrNull()
+            else -> null
+        } ?: 70.0
+        val percent = if (numeric <= 1.0) numeric * 100.0 else numeric
+        return (percent.coerceIn(0.0, 100.0) / 100.0).toFloat()
+    }
+
+    private fun restoreVolume() {
+        val vol = readRadioVolume()
         try { player?.setVolume(vol, vol) } catch (_: Throwable) { }
     }
 
@@ -162,8 +174,7 @@ class RadioService : Service() {
 
     private fun startPlayerWithUrl(resolvedUrl: String, gen: Int) {
         requestAudioFocus()
-        val prefs = SettingsStore.prefs(this)
-        val vol = (SettingsStore.getIntSafely(prefs, SettingsStore.KEY_RADIOVOLUME, 70).coerceIn(0, 100) / 100f)
+        val vol = readRadioVolume()
         try {
             try { player?.stop() } catch (_: Throwable) { }
             try { player?.release() } catch (_: Throwable) { }
