@@ -266,7 +266,7 @@ class MainActivity : Activity() {
         val favorites = (prefs.getString("dockFavorites", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
         for (ri in dockApps) {
             val btn = ImageButton(this)
-            val banner = try { ri.loadBanner(pm) } catch (_: Throwable) { null }
+            val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
             val icon = banner ?: ri.loadIcon(pm)
             btn.setImageDrawable(icon)
             val pkg = ri.activityInfo.packageName
