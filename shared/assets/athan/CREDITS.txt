@@ -1,0 +1,68 @@
+Athan recordings bundled with سعودي TV (the screensaver app's «الأذان»)
+=========================================================================
+
+Each file was trimmed, mixed down to mono, loudness-normalised (-16 LUFS) and encoded to Opus/OGG at 48 kbps (the
+islamweb.net three and athan-hayya.ogg at 64 kbps) by this project (optimize/run is where the originals were downloaded;
+they are not part of the repository). Nothing else was changed (the "Changes" lines say where each was cut). The settings screen shows
+these same credits («الأذان» › «حقوق التسجيلات»).
+
+The default athan (Fajr included) is athan-hayya.ogg, a private recording supplied by the project's owner, not under
+a free licence. The next three are islamweb.net's recordings (إسلام ويب, audio.islamweb.net), not under a free licence
+either: they are bundled by the owner's decision, with credit to islamweb.net and a link to each recording's page.
+
+athan-hayya.ogg
+  Title:   حي على الصلاة
+  Author:  خاص
+  Licence: خاص (a private recording supplied by the project's owner; not a free licence)
+  Source:  supplied by the project's owner
+  Changes: the trailing silence cut (0 s to 17.5 s of 18.0 s) with a short fade, mixed to mono, its highest peaks
+           limited, loudness-normalised and re-encoded.
+
+athan-zahrani.ogg
+  Title:   الأذان بصوت الشيخ منصور الزهراني
+  Author:  إسلام ويب islamweb.net
+  Licence: © islamweb.net — used with credit (© 2015 islamweb.net; not a free licence) - https://audio.islamweb.net/audio/index.php?page=audioinfo&audioid=425360
+  Source:  https://audio.islamweb.net/audio/index.php?page=audioinfo&audioid=425360
+  Changes: the trailing silence cut (0 s to 183.5 s of 184.7 s) with a short fade, mixed to mono,
+           loudness-normalised and re-encoded.
+
+athan-haddad.ogg
+  Title:   الأذان بصوت الشيخ أحمد الحداد
+  Author:  إسلام ويب islamweb.net
+  Licence: © islamweb.net — used with credit (© 2013 islamweb.net; not a free licence) - https://audio.islamweb.net/audio/index.php?page=audioinfo&audioid=402521
+  Source:  https://audio.islamweb.net/audio/index.php?page=audioinfo&audioid=402521
+  Changes: the trailing silence cut (0 s to 152.6 s of 154.6 s) with a short fade, mixed to mono,
+           loudness-normalised and re-encoded.
+
+athan-sharqawi.ogg
+  Title:   أذان بصوت أدهم الشرقاوي
+  Author:  إسلام ويب islamweb.net
+  Licence: © islamweb.net — used with credit (© 2016 islamweb.net; not a free licence) - https://audio.islamweb.net/audio/index.php?page=audioinfo&audioid=457296
+  Source:  https://audio.islamweb.net/audio/index.php?page=audioinfo&audioid=457296
+  Changes: the trailing silence cut (0 s to 152.4 s of 153.8 s) with a short fade, mixed to mono,
+           loudness-normalised and re-encoded.
+
+athan-wikimedia.ogg
+  Title:   Beautiful adhan
+  Author:  Adam-synagda (Wikimedia Commons user)
+  Licence: CC0 1.0 Universal (public domain dedication) - https://creativecommons.org/publicdomain/zero/1.0/
+  Source:  https://commons.wikimedia.org/wiki/File:Beautiful_adhan.ogg
+
+athan-alain.ogg
+  Title:   Muezzin in Al Ain, United Arab Emirates with birds
+  Author:  Agim (Freesound user)
+  Licence: CC0 1.0 Universal (public domain dedication) - https://creativecommons.org/publicdomain/zero/1.0/
+  Source:  https://freesound.org/people/Agim/sounds/417865/
+  Changes: made from Freesound's public high-quality preview, cut to the athan (0 s to 170.0 s) with short
+           fades, mixed to mono, loudness-normalised and re-encoded.
+
+athan-makkah.ogg
+  Title:   Maghrib Adhan at the Masjid al Haram, Mecca - 25 Feb, 2012 (audio track only, trimmed to the athan)
+  Author:  3omar Faruq (YouTube video VbQnPT6ntNg, via Wikimedia Commons)
+  Licence: Creative Commons Attribution 3.0 Unported (CC BY 3.0) - https://creativecommons.org/licenses/by/3.0/
+  Source:  https://commons.wikimedia.org/wiki/File:Maghrib_Adhan_at_the_Masjid_al_Haram,_Mecca_-_25_Feb,_2012.webm
+  Changes: the audio was extracted from the video, cut to the athan (113.5 s to 292.5 s) with short fades,
+           loudness-normalised and re-encoded.
+
+«صوت من عندي» (a file or an address the user picks) is copied into the app's private storage on that TV only; it is
+never uploaded, shared or bundled.

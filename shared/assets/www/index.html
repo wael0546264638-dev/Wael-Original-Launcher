@@ -26,8 +26,8 @@
       href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=Noto+Kufi+Arabic:wght@400;600;700&family=Readex+Pro:wght@400;500;700&family=Rubik:wght@400;500;700;800&family=Scheherazade+New:wght@400;700&family=Tajawal:wght@400;500;700;800&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="/assets/index-C1kHmXJg.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-BKliA40N.css">
+    <script type="module" crossorigin src="./assets/index-DKbLNVvq.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-1YHT6Ncz.css">
   </head>
   <body>
     <div id="app" class="launcher-root" data-screensaver="false">
@@ -45,7 +45,7 @@
         data-action="open-weather-modal"
         id="btn-weather"
         aria-label="عرض تفاصيل الطقس"
-        style="position:fixed; top:16px; left:16px; z-index:5;"
+        style="position:fixed; top:64px; left:36px; z-index:5;"
       >
         <div class="weather-badge-main">
           <span class="weather-temp" id="top-weather-temp">19°</span>
@@ -184,6 +184,35 @@
       </section>
 
 
+
+      <!-- Full-Screen Translucent Expanded Modal Backdrop -->
+      <div id="modal-overlay" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-veil"></div>
+        <div class="modal-container" id="modal-container"></div>
+      </div>
+
+      <!-- Ambient Screensaver Hint Overlay -->
+      <div id="screensaver-overlay" class="screensaver-overlay" hidden>
+        <div class="screensaver-clock">
+          <div class="screensaver-time" id="screensaver-time">2:15 م</div>
+          <div class="screensaver-date" id="screensaver-date">الجمعة · 25 جمادى الآخرة 1448 هـ</div>
+          <div class="screensaver-worship-status" id="screensaver-worship-status" hidden></div>
+          <div class="screensaver-hint">اضغط أي زر للعودة إلى الشاشة الرئيسية</div>
+        </div>
+      </div>
+
+      <!-- Ambient Screensaver Bottom Bar -->
+      <div id="screensaver-bottom-ambient" class="screensaver-bottom-ambient" hidden>
+        <div class="screensaver-bottom-content">
+          <span class="screensaver-bottom-item">✨ مِحور TV المحيطي</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item" id="screensaver-bottom-prayer">الصلاة القادمة: —</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item" id="screensaver-bottom-city">المدينة: —</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item">📺 حماية OLED نشطة</span>
+        </div>
+      </div>
 
       <!-- Adhan & Pre-Adhan Floating Alert Banner (Home + Screensaver) -->
       <div id="adhan-banner" class="adhan-banner" hidden role="alert" aria-live="assertive"></div>

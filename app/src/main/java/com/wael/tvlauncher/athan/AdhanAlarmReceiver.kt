@@ -1,6 +1,7 @@
 package com.wael.tvlauncher.athan
 
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,92 +9,188 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
+import com.wael.tvlauncher.AthanActivity
+import com.wael.tvlauncher.shared.SettingsStore
+import org.json.JSONArray
+import org.json.JSONObject
 
 class AdhanAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prayer = intent.getStringExtra("prayer") ?: "الأذان"
+        val prayerTime = intent.getStringExtra("time") ?: ""
+        val city = intent.getStringExtra("city") ?: ""
         val audioUrl = intent.getStringExtra("audioUrl") ?: ""
         val reminderMin = intent.getIntExtra("reminderMin", 0)
         val triggerAt = intent.getLongExtra("triggerAt", 0L)
         val isReminder = reminderMin > 0
 
+        val prefs = SettingsStore.prefs(context)
+        if (!SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANENABLED, true)) return
+        val autoPlay = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANAUTOPLAY, true)
+        val playMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANPLAYMODE, "snippet")
+        val shortMode = playMode == "snippet"
+
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel("adhan_channel", "الأذان", NotificationManager.IMPORTANCE_HIGH)
-            nm?.createNotificationChannel(ch)
+            nm?.createNotificationChannel(
+                NotificationChannel("adhan_channel", "الأذان", NotificationManager.IMPORTANCE_HIGH)
+            )
         }
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            android.app.Notification.Builder(context, "adhan_channel")
-        else android.app.Notification.Builder(context)
-        val text = if (isReminder) "تذكير: $prayer بعد $reminderMin دقيقة" else "حان وقت $prayer"
-        builder.setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(if (isReminder) "تذكير صلاة" else "الأذان")
+            Notification.Builder(context, "adhan_channel")
+        else Notification.Builder(context)
+        val text = if (isReminder) "تذكير: $prayer بعد $reminderMin دقيقة" else "حان الآن وقت صلاة $prayer"
+        builder.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(if (isReminder) "تذكير صلاة" else "الأذان · $prayer")
             .setContentText(text)
             .setAutoCancel(true)
-        nm?.notify((prayer.hashCode() + reminderMin), builder.build())
+        nm?.notify(prayer.hashCode() + reminderMin, builder.build())
 
-        // show AthanActivity overlay
-        val act = Intent(context, com.wael.tvlauncher.AthanActivity::class.java)
-        act.putExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_PRAYER, prayer)
-        act.putExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_TIME, "")
-        act.putExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_CITY, "")
-        act.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        context.startActivity(act)
+        val canOverlay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Settings.canDrawOverlays(context)
+        } else true
 
-        // Reschedule next day (best-effort) for actual adhan.
-        if (!isReminder && triggerAt > 0L) {
-            try { schedule(context, triggerAt + 86400000L, prayer, audioUrl) } catch (t: Throwable) { }
+        if (canOverlay) {
+            try {
+                val svc = Intent(context, AthanService::class.java).apply {
+                    action = AthanService.ACTION_START
+                    putExtra(AthanService.EXTRA_PRAYER, prayer)
+                    putExtra(AthanService.EXTRA_TIME, prayerTime)
+                    putExtra(AthanService.EXTRA_CITY, city)
+                    putExtra(AthanService.EXTRA_REMINDER_MIN, reminderMin)
+                    putExtra(AthanService.EXTRA_SHORT, shortMode)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(svc)
+                else context.startService(svc)
+            } catch (_: Throwable) {
+                launchAthanActivity(context, prayer, prayerTime, city)
+            }
+        } else {
+            launchAthanActivity(context, prayer, prayerTime, city)
         }
 
-        // start audio service only for actual adhan (not reminder)
-        if (!isReminder && audioUrl.isNotBlank()) {
-            val audioSvc = Intent(context, AdhanAudioService::class.java)
-            audioSvc.putExtra("url", audioUrl)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(audioSvc)
-            } else {
-                context.startService(audioSvc)
+        if (!isReminder) {
+            recordHistory(context, prayer, prayerTime)
+            if (triggerAt > 0L) {
+                try { schedule(context, triggerAt + 86_400_000L, prayer, audioUrl, prayerTime, city) } catch (_: Throwable) { }
+            }
+            if (autoPlay && audioUrl.isNotBlank()) {
+                val audioSvc = Intent(context, AdhanAudioService::class.java).putExtra("url", audioUrl)
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(audioSvc)
+                    else context.startService(audioSvc)
+                } catch (_: Throwable) {
+                }
             }
         }
     }
 
+    private fun launchAthanActivity(context: Context, prayer: String, time: String, city: String) {
+        try {
+            val act = Intent(context, AthanActivity::class.java).apply {
+                putExtra(AthanService.EXTRA_PRAYER, prayer)
+                putExtra(AthanService.EXTRA_TIME, time)
+                putExtra(AthanService.EXTRA_CITY, city)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            context.startActivity(act)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun recordHistory(context: Context, prayer: String, time: String) {
+        try {
+            val prefs = SettingsStore.prefs(context)
+            val arr = try {
+                JSONArray(SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANHISTORYLOG, "[]"))
+            } catch (_: Throwable) {
+                JSONArray()
+            }
+            arr.put(JSONObject().apply {
+                put("prayer", prayer)
+                put("time", time)
+                put("ts", System.currentTimeMillis())
+            })
+            val trimmed = JSONArray()
+            val start = (arr.length() - 20).coerceAtLeast(0)
+            for (i in start until arr.length()) trimmed.put(arr.get(i))
+            prefs.edit().putString(SettingsStore.KEY_ADHANHISTORYLOG, trimmed.toString()).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
     companion object {
-        fun schedule(context: Context, triggerAtMillis: Long, prayer: String, audioUrl: String = "") {
+        fun schedule(
+            context: Context,
+            triggerAtMillis: Long,
+            prayer: String,
+            audioUrl: String = "",
+            time: String = "",
+            city: String = ""
+        ) {
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val intent = Intent(context, AdhanAlarmReceiver::class.java)
-                .putExtra("prayer", prayer)
-                .putExtra("audioUrl", audioUrl)
-                .putExtra("reminderMin", 0)
-                .putExtra("triggerAt", triggerAtMillis)
+            val intent = Intent(context, AdhanAlarmReceiver::class.java).apply {
+                putExtra("prayer", prayer)
+                putExtra("audioUrl", audioUrl)
+                putExtra("time", time)
+                putExtra("city", city)
+                putExtra("reminderMin", 0)
+                putExtra("triggerAt", triggerAtMillis)
+            }
             val pi = PendingIntent.getBroadcast(
                 context, prayer.hashCode(), intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-            } else {
-                am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-            }
+            setExactSafe(am, triggerAtMillis, pi)
             AdhanAlarmStore.add(context, AdhanAlarmStore.Alarm(triggerAtMillis, prayer, audioUrl, 0))
         }
 
-        fun scheduleReminder(context: Context, triggerAtMillis: Long, prayer: String, minutes: Int, audioUrl: String = "") {
+        fun scheduleReminder(
+            context: Context,
+            triggerAtMillis: Long,
+            prayer: String,
+            minutes: Int,
+            audioUrl: String = "",
+            time: String = "",
+            city: String = ""
+        ) {
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val intent = Intent(context, AdhanAlarmReceiver::class.java)
-                .putExtra("prayer", prayer)
-                .putExtra("audioUrl", audioUrl)
-                .putExtra("reminderMin", minutes)
-                .putExtra("triggerAt", triggerAtMillis)
+            val intent = Intent(context, AdhanAlarmReceiver::class.java).apply {
+                putExtra("prayer", prayer)
+                putExtra("audioUrl", audioUrl)
+                putExtra("time", time)
+                putExtra("city", city)
+                putExtra("reminderMin", minutes)
+                putExtra("triggerAt", triggerAtMillis)
+            }
             val pi = PendingIntent.getBroadcast(
-                context, ("rem_" + prayer).hashCode(), intent,
+                context, ("rem_$prayer").hashCode(), intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-            } else {
-                am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-            }
+            setExactSafe(am, triggerAtMillis, pi)
             AdhanAlarmStore.add(context, AdhanAlarmStore.Alarm(triggerAtMillis, prayer, audioUrl, minutes))
+        }
+
+        private fun setExactSafe(am: AlarmManager, triggerAtMillis: Long, pi: PendingIntent) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                } else {
+                    am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                }
+            } catch (_: SecurityException) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                    } else {
+                        am.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                    }
+                } catch (_: Throwable) {
+                }
+            }
         }
     }
 }

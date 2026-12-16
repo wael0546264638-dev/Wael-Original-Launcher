@@ -652,17 +652,26 @@ export async function fetchLiveSacred() {
  * Load a full Surah (Uthmani script + Al-Tafsir Al-Muyassar) from the bundled offline assets.
  * @param {number} surahNumber
  */
+async function fetchLocalDataJson(relPath) {
+  const candidates = [`../data/${relPath}`, `/assets/data/${relPath}`, `./data/${relPath}`];
+  for (const url of candidates) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return await res.json();
+    } catch {
+      // try next path
+    }
+  }
+  throw new Error(`local asset unavailable: ${relPath}`);
+}
+
 export async function fetchLocalSurah(surahNumber) {
   const clamped = Math.max(1, Math.min(114, Number(surahNumber) || 1));
-  const [surahsRes, uthmaniRes, tafsirRes] = await Promise.all([
-    fetch('/assets/data/quran/quran_surahs.json'),
-    fetch('/assets/data/quran/quran_uthmani.json'),
-    fetch('/assets/data/quran/tafsir_muyassar.json'),
+  const [surahsJson, uthmaniJson, tafsirJson] = await Promise.all([
+    fetchLocalDataJson('quran/quran_surahs.json'),
+    fetchLocalDataJson('quran/quran_uthmani.json'),
+    fetchLocalDataJson('quran/tafsir_muyassar.json'),
   ]);
-  if (!surahsRes.ok || !uthmaniRes.ok || !tafsirRes.ok) throw new Error('local assets unavailable');
-  const surahsJson = await surahsRes.json();
-  const uthmaniJson = await uthmaniRes.json();
-  const tafsirJson = await tafsirRes.json();
   const meta = (surahsJson.surahs || []).find((s) => s.number === clamped);
   const uthmaniSurah = (uthmaniJson.surahs || []).find((s) => s.number === clamped);
   const tafsirSurah = (tafsirJson.surahs || []).find((s) => s.number === clamped);

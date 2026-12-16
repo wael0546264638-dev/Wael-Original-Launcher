@@ -12,10 +12,12 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.session.MediaSession
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import com.wael.tvlauncher.shared.SettingsStore
 
 class AdhanAudioService : Service() {
     private var player: MediaPlayer? = null
@@ -26,6 +28,8 @@ class AdhanAudioService : Service() {
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private var mediaSession: MediaSession? = null
+    private var targetVolume = 0.85f
+    private var maxDurationMs = 540_000L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -35,82 +39,160 @@ class AdhanAudioService : Service() {
         mediaSession = MediaSession(this, "AdhanAudio").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onStop() { stopSelf() }
-                override fun onPause() { player?.pause() }
-                override fun onPlay() { player?.start() }
+                override fun onPause() { try { player?.pause() } catch (_: Throwable) {} }
+                override fun onPlay() { try { player?.start() } catch (_: Throwable) {} }
             })
             isActive = true
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "STOP") { stopSelf(); return START_NOT_STICKY }
-        val url = intent?.getStringExtra("url") ?: return START_NOT_STICKY
-        if (url.isBlank()) return START_NOT_STICKY
-        triedFallback = false
-
-        createChannel()
-        startForeground(2, buildNotification())
-
-        requestAudioFocus()
-        mediaSession?.isActive = true
-
-        try {
-            player?.release()
-            player = MediaPlayer().apply {
-                setAudioStreamType(AudioManager.STREAM_MUSIC)
-                setDataSource(url)
-                setOnPreparedListener { mp -> mp.start() }
-                setOnCompletionListener { stopSelf() }
-                setOnErrorListener { mp, _, _ ->
-                    val fb = intent?.getStringExtra("fallbackUrl")
-                    if (!triedFallback && !fb.isNullOrBlank()) {
-                        triedFallback = true
-                        try {
-                            mp.reset()
-                            mp.setDataSource(fb)
-                            mp.prepareAsync()
-                            true
-                        } catch (t: Throwable) { stopSelf(); true }
-                    } else {
-                        stopSelf(); true
-                    }
-                }
-                prepareAsync()
-            }
-        } catch (t: Throwable) {
+        if (intent?.action == "STOP") {
             stopSelf()
             return START_NOT_STICKY
         }
 
+        val prefs = SettingsStore.prefs(this)
+        val rawUrl = intent?.getStringExtra("url")?.takeIf { it.isNotBlank() }
+            ?: "asset://athan/athan-wikimedia.ogg"
+        val fallbackUrl = intent?.getStringExtra("fallbackUrl") ?: ""
+        val shortMode = intent?.getBooleanExtra("shortMode", false) == true
+        val playMode = prefs.getString(SettingsStore.KEY_ADHANPLAYMODE, "full") ?: "full"
+        val snippetSec = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_ADHANSNIPPETSECONDS, 18).coerceIn(8, 120)
+        targetVolume = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_ADHANVOLUME, 0.85f).coerceIn(0.1f, 1.0f)
+        maxDurationMs = if (shortMode || playMode == "snippet") snippetSec * 1000L else 540_000L
+
+        triedFallback = false
+        createChannel()
+        startForeground(2, buildNotification())
+        requestAudioFocus()
+        mediaSession?.isActive = true
+
+        if (!startPlayer(rawUrl, fallbackUrl)) {
+            if (!playAssetFallback()) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+
+        stopRunnable?.let { handler.removeCallbacks(it) }
         stopRunnable = Runnable { stopSelf() }
-        handler.postDelayed(stopRunnable!!, 540000L)
+        handler.postDelayed(stopRunnable!!, maxDurationMs)
+
+        fadeRunnable?.let { handler.removeCallbacks(it) }
+        val startMs = System.currentTimeMillis()
         fadeRunnable = object : Runnable {
             override fun run() {
                 val p = player ?: return
                 try {
+                    val elapsed = System.currentTimeMillis() - startMs
                     val dur = p.duration
                     val pos = p.currentPosition
-                    if (dur > 0 && dur - pos <= 5000) {
-                        val vol = ((dur - pos).toFloat() / 5000f).coerceIn(0f, 1f)
+                    val remByMax = maxDurationMs - elapsed
+                    val remByDur = if (dur > 0) (dur - pos).toLong() else Long.MAX_VALUE
+                    val rem = minOf(remByMax, remByDur)
+                    if (rem in 0..4000) {
+                        val vol = (targetVolume * (rem.toFloat() / 4000f)).coerceIn(0f, targetVolume)
                         p.setVolume(vol, vol)
+                    } else {
+                        p.setVolume(targetVolume, targetVolume)
                     }
-                } catch (t: Throwable) { }
+                } catch (_: Throwable) { }
                 handler.postDelayed(this, 250L)
             }
         }
-        handler.postDelayed(fadeRunnable!!, 500L)
+        handler.postDelayed(fadeRunnable!!, 400L)
 
         return START_NOT_STICKY
     }
 
+    private fun startPlayer(url: String, fallbackUrl: String): Boolean {
+        return try {
+            player?.release()
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            setSource(mp, url)
+            mp.setVolume(targetVolume, targetVolume)
+            mp.setOnPreparedListener { ready ->
+                ready.setVolume(targetVolume, targetVolume)
+                ready.start()
+            }
+            mp.setOnCompletionListener { stopSelf() }
+            mp.setOnErrorListener { failedMp, _, _ ->
+                if (!triedFallback) {
+                    triedFallback = true
+                    try {
+                        failedMp.reset()
+                        if (fallbackUrl.isNotBlank()) {
+                            setSource(failedMp, fallbackUrl)
+                            failedMp.prepareAsync()
+                            return@setOnErrorListener true
+                        }
+                        if (playAssetFallback()) return@setOnErrorListener true
+                    } catch (_: Throwable) { }
+                }
+                stopSelf()
+                true
+            }
+            mp.prepareAsync()
+            player = mp
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun setSource(mp: MediaPlayer, url: String) {
+        if (url.startsWith("android.resource://") || url.startsWith("content://") || url.startsWith("file://")) {
+            mp.setDataSource(this, Uri.parse(url))
+        } else if (url.startsWith("asset://")) {
+            val afd = assets.openFd(url.removePrefix("asset://"))
+            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            afd.close()
+        } else {
+            mp.setDataSource(url)
+        }
+    }
+
+    private fun playAssetFallback(): Boolean {
+        return try {
+            player?.release()
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            val afd = assets.openFd("athan/athan-wikimedia.ogg")
+            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            afd.close()
+            mp.setOnPreparedListener { ready ->
+                ready.setVolume(targetVolume, targetVolume)
+                ready.start()
+            }
+            mp.setOnCompletionListener { stopSelf() }
+            mp.prepareAsync()
+            player = mp
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     override fun onDestroy() {
-        try { fadeRunnable?.let { handler.removeCallbacks(it) } } catch (t: Throwable) { }
-        try { stopRunnable?.let { handler.removeCallbacks(it) } } catch (t: Throwable) { }
-        try { player?.stop() } catch (t: Throwable) { }
-        try { player?.release() } catch (t: Throwable) { }
+        try { fadeRunnable?.let { handler.removeCallbacks(it) } } catch (_: Throwable) { }
+        try { stopRunnable?.let { handler.removeCallbacks(it) } } catch (_: Throwable) { }
+        try { player?.stop() } catch (_: Throwable) { }
+        try { player?.release() } catch (_: Throwable) { }
         player = null
         mediaSession?.isActive = false
-        try { mediaSession?.release() } catch (t: Throwable) { }
+        try { mediaSession?.release() } catch (_: Throwable) { }
         abandonAudioFocus()
         super.onDestroy()
     }
@@ -120,10 +202,12 @@ class AdhanAudioService : Service() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                    .setAudioAttributes(AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build())
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
                     .setOnAudioFocusChangeListener { }
                     .build()
                 focusRequest = req
@@ -132,7 +216,7 @@ class AdhanAudioService : Service() {
                 @Suppress("DEPRECATION")
                 am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             }
-        } catch (t: Throwable) { }
+        } catch (_: Throwable) { }
     }
 
     private fun abandonAudioFocus() {
@@ -144,7 +228,7 @@ class AdhanAudioService : Service() {
                 @Suppress("DEPRECATION")
                 am.abandonAudioFocus(null)
             }
-        } catch (t: Throwable) { }
+        } catch (_: Throwable) { }
     }
 
     private fun createChannel() {

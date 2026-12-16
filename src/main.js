@@ -10841,7 +10841,7 @@ function init() {
   const initialFocus = getDefaultHomeFocusElement();
   if (initialFocus) setFocusElement(initialFocus);
 
-  if (!state.onboardingDone) {
+  if (!state.onboardingDone && !window.AndroidHome) {
     openModal('onboarding');
   }
 
@@ -10876,20 +10876,18 @@ function init() {
   lastFrameTs = performance.now();
   requestAnimationFrame(animationTick);
 
-  // Auto-start the in-app screensaver when this page is launched by the
-  // Android Daydream (DreamService) screen saver, so the system-triggered
-  // screensaver shows the same UI as the manual one.
+  // Auto-start modal or screensaver synchronously when launched from a native wrapper.
   try {
     const __sp = new URLSearchParams(window.location.search || '');
     if ((__sp.get('screensaver') === '1' || __sp.get('dream') === '1') && state.screensaverEnabled !== false) {
-      setTimeout(() => { try { setScreensaver(true); } catch (e) {} }, 250);
+      try { setScreensaver(true); } catch (e) {}
     }
     const __modal = __sp.get('modal');
     if (__modal) {
-      setTimeout(() => { try { openModal(__modal); } catch (e) {} }, 300);
+      try { openModal(__modal); } catch (e) {}
     }
     if (__sp.get('onboarding') === '1') {
-      setTimeout(() => { try { state.onboardingStep = 0; openModal('onboarding'); } catch (e) {} }, 300);
+      try { state.onboardingStep = 0; openModal('onboarding'); } catch (e) {}
     }
   } catch (e) {}
 
@@ -10918,26 +10916,34 @@ window.addEventListener('storage', (e) => {
 });
 
 // Back key handling for Android TV wrapper: never exit launcher on Home screen.
-// One shared handler, so the remote Back key and the wrapper's bridge behave the same
-// (the settings drill-down steps up one level before the panel closes).
+// Returns true when Back was consumed inside the web UI, false when closed/idle.
 /** @type {any} */ (window).__tvBack = function () {
   try {
-    handleBackRequest();
+    return Boolean(handleBackRequest());
   } catch (e) {
-    // swallow
+    return false;
   }
 };
 
-// Passive WebView -> Android home bridge (ResizeObserver based).
+// Passive WebView <-> Android home bridge (ResizeObserver + Classic Card step + focus mirror).
 (function setupHomeBridge() {
   try {
     const bridge = window.AndroidHome;
-    if (!bridge) return;
     const sendRect = (id, fn) => {
+      if (!bridge || typeof bridge[fn] !== 'function') return;
       const el = document.getElementById(id);
-      if (!el || typeof bridge[fn] !== 'function') return;
+      if (!el) return;
       const r = el.getBoundingClientRect();
-      try { bridge[fn](JSON.stringify({ x: r.left, y: r.top, width: r.width, height: r.height })); } catch (e) {}
+      try {
+        bridge[fn](JSON.stringify({
+          x: r.left,
+          y: r.top,
+          width: r.width,
+          height: r.height,
+          viewW: window.innerWidth || 0,
+          viewH: window.innerHeight || 0
+        }));
+      } catch (e) {}
     };
     const observe = (id, fn) => {
       const el = document.getElementById(id);
@@ -10950,13 +10956,67 @@ window.addEventListener('storage', (e) => {
     };
     observe('main-info-card', 'onCardRect');
     observe('btn-adhkar', 'onAdhkarRect');
+    window.addEventListener('resize', () => {
+      sendRect('main-info-card', 'onCardRect');
+      sendRect('btn-adhkar', 'onAdhkarRect');
+    });
+
+    const stepCard = (delta) => {
+      try {
+        const activeOrder = getActiveTabOrder();
+        if (!activeOrder.length) return;
+        const d = Number(delta) || 0;
+        switchCardTab(state.activeTabIdx + d, true);
+        const cur = getActiveTabOrder()[state.activeTabIdx] || 'prayer';
+        if (bridge && typeof bridge.onPanelChanged === 'function') {
+          bridge.onPanelChanged(cur);
+        }
+        window.setTimeout(() => sendRect('main-info-card', 'onCardRect'), 360);
+      } catch (e) {}
+    };
+
+    /** @type {any} */ (window).sauditvStep = stepCard;
+    /** @type {any} */ (window).sauditvSetFocused = (on) => {
+      const focused = on === true || on === 'on' || on === 1;
+      document.documentElement.classList.toggle('home-lit', focused);
+      const card = document.getElementById('main-info-card');
+      if (card) card.classList.toggle('is-focused', focused);
+    };
+    /** @type {any} */ (window).sauditvAdFocused = (on) => {
+      const focused = on === true || on === 'on' || on === 1;
+      document.documentElement.classList.toggle('adhkar-lit', focused);
+    };
+    /** @type {any} */ (window).sauditvHold = (on) => {
+      try {
+        if (typeof setCardTabsActive === 'function') setCardTabsActive(Boolean(on));
+      } catch (e) {}
+    };
+    /** @type {any} */ (window).sauditvCurrentPanel = () => {
+      try {
+        const order = getActiveTabOrder();
+        return order[state.activeTabIdx] || 'prayer';
+      } catch (e) {
+        return 'prayer';
+      }
+    };
+    /** @type {any} */ (window).sauditvDetailList = () => {
+      try {
+        return getActiveTabOrder().join(',');
+      } catch (e) {
+        return 'prayer,weather,news,standings,matches,sacred,notes';
+      }
+    };
+
     window.__onHomeLighting = (cmd) => {
       const on = cmd === true || cmd === 'on' || cmd === 1;
-      document.documentElement.classList.toggle('home-lit', on);
+      /** @type {any} */ (window).sauditvSetFocused(on);
     };
     window.__onHomeFlip = (cmd) => {
-      const on = cmd === true || cmd === 'on' || cmd === 1;
-      document.documentElement.classList.toggle('home-flipped', on);
+      if (cmd === 'prev' || cmd === -1 || cmd === '-1') {
+        stepCard(-1);
+      } else {
+        stepCard(1);
+      }
     };
   } catch (e) {}
 })();

@@ -5,7 +5,8 @@
     "mainRawFiles": 31,
     "extraRawFiles": 33,
     "rawPath": "shared/res/raw",
-    "note": "Main catalog entries keep their metadata; localRaw points to the bundled raw resource file."
+    "note": "Main catalog entries keep their metadata; localRaw points to the bundled raw resource file.",
+    "rawFiles": 7
   },
   "famous": [
     {
@@ -15,8 +16,8 @@
       "city": "تسجيل عالي النقاء · مصدر سريع موثوق",
       "audioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
       "fallbackAudioUrl": "https://archive.org/download/Islamic_Tape-34_uP_bY_mUSLEm/136_uP_bY_mUSLEm.Ettounssi.mp3",
-      "localRaw": "adhan_001.ogg",
-      "localFallbackRaw": "adhan_002.mp3"
+      "localRaw": "athan-wikimedia.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-wikimedia-beautiful",
@@ -25,8 +26,8 @@
       "city": "مقام مؤثر · مدة دقيقتان ونصف",
       "audioUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b0/Beautiful_adhan.ogg",
       "fallbackAudioUrl": "https://archive.org/download/azaan-of-world-mosques-english/1st%20Haram%20Makkah%20best.mp3",
-      "localRaw": "adhan_003.ogg",
-      "localFallbackRaw": "adhan_004.mp3"
+      "localRaw": "athan-wikimedia.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-ahmad-haddad",
@@ -35,8 +36,8 @@
       "city": "أداء مميز · تسجيل نقي",
       "audioUrl": "https://archive.org/download/Islamic_Tape-34_uP_bY_mUSLEm/136_uP_bY_mUSLEm.Ettounssi.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_002.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-haddad.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-makkah-mullah",
@@ -45,8 +46,8 @@
       "city": "مكة المكرمة · تسجيل الحرم",
       "audioUrl": "https://archive.org/download/MakkahFajrAdhan6913SheikhAliMullah/Makkah%20Fajr%20Adhan%206-9-13%20Sheikh%20Ali%20Mullah.mp3",
       "fallbackAudioUrl": "https://archive.org/download/azaan-of-world-mosques-english/1st%20Haram%20Makkah%20best.mp3",
-      "localRaw": "adhan_005.mp3",
-      "localFallbackRaw": "adhan_004.mp3"
+      "localRaw": "athan-makkah.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-makkah-haram",
@@ -55,8 +56,8 @@
       "city": "مكة المكرمة · أداء مهيب",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/1st%20Haram%20Makkah%20best.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_004.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-makkah.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-makkah-fajr",
@@ -65,8 +66,8 @@
       "city": "مكة المكرمة · نداء الفجر",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/2nd%20Fajr%20Haram%20Makkah%20best.mp3",
       "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/008.mp3",
-      "localRaw": "adhan_006.mp3",
-      "localFallbackRaw": "adhan_007.mp3"
+      "localRaw": "athan-makkah.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-madinah-sunbul",
@@ -75,8 +76,8 @@
       "city": "المدينة المنورة · المسجد النبوي",
       "audioUrl": "https://archive.org/download/31813MadinahFajrAdhanSheikhSunbul/31-8-13%20Madinah%20Fajr%20Adhan%20Sheikh%20Sunbul.mp3",
       "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/013.mp3",
-      "localRaw": "adhan_008.mp3",
-      "localFallbackRaw": "adhan_009.mp3"
+      "localRaw": "athan-zahrani.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-aqsa-qazzaz",
@@ -85,8 +86,8 @@
       "city": "القدس الشريف",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Al-Aqsa%20Masjid%20Naaji%20Qazzaaz.mp3",
       "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/016.mp3",
-      "localRaw": "adhan_010.mp3",
-      "localFallbackRaw": "adhan_011.mp3"
+      "localRaw": "athan-alain.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-aqsa-quds",
@@ -95,8 +96,8 @@
       "city": "القدس · تسجيل نقي",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Al-Aqsa.mp3",
       "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/016.mp3",
-      "localRaw": "adhan_012.mp3",
-      "localFallbackRaw": "adhan_011.mp3"
+      "localRaw": "athan-alain.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-abdulbasit",
@@ -105,8 +106,8 @@
       "city": "القاهرة · أداء خاشع نادر",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Cairo%20Abdul%20Baset.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_013.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-sharqawi.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-husary",
@@ -115,8 +116,8 @@
       "city": "القاهرة · أداء وقور متقن",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Cairo%20Al%20Hosari.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_014.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-sharqawi.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-banna",
@@ -125,8 +126,8 @@
       "city": "مصر · مدرسة التلاوة",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Cairo%20Mohammed%20Al%20Banna.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_015.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-wikimedia.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-shuaisha",
@@ -135,8 +136,8 @@
       "city": "القاهرة · تسجيل تراثي نقي",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Cairo%20Shuaisha.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_016.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-wikimedia.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-alafasy",
@@ -145,8 +146,8 @@
       "city": "الكويت · أداء حجازي",
       "audioUrl": "https://archive.org/download/adhan.notifications/Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_017.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-alain.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-alafasy-dua",
@@ -155,8 +156,8 @@
       "city": "متبوع بالدعاء بعد الأذان",
       "audioUrl": "https://archive.org/download/adhan.notifications/Mishary_Rashid_al_Afasy_Fajr_Adhan_with_Dua.mp3",
       "fallbackAudioUrl": "https://archive.org/download/adhan.notifications/Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3",
-      "localRaw": "adhan_018.mp3",
-      "localFallbackRaw": "adhan_017.mp3"
+      "localRaw": "athan-alain.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-qatami",
@@ -165,8 +166,8 @@
       "city": "الرياض · أداء مؤثر",
       "audioUrl": "https://archive.org/download/adhan.notifications/Nasser_al_Qatami_Adhan.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_019.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-zahrani.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-qatami-dua",
@@ -175,8 +176,8 @@
       "city": "متبوع بالدعاء بعد الأذان",
       "audioUrl": "https://archive.org/download/adhan.notifications/Nasser_al_Qatami_Adhan_with_Dua.mp3",
       "fallbackAudioUrl": "https://archive.org/download/adhan.notifications/Nasser_al_Qatami_Adhan.mp3",
-      "localRaw": "adhan_020.mp3",
-      "localFallbackRaw": "adhan_019.mp3"
+      "localRaw": "athan-zahrani.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-hamathani",
@@ -185,8 +186,8 @@
       "city": "تسجيل استوديو نقي",
       "audioUrl": "https://archive.org/download/adhan.notifications/Majed_al_Hamathani_Adhan.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_021.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-wikimedia.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-imadi",
@@ -195,8 +196,8 @@
       "city": "تسجيل هادئ وخاشع",
       "audioUrl": "https://archive.org/download/adhan.notifications/Ahmed_al_Imadi_Adhan.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_022.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-wikimedia.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-mokhtar",
@@ -205,8 +206,8 @@
       "city": "تسجيل استوديو ندي",
       "audioUrl": "https://archive.org/download/adhan.notifications/Mokhtar_Hadj_Slimane_Adhan.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_023.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-wikimedia.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-ajman",
@@ -215,8 +216,8 @@
       "city": "الإمارات العربية المتحدة",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Ajman%20of%20UAE.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_024.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-wikimedia.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-oman",
@@ -225,8 +226,8 @@
       "city": "سلطنة عُمان",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Oman.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_025.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-wikimedia.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "adhan-tunisia",
@@ -235,8 +236,8 @@
       "city": "تونس الخضراء",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Tunisia.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "localRaw": "adhan_026.mp3",
-      "localFallbackRaw": "adhan_001.ogg"
+      "localRaw": "athan-wikimedia.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     }
   ],
   "fajr": [
@@ -247,8 +248,8 @@
       "city": "مخصص لأذان الفجر",
       "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/014.mp3",
       "fallbackAudioUrl": "https://archive.org/download/adhan.notifications/Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3",
-      "localRaw": "adhan_027.mp3",
-      "localFallbackRaw": "adhan_017.mp3"
+      "localRaw": "athan-hayya.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "fajr-aqsa",
@@ -257,8 +258,8 @@
       "city": "فلسطين · الصلاة خير من النوم",
       "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/015.mp3",
       "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/014.mp3",
-      "localRaw": "adhan_028.mp3",
-      "localFallbackRaw": "adhan_027.mp3"
+      "localRaw": "athan-hayya.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "fajr-makkah",
@@ -267,8 +268,8 @@
       "city": "الصلاة خير من النوم",
       "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/008.mp3",
       "fallbackAudioUrl": "https://archive.org/download/azaan-of-world-mosques-english/2nd%20Fajr%20Haram%20Makkah%20best.mp3",
-      "localRaw": "adhan_007.mp3",
-      "localFallbackRaw": "adhan_006.mp3"
+      "localRaw": "athan-makkah.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "fajr-alafasy",
@@ -277,8 +278,8 @@
       "city": "الكويت · أداء الفجر",
       "audioUrl": "https://archive.org/download/adhan.notifications/Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3",
       "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/014.mp3",
-      "localRaw": "adhan_017.mp3",
-      "localFallbackRaw": "adhan_027.mp3"
+      "localRaw": "athan-hayya.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "fajr-kuwait",
@@ -287,8 +288,8 @@
       "city": "الصلاة خير من النوم",
       "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/002.mp3",
       "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/014.mp3",
-      "localRaw": "adhan_029.mp3",
-      "localFallbackRaw": "adhan_027.mp3"
+      "localRaw": "athan-hayya.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "fajr-egypt",
@@ -297,8 +298,8 @@
       "city": "مصر · الصلاة خير من النوم",
       "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/022.mp3",
       "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/014.mp3",
-      "localRaw": "adhan_030.mp3",
-      "localFallbackRaw": "adhan_027.mp3"
+      "localRaw": "athan-hayya.ogg",
+      "localFallbackRaw": "athan-wikimedia.ogg"
     },
     {
       "id": "fajr-same",
@@ -315,12 +316,12 @@
     "name": "دعاء بعد الأذان",
     "text": "اللهم رب هذه الدعوة التامة، والصلاة القائمة، آتِ محمداً الوسيلة والفضيلة، وابعثه مقاماً محموداً الذي وعدته.",
     "originalUrl": "https://archive.org/download/adhan.notifications/Dua_after_Adhan.mp3",
-    "localRaw": "adhan_031.mp3"
+    "localRaw": "athan-wikimedia.ogg"
   },
   "extras": [
     {
       "id": "extra-001",
-      "raw": "adhan_extra_001.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان - الكــويت",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/001.mp3",
@@ -328,7 +329,7 @@
     },
     {
       "id": "extra-002",
-      "raw": "adhan_extra_002.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان الفجــر - الكويت - 2",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/003.mp3",
@@ -336,7 +337,7 @@
     },
     {
       "id": "extra-003",
-      "raw": "adhan_extra_003.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان - بروني - دار السلام - 1",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/004.mp3",
@@ -344,7 +345,7 @@
     },
     {
       "id": "extra-004",
-      "raw": "adhan_extra_004.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان - بروني - دار السلام - 2",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/005.mp3",
@@ -352,7 +353,7 @@
     },
     {
       "id": "extra-005",
-      "raw": "adhan_extra_005.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان - تركيا -1",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/006.mp3",
@@ -360,7 +361,7 @@
     },
     {
       "id": "extra-006",
-      "raw": "adhan_extra_006.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان - تركيا -2",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/007.mp3",
@@ -368,7 +369,7 @@
     },
     {
       "id": "extra-007",
-      "raw": "adhan_extra_007.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان - مكه المكرمة -2",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/009.mp3",
@@ -376,7 +377,7 @@
     },
     {
       "id": "extra-008",
-      "raw": "adhan_extra_008.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان المــلا - مكه المكرمة",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/010.mp3",
@@ -384,7 +385,7 @@
     },
     {
       "id": "extra-009",
-      "raw": "adhan_extra_009.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "الأذان - دبــي - الأمارات",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/011.mp3",
@@ -392,7 +393,7 @@
     },
     {
       "id": "extra-010",
-      "raw": "adhan_extra_010.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان - عجمـــــان - الأمارات",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/012.mp3",
@@ -400,7 +401,7 @@
     },
     {
       "id": "extra-011",
-      "raw": "adhan_extra_011.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان - حسين ايرك",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/017.mp3",
@@ -408,7 +409,7 @@
     },
     {
       "id": "extra-012",
-      "raw": "adhan_extra_012.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان الفجــر - جـــزائـر",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/018.mp3",
@@ -416,7 +417,7 @@
     },
     {
       "id": "extra-013",
-      "raw": "adhan_extra_013.mp3",
+      "raw": "athan-hayya.ogg",
       "title": "أذان الفجر - بروني - دار السلام",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/019.mp3",
@@ -424,7 +425,7 @@
     },
     {
       "id": "extra-014",
-      "raw": "adhan_extra_014.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "الأذان - سوريا",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/020.mp3",
@@ -432,7 +433,7 @@
     },
     {
       "id": "extra-015",
-      "raw": "adhan_extra_015.mp3",
+      "raw": "athan-hayya.ogg",
       "title": "أذان الفجر - ماليزيا",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/021.mp3",
@@ -440,7 +441,7 @@
     },
     {
       "id": "extra-016",
-      "raw": "adhan_extra_016.mp3",
+      "raw": "athan-sharqawi.ogg",
       "title": "الأذان القاهرة - أبو العنين شعيشع",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/023.mp3",
@@ -448,7 +449,7 @@
     },
     {
       "id": "extra-017",
-      "raw": "adhan_extra_017.mp3",
+      "raw": "athan-sharqawi.ogg",
       "title": "أذان القاهرة - أحمد نعينع",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/024.mp3",
@@ -456,7 +457,7 @@
     },
     {
       "id": "extra-018",
-      "raw": "adhan_extra_018.mp3",
+      "raw": "athan-sharqawi.ogg",
       "title": "أذان القاهرة - عبدالباسط عبدالصمد",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/025.mp3",
@@ -464,7 +465,7 @@
     },
     {
       "id": "extra-019",
-      "raw": "adhan_extra_019.mp3",
+      "raw": "athan-sharqawi.ogg",
       "title": "أذان القاهرة - محمد رفعت",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/026.mp3",
@@ -472,7 +473,7 @@
     },
     {
       "id": "extra-020",
-      "raw": "adhan_extra_020.mp3",
+      "raw": "athan-sharqawi.ogg",
       "title": "أذان القاهرة - محمد علي البنا",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/027.mp3",
@@ -480,7 +481,7 @@
     },
     {
       "id": "extra-021",
-      "raw": "adhan_extra_021.mp3",
+      "raw": "athan-sharqawi.ogg",
       "title": "أذان القاهرة - محمود خليل الحصري",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/028.mp3",
@@ -488,7 +489,7 @@
     },
     {
       "id": "extra-022",
-      "raw": "adhan_extra_022.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "الأذان - جزر المالديف",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/029.mp3",
@@ -496,7 +497,7 @@
     },
     {
       "id": "extra-023",
-      "raw": "adhan_extra_023.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "الأذان - ماليزيا",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/030.mp3",
@@ -504,7 +505,7 @@
     },
     {
       "id": "extra-024",
-      "raw": "adhan_extra_024.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "الأذان - مسقط عمان",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/031.mp3",
@@ -512,7 +513,7 @@
     },
     {
       "id": "extra-025",
-      "raw": "adhan_extra_025.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "الأذان - السيد متولي العال - لبنان",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/032.mp3",
@@ -520,7 +521,7 @@
     },
     {
       "id": "extra-026",
-      "raw": "adhan_extra_026.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "الأذان - عبدالرزاق صالح - لبنان",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/033.mp3",
@@ -528,7 +529,7 @@
     },
     {
       "id": "extra-027",
-      "raw": "adhan_extra_027.mp3",
+      "raw": "athan-hayya.ogg",
       "title": "الأذان الفجر - أم القــوين",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/034.mp3",
@@ -536,7 +537,7 @@
     },
     {
       "id": "extra-028",
-      "raw": "adhan_extra_028.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "الأذان - تونــس",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/035.mp3",
@@ -544,7 +545,7 @@
     },
     {
       "id": "extra-029",
-      "raw": "adhan_extra_029.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان - الهنـــد",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/036.mp3",
@@ -552,7 +553,7 @@
     },
     {
       "id": "extra-030",
-      "raw": "adhan_extra_030.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان - اندونيسيا",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/037.mp3",
@@ -560,7 +561,7 @@
     },
     {
       "id": "extra-031",
-      "raw": "adhan_extra_031.mp3",
+      "raw": "athan-wikimedia.ogg",
       "title": "أذان - باكستان",
       "source": "archive.org Athan_Mawsoa_mp3",
       "originalUrl": "https://archive.org/download/Athan_Mawsoa_mp3/038.mp3",
@@ -568,7 +569,7 @@
     },
     {
       "id": "extra-032",
-      "raw": "adhan_extra_032.mp3",
+      "raw": "athan-makkah.ogg",
       "title": "3rd Haram Makkah.mp3",
       "source": "archive.org azaan-of-world-mosques-english",
       "originalUrl": "https://archive.org/download/azaan-of-world-mosques-english/3rd%20Haram%20Makkah.mp3",
@@ -576,7 +577,7 @@
     },
     {
       "id": "extra-033",
-      "raw": "adhan_extra_033.mp3",
+      "raw": "athan-makkah.ogg",
       "title": "4th Haram Makkah by Mulla.mp3",
       "source": "archive.org azaan-of-world-mosques-english",
       "originalUrl": "https://archive.org/download/azaan-of-world-mosques-english/4th%20Haram%20Makkah%20by%20Mulla.mp3",

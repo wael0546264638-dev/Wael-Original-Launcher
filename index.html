@@ -44,7 +44,7 @@
         data-action="open-weather-modal"
         id="btn-weather"
         aria-label="عرض تفاصيل الطقس"
-        style="position:fixed; top:16px; left:16px; z-index:5;"
+        style="position:fixed; top:64px; left:36px; z-index:5;"
       >
         <div class="weather-badge-main">
           <span class="weather-temp" id="top-weather-temp">19°</span>
@@ -183,6 +183,35 @@
       </section>
 
 
+
+      <!-- Full-Screen Translucent Expanded Modal Backdrop -->
+      <div id="modal-overlay" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-veil"></div>
+        <div class="modal-container" id="modal-container"></div>
+      </div>
+
+      <!-- Ambient Screensaver Hint Overlay -->
+      <div id="screensaver-overlay" class="screensaver-overlay" hidden>
+        <div class="screensaver-clock">
+          <div class="screensaver-time" id="screensaver-time">2:15 م</div>
+          <div class="screensaver-date" id="screensaver-date">الجمعة · 25 جمادى الآخرة 1448 هـ</div>
+          <div class="screensaver-worship-status" id="screensaver-worship-status" hidden></div>
+          <div class="screensaver-hint">اضغط أي زر للعودة إلى الشاشة الرئيسية</div>
+        </div>
+      </div>
+
+      <!-- Ambient Screensaver Bottom Bar -->
+      <div id="screensaver-bottom-ambient" class="screensaver-bottom-ambient" hidden>
+        <div class="screensaver-bottom-content">
+          <span class="screensaver-bottom-item">✨ مِحور TV المحيطي</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item" id="screensaver-bottom-prayer">الصلاة القادمة: —</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item" id="screensaver-bottom-city">المدينة: —</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item">📺 حماية OLED نشطة</span>
+        </div>
+      </div>
 
       <!-- Adhan & Pre-Adhan Floating Alert Banner (Home + Screensaver) -->
       <div id="adhan-banner" class="adhan-banner" hidden role="alert" aria-live="assertive"></div>

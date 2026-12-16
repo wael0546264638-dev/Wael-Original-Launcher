@@ -1,13 +1,16 @@
 package com.wael.tvlauncher.shared
+
 import android.content.Context
 import android.content.SharedPreferences
 
 /**
  * Unified settings store (Config / SharedPreferences) for the 17 settings sections.
- * Holds every preference key extracted from the web layer with its default value.
+ * Holds every preference key extracted from the web layer with its default value,
+ * plus type-safe readers that never crash on Int/Float/Long/String mismatches.
  */
 object SettingsStore {
     const val PREFS_NAME = "mihwar_settings"
+
     // Preference keys (mirroring the web defaults in src/main.js loadPreferences).
     const val KEY_CITYID = "cityId"
     const val KEY_LOCATION = "location"
@@ -270,14 +273,94 @@ object SettingsStore {
     const val KEY_MATCHESFILTERMODE = "matchesFilterMode"
     const val KEY_TOOLSOPEN = "toolsOpen"
     const val KEY_ADHKARREMAINING = "adhkarRemaining"
+    const val KEY_DOCKFAVORITES = "dockFavorites"
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    fun getIntSafely(sp: SharedPreferences, key: String, def: Int): Int {
+        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        return when (raw) {
+            is Int -> raw
+            is Long -> raw.toInt()
+            is Float -> raw.toInt()
+            is Double -> raw.toInt()
+            is String -> raw.trim().toDoubleOrNull()?.toInt() ?: def
+            else -> def
+        }
+    }
+
+    fun getFloatSafely(sp: SharedPreferences, key: String, def: Float): Float {
+        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        return when (raw) {
+            is Float -> raw
+            is Int -> raw.toFloat()
+            is Long -> raw.toFloat()
+            is Double -> raw.toFloat()
+            is String -> raw.trim().toFloatOrNull() ?: def
+            else -> def
+        }
+    }
+
+    fun getBooleanSafely(sp: SharedPreferences, key: String, def: Boolean): Boolean {
+        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        return when (raw) {
+            is Boolean -> raw
+            is Number -> raw.toInt() != 0
+            is String -> raw.equals("true", true) || raw == "1"
+            else -> def
+        }
+    }
+
+    fun getStringSafely(sp: SharedPreferences, key: String, def: String = ""): String {
+        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        return raw.toString()
+    }
+
     /** Write defaults for any key that is not yet present. */
     fun ensureDefaults(context: Context) {
         val sp = prefs(context)
-        if (sp.getBoolean("__defaults_seeded", false)) return
-        sp.edit().putBoolean("__defaults_seeded", true).apply()
+        if (sp.getBoolean("__defaults_seeded_v2", false)) return
+        val e = sp.edit()
+        if (!sp.contains(KEY_CITYID)) e.putString(KEY_CITYID, "jericho")
+        if (!sp.contains(KEY_LOCATION)) {
+            e.putString(
+                KEY_LOCATION,
+                """{"cityId":"jericho","cityName":"أريحا","countryCode":"PS","countryName":"فلسطين","lat":31.8667,"lon":35.45,"timeZone":"Asia/Hebron","method":4}"""
+            )
+        }
+        if (!sp.contains(KEY_TABORDER)) {
+            e.putString(KEY_TABORDER, """["prayer","weather","news","standings","matches","sacred","notes"]""")
+        }
+        if (!sp.contains(KEY_ENABLEDTABS)) {
+            e.putString(KEY_ENABLEDTABS, """["prayer","weather","news","standings","matches","sacred","notes"]""")
+        }
+        if (!sp.contains(KEY_PRAYERMETHOD)) e.putString(KEY_PRAYERMETHOD, "auto")
+        if (!sp.contains(KEY_TOPBARALPHA)) e.putFloat(KEY_TOPBARALPHA, 0.78f)
+        if (!sp.contains(KEY_TOPBARSCALE)) e.putFloat(KEY_TOPBARSCALE, 1.0f)
+        if (!sp.contains(KEY_CARDALPHA)) e.putFloat(KEY_CARDALPHA, 0.66f)
+        if (!sp.contains(KEY_DOCKSCALE)) e.putFloat(KEY_DOCKSCALE, 1.0f)
+        if (!sp.contains(KEY_DOCKGLOW)) e.putBoolean(KEY_DOCKGLOW, true)
+        if (!sp.contains(KEY_OPENAPPSGRIDONDOCKDOWN)) e.putBoolean(KEY_OPENAPPSGRIDONDOCKDOWN, true)
+        if (!sp.contains(KEY_ADHANENABLED)) e.putBoolean(KEY_ADHANENABLED, true)
+        if (!sp.contains(KEY_ADHANSCOPE)) e.putString(KEY_ADHANSCOPE, "both")
+        if (!sp.contains(KEY_ADHANAUTOPLAY)) e.putBoolean(KEY_ADHANAUTOPLAY, true)
+        if (!sp.contains(KEY_ADHANPLAYMODE)) e.putString(KEY_ADHANPLAYMODE, "snippet")
+        if (!sp.contains(KEY_ADHANSNIPPETSECONDS)) e.putInt(KEY_ADHANSNIPPETSECONDS, 35)
+        if (!sp.contains(KEY_ADHANVOLUME)) e.putInt(KEY_ADHANVOLUME, 85)
+        if (!sp.contains(KEY_SELECTEDADHANID)) e.putString(KEY_SELECTEDADHANID, "makkah")
+        if (!sp.contains(KEY_SELECTEDFAJRADHANID)) e.putString(KEY_SELECTEDFAJRADHANID, "fajr-same")
+        if (!sp.contains(KEY_ADHANREMINDERENABLED)) e.putBoolean(KEY_ADHANREMINDERENABLED, false)
+        if (!sp.contains(KEY_ADHANREMINDERMINUTES)) e.putInt(KEY_ADHANREMINDERMINUTES, 10)
+        if (!sp.contains(KEY_RADIOVOLUME)) e.putInt(KEY_RADIOVOLUME, 70)
+        if (!sp.contains(KEY_SCREENSAVERENABLED)) e.putBoolean(KEY_SCREENSAVERENABLED, true)
+        if (!sp.contains(KEY_SCREENSAVEROLEDPROTECTION)) e.putBoolean(KEY_SCREENSAVEROLEDPROTECTION, true)
+        if (!sp.contains(KEY_SCREENSAVERROTATESECONDS)) e.putInt(KEY_SCREENSAVERROTATESECONDS, 14)
+        if (!sp.contains(KEY_SCREENSAVERCLOCKSTYLE)) e.putString(KEY_SCREENSAVERCLOCKSTYLE, "digital")
+        if (!sp.contains(KEY_FONTCLOCK)) e.putString(KEY_FONTCLOCK, "cairo")
+        if (!sp.contains(KEY_FONTUI)) e.putString(KEY_FONTUI, "tajawal")
+        e.putBoolean("__defaults_seeded_v2", true)
+        e.putBoolean("__defaults_seeded", true)
+        e.apply()
     }
 }

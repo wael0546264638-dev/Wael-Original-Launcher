@@ -4,23 +4,76 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.widget.Button
 import android.widget.LinearLayout
 import com.wael.tvlauncher.shared.SettingsStore
 
 object ColorEngine {
-    fun applyTopBar(topBar: LinearLayout, prefs: SharedPreferences, accentColor: Int = Color.rgb(56, 189, 248)) {
-        val alpha = try { prefs.getFloat(SettingsStore.KEY_TOPBARALPHA, 0.62f) } catch (_: Throwable) { 0.62f }
-        val a = (alpha.coerceIn(0f, 1f) * 255).toInt().coerceIn(0, 255)
-        val bg = GradientDrawable().apply {
+    fun pillBackground(
+        density: Float,
+        alpha: Float,
+        accentColor: Int,
+        focused: Boolean
+    ): GradientDrawable {
+        val a = (alpha.coerceIn(0.25f, 1f) * 255f).toInt().coerceIn(0, 255)
+        return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = topBar.resources.displayMetrics.density * 18f
-            setColor(Color.argb(a, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            cornerRadius = density * 17f
+            if (focused) {
+                val r = Color.red(accentColor)
+                val g = Color.green(accentColor)
+                val b = Color.blue(accentColor)
+                setColor(Color.argb(115, r, g, b))
+                setStroke((density * 2f).toInt().coerceAtLeast(2), accentColor)
+            } else {
+                setColor(Color.argb(a, 18, 24, 38))
+                setStroke((density * 1f).toInt().coerceAtLeast(1), Color.argb(54, 255, 255, 255))
+            }
         }
-        topBar.background = bg
+    }
+
+    fun applyTopBar(
+        topBar: LinearLayout,
+        prefs: SharedPreferences,
+        accentColor: Int = Color.rgb(56, 189, 248)
+    ) {
+        val density = topBar.resources.displayMetrics.density
+        val alpha = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARALPHA, 0.78f)
+        val scale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.25f)
+
+        // Keep the bar container transparent so only individual glass pills appear (SaudiTV style).
+        topBar.background = null
         topBar.alpha = 1f
-        for (i in 0 until topBar.childCount) {
-            val c = topBar.getChildAt(i)
-            c.alpha = 1f
+
+        styleContainerPills(topBar, density, alpha, scale, accentColor)
+    }
+
+    private fun styleContainerPills(
+        group: LinearLayout,
+        density: Float,
+        alpha: Float,
+        scale: Float,
+        accentColor: Int
+    ) {
+        val pillH = (density * 36f * scale).toInt()
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child is LinearLayout) {
+                styleContainerPills(child, density, alpha, scale, accentColor)
+            } else if (child is Button) {
+                val focused = child.hasFocus()
+                child.background = pillBackground(density, alpha, accentColor, focused)
+                child.elevation = if (focused) density * 7f else density * 3f
+                child.textSize = 13f * scale
+                child.setTextColor(Color.WHITE)
+                child.scaleX = if (focused) 1.06f else 1f
+                child.scaleY = if (focused) 1.06f else 1f
+                val lp = child.layoutParams as? LinearLayout.LayoutParams
+                if (lp != null && lp.height != pillH) {
+                    lp.height = pillH
+                    child.layoutParams = lp
+                }
+            }
         }
     }
 }

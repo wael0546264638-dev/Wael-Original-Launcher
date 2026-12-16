@@ -6,12 +6,12 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies src/assets into dist/ and syncs dist/ into shared/assets/www/
+      // so WebViewAssetLoader resolves relative ./assets/... URLs offline.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -24,6 +24,15 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const wwwDir = path.resolve(__dirname, 'shared/assets/www');
+          if (fs.existsSync(distDir)) {
+            const wwwAssets = path.resolve(wwwDir, 'assets');
+            if (fs.existsSync(wwwAssets)) {
+              fs.rmSync(wwwAssets, {recursive: true, force: true});
+            }
+            fs.mkdirSync(wwwDir, {recursive: true});
+            fs.cpSync(distDir, wwwDir, {recursive: true, force: true});
           }
         },
       },

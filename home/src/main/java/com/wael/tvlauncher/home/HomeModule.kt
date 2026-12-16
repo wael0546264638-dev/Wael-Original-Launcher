@@ -1,8 +1,13 @@
 package com.wael.tvlauncher.home
 
 import android.content.Context
+import android.graphics.Color
+import android.os.Build
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -17,16 +22,19 @@ object HomeModule {
         context: Context,
         onCardRect: (String) -> Unit = {},
         onAdhkarRect: (String) -> Unit = {},
-        onAccentColor: (String) -> Unit = {}
+        onAccentColor: (String) -> Unit = {},
+        onOpenDetail: (String) -> Unit = {},
+        onPanelChanged: (String) -> Unit = {},
+        extraInterfaces: Map<String, Any> = emptyMap()
     ): WebView {
         val webView = WebView(context)
-        webView.setBackgroundColor(android.graphics.Color.BLACK)
+        webView.setBackgroundColor(Color.BLACK)
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         // Never steal focus from the native Android UI.
         webView.isFocusable = false
         webView.isFocusableInTouchMode = false
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             webView.setDefaultFocusHighlightEnabled(false)
         }
 
@@ -45,14 +53,22 @@ object HomeModule {
             cacheMode = WebSettings.LOAD_DEFAULT
             useWideViewPort = true
             loadWithOverviewMode = true
+            setSupportMultipleWindows(false)
         }
 
+        webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest) =
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 assetLoader.shouldInterceptRequest(request.url)
         }
 
-        webView.addJavascriptInterface(HomeBridge(onCardRect, onAdhkarRect, onAccentColor), "AndroidHome")
+        webView.addJavascriptInterface(
+            HomeBridge(onCardRect, onAdhkarRect, onAccentColor, onOpenDetail, onPanelChanged),
+            "AndroidHome"
+        )
+        for ((name, iface) in extraInterfaces) {
+            webView.addJavascriptInterface(iface, name)
+        }
         return webView
     }
 }
@@ -61,20 +77,32 @@ object HomeModule {
 class HomeBridge(
     private val onCardRect: (String) -> Unit,
     private val onAdhkarRect: (String) -> Unit,
-    private val onAccentColor: (String) -> Unit = {}
+    private val onAccentColor: (String) -> Unit = {},
+    private val onOpenDetail: (String) -> Unit = {},
+    private val onPanelChanged: (String) -> Unit = {}
 ) {
     @JavascriptInterface
     fun onCardRect(json: String) {
-        try { onCardRect(json) } catch (_: Throwable) { }
+        try { onCardRect.invoke(json) } catch (_: Throwable) { }
     }
 
     @JavascriptInterface
     fun onAdhkarRect(json: String) {
-        try { onAdhkarRect(json) } catch (_: Throwable) { }
+        try { onAdhkarRect.invoke(json) } catch (_: Throwable) { }
     }
 
     @JavascriptInterface
     fun onAccentColor(rgb: String) {
-        try { onAccentColor(rgb) } catch (_: Throwable) { }
+        try { onAccentColor.invoke(rgb) } catch (_: Throwable) { }
+    }
+
+    @JavascriptInterface
+    fun openDetail(panel: String) {
+        try { onOpenDetail.invoke(panel) } catch (_: Throwable) { }
+    }
+
+    @JavascriptInterface
+    fun onPanelChanged(panel: String) {
+        try { onPanelChanged.invoke(panel) } catch (_: Throwable) { }
     }
 }

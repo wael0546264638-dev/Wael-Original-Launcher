@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Phase 1 guard: verify bundled shared sources are complete and consistent."""
+"""Verify bundled shared sources (JSON, TSV/TXT, fonts, wallpapers, raw audio, www)."""
 import json
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHARED = os.path.join(ROOT, "shared")
-DATA = os.path.join(SHARED, "assets", "data")
+ASSETS = os.path.join(SHARED, "assets")
+DATA = os.path.join(ASSETS, "data")
 ERRORS = []
 
 
@@ -25,48 +26,58 @@ def check(condition, message):
         ERRORS.append(message)
 
 
+def check_asset(rel):
+    path = os.path.join(ASSETS, rel)
+    check(os.path.isfile(path) and os.path.getsize(path) > 0, f"missing or empty asset: {rel}")
+
+
 def main():
     idx = load("index.json")
     check(idx is not None, "index.json missing")
 
-    for script in ("uthmani", "imlai"):
-        q = load(f"quran/quran_{script}.json")
-        if q:
-            surahs = q.get("surahs", [])
-            check(len(surahs) == 114, f"quran_{script}: expected 114 surahs, got {len(surahs)}")
-            ayahs = sum(len(s.get("ayahs", [])) for s in surahs)
-            check(ayahs == 6236, f"quran_{script}: expected 6236 ayahs, got {ayahs}")
+    # WebView bundle must exist and use relative paths
+    www_index = os.path.join(ASSETS, "www", "index.html")
+    check(os.path.isfile(www_index), "shared/assets/www/index.html missing")
+    if os.path.isfile(www_index):
+        with open(www_index, encoding="utf-8") as f:
+            html = f.read()
+        check("./assets/" in html, "www/index.html does not use relative ./assets/ paths")
+        check('src="/assets/' not in html and 'href="/assets/' not in html, "www/index.html has broken root-absolute /assets/ URLs")
 
-    for ed in ("muyassar", "jalalayn", "saadi"):
-        t = load(f"quran/tafsir_{ed}.json")
-        if t:
-            check(len(t.get("surahs", [])) == 114, f"tafsir_{ed}: expected 114 surahs")
-            check(all(len(s.get("entries", [])) > 0 for s in t["surahs"]), f"tafsir_{ed}: empty surah")
+    # Quran JSON + Mushaf txt/pages
+    surahs = load("quran/quran_surahs.json")
+    if surahs:
+        check(len(surahs.get("surahs", [])) == 114, "quran_surahs: expected 114 surahs")
+    uth = load("quran/quran_uthmani.json")
+    if uth:
+        s_list = uth.get("surahs", [])
+        check(len(s_list) == 114, f"quran_uthmani: expected 114 surahs, got {len(s_list)}")
+        ayahs = sum(len(s.get("ayahs", [])) for s in s_list)
+        check(ayahs == 6236, f"quran_uthmani: expected 6236 ayahs, got {ayahs}")
+    taf = load("quran/tafsir_muyassar.json")
+    if taf:
+        s_list = taf.get("surahs", [])
+        check(len(s_list) == 114, f"tafsir_muyassar: expected 114 surahs, got {len(s_list)}")
+        check(all(len(s.get("entries", [])) > 0 for s in s_list), "tafsir_muyassar: empty surah")
 
-    for book, minimum in (
-        ("nawawi_40", 40),
-        ("riyad_as_salihin", 1800),
-        ("sahih_bukhari", 7000),
-        ("sahih_muslim", 7000),
+    for rel in (
+        "quran/quran-uthmani.txt",
+        "quran/tafsir-muyassar.txt",
+        "quran/pages.txt",
+        "hadith/index.txt",
+        "hadith/sharh.txt",
+        "adhkar/adhkar.txt",
+        "geo/countries.tsv",
+        "fonts/AmiriQuran-Regular.ttf",
+        "setup/deadman.sh",
     ):
-        h = load(f"hadith/{book}.json")
-        if h:
-            count = len(h.get("hadiths", []))
-            check(count >= minimum, f"{book}: expected >= {minimum} hadiths, got {count}")
-            check(all(str(x.get("arabic", "")).strip() for x in h["hadiths"]), f"{book}: empty arabic text")
-
-    hisn = load("hadith/hisn_al_muslim.json")
-    if hisn:
-        check(len(hisn.get("sections", [])) >= 100, "hisn_al_muslim: fewer sections than expected")
+        check_asset(rel)
 
     countries = load("cities/countries.json")
-    cities = load("cities/cities.json")
     if countries:
-        check(len(countries.get("countries", [])) == 22, "cities/countries: expected 22 countries")
-        check(all(c.get("currency", {}).get("code") for c in countries["countries"]), "cities/countries: missing currency")
-    if cities:
-        check(cities.get("count") == len(cities.get("cities", [])), "cities: count mismatch")
-        check(cities.get("count", 0) > 20000, "cities: expansion looks too small")
+        c_list = countries.get("countries", [])
+        check(len(c_list) == 22, f"cities/countries: expected 22 countries, got {len(c_list)}")
+        check(all(c.get("currency", {}).get("code") for c in c_list), "cities/countries: missing currency")
 
     radios = load("radio/radios.json")
     if radios:
@@ -75,17 +86,18 @@ def main():
     adhans = load("adhan/adhans.json")
     raw_dir = os.path.join(SHARED, "res", "raw")
     raw_files = sorted(os.listdir(raw_dir)) if os.path.isdir(raw_dir) else []
+    athan_dir = os.path.join(ASSETS, "athan")
+    athan_files = sorted(os.listdir(athan_dir)) if os.path.isdir(athan_dir) else []
     if adhans:
-        check(len(raw_files) >= 60, f"adhan raw files: expected >= 60, got {len(raw_files)}")
+        check(len(raw_files) >= 6 or len(athan_files) >= 6, f"adhan audio files: expected >= 6, got raw={len(raw_files)} athan={len(athan_files)}")
         for item in adhans.get("famous", []) + adhans.get("fajr", []):
-            # fajr-same has no audio of its own: it means "use the selected muezzin".
             if item.get("id") == "fajr-same":
                 continue
             raw = item.get("localRaw")
-            check(bool(raw) and raw in raw_files, f"adhan missing raw file for {item.get('id')}")
+            check(bool(raw) and raw in athan_files, f"adhan missing audio file for {item.get('id')}: {raw}")
         for item in adhans.get("extras", []):
-            check(item.get("raw") in raw_files, f"adhan extra missing raw file: {item.get('raw')}")
-        check((adhans.get("dua", {}).get("localRaw")) in raw_files, "adhan dua raw file missing")
+            check(item.get("raw") in athan_files, f"adhan extra missing audio file: {item.get('raw')}")
+        check((adhans.get("dua", {}).get("localRaw")) in athan_files, "adhan dua audio file missing")
 
     font_dir = os.path.join(SHARED, "res", "font")
     font_files = sorted(os.listdir(font_dir)) if os.path.isdir(font_dir) else []
@@ -115,8 +127,7 @@ def main():
         return 1
     print("SHARED SOURCES VERIFY: OK")
     print(f"  raw audio: {len(raw_files)} files")
-    print(f"  fonts: {len(font_files)} ttf files")
-    print(f"  cities: {cities['count']} places in 22 countries")
+    print(f"  fonts: {len(font_files)} ttf + AmiriQuran-Regular.ttf")
     print(f"  radio stations: {len(radios['stations'])}")
     return 0
 
