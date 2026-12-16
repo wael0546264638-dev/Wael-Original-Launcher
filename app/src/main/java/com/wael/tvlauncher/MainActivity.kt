@@ -52,6 +52,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         SettingsStore.ensureDefaults(this)
 
+        try { com.wael.tvlauncher.athan.AthanScheduler.scheduleAll(this) } catch (t: Throwable) { }
+        try { com.wael.tvlauncher.LiveDataSyncService.schedule(this) } catch (t: Throwable) { }
+        try { com.wael.tvlauncher.LiveDataSyncService.syncWeather(this) } catch (t: Throwable) { }
+
         window.decorView.setBackgroundColor(Color.BLACK)
 
         root = FrameLayout(this)
