@@ -39,6 +39,10 @@
         <activity android:name=".AppsGridActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".DetailActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".SettingsActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".OnboardingActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".QuranActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".HadithActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".AdhkarActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".AthanActivity" android:exported="false" android:screenOrientation="landscape" android:showWhenLocked="true" android:turnScreenOn="true" />
 
         <service android:name=".RadioService" android:exported="false" android:foregroundServiceType="mediaPlayback" />

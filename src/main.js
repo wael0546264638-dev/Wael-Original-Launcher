@@ -10846,6 +10846,13 @@ function init() {
     if ((__sp.get('screensaver') === '1' || __sp.get('dream') === '1') && state.screensaverEnabled !== false) {
       setTimeout(() => { try { setScreensaver(true); } catch (e) {} }, 250);
     }
+    const __modal = __sp.get('modal');
+    if (__modal) {
+      setTimeout(() => { try { openModal(__modal); } catch (e) {} }, 300);
+    }
+    if (__sp.get('onboarding') === '1') {
+      setTimeout(() => { try { state.onboardingStep = 0; openModal('onboarding'); } catch (e) {} }, 300);
+    }
   } catch (e) {}
 
   // Auto-start screensaver after idle (screensaverTimeout minutes).

@@ -51,7 +51,7 @@ class AppsGridActivity : Activity() {
                     val iv = ImageView(this@AppsGridActivity).apply {
                         setImageDrawable(icon)
                         scaleType = ImageView.ScaleType.CENTER_CROP
-                        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+                        layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
                     }
                     val tv = TextView(this@AppsGridActivity).apply {
                         text = ri.loadLabel(pm).toString()

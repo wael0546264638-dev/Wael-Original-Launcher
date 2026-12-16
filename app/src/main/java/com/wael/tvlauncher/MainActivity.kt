@@ -144,13 +144,22 @@ class MainActivity : Activity() {
                 false
             }
         }
-        root.addView(cardGhost, FrameLayout.LayoutParams(1, 1))
+        val fallbackCardLp = FrameLayout.LayoutParams(dp(120), dp(120)).apply {
+            leftMargin = (resources.displayMetrics.widthPixels / 2) - dp(60)
+            topMargin = (resources.displayMetrics.heightPixels / 3)
+        }
+        root.addView(cardGhost, fallbackCardLp)
         adhkarGhost = View(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             isFocusable = true
             isFocusableInTouchMode = true
         }
-        root.addView(adhkarGhost, FrameLayout.LayoutParams(1, 1))
+        val fallbackAdhkarLp = FrameLayout.LayoutParams(dp(200), dp(56)).apply {
+            leftMargin = (resources.displayMetrics.widthPixels / 2) - dp(100)
+            topMargin = (resources.displayMetrics.heightPixels * 2 / 3)
+        }
+        root.addView(adhkarGhost, fallbackAdhkarLp)
+        cardRectReady = true
 
         setContentView(root)
 
@@ -297,7 +306,7 @@ class MainActivity : Activity() {
             val iconView = ImageView(this).apply {
                 setImageDrawable(icon)
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             }
             val nameView = android.widget.TextView(this).apply {
                 text = label
@@ -468,9 +477,15 @@ class MainActivity : Activity() {
             val w = o.optDouble("w", 1.0).coerceAtLeast(1.0).toInt()
             val h = o.optDouble("h", 1.0).coerceAtLeast(1.0).toInt()
             val v = if (isCard) cardGhost else adhkarGhost
+            var clampedY = y
+            if (isCard) {
+                val topBound = topBar.height + dp(8)
+                val bottomBound = (resources.displayMetrics.heightPixels - dock.height - h - dp(8)).coerceAtLeast(topBound)
+                clampedY = y.coerceIn(topBound, bottomBound)
+            }
             val lp = FrameLayout.LayoutParams(w, h)
             lp.leftMargin = x
-            lp.topMargin = y
+            lp.topMargin = clampedY
             v?.layoutParams = lp
             v?.requestLayout()
             if (isCard) {
@@ -480,12 +495,12 @@ class MainActivity : Activity() {
                 }
                 val alp = FrameLayout.LayoutParams(dp(48), dp(48))
                 alp.leftMargin = (x - dp(52)).coerceAtLeast(0)
-                alp.topMargin = y + (h / 2) - dp(24)
+                alp.topMargin = clampedY + (h / 2) - dp(24)
                 arrowLeft?.layoutParams = alp
                 arrowLeft?.requestLayout()
                 val rlp = FrameLayout.LayoutParams(dp(48), dp(48))
                 rlp.leftMargin = x + w + dp(4)
-                rlp.topMargin = y + (h / 2) - dp(24)
+                rlp.topMargin = clampedY + (h / 2) - dp(24)
                 arrowRight?.layoutParams = rlp
                 arrowRight?.requestLayout()
             }
@@ -521,7 +536,7 @@ class MainActivity : Activity() {
         // Card ghost.
         cardGhost?.let { cg ->
             cg.nextFocusUpId = lastTop?.id ?: View.NO_ID
-            cg.nextFocusDownId = dockId
+            cg.nextFocusDownId = adhkarGhost?.id ?: dockId
             cg.nextFocusLeftId = View.NO_ID
             cg.nextFocusRightId = View.NO_ID
         }
