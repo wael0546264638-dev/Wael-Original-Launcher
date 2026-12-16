@@ -56,6 +56,7 @@ import {
   fetchLiveSacred,
   fetchLiveSports,
   fetchLiveSurah,
+  fetchLocalSurah,
   fetchLiveWeather,
   fetchOnlineWallpapers,
   reverseGeocodeLocation,
@@ -266,6 +267,11 @@ function normalizeOrderList(savedOrder, defaultOrder) {
 }
 
 /** @type {any} */
+try {
+  const __ap = (window.AndroidSettings && typeof window.AndroidSettings.getPrefs === 'function')
+    ? window.AndroidSettings.getPrefs() : '';
+  if (__ap) localStorage.setItem(STORAGE_KEY, __ap);
+} catch (e) { }
 const state = loadPreferences();
 
 /** @type {HTMLElement | null} */
@@ -1391,6 +1397,11 @@ function savePreferences() {
         notifSound: state.notifSound,
       })
     );
+    try {
+      if (window.AndroidSettings && typeof window.AndroidSettings.setPrefs === 'function') {
+        window.AndroidSettings.setPrefs(localStorage.getItem(STORAGE_KEY) || '{}');
+      }
+    } catch (e) { }
   } catch {
     // Ignore storage quota errors
   }
@@ -5135,13 +5146,21 @@ async function selectMushafSurah(surahNumber, autoPlayAudio = false) {
   }
   if (!surahCache[clamped]) {
     try {
-      const liveSurah = await fetchLiveSurah(clamped);
-      surahCache[clamped] = liveSurah;
+      const localSurah = await fetchLocalSurah(clamped);
+      surahCache[clamped] = localSurah;
       if (state.modalType === 'mushaf' && Number(state.activeSurahNum) === clamped) {
         openModal('mushaf');
       }
     } catch {
-      // Keep offline fallback verses smoothly
+      try {
+        const liveSurah = await fetchLiveSurah(clamped);
+        surahCache[clamped] = liveSurah;
+        if (state.modalType === 'mushaf' && Number(state.activeSurahNum) === clamped) {
+          openModal('mushaf');
+        }
+      } catch {
+        // Keep offline fallback verses smoothly
+      }
     }
   }
 }
@@ -6100,6 +6119,18 @@ function handleActionElement(el) {
     openSystemSettingsPage('home');
   } else if (modalAction === 'set-default-screensaver') {
     openSystemSettingsPage('dream');
+  } else if (modalAction === 'grant-overlay-permission') {
+    const bridge = /** @type {any} */ (window).AdhanTV;
+    let status = 'failed';
+    if (bridge && typeof bridge.requestOverlayPermission === 'function') {
+      try { status = bridge.requestOverlayPermission() ? 'ok' : 'failed'; } catch { status = 'failed'; }
+    }
+    if (status === 'ok') {
+      showToast('تم فتح صفحة منح الإذن — فعّل "العرض فوق التطبيقات" ثم عُد.');
+    } else {
+      // Show IP + ADB commands fallback dialog
+      showOverlayAdbDialog();
+    }
   } else if (modalAction === 'run-full-setup') {
     const bridge = /** @type {any} */ (window).AndroidTV;
     if (bridge && typeof bridge.runFullSetup === 'function') {
@@ -10049,6 +10080,13 @@ function openSystemSettingsPage(page) {
     showToast(`تعذّر فتح ${target.label} على هذا الجهاز — افتح إعدادات التلفاز من الريموت.`);
   }
   return status;
+}
+
+function showOverlayAdbDialog() {
+  const bridge = /** @type {any} */ (window).AndroidTV;
+  const ip = (bridge && typeof bridge.getDeviceIp === 'function') ? (bridge.getDeviceIp() || 'IP التلفاز') : 'IP التلفاز';
+  const msg = `تعذّر فتح صفحة الإذن مباشرة.\n\nعنوان IP للتلفاز: ${ip}\n\nأوامر ADB جاهزة (Saudi TV):\nadb connect ${ip}:5555\nadb shell appops set com.wael.tvlauncher SYSTEM_ALERT_WINDOW allow\n\nأو افتح: إعدادات → التطبيقات → مِحور TV → الأذونات → العرض فوق التطبيقات.`;
+  try { window.alert(msg); } catch { showToast(msg); }
 }
 
 /** Settings sections order; keep in sync with the `sections` array in modals.js. */

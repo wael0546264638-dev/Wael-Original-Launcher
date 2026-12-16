@@ -5191,6 +5191,7 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable" data-modal-action="undo-full-setup">تراجع</button>
           <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-screensaver">تعيين شاشة التوقف</button>
           <button type="button" class="modal-tab-btn focusable" data-modal-action="set-default-launcher">تعيين كواجهة أساسية</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="grant-overlay-permission">منح إذن الأذان فوق التطبيقات</button>
         </div>
       </div>
     `;

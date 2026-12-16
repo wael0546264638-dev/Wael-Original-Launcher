@@ -2,6 +2,9 @@ package com.wael.tvlauncher
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
@@ -36,6 +39,19 @@ class MainActivity : Activity() {
     private lateinit var dock: LinearLayout
 
     private var accentColor: Int = Color.rgb(56, 189, 248)
+
+    private val settingsReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            runOnUiThread {
+                try { webView.reload() } catch (_: Throwable) { }
+                try { buildDock() } catch (_: Throwable) { }
+                try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this@MainActivity), accentColor) } catch (_: Throwable) { }
+                try { com.wael.tvlauncher.athan.AthanScheduler.scheduleAll(this@MainActivity) } catch (_: Throwable) { }
+                try { com.wael.tvlauncher.LiveDataSyncService.schedule(this@MainActivity) } catch (_: Throwable) { }
+                try { com.wael.tvlauncher.LiveDataSyncService.syncWeather(this@MainActivity) } catch (_: Throwable) { }
+            }
+        }
+    }
 
     private var arrowLeft: Button? = null
     private var arrowRight: Button? = null
@@ -78,7 +94,7 @@ class MainActivity : Activity() {
             setPadding(dp(44), dp(16), dp(44), dp(8))
         }
         topBar.addView(glassPill("التطبيقات", "\uD83D\uDCF1") { startActivity(Intent(this@MainActivity, AppsGridActivity::class.java)) })
-        topBar.addView(glassPill("الإعدادات", "\u2699\uFE0F") { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) })
+        topBar.addView(glassPill("الإعدادات", "\u2699\uFE0F") { startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra("accentColor", accentColor)) })
         topBar.addView(glassPill("إعدادات الجهاز", "\uD83D\uDCFA") { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) })
         toolsBtn = glassPill("الأدوات", "\uD83E\uDDF0") { toggleTools() }
         topBar.addView(toolsBtn)
@@ -162,6 +178,10 @@ class MainActivity : Activity() {
         cardRectReady = true
 
         setContentView(root)
+
+        try {
+            registerReceiver(settingsReceiver, IntentFilter("com.wael.tvlauncher.SETTINGS_CHANGED"))
+        } catch (_: Throwable) { }
 
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
 
@@ -251,6 +271,7 @@ class MainActivity : Activity() {
     private fun openDetail(type: String) {
         val i = Intent(this, DetailActivity::class.java)
         i.putExtra("type", type)
+        i.putExtra("accentColor", accentColor)
         startActivity(i)
     }
 
@@ -607,6 +628,11 @@ class MainActivity : Activity() {
         } catch (_: Throwable) {
             Color.GRAY
         }
+    }
+
+    override fun onDestroy() {
+        try { unregisterReceiver(settingsReceiver) } catch (_: Throwable) { }
+        super.onDestroy()
     }
 
     override fun onResume() {

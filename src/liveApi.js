@@ -649,6 +649,52 @@ export async function fetchLiveSacred() {
 }
 
 /**
+ * Load a full Surah (Uthmani script + Al-Tafsir Al-Muyassar) from the bundled offline assets.
+ * @param {number} surahNumber
+ */
+export async function fetchLocalSurah(surahNumber) {
+  const clamped = Math.max(1, Math.min(114, Number(surahNumber) || 1));
+  const [surahsRes, uthmaniRes, tafsirRes] = await Promise.all([
+    fetch('/assets/data/quran/quran_surahs.json'),
+    fetch('/assets/data/quran/quran_uthmani.json'),
+    fetch('/assets/data/quran/tafsir_muyassar.json'),
+  ]);
+  if (!surahsRes.ok || !uthmaniRes.ok || !tafsirRes.ok) throw new Error('local assets unavailable');
+  const surahsJson = await surahsRes.json();
+  const uthmaniJson = await uthmaniRes.json();
+  const tafsirJson = await tafsirRes.json();
+  const meta = (surahsJson.surahs || []).find((s) => s.number === clamped);
+  const uthmaniSurah = (uthmaniJson.surahs || []).find((s) => s.number === clamped);
+  const tafsirSurah = (tafsirJson.surahs || []).find((s) => s.number === clamped);
+  if (!meta || !uthmaniSurah || !Array.isArray(uthmaniSurah.ayahs)) throw new Error('surah not found');
+  const ayahs = uthmaniSurah.ayahs.map((text, idx) => {
+    let t = String(text || '').trim();
+    if (clamped !== 1 && idx === 0) {
+      t = t.replace(/^بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ\s*/, '').trim();
+    }
+    const tafsirEntry = Array.isArray(tafsirSurah?.entries)
+      ? tafsirSurah.entries.find((e) => Number(e.ayah) === idx + 1)
+      : null;
+    return {
+      n: idx + 1,
+      juz: Number(meta.juz || 1),
+      text: t,
+      tafsir: String(tafsirEntry?.text || '').trim(),
+    };
+  });
+  return {
+    number: meta.number,
+    name: meta.name,
+    revelation: meta.revelation === 'مكية' ? 'مكية' : 'مدنية',
+    ayahCount: Number(meta.ayahCount || ayahs.length),
+    juz: Number(meta.juz || 1),
+    type: `${meta.revelation} · ${meta.ayahCount} آية`,
+    bismillah: clamped !== 1 && clamped !== 9,
+    ayahs,
+  };
+}
+
+/**
  * 5b. Fetch full Surah ayahs (Uthmani script + Al-Tafsir Al-Muyassar) from AlQuran Cloud API.
  * @param {number} surahNumber
  */
