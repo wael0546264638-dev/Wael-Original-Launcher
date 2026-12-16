@@ -1,27 +1,31 @@
 package com.wael.tvlauncher
 
 import android.app.Activity
+import android.graphics.Color
 import android.os.Bundle
-import android.view.Gravity
-import android.widget.TextView
+import android.view.View
+import android.webkit.WebView
 import com.wael.tvlauncher.home.HomeModule
-import com.wael.tvlauncher.screensaver.ScreensaverModule
-import com.wael.tvlauncher.shared.SharedModule
+import com.wael.tvlauncher.shared.SettingsStore
 
-/**
- * Phase 1 shell only: proves the four modules compile and link together.
- * Feature work starts in Phase 2.
- */
 class MainActivity : Activity() {
+    private lateinit var webView: WebView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val label = TextView(this).apply {
-            text = "Wael TV Launcher\nPhase 1: ${HomeModule.MODULE_NAME} / ${ScreensaverModule.MODULE_NAME} / ${SharedModule.MODULE_NAME}"
-            textSize = 24f
-            gravity = Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundColor(0xFF0A0E1C.toInt())
-        }
-        setContentView(label)
+        SettingsStore.ensureDefaults(this)
+
+        window.decorView.setBackgroundColor(Color.BLACK)
+
+        webView = HomeModule.createWebView(this)
+        setContentView(webView)
+
+        // Load the passive home display from the shared module assets.
+        webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Keep the WebView passive: do not request focus.
     }
 }

@@ -10880,3 +10880,36 @@ window.addEventListener('storage', (e) => {
     // swallow
   }
 };
+
+// Passive WebView -> Android home bridge (ResizeObserver based).
+(function setupHomeBridge() {
+  try {
+    const bridge = window.AndroidHome;
+    if (!bridge) return;
+    const sendRect = (id, fn) => {
+      const el = document.getElementById(id);
+      if (!el || typeof bridge[fn] !== 'function') return;
+      const r = el.getBoundingClientRect();
+      try { bridge[fn](JSON.stringify({ x: r.left, y: r.top, width: r.width, height: r.height })); } catch (e) {}
+    };
+    const observe = (id, fn) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => sendRect(id, fn));
+        ro.observe(el);
+      }
+      sendRect(id, fn);
+    };
+    observe('main-info-card', 'onCardRect');
+    observe('btn-adhkar', 'onAdhkarRect');
+    window.__onHomeLighting = (cmd) => {
+      const on = cmd === true || cmd === 'on' || cmd === 1;
+      document.documentElement.classList.toggle('home-lit', on);
+    };
+    window.__onHomeFlip = (cmd) => {
+      const on = cmd === true || cmd === 'on' || cmd === 1;
+      document.documentElement.classList.toggle('home-flipped', on);
+    };
+  } catch (e) {}
+})();
