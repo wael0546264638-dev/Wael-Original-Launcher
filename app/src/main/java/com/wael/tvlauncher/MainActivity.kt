@@ -4,15 +4,21 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Toast
 import android.webkit.WebView
@@ -35,6 +41,8 @@ class MainActivity : Activity() {
 
     private val dockApps = mutableListOf<ResolveInfo>()
 
+    private var cardRectReady = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SettingsStore.ensureDefaults(this)
@@ -53,59 +61,65 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        // Top bar (visual right fixed).
+        // Top bar (visual right in RTL).
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
         }
-        topBar.addView(pill("التطبيقات") { startActivity(Intent(this, AppsGridActivity::class.java)) })
-        topBar.addView(pill("الإعدادات") { startActivity(Intent(this, SettingsActivity::class.java)) })
-        topBar.addView(pill("إعدادات الجهاز") { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) })
-        val toolsBtn = pill("الأدوات") { toggleTools() }
+        topBar.addView(glassPill("التطبيقات", "\uD83D\uDCF1") { startActivity(Intent(this@MainActivity, AppsGridActivity::class.java)) })
+        topBar.addView(glassPill("الإعدادات", "\u2699\uFE0F") { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) })
+        topBar.addView(glassPill("إعدادات الجهاز", "\uD83D\uDCFA") { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) })
+        val toolsBtn = glassPill("الأدوات", "\uD83E\uDDF0") { toggleTools() }
         topBar.addView(toolsBtn)
 
         root.addView(topBar, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.TOP })
+        ).apply { gravity = Gravity.TOP or Gravity.START })
 
-        // Tools popup (horizontal).
+        // Tools popup (horizontal, opens leftward visually).
         toolsPopup = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
             visibility = View.GONE
             setPadding(dp(12), dp(4), dp(12), dp(4))
         }
-        toolsPopup.addView(pill("المصحف") { openDetail("quran") })
-        toolsPopup.addView(pill("الحديث") { openDetail("hadith") })
-        toolsPopup.addView(pill("الإذاعة") { openDetail("radio") })
-        toolsPopup.addView(pill("الواي فاي") { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) })
+        toolsPopup.addView(glassPill("المصحف", "\uD83D\uDCD6") { openDetail("quran") })
+        toolsPopup.addView(glassPill("الحديث", "\uD83D\uDCDC") { openDetail("hadith") })
+        toolsPopup.addView(glassPill("الإذاعة", "\uD83D\uDCFB") { openDetail("radio") })
+        toolsPopup.addView(glassPill("الواي فاي", "\uD83D\uDCF6") { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) })
 
         root.addView(toolsPopup, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.TOP; topMargin = dp(56) })
+        ).apply { gravity = Gravity.TOP or Gravity.START; topMargin = dp(56) })
 
-        // Dock.
+        // Dock (glass container, above bottom chrome).
         dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.argb(70, 20, 24, 40))
+                setStroke(dp(1), Color.argb(90, 255, 255, 255))
+            }
         }
         root.addView(dock, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.BOTTOM; bottomMargin = dp(96) })
+        ).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; bottomMargin = dp(80) })
 
         // Card tab flip arrows.
         arrowLeft = Button(this).apply {
-            text = "◄"
+            text = "\u25C4"
             isAllCaps = false
             setOnClickListener { flipCard("prev") }
         }
         arrowRight = Button(this).apply {
-            text = "►"
+            text = "\u25BA"
             isAllCaps = false
             setOnClickListener { flipCard("next") }
         }
@@ -117,6 +131,17 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.TRANSPARENT)
             isFocusable = true
             isFocusableInTouchMode = true
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    val first = firstDockChild()
+                    if (first != null) {
+                        dock.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+                        first.requestFocus()
+                        return@setOnKeyListener true
+                    }
+                }
+                false
+            }
         }
         root.addView(cardGhost, FrameLayout.LayoutParams(1, 1))
         adhkarGhost = View(this).apply {
@@ -133,22 +158,66 @@ class MainActivity : Activity() {
         buildDock()
         ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this))
 
-        FocusEngine.wireChain((0 until topBar.childCount).map { topBar.getChildAt(it) })
-        FocusEngine.wireChain((0 until toolsPopup.childCount).map { toolsPopup.getChildAt(it) })
-        FocusEngine.wireChain((0 until dock.childCount).map { dock.getChildAt(it) })
-
-        // Initial focus: first top bar button.
+        // Initial focus.
         topBar.getChildAt(0)?.requestFocus()
+
+        // D-Pad down handlers on top bar buttons (fallback before card rect arrives).
+        for (i in 0 until topBar.childCount) {
+            val btn = topBar.getChildAt(i)
+            btn.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (!cardRectReady) {
+                        val first = firstDockChild()
+                        if (first != null) {
+                            dock.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+                            first.requestFocus()
+                            return@setOnKeyListener true
+                        }
+                    }
+                }
+                false
+            }
+        }
+
+        updateFocusChains()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun pill(label: String, onClick: () -> Unit): Button {
+    private fun firstDockChild(): View? = if (dock.childCount > 0) dock.getChildAt(0) else null
+
+    private fun glassPill(label: String, icon: String, onClick: () -> Unit): Button {
         val b = Button(this)
         b.id = View.generateViewId()
-        b.text = label
+        b.text = "$icon  $label"
         b.isAllCaps = false
         b.setOnClickListener { onClick() }
+        b.gravity = Gravity.CENTER
+        b.setPadding(dp(14), dp(8), dp(14), dp(8))
+        b.textSize = 13f
+        b.setTextColor(Color.WHITE)
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(22).toFloat()
+            setColor(Color.argb(80, 255, 255, 255))
+            setStroke(dp(1), Color.argb(110, 255, 255, 255))
+        }
+        b.background = bg
+        b.elevation = dp(3).toFloat()
+        b.setOnFocusChangeListener { v, hasFocus ->
+            val d = v.background as? GradientDrawable ?: return@setOnFocusChangeListener
+            if (hasFocus) {
+                d.setColor(Color.argb(170, 100, 180, 255))
+                d.setStroke(dp(2), Color.argb(230, 100, 180, 255))
+                v.scaleX = 1.06f
+                v.scaleY = 1.06f
+            } else {
+                d.setColor(Color.argb(80, 255, 255, 255))
+                d.setStroke(dp(1), Color.argb(110, 255, 255, 255))
+                v.scaleX = 1f
+                v.scaleY = 1f
+            }
+        }
         b.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -181,8 +250,11 @@ class MainActivity : Activity() {
         dockApps.addAll(chosen)
         for (ri in chosen) {
             val btn = ImageButton(this)
-            btn.setImageDrawable(ri.loadIcon(pm))
+            val icon = ri.loadIcon(pm)
+            btn.setImageDrawable(icon)
             btn.contentDescription = ri.loadLabel(pm).toString()
+            btn.scaleType = ImageView.ScaleType.CENTER_CROP
+            btn.setPadding(dp(6), dp(6), dp(6), dp(6))
             btn.setOnClickListener {
                 try {
                     val launch = pm.getLaunchIntentForPackage(ri.activityInfo.packageName)
@@ -194,11 +266,30 @@ class MainActivity : Activity() {
                 true
             }
             btn.id = View.generateViewId()
-            btn.layoutParams = LinearLayout.LayoutParams(dp(72), dp(72)).apply {
+            btn.layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
                 setMargins(dp(4), dp(2), dp(4), dp(2))
+            }
+            btn.setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) {
+                    val color = dominantColor(icon)
+                    val glow = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.argb(150, Color.red(color), Color.green(color), Color.blue(color)))
+                    }
+                    v.background = glow
+                    v.scaleX = 1.12f
+                    v.scaleY = 1.12f
+                    v.elevation = dp(6).toFloat()
+                } else {
+                    v.background = null
+                    v.scaleX = 1f
+                    v.scaleY = 1f
+                    v.elevation = 0f
+                }
             }
             dock.addView(btn)
         }
+        updateFocusChains()
     }
 
     private fun showDockMenu(ri: ResolveInfo) {
@@ -211,7 +302,6 @@ class MainActivity : Activity() {
                 when (which) {
                     0 -> Toast.makeText(this, "تحريك غير مفعل", Toast.LENGTH_SHORT).show()
                     1 -> {
-                        // remove from dock view
                         for (i in 0 until dock.childCount) {
                             val v = dock.getChildAt(i)
                             if (v is ImageButton && v.contentDescription == ri.loadLabel(pm).toString()) {
@@ -219,6 +309,7 @@ class MainActivity : Activity() {
                                 break
                             }
                         }
+                        updateFocusChains()
                     }
                     2 -> {
                         try {
@@ -253,6 +344,10 @@ class MainActivity : Activity() {
             v?.layoutParams = lp
             v?.requestLayout()
             if (isCard) {
+                if (!cardRectReady && w > 4 && h > 4) {
+                    cardRectReady = true
+                    updateFocusChains()
+                }
                 val alp = FrameLayout.LayoutParams(dp(48), dp(48))
                 alp.leftMargin = (x - dp(52)).coerceAtLeast(0)
                 alp.topMargin = y + (h / 2) - dp(24)
@@ -267,6 +362,55 @@ class MainActivity : Activity() {
         } catch (_: Throwable) { }
     }
 
+    private fun updateFocusChains() {
+        val topCount = topBar.childCount
+        val lastTop = if (topCount > 0) topBar.getChildAt(topCount - 1) else null
+        val firstDock = firstDockChild()
+        val cardId = cardGhost?.id ?: View.NO_ID
+        val dockId = firstDock?.id ?: View.NO_ID
+
+        // Top bar buttons: down -> card (if ready) else dock.
+        for (i in 0 until topCount) {
+            val btn = topBar.getChildAt(i)
+            btn.nextFocusDownId = if (cardRectReady) cardId else dockId
+            btn.nextFocusUpId = View.NO_ID
+            if (i > 0) btn.nextFocusLeftId = topBar.getChildAt(i - 1).id else btn.nextFocusLeftId = View.NO_ID
+            if (i < topCount - 1) btn.nextFocusRightId = topBar.getChildAt(i + 1).id else btn.nextFocusRightId = View.NO_ID
+        }
+
+        // Tools popup chain (horizontal).
+        for (i in 0 until toolsPopup.childCount) {
+            val v = toolsPopup.getChildAt(i)
+            v.nextFocusLeftId = if (i > 0) toolsPopup.getChildAt(i - 1).id else View.NO_ID
+            v.nextFocusRightId = if (i < toolsPopup.childCount - 1) toolsPopup.getChildAt(i + 1).id else View.NO_ID
+            v.nextFocusUpId = View.NO_ID
+            v.nextFocusDownId = View.NO_ID
+        }
+
+        // Card ghost.
+        cardGhost?.let { cg ->
+            cg.nextFocusUpId = lastTop?.id ?: View.NO_ID
+            cg.nextFocusDownId = dockId
+            cg.nextFocusLeftId = View.NO_ID
+            cg.nextFocusRightId = View.NO_ID
+        }
+        adhkarGhost?.let { ag ->
+            ag.nextFocusUpId = cardId
+            ag.nextFocusDownId = dockId
+            ag.nextFocusLeftId = View.NO_ID
+            ag.nextFocusRightId = View.NO_ID
+        }
+
+        // Dock children.
+        for (i in 0 until dock.childCount) {
+            val v = dock.getChildAt(i)
+            v.nextFocusUpId = if (cardRectReady) cardId else (lastTop?.id ?: View.NO_ID)
+            v.nextFocusDownId = View.NO_ID
+            v.nextFocusLeftId = if (i > 0) dock.getChildAt(i - 1).id else View.NO_ID
+            v.nextFocusRightId = if (i < dock.childCount - 1) dock.getChildAt(i + 1).id else View.NO_ID
+        }
+    }
+
     private fun flipCard(dir: String) {
         try {
             webView.evaluateJavascript(
@@ -276,8 +420,36 @@ class MainActivity : Activity() {
         } catch (_: Throwable) { }
     }
 
+    private fun dominantColor(d: Drawable): Int {
+        return try {
+            val size = dp(32).coerceAtLeast(8)
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            d.setBounds(0, 0, canvas.width, canvas.height)
+            d.draw(canvas)
+            val small = Bitmap.createScaledBitmap(bmp, 16, 16, true)
+            var best = Color.GRAY
+            var bestScore = -1f
+            for (y in 0 until small.height) {
+                for (x in 0 until small.width) {
+                    val c = small.getPixel(x, y)
+                    if (Color.alpha(c) < 128) continue
+                    val hsv = FloatArray(3)
+                    Color.colorToHSV(c, hsv)
+                    val score = hsv[1] * hsv[2]
+                    if (score > bestScore) {
+                        bestScore = score
+                        best = c
+                    }
+                }
+            }
+            best
+        } catch (_: Throwable) {
+            Color.GRAY
+        }
+    }
+
     override fun onResume() {
         super.onResume()
-        // Keep the WebView passive: do not request focus.
     }
 }
