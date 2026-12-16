@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.Toast
 import android.webkit.WebView
@@ -25,6 +26,9 @@ class MainActivity : Activity() {
     private lateinit var topBar: LinearLayout
     private lateinit var toolsPopup: LinearLayout
     private lateinit var dock: LinearLayout
+
+    private var arrowLeft: Button? = null
+    private var arrowRight: Button? = null
 
     private var cardGhost: View? = null
     private var adhkarGhost: View? = null
@@ -94,6 +98,20 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { gravity = Gravity.BOTTOM; bottomMargin = dp(96) })
 
+        // Card tab flip arrows.
+        arrowLeft = Button(this).apply {
+            text = "◄"
+            isAllCaps = false
+            setOnClickListener { flipCard("prev") }
+        }
+        arrowRight = Button(this).apply {
+            text = "►"
+            isAllCaps = false
+            setOnClickListener { flipCard("next") }
+        }
+        root.addView(arrowLeft, FrameLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(arrowRight, FrameLayout.LayoutParams(dp(48), dp(48)))
+
         // Ghost focus overlays.
         cardGhost = View(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -115,6 +133,10 @@ class MainActivity : Activity() {
         buildDock()
         ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this))
 
+        FocusEngine.wireChain((0 until topBar.childCount).map { topBar.getChildAt(it) })
+        FocusEngine.wireChain((0 until toolsPopup.childCount).map { toolsPopup.getChildAt(it) })
+        FocusEngine.wireChain((0 until dock.childCount).map { dock.getChildAt(it) })
+
         // Initial focus: first top bar button.
         topBar.getChildAt(0)?.requestFocus()
     }
@@ -123,6 +145,7 @@ class MainActivity : Activity() {
 
     private fun pill(label: String, onClick: () -> Unit): Button {
         val b = Button(this)
+        b.id = View.generateViewId()
         b.text = label
         b.isAllCaps = false
         b.setOnClickListener { onClick() }
@@ -157,9 +180,9 @@ class MainActivity : Activity() {
         val chosen = list.take(8)
         dockApps.addAll(chosen)
         for (ri in chosen) {
-            val btn = Button(this)
-            btn.text = ri.loadLabel(pm).toString()
-            btn.isAllCaps = false
+            val btn = ImageButton(this)
+            btn.setImageDrawable(ri.loadIcon(pm))
+            btn.contentDescription = ri.loadLabel(pm).toString()
             btn.setOnClickListener {
                 try {
                     val launch = pm.getLaunchIntentForPackage(ri.activityInfo.packageName)
@@ -170,7 +193,8 @@ class MainActivity : Activity() {
                 showDockMenu(ri)
                 true
             }
-            btn.layoutParams = LinearLayout.LayoutParams(dp(88), dp(88)).apply {
+            btn.id = View.generateViewId()
+            btn.layoutParams = LinearLayout.LayoutParams(dp(72), dp(72)).apply {
                 setMargins(dp(4), dp(2), dp(4), dp(2))
             }
             dock.addView(btn)
@@ -190,7 +214,7 @@ class MainActivity : Activity() {
                         // remove from dock view
                         for (i in 0 until dock.childCount) {
                             val v = dock.getChildAt(i)
-                            if (v is Button && v.text == ri.loadLabel(pm).toString()) {
+                            if (v is ImageButton && v.contentDescription == ri.loadLabel(pm).toString()) {
                                 dock.removeViewAt(i)
                                 break
                             }
@@ -228,6 +252,27 @@ class MainActivity : Activity() {
             lp.topMargin = y
             v?.layoutParams = lp
             v?.requestLayout()
+            if (isCard) {
+                val alp = FrameLayout.LayoutParams(dp(48), dp(48))
+                alp.leftMargin = (x - dp(52)).coerceAtLeast(0)
+                alp.topMargin = y + (h / 2) - dp(24)
+                arrowLeft?.layoutParams = alp
+                arrowLeft?.requestLayout()
+                val rlp = FrameLayout.LayoutParams(dp(48), dp(48))
+                rlp.leftMargin = x + w + dp(4)
+                rlp.topMargin = y + (h / 2) - dp(24)
+                arrowRight?.layoutParams = rlp
+                arrowRight?.requestLayout()
+            }
+        } catch (_: Throwable) { }
+    }
+
+    private fun flipCard(dir: String) {
+        try {
+            webView.evaluateJavascript(
+                "window.__onHomeFlip && window.__onHomeFlip('$dir');",
+                null
+            )
         } catch (_: Throwable) { }
     }
 
