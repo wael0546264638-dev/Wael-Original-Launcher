@@ -1176,9 +1176,11 @@ html.adhkar-lit .adhkar-pill {
 
 .bottom-chrome {
   position: fixed;
-  bottom: 0;
+  bottom: 0 !important;
   left: 0;
   right: 0;
+  margin: 0 !important;
+  padding: 0 !important;
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -1348,11 +1350,12 @@ html.adhkar-lit .adhkar-pill {
   letter-spacing: -0.01em;
 }
 
-/* Compact Info Bar (34px height) */
+/* Compact Info Bar (32px height, flush above ticker) */
 .compact-info-bar {
-  height: 34px;
+  height: 32px;
   min-width: 0;
   max-width: 100%;
+  margin: 0 !important;
   padding: 0 clamp(16px, 3vw, 44px);
   display: flex;
   align-items: center;
@@ -1409,11 +1412,13 @@ html.adhkar-lit .adhkar-pill {
   flex-shrink: 0;
 }
 
-/* Continuous Bottom Marquee Ticker (scalable height & transparency) */
+/* Continuous Bottom Marquee Ticker (flush at 0px bottom edge) */
 .ticker-bar {
-  height: calc(36px * var(--ticker-scale, 1));
+  height: calc(34px * var(--ticker-scale, 1));
   min-width: 0;
   max-width: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
   background: rgba(var(--ticker-glass-rgb, 22, 28, 42), var(--ticker-bg-alpha, 0.76));
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
@@ -4744,49 +4749,59 @@ html.is-perf-pack:not(.is-ultra-smooth) .main-info-card {
 }
 
 .modal-container.is-settings-modal:not(.is-settings-detail) {
-  width: min(440px, 92vw);
-  max-height: 82vh;
-  gap: 8px;
+  width: min(460px, 92vw);
+  max-height: 100%;
+  gap: 6px;
 }
 
+.modal-overlay.is-settings-overlay,
 .modal-overlay:has(.modal-container.is-settings-modal) {
   justify-content: flex-end;
   align-items: stretch;
   padding: 0;
   overflow: hidden;
+  animation: none !important;
+  opacity: 1 !important;
 }
 
-/* The base rule sets horizontal auto margins, which centre the panel and ignore
-   justify-content. Reset them so the settings panel (list and section) stays glued
-   to the right edge on wide screens too. The panel now spans the full height of the
-   screen with a themed surface, so no wallpaper shows above or below it. */
+/* Stay glued to the right edge immediately without center-to-right jump,
+   and keep scrolling instant & light for TV remotes. */
+.modal-overlay.is-settings-overlay .modal-container,
 .modal-overlay:has(.modal-container.is-settings-modal) .modal-container {
-  margin-left: auto;
-  margin-right: 0;
+  margin: 0 0 0 auto !important;
   height: 100%;
   max-height: 100%;
   border-radius: 0;
   padding: 16px 12px 12px;
   gap: 6px;
-  /* Solid surface: nothing from the home screen may show through the panel. */
+  scroll-behavior: auto !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  /* Solid dark surface so nothing shows through or lags during scroll. */
   background: color-mix(
     in srgb,
     var(--accent-color, #6aa9ff) 12%,
     rgb(13, 17, 25)
   );
   border-left: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: -20px 0 48px rgba(0, 0, 0, 0.42);
 }
 
+.modal-overlay.is-settings-overlay .settings-accordion-list,
+.modal-overlay.is-settings-overlay .settings-detail-view,
+.modal-overlay.is-settings-overlay * {
+  scroll-behavior: auto !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.modal-overlay.is-settings-overlay .focusable {
+  transition: none !important;
+}
+
+.modal-overlay.is-settings-overlay .modal-veil,
 .modal-overlay:has(.modal-container.is-settings-modal) .modal-veil {
   background: rgba(6, 9, 15, 0.55);
-}
-
-/* Settings backdrop must appear instantly so the device wallpaper cannot leak
-   through a fading veil on open. */
-.modal-overlay:has(.modal-container.is-settings-modal) {
-  animation: none;
-  opacity: 1;
 }
 
 /* While the settings panel is open the home screen must not move or repaint. The UI is
@@ -5778,3 +5793,16 @@ html.is-perf-lab.lab-on.lab-no-motion * {
 html.is-perf-lab.lab-on.lab-no-anim * {
   animation: none !important;
 }
+
+/* Standalone WebModalActivity (Settings / Onboarding): never reveal Home UI behind modal */
+html.is-modal-only-activity .center-stage,
+html.is-modal-only-activity .bottom-chrome,
+html.is-modal-only-activity #btn-weather,
+html.is-modal-only-activity #launch-toast {
+  display: none !important;
+}
+
+html.is-modal-only-activity .wallpaper-stage {
+  filter: brightness(0.62) !important;
+}
+

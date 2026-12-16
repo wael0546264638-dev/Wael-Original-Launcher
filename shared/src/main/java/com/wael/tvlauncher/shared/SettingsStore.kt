@@ -275,8 +275,13 @@ object SettingsStore {
     const val KEY_ADHKARREMAINING = "adhkarRemaining"
     const val KEY_DOCKFAVORITES = "dockFavorites"
 
-    fun prefs(context: Context): SharedPreferences =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    fun prefs(context: Context): SharedPreferences {
+        restorePersistentStateIfNeeded(context)
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    @Volatile
+    private var restoreChecked = false
 
     fun getIntSafely(sp: SharedPreferences, key: String, def: Int): Int {
         val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
@@ -317,9 +322,103 @@ object SettingsStore {
         return raw.toString()
     }
 
-    /** Write defaults for any key that is not yet present. */
+    /** Restore persisted launcher_state.json into SharedPreferences if prefs are empty/reset. */
+    @Synchronized
+    fun restorePersistentStateIfNeeded(context: Context) {
+        if (restoreChecked) return
+        restoreChecked = true
+        try {
+            val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val hasPrefs = sp.contains("__web_prefs_json") || sp.getBoolean("__defaults_seeded_v2", false)
+            if (hasPrefs) return
+            val file = java.io.File(context.filesDir, "launcher_state.json")
+            if (!file.exists() || file.length() == 0L) return
+            val raw = file.readText(Charsets.UTF_8)
+            val root = org.json.JSONObject(raw)
+            val edit = sp.edit()
+            val webJson = root.optString("webPrefsJson", "")
+            if (webJson.isNotBlank()) {
+                edit.putString("__web_prefs_json", webJson)
+            }
+            val pObj = root.optJSONObject("prefs")
+            if (pObj != null) {
+                val keys = pObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = pObj.opt(k) ?: continue
+                    when (v) {
+                        is Boolean -> edit.putBoolean(k, v)
+                        is Int -> edit.putInt(k, v)
+                        is Long -> {
+                            if (v in Int.MIN_VALUE..Int.MAX_VALUE) edit.putInt(k, v.toInt())
+                            else edit.putLong(k, v)
+                        }
+                        is Double -> {
+                            if (v.isFinite() && v == kotlin.math.floor(v) && v >= Int.MIN_VALUE && v <= Int.MAX_VALUE) {
+                                edit.putInt(k, v.toInt())
+                            } else {
+                                edit.putFloat(k, v.toFloat())
+                            }
+                        }
+                        is Float -> edit.putFloat(k, v)
+                        is String -> edit.putString(k, v)
+                        else -> if (v !== org.json.JSONObject.NULL) edit.putString(k, v.toString())
+                    }
+                }
+            }
+            edit.commit()
+
+            val dockCsv = root.optString("dockApps", "")
+            if (dockCsv.isNotBlank()) {
+                context.getSharedPreferences("dock", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("dock_apps", dockCsv)
+                    .commit()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Atomically save SharedPreferences + Dock snapshot to filesDir/launcher_state.json. */
+    @Synchronized
+    fun savePersistentState(context: Context) {
+        try {
+            val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val dockSp = context.getSharedPreferences("dock", Context.MODE_PRIVATE)
+            val pObj = org.json.JSONObject()
+            for ((k, v) in sp.all) {
+                if (k == "__web_prefs_json" || v == null) continue
+                when (v) {
+                    is Boolean, is Int, is Long, is Double, is String -> pObj.put(k, v)
+                    is Float -> pObj.put(k, v.toDouble())
+                    else -> pObj.put(k, v.toString())
+                }
+            }
+            val root = org.json.JSONObject().apply {
+                put("version", 2)
+                put("updatedAt", System.currentTimeMillis())
+                put("webPrefsJson", sp.getString("__web_prefs_json", "") ?: "")
+                put("dockApps", dockSp.getString("dock_apps", "") ?: "")
+                put("prefs", pObj)
+            }
+            val tmp = java.io.File(context.filesDir, "launcher_state.json.tmp")
+            val target = java.io.File(context.filesDir, "launcher_state.json")
+            java.io.FileOutputStream(tmp).use { fos ->
+                fos.write(root.toString().toByteArray(Charsets.UTF_8))
+                fos.fd.sync()
+            }
+            if (!tmp.renameTo(target)) {
+                target.writeText(root.toString(), Charsets.UTF_8)
+                tmp.delete()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Write defaults for any key that is not yet present, restoring backup first if present. */
     fun ensureDefaults(context: Context) {
-        val sp = prefs(context)
+        restorePersistentStateIfNeeded(context)
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (sp.getBoolean("__defaults_seeded_v2", false)) return
         val e = sp.edit()
         if (!sp.contains(KEY_CITYID)) e.putString(KEY_CITYID, "jericho")
@@ -361,6 +460,7 @@ object SettingsStore {
         if (!sp.contains(KEY_FONTUI)) e.putString(KEY_FONTUI, "tajawal")
         e.putBoolean("__defaults_seeded_v2", true)
         e.putBoolean("__defaults_seeded", true)
-        e.apply()
+        e.commit()
+        savePersistentState(context)
     }
 }

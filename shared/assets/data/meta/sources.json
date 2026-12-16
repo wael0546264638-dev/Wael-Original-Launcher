@@ -39,8 +39,7 @@
     "base": "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/",
     "editions": {
       "ar-tafsir-muyassar": "التفسير الميسر",
-      "ar-tafsir-al-jalalayn": "تفسير الجلالين",
-      "ar-tafsir-as-saadi": "تفسير السعدي"
+      "ar-tafsir-al-jalalayn": "تفسير الجلالين"
     },
     "filesPerEdition": 114
   },
@@ -64,16 +63,11 @@
       "repo": "CheeseWithSauce/HadithsJSONFormat",
       "path": "Sunnah/muslim/*.json (57 files combined)",
       "note": "Arabic text only; English omitted"
-    },
-    "hisn_al_muslim": {
-      "repo": "rn0x/hisn_almuslim_json",
-      "path": "hisn_almuslim.json",
-      "sections": 134
     }
   },
   "cities": {
-    "source": "GeoNames export dump (download.geonames.org/export/dump/{CC}.zip) for 22 Arab countries + main curated cities",
-    "featureFilter": "feature class P, codes PPL*",
+    "source": "GeoNames export dump for 22 Arab countries + main curated cities + curated famous world capitals",
+    "featureFilter": "All Palestine and Jordan places, major cities (pop >= 10000 or PPLA*/PPLC/PPLG) of other Arab countries, and famous world capitals",
     "currencies": "main ARAB_COUNTRIES metadata"
   },
   "radio": {
@@ -83,7 +77,7 @@
   },
   "adhan": {
     "main": "main FAMOUS_ADHANS + FAJR_ADHANS + ADHAN_DUA_AUDIO_URL",
-    "extras": "archive.org items Athan_Mawsoa_mp3 (001-038 except duplicates) and azaan-of-world-mosques-english (3rd/4th Haram Makkah)"
+    "offline": "15 selected Arab adhan recordings in shared/res/raw, matching data/adhan/adhans.json"
   },
   "fonts": {
     "source": "Google Fonts CSS2",

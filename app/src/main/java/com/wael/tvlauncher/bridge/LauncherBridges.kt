@@ -83,7 +83,8 @@ class SettingsBridge(private val context: Context) {
                     else -> edit.putString(k, v.toString())
                 }
             }
-            edit.putString("__web_prefs_json", json).apply()
+            edit.putString("__web_prefs_json", json).commit()
+            SettingsStore.savePersistentState(context)
             context.sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(context.packageName))
         } catch (_: Throwable) {
         }
@@ -450,6 +451,17 @@ class SystemBridge(private val activity: Activity) {
         activity.runOnUiThread {
             try {
                 activity.startActivity(Intent(activity, AppsGridActivity::class.java))
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun closeModal() {
+        activity.runOnUiThread {
+            try {
+                activity.setResult(Activity.RESULT_OK)
+                activity.finish()
             } catch (_: Throwable) {
             }
         }

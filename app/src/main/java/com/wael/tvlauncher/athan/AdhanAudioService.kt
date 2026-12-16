@@ -54,7 +54,7 @@ class AdhanAudioService : Service() {
 
         val prefs = SettingsStore.prefs(this)
         val rawUrl = intent?.getStringExtra("url")?.takeIf { it.isNotBlank() }
-            ?: "asset://athan/athan-wikimedia.ogg"
+            ?: "android.resource://$packageName/raw/athan_makkah"
         val fallbackUrl = intent?.getStringExtra("fallbackUrl") ?: ""
         val shortMode = intent?.getBooleanExtra("shortMode", false) == true
         val playMode = prefs.getString(SettingsStore.KEY_ADHANPLAYMODE, "full") ?: "full"

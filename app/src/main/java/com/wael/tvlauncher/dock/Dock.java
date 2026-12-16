@@ -54,8 +54,9 @@ public class Dock {
             n++;
             if (n >= maxTiles(ctx)) break;
         }
-        sp.edit().putString(KEY, sb.toString()).apply();
-        ctx.sendBroadcast(new android.content.Intent("com.wael.tvlauncher.DOCK_CHANGED"));
+        sp.edit().putString(KEY, sb.toString()).commit();
+        try { com.wael.tvlauncher.shared.SettingsStore.INSTANCE.savePersistentState(ctx); } catch (Throwable ignored) { }
+        ctx.sendBroadcast(new android.content.Intent("com.wael.tvlauncher.DOCK_CHANGED").setPackage(ctx.getPackageName()));
     }
 
     public static void add(Context ctx, String pkg) {

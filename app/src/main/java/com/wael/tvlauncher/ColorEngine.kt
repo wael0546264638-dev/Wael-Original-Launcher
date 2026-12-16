@@ -3,12 +3,14 @@ package com.wael.tvlauncher
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.view.View
+import android.util.LruCache
 import android.widget.Button
 import android.widget.LinearLayout
 import com.wael.tvlauncher.shared.SettingsStore
 
 object ColorEngine {
+    private val pillCache = LruCache<String, GradientDrawable>(48)
+
     fun pillBackground(
         density: Float,
         alpha: Float,
@@ -16,20 +18,28 @@ object ColorEngine {
         focused: Boolean
     ): GradientDrawable {
         val a = (alpha.coerceIn(0.25f, 1f) * 255f).toInt().coerceIn(0, 255)
-        return GradientDrawable().apply {
+        val key = "${(density * 10f).toInt()}_${a}_${accentColor}_${focused}"
+        val cached = pillCache.get(key)
+        if (cached != null) {
+            val mutated = cached.constantState?.newDrawable()?.mutate() as? GradientDrawable
+            if (mutated != null) return mutated
+        }
+        val created = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = density * 17f
             if (focused) {
                 val r = Color.red(accentColor)
                 val g = Color.green(accentColor)
                 val b = Color.blue(accentColor)
-                setColor(Color.argb(115, r, g, b))
-                setStroke((density * 2f).toInt().coerceAtLeast(2), accentColor)
+                setColor(Color.argb(128, r, g, b))
+                setStroke((density * 2.5f).toInt().coerceAtLeast(2), accentColor)
             } else {
                 setColor(Color.argb(a, 18, 24, 38))
                 setStroke((density * 1f).toInt().coerceAtLeast(1), Color.argb(54, 255, 255, 255))
             }
         }
+        pillCache.put(key, created)
+        return (created.constantState?.newDrawable()?.mutate() as? GradientDrawable) ?: created
     }
 
     fun applyTopBar(

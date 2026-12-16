@@ -14,50 +14,74 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.LruCache
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AbsListView
-import android.widget.BaseAdapter
-import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.GridView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.wael.tvlauncher.shared.SettingsStore
+import java.util.concurrent.Executors
 
 class AppsGridActivity : Activity() {
+
+    companion object {
+        private const val COLS = 6
+        private val bgExecutor = Executors.newSingleThreadExecutor()
+        private val drawableCache = LruCache<String, Pair<Drawable?, Boolean>>(96)
+    }
+
     private val allApps = mutableListOf<ResolveInfo>()
     private val shownApps = mutableListOf<ResolveInfo>()
-    private val iconCache = HashMap<String, Pair<Drawable?, Boolean>>()
+    private val tileViews = mutableListOf<LinearLayout>()
 
     private var accentColor: Int = Color.rgb(56, 189, 248)
     private var favoritesOnly = false
     private lateinit var countBadge: TextView
-    private lateinit var filterBtn: Button
-    private lateinit var gridAdapter: AppsAdapter
+    private lateinit var filterBtn: TextView
+    private lateinit var gridScroll: ScrollView
+    private lateinit var rowsHost: LinearLayout
+    private lateinit var emptyLabel: TextView
+
+    private lateinit var tileIdleBg: GradientDrawable
+    private lateinit var tileFocusedBg: GradientDrawable
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         accentColor = intent.getIntExtra("accentColor", accentColor)
         window.decorView.setBackgroundColor(Color.rgb(12, 17, 27))
+        window.decorView.isSoundEffectsEnabled = false
 
-        loadInstalledApps()
+        tileIdleBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14).toFloat()
+            setColor(Color.rgb(28, 36, 52))
+            setStroke(dp(1), Color.argb(65, 255, 255, 255))
+        }
+        tileFocusedBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14).toFloat()
+            setColor(Color.argb(120, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            setStroke(dp(3), accentColor)
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(Color.rgb(12, 17, 27))
             setPadding(dp(36), dp(22), dp(36), dp(20))
+            isSoundEffectsEnabled = false
         }
 
-        // Top header bar.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(16))
+            setPadding(0, 0, 0, dp(14))
         }
         val title = TextView(this).apply {
             text = "جميع التطبيقات"
@@ -68,22 +92,28 @@ class AppsGridActivity : Activity() {
         header.addView(title)
 
         countBadge = TextView(this).apply {
-            text = "  (${shownApps.size})"
+            text = "  (...)"
             textSize = 15f
             setTextColor(accentColor)
             setPadding(dp(8), 0, dp(12), 0)
         }
         header.addView(countBadge)
 
-        filterBtn = Button(this).apply {
+        filterBtn = TextView(this).apply {
+            id = View.generateViewId()
             text = "المفضلة فقط"
-            isAllCaps = false
             textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
             setTextColor(Color.WHITE)
-            setPadding(dp(16), 0, dp(16), 0)
-            background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.8f, accentColor, focused = false)
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.8f, accentColor, false)
             setOnFocusChangeListener { v, f ->
                 v.background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.8f, accentColor, f)
+                v.animate().scaleX(if (f) 1.06f else 1f).scaleY(if (f) 1.06f else 1f).setDuration(90L).start()
             }
             setOnClickListener {
                 favoritesOnly = !favoritesOnly
@@ -91,60 +121,92 @@ class AppsGridActivity : Activity() {
                 applyFilter()
             }
         }
-        header.addView(filterBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)))
+        header.addView(filterBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)))
 
+        val hint = TextView(this).apply {
+            text = "   •   اضغط مطولاً على موافق (OK) لخيارات التطبيق"
+            textSize = 12f
+            setTextColor(Color.argb(165, 226, 232, 240))
+            setPadding(dp(14), 0, 0, 0)
+        }
+        header.addView(hint)
         root.addView(header)
 
-        // 6-column TV Grid matching SaudiTV DockRow 132x76 card ratio.
-        gridAdapter = AppsAdapter()
-        val grid = GridView(this).apply {
-            numColumns = 6
-            verticalSpacing = dp(16)
-            horizontalSpacing = dp(14)
-            clipToPadding = false
-            setPadding(dp(4), dp(8), dp(4), dp(16))
-            selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-            adapter = gridAdapter
-            setOnItemClickListener { _, _, pos, _ ->
-                launchApp(shownApps[pos])
-            }
-            setOnItemLongClickListener { _, _, pos, _ ->
-                showAppMenu(shownApps[pos])
-                true
-            }
+        emptyLabel = TextView(this).apply {
+            text = "جاري تحميل التطبيقات..."
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(180, 195, 215))
+            setPadding(0, dp(48), 0, dp(48))
         }
-        root.addView(grid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(emptyLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        gridScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isSmoothScrollingEnabled = false
+            isFocusable = false
+            clipToPadding = false
+            clipChildren = false
+        }
+        rowsHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(6), dp(8), dp(6), dp(22))
+        }
+        gridScroll.addView(rowsHost, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(gridScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
         setContentView(root)
-        grid.requestFocus()
+        loadAppsAsync()
     }
 
-    private fun loadInstalledApps() {
-        val pm = packageManager
-        val self = packageName
-        val map = LinkedHashMap<String, ResolveInfo>()
-        val intents = listOf(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        )
-        for (i in intents) {
-            val res = try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) pm.queryIntentActivities(i, PackageManager.MATCH_ALL)
-                else pm.queryIntentActivities(i, 0)
-            } catch (_: Throwable) {
-                emptyList()
+    private fun loadAppsAsync() {
+        bgExecutor.execute {
+            val pm = packageManager
+            val self = packageName
+            val map = LinkedHashMap<String, ResolveInfo>()
+            val intents = listOf(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            )
+            for (i in intents) {
+                val res = try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        pm.queryIntentActivities(i, PackageManager.MATCH_ALL)
+                    } else {
+                        pm.queryIntentActivities(i, 0)
+                    }
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+                for (ri in res) {
+                    val pkg = ri.activityInfo?.packageName ?: continue
+                    if (pkg == self || map.containsKey(pkg)) continue
+                    map[pkg] = ri
+                }
             }
-            for (ri in res) {
-                val pkg = ri.activityInfo?.packageName ?: continue
-                if (pkg == self || map.containsKey(pkg)) continue
-                map[pkg] = ri
+            val sorted = map.values.sortedBy {
+                try { it.loadLabel(pm).toString() } catch (_: Throwable) { it.activityInfo.packageName }
+            }
+            // Preload icon/banner drawables for the first screenful cleanly off the UI thread.
+            for (ri in sorted.take(24)) {
+                val pkg = ri.activityInfo.packageName
+                if (drawableCache.get(pkg) == null) {
+                    val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
+                    val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
+                    val isBanner = banner != null && banner !== icon
+                    drawableCache.put(pkg, Pair(if (isBanner) banner else icon, isBanner))
+                }
+            }
+            if (!isFinishing && !isDestroyed) {
+                runOnUiThread {
+                    allApps.clear()
+                    allApps.addAll(sorted)
+                    applyFilter()
+                }
             }
         }
-        allApps.clear()
-        allApps.addAll(map.values.sortedBy {
-            try { it.loadLabel(pm).toString() } catch (_: Throwable) { it.activityInfo.packageName }
-        })
-        shownApps.clear()
-        shownApps.addAll(allApps)
     }
 
     private fun applyFilter() {
@@ -158,7 +220,225 @@ class AppsGridActivity : Activity() {
             shownApps.addAll(allApps)
         }
         countBadge.text = "  (${shownApps.size})"
-        gridAdapter.notifyDataSetChanged()
+        rebuildGrid()
+    }
+
+    private fun rebuildGrid() {
+        rowsHost.removeAllViews()
+        tileViews.clear()
+        if (shownApps.isEmpty()) {
+            emptyLabel.text = if (favoritesOnly) "لا توجد تطبيقات في المفضلة بعد" else "لا توجد تطبيقات مثبتة"
+            emptyLabel.visibility = View.VISIBLE
+            filterBtn.requestFocus()
+            return
+        }
+        emptyLabel.visibility = View.GONE
+
+        val tileW = dp(138)
+        val tileH = dp(80)
+        val pm = packageManager
+
+        // Pass 1: build rows & tiles with stable generated IDs.
+        var rowLayout: LinearLayout? = null
+        for ((index, ri) in shownApps.withIndex()) {
+            if (index % COLS == 0) {
+                rowLayout = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.START
+                    clipChildren = false
+                    clipToPadding = false
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(14) }
+                }
+                rowsHost.addView(rowLayout)
+            }
+
+            val pkg = ri.activityInfo.packageName
+            val cached = drawableCache.get(pkg) ?: run {
+                val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
+                val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
+                val isBanner = banner != null && banner !== icon
+                val pair = Pair(if (isBanner) banner else icon, isBanner)
+                drawableCache.put(pkg, pair)
+                pair
+            }
+
+            val tile = LinearLayout(this).apply {
+                id = View.generateViewId()
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isLongClickable = true
+                isSoundEffectsEnabled = false
+                clipChildren = false
+                clipToPadding = false
+                layoutParams = LinearLayout.LayoutParams(0, dp(114), 1f).apply {
+                    marginStart = dp(6)
+                    marginEnd = dp(6)
+                }
+            }
+
+            val box = FrameLayout(this).apply {
+                clipToOutline = true
+                background = tileIdleBg.constantState?.newDrawable()?.mutate() ?: tileIdleBg
+                elevation = dp(2).toFloat()
+                layoutParams = LinearLayout.LayoutParams(tileW, tileH)
+            }
+            val iv = ImageView(this).apply {
+                setImageDrawable(cached.first)
+                if (cached.second) {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                } else {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    val p = dp(14)
+                    setPadding(p, p, p, p)
+                }
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            box.addView(iv)
+
+            val label = TextView(this).apply {
+                text = try { ri.loadLabel(pm).toString() } catch (_: Throwable) { pkg }
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(Color.WHITE)
+                setPadding(dp(4), dp(6), dp(4), 0)
+                layoutParams = LinearLayout.LayoutParams(tileW, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+
+            tile.addView(box)
+            tile.addView(label)
+
+            tile.setOnFocusChangeListener { v, focused ->
+                box.background = (if (focused) tileFocusedBg else tileIdleBg)
+                    .constantState?.newDrawable()?.mutate()
+                box.elevation = dp(if (focused) 10 else 2).toFloat()
+                label.setTextColor(if (focused) accentColor else Color.WHITE)
+                v.animate()
+                    .scaleX(if (focused) 1.07f else 1f)
+                    .scaleY(if (focused) 1.07f else 1f)
+                    .setDuration(90L)
+                    .start()
+                if (focused) {
+                    ensureTileVisible(v)
+                }
+            }
+            tile.setOnClickListener { launchApp(ri) }
+            tile.setOnLongClickListener {
+                showAppMenu(ri)
+                true
+            }
+            tile.setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
+                        showAppMenu(ri)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        // In RTL horizontal grid: visual LEFT advances +1 column.
+                        val next = tileViews.getOrNull(index + 1)
+                        if (next != null && (index + 1) / COLS == index / COLS) {
+                            next.requestFocus()
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        // In RTL horizontal grid: visual RIGHT goes -1 column.
+                        if (index % COLS > 0) {
+                            tileViews.getOrNull(index - 1)?.requestFocus()
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        val upIdx = index - COLS
+                        if (upIdx >= 0) {
+                            tileViews.getOrNull(upIdx)?.requestFocus()
+                        } else {
+                            filterBtn.requestFocus()
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        val downIdx = index + COLS
+                        if (downIdx < tileViews.size) {
+                            tileViews[downIdx].requestFocus()
+                        } else if (index / COLS < (tileViews.size - 1) / COLS) {
+                            tileViews.lastOrNull()?.requestFocus()
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+
+            rowLayout?.addView(tile)
+            tileViews.add(tile)
+        }
+
+        // Fill trailing spacer slots in the last row so column widths match 6 columns evenly.
+        val rem = shownApps.size % COLS
+        if (rem != 0 && rowLayout != null) {
+            for (s in 0 until (COLS - rem)) {
+                val spacer = View(this).apply {
+                    isFocusable = false
+                    layoutParams = LinearLayout.LayoutParams(0, dp(114), 1f).apply {
+                        marginStart = dp(6)
+                        marginEnd = dp(6)
+                    }
+                }
+                rowLayout.addView(spacer)
+            }
+        }
+
+        // Pass 2: explicit nextFocus links + filterBtn DOWN -> tile 0.
+        for (idx in tileViews.indices) {
+            val t = tileViews[idx]
+            t.nextFocusLeftId = if ((idx + 1) % COLS != 0 && idx + 1 < tileViews.size) tileViews[idx + 1].id else t.id
+            t.nextFocusRightId = if (idx % COLS > 0) tileViews[idx - 1].id else t.id
+            t.nextFocusUpId = if (idx >= COLS) tileViews[idx - COLS].id else filterBtn.id
+            val downTarget = when {
+                idx + COLS < tileViews.size -> tileViews[idx + COLS].id
+                idx / COLS < (tileViews.size - 1) / COLS -> tileViews.last().id
+                else -> t.id
+            }
+            t.nextFocusDownId = downTarget
+        }
+        filterBtn.nextFocusDownId = tileViews.first().id
+        filterBtn.nextFocusLeftId = filterBtn.id
+        filterBtn.nextFocusRightId = filterBtn.id
+
+        gridScroll.post {
+            gridScroll.scrollTo(0, 0)
+            tileViews.firstOrNull()?.requestFocus()
+        }
+    }
+
+    private fun ensureTileVisible(v: View) {
+        gridScroll.post {
+            val parentRow = v.parent as? View ?: return@post
+            val top = parentRow.top
+            val bottom = parentRow.bottom
+            val curY = gridScroll.scrollY
+            val visH = gridScroll.height
+            if (visH <= 0) return@post
+            val pad = dp(18)
+            if (top - pad < curY) {
+                gridScroll.scrollTo(0, (top - pad).coerceAtLeast(0))
+            } else if (bottom + pad > curY + visH) {
+                gridScroll.scrollTo(0, (bottom + pad - visH).coerceAtLeast(0))
+            }
+        }
     }
 
     private fun launchApp(ri: ResolveInfo) {
@@ -196,13 +476,15 @@ class AppsGridActivity : Activity() {
                     0 -> launchApp(ri)
                     1 -> {
                         if (inDock) dockOrder.remove(pkg) else dockOrder.add(0, pkg)
-                        prefs.edit().putString(SettingsStore.KEY_DOCKORDER, dockOrder.joinToString(",")).apply()
+                        prefs.edit().putString(SettingsStore.KEY_DOCKORDER, dockOrder.joinToString(",")).commit()
+                        SettingsStore.savePersistentState(this)
                         sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName))
                         Toast.makeText(this, if (inDock) "أُزيل من الشريط" else "ثُبّت في الشريط", Toast.LENGTH_SHORT).show()
                     }
                     2 -> {
                         if (isFav) favs.remove(pkg) else favs.add(pkg)
-                        prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favs.joinToString(",")).apply()
+                        prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favs.joinToString(",")).commit()
+                        SettingsStore.savePersistentState(this)
                         applyFilter()
                         sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName))
                     }
@@ -222,105 +504,6 @@ class AppsGridActivity : Activity() {
             }
             .show()
     }
-
-    private inner class AppsAdapter : BaseAdapter() {
-        override fun getCount() = shownApps.size
-        override fun getItem(pos: Int) = shownApps[pos]
-        override fun getItemId(pos: Int) = pos.toLong()
-
-        override fun getView(pos: Int, convertView: View?, parent: ViewGroup?): View {
-            val holder: Holder
-            val rowView: LinearLayout
-            if (convertView is LinearLayout && convertView.tag is Holder) {
-                rowView = convertView
-                holder = convertView.tag as Holder
-            } else {
-                val tileW = dp(132)
-                val tileH = dp(76)
-                rowView = LinearLayout(this@AppsGridActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    isFocusable = true
-                    isFocusableInTouchMode = true
-                    clipChildren = false
-                    clipToPadding = false
-                    layoutParams = AbsListView.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        dp(112)
-                    )
-                }
-                val box = FrameLayout(this@AppsGridActivity).apply {
-                    clipToOutline = true
-                    layoutParams = LinearLayout.LayoutParams(tileW, tileH)
-                }
-                val iv = ImageView(this@AppsGridActivity).apply {
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                }
-                box.addView(iv)
-                val tv = TextView(this@AppsGridActivity).apply {
-                    textSize = 12f
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(Color.WHITE)
-                    setPadding(dp(4), dp(6), dp(4), 0)
-                    layoutParams = LinearLayout.LayoutParams(tileW, LinearLayout.LayoutParams.WRAP_CONTENT)
-                }
-                rowView.addView(box)
-                rowView.addView(tv)
-                holder = Holder(box, iv, tv)
-                rowView.tag = holder
-                rowView.setOnFocusChangeListener { v, f ->
-                    styleBox(holder.box, holder.label, f)
-                    v.animate().scaleX(if (f) 1.06f else 1f).scaleY(if (f) 1.06f else 1f).setDuration(130L).start()
-                }
-            }
-
-            val ri = shownApps[pos]
-            val pkg = ri.activityInfo.packageName
-            val pm = packageManager
-            val cached = iconCache[pkg] ?: run {
-                val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
-                val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
-                val isBanner = banner != null && banner !== icon
-                val pair = Pair(if (isBanner) banner else icon, isBanner)
-                iconCache[pkg] = pair
-                pair
-            }
-            holder.image.setImageDrawable(cached.first)
-            if (cached.second) {
-                holder.image.scaleType = ImageView.ScaleType.CENTER_CROP
-                holder.image.setPadding(0, 0, 0, 0)
-            } else {
-                holder.image.scaleType = ImageView.ScaleType.FIT_CENTER
-                val p = dp(14)
-                holder.image.setPadding(p, p, p, p)
-            }
-            holder.label.text = try { ri.loadLabel(pm).toString() } catch (_: Throwable) { pkg }
-            styleBox(holder.box, holder.label, rowView.hasFocus())
-            return rowView
-        }
-
-        private fun styleBox(box: FrameLayout, label: TextView, focused: Boolean) {
-            box.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(14).toFloat()
-                setColor(if (focused) Color.argb(95, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)) else Color.rgb(30, 38, 56))
-                setStroke(
-                    dp(if (focused) 2 else 1),
-                    if (focused) accentColor else Color.argb(70, 255, 255, 255)
-                )
-            }
-            box.elevation = dp(if (focused) 8 else 2).toFloat()
-            label.setTextColor(if (focused) accentColor else Color.WHITE)
-        }
-    }
-
-    private data class Holder(val box: FrameLayout, val image: ImageView, val label: TextView)
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 }

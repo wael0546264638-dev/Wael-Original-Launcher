@@ -1,8 +1,14 @@
 package com.wael.tvlauncher.screensaver
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -20,20 +26,27 @@ import com.wael.tvlauncher.shared.PrayerTimeCalculator
 import com.wael.tvlauncher.shared.R as SharedR
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.sin
 
 class ScreensaverDreamService : DreamService() {
     private var root: FrameLayout? = null
     private var contentLayer: LinearLayout? = null
     private var backdropBitmap: Bitmap? = null
+    private var weatherIconBitmap: Bitmap? = null
     private var clockView: TextView? = null
     private var periodView: TextView? = null
     private var dateHijriView: TextView? = null
     private var dateGregView: TextView? = null
+    private var weatherIconView: ImageView? = null
     private var weatherView: TextView? = null
+    private var weatherFloatAnim: ObjectAnimator? = null
     private var prayerTitleView: TextView? = null
     private var prayerListView: LinearLayout? = null
     private var dhikrLineView: TextView? = null
@@ -43,6 +56,7 @@ class ScreensaverDreamService : DreamService() {
     private var pixelShiftRunnable: Runnable? = null
     private var dimRunnable: Runnable? = null
     private var prayerTickerIdx = 0
+    private var weatherFetchAttempted = false
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -93,17 +107,44 @@ class ScreensaverDreamService : DreamService() {
         contentLayer = layer
         r.addView(layer)
 
-        // Top ambient strip: city + weather on start, branding subtle on end.
+        // Top ambient strip: weather badge (icon + temp + condition) on start, city on end.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val weatherRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(16), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.argb(135, 16, 22, 36))
+                setStroke(dp(1), Color.argb(65, 255, 255, 255))
+            }
+        }
+        weatherIconView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply {
+                marginEnd = dp(8)
+            }
+        }
+        weatherRow.addView(weatherIconView)
+
         weatherView = TextView(this).apply {
-            textSize = 20f
+            textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(235, 241, 250))
         }
-        header.addView(weatherView)
+        weatherRow.addView(weatherView)
+        header.addView(weatherRow)
+
+        if (SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ICONMOTIONSS, true)) {
+            weatherFloatAnim = ObjectAnimator.ofFloat(weatherIconView, "translationY", 0f, -dp(2).toFloat(), 0f).apply {
+                duration = 3200L
+                repeatCount = ValueAnimator.INFINITE
+                start()
+            }
+        }
 
         val cityTitle = TextView(this).apply {
             text = readCityName(prefs)
@@ -243,11 +284,15 @@ class ScreensaverDreamService : DreamService() {
     }
 
     override fun onDetachedFromWindow() {
+        weatherFloatAnim?.cancel()
+        weatherFloatAnim = null
         clockRunnable?.let { handler.removeCallbacks(it) }
         pixelShiftRunnable?.let { handler.removeCallbacks(it) }
         dimRunnable?.let { handler.removeCallbacks(it) }
         try { backdropBitmap?.recycle() } catch (_: Throwable) { }
         backdropBitmap = null
+        try { weatherIconBitmap?.recycle() } catch (_: Throwable) { }
+        weatherIconBitmap = null
         root = null
         super.onDetachedFromWindow()
     }
@@ -305,6 +350,7 @@ class ScreensaverDreamService : DreamService() {
         val cal = Calendar.getInstance(tz)
         val h24 = cal.get(Calendar.HOUR_OF_DAY)
         val min = cal.get(Calendar.MINUTE)
+        val isNight = h24 < 6 || h24 >= 18
         val use24 = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_USE24HOURCLOCK, false)
 
         if (use24) {
@@ -319,10 +365,11 @@ class ScreensaverDreamService : DreamService() {
 
         dateHijriView?.text = PrayerTimeCalculator.hijriArabicToday(tzId)
         dateGregView?.text = SimpleDateFormat("d MMMM yyyy", Locale("ar")).apply { timeZone = tz }.format(Date())
-        weatherView?.text = readWeather(prefs)
 
         val lat = loc?.optDouble("lat", 31.8667) ?: 31.8667
         val lon = loc?.optDouble("lon", 35.45) ?: 35.45
+        updateWeatherDisplay(prefs, isNight, lat, lon, tzId)
+
         val method = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_PRAYERMETHOD, "auto").toIntOrNull() ?: 4
         val offsets = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_PRAYEROFFSETS, "{}")
         val prayers = PrayerTimeCalculator.calculate(lat, lon, tzId, method, System.currentTimeMillis(), offsets)
@@ -353,6 +400,176 @@ class ScreensaverDreamService : DreamService() {
             row.addView(tTv)
             prayerListView?.addView(row)
         }
+    }
+
+    private fun updateWeatherDisplay(
+        prefs: android.content.SharedPreferences,
+        isNight: Boolean,
+        lat: Double,
+        lon: Double,
+        tzId: String
+    ) {
+        val cached = prefs.getString("live_weather_cache", null)
+        var tempLabel = "—"
+        var condLabel = ""
+        var code = if (isNight) 0 else 1
+
+        if (!cached.isNullOrBlank()) {
+            try {
+                val cur = JSONObject(cached).optJSONObject("current")
+                val t = cur?.optDouble("temperature_2m", Double.NaN)
+                val wc = cur?.optInt("weather_code", -1) ?: -1
+                if (t != null && !t.isNaN()) {
+                    tempLabel = "${t.toInt()}°"
+                }
+                if (wc >= 0) {
+                    code = wc
+                    condLabel = wmoArabicLabel(wc, isNight)
+                }
+            } catch (_: Throwable) {
+            }
+        } else if (!weatherFetchAttempted) {
+            weatherFetchAttempted = true
+            Thread {
+                try {
+                    val tzParam = if (tzId != "auto" && tzId.isNotBlank()) java.net.URLEncoder.encode(tzId, "UTF-8") else "auto"
+                    val u = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&timezone=$tzParam"
+                    val conn = URL(u).openConnection() as HttpURLConnection
+                    conn.connectTimeout = 8000
+                    conn.readTimeout = 8000
+                    val text = conn.inputStream.bufferedReader().use { it.readText() }
+                    prefs.edit().putString("live_weather_cache", text).putLong("live_weather_ts", System.currentTimeMillis()).commit()
+                    handler.post { if (root != null) refreshClockAndInfo() }
+                } catch (_: Throwable) {
+                }
+            }.start()
+        }
+
+        weatherView?.text = if (condLabel.isNotEmpty()) "$tempLabel  $condLabel" else tempLabel
+        try {
+            weatherIconBitmap?.recycle()
+        } catch (_: Throwable) {
+        }
+        weatherIconBitmap = drawWeatherIconBitmap(code, isNight, dp(44))
+        weatherIconView?.setImageBitmap(weatherIconBitmap)
+    }
+
+    private fun wmoArabicLabel(code: Int, isNight: Boolean): String = when (code) {
+        0 -> if (isNight) "سماء صافية" else "مشمس"
+        1, 2 -> "غائم جزئياً"
+        3 -> "غائم"
+        45, 48 -> "ضباب"
+        51, 53, 55, 56, 57 -> "رذاذ"
+        61, 63, 65, 66, 67, 80, 81, 82 -> "ممطر"
+        71, 73, 75, 77, 85, 86 -> "مثلج"
+        95, 96, 99 -> "عاصفة رعدية"
+        else -> "معتدل"
+    }
+
+    private fun drawWeatherIconBitmap(code: Int, isNight: Boolean, sizePx: Int): Bitmap {
+        val sz = sizePx.coerceAtLeast(48)
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val s = sz / 48f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        fun drawSun(cx: Float, cy: Float, r: Float) {
+            p.color = Color.rgb(251, 191, 36)
+            p.style = Paint.Style.FILL
+            c.drawCircle(cx, cy, r, p)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 2.6f * s
+            p.strokeCap = Paint.Cap.ROUND
+            for (i in 0 until 8) {
+                val a = Math.toRadians((i * 45).toDouble())
+                c.drawLine(
+                    (cx + cos(a) * (r + 3.5f * s)).toFloat(),
+                    (cy + sin(a) * (r + 3.5f * s)).toFloat(),
+                    (cx + cos(a) * (r + 7.5f * s)).toFloat(),
+                    (cy + sin(a) * (r + 7.5f * s)).toFloat(),
+                    p
+                )
+            }
+        }
+
+        fun drawMoon(cx: Float, cy: Float, r: Float) {
+            p.color = Color.rgb(226, 232, 240)
+            p.style = Paint.Style.FILL
+            val path = Path().apply {
+                addCircle(cx, cy, r, Path.Direction.CW)
+            }
+            val cut = Path().apply {
+                addCircle(cx + r * 0.45f, cy - r * 0.25f, r * 0.85f, Path.Direction.CW)
+            }
+            path.op(cut, Path.Op.DIFFERENCE)
+            c.drawPath(path, p)
+        }
+
+        fun drawCloud(cx: Float, cy: Float, color: Int) {
+            p.color = color
+            p.style = Paint.Style.FILL
+            c.drawRoundRect(RectF(cx - 13 * s, cy - 2 * s, cx + 14 * s, cy + 9 * s), 6 * s, 6 * s, p)
+            c.drawCircle(cx - 5 * s, cy - 3 * s, 7.5f * s, p)
+            c.drawCircle(cx + 4 * s, cy - 6 * s, 8.5f * s, p)
+        }
+
+        when (code) {
+            0 -> {
+                if (isNight) drawMoon(24f * s, 24f * s, 11f * s)
+                else drawSun(24f * s, 24f * s, 8.5f * s)
+            }
+            1, 2 -> {
+                if (isNight) drawMoon(30f * s, 17f * s, 8f * s)
+                else drawSun(30f * s, 16f * s, 6.2f * s)
+                drawCloud(22f * s, 27f * s, Color.rgb(235, 241, 250))
+            }
+            45, 48 -> {
+                drawCloud(24f * s, 20f * s, Color.rgb(203, 213, 225))
+                p.color = Color.argb(200, 148, 163, 184)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 2.6f * s
+                p.strokeCap = Paint.Cap.ROUND
+                c.drawLine(10f * s, 34f * s, 38f * s, 34f * s, p)
+                c.drawLine(14f * s, 40f * s, 34f * s, 40f * s, p)
+            }
+            51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> {
+                drawCloud(24f * s, 19f * s, Color.rgb(203, 213, 225))
+                p.color = Color.rgb(96, 165, 250)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = 2.8f * s
+                p.strokeCap = Paint.Cap.ROUND
+                c.drawLine(16f * s, 32f * s, 13f * s, 40f * s, p)
+                c.drawLine(24f * s, 32f * s, 21f * s, 40f * s, p)
+                c.drawLine(32f * s, 32f * s, 29f * s, 40f * s, p)
+            }
+            71, 73, 75, 77, 85, 86 -> {
+                drawCloud(24f * s, 19f * s, Color.rgb(226, 232, 240))
+                p.color = Color.WHITE
+                p.style = Paint.Style.FILL
+                c.drawCircle(16f * s, 35f * s, 2.3f * s, p)
+                c.drawCircle(24f * s, 37f * s, 2.3f * s, p)
+                c.drawCircle(32f * s, 35f * s, 2.3f * s, p)
+            }
+            95, 96, 99 -> {
+                drawCloud(24f * s, 18f * s, Color.rgb(148, 163, 184))
+                p.color = Color.rgb(250, 204, 21)
+                p.style = Paint.Style.FILL
+                val bolt = Path().apply {
+                    moveTo(26f * s, 26f * s)
+                    lineTo(19f * s, 35f * s)
+                    lineTo(25f * s, 35f * s)
+                    lineTo(21f * s, 44f * s)
+                    lineTo(31f * s, 32f * s)
+                    lineTo(25f * s, 32f * s)
+                    close()
+                }
+                c.drawPath(bolt, p)
+            }
+            else -> {
+                drawCloud(24f * s, 24f * s, Color.rgb(226, 232, 240))
+            }
+        }
+        return bmp
     }
 
     private fun loadBackdrop(prefs: android.content.SharedPreferences, target: ImageView) {
@@ -400,20 +617,6 @@ class ScreensaverDreamService : DreamService() {
             loc.optString("cityName", "أريحا").ifBlank { "أريحا" }
         } catch (_: Throwable) {
             "أريحا"
-        }
-    }
-
-    private fun readWeather(prefs: android.content.SharedPreferences): String {
-        return try {
-            val cached = prefs.getString("live_weather_cache", null)
-            if (cached.isNullOrBlank()) "—"
-            else {
-                val cur = JSONObject(cached).optJSONObject("current")
-                val t = cur?.optDouble("temperature_2m", Double.NaN)
-                if (t != null && !t.isNaN()) "${t.toInt()}°" else "—"
-            }
-        } catch (_: Throwable) {
-            "—"
         }
     }
 

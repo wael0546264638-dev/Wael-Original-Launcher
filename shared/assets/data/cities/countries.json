@@ -1,6 +1,4 @@
 {
-  "source": "main locationsData.js + geonames.org dump",
-  "currencyNote": "Currencies from main countries data",
   "countries": [
     {
       "code": "PS",
@@ -13,12 +11,6 @@
         "code": "ILS",
         "name": "الشيكل",
         "symbol": "₪"
-      },
-      "cityCount": 1093,
-      "sourceCityCount": 35,
-      "centroid": {
-        "lat": 31.8977,
-        "lon": 35.0872
       }
     },
     {
@@ -32,12 +24,6 @@
         "code": "JOD",
         "name": "الدينار الأردني",
         "symbol": "د.أ"
-      },
-      "cityCount": 1756,
-      "sourceCityCount": 9,
-      "centroid": {
-        "lat": 31.8207,
-        "lon": 35.8421
       }
     },
     {
@@ -51,12 +37,6 @@
         "code": "SAR",
         "name": "الريال السعودي",
         "symbol": "ر.س"
-      },
-      "cityCount": 5124,
-      "sourceCityCount": 8,
-      "centroid": {
-        "lat": 22.0207,
-        "lon": 42.6785
       }
     },
     {
@@ -70,12 +50,6 @@
         "code": "EGP",
         "name": "الجنيه المصري",
         "symbol": "ج.م"
-      },
-      "cityCount": 12087,
-      "sourceCityCount": 8,
-      "centroid": {
-        "lat": 30.0731,
-        "lon": 31.1822
       }
     },
     {
@@ -89,12 +63,6 @@
         "code": "AED",
         "name": "الدرهم الإماراتي",
         "symbol": "د.إ"
-      },
-      "cityCount": 2408,
-      "sourceCityCount": 6,
-      "centroid": {
-        "lat": 24.4858,
-        "lon": 54.8815
       }
     },
     {
@@ -108,12 +76,6 @@
         "code": "QAR",
         "name": "الريال القطري",
         "symbol": "ر.ق"
-      },
-      "cityCount": 275,
-      "sourceCityCount": 3,
-      "centroid": {
-        "lat": 25.4881,
-        "lon": 51.3224
       }
     },
     {
@@ -127,12 +89,6 @@
         "code": "KWD",
         "name": "الدينار الكويتي",
         "symbol": "د.ك"
-      },
-      "cityCount": 127,
-      "sourceCityCount": 4,
-      "centroid": {
-        "lat": 29.2595,
-        "lon": 48.0273
       }
     },
     {
@@ -146,12 +102,6 @@
         "code": "BHD",
         "name": "الدينار البحريني",
         "symbol": "د.ب"
-      },
-      "cityCount": 124,
-      "sourceCityCount": 3,
-      "centroid": {
-        "lat": 26.1733,
-        "lon": 50.4674
       }
     },
     {
@@ -165,12 +115,6 @@
         "code": "OMR",
         "name": "الريال العُماني",
         "symbol": "ر.ع"
-      },
-      "cityCount": 5998,
-      "sourceCityCount": 4,
-      "centroid": {
-        "lat": 22.3162,
-        "lon": 56.8379
       }
     },
     {
@@ -184,12 +128,6 @@
         "code": "LBP",
         "name": "الليرة اللبنانية",
         "symbol": "ل.ل"
-      },
-      "cityCount": 3723,
-      "sourceCityCount": 5,
-      "centroid": {
-        "lat": 33.9347,
-        "lon": 35.7326
       }
     },
     {
@@ -203,12 +141,6 @@
         "code": "SYP",
         "name": "الليرة السورية",
         "symbol": "ل.س"
-      },
-      "cityCount": 11738,
-      "sourceCityCount": 5,
-      "centroid": {
-        "lat": 35.532,
-        "lon": 37.686
       }
     },
     {
@@ -222,12 +154,6 @@
         "code": "IQD",
         "name": "الدينار العراقي",
         "symbol": "د.ع"
-      },
-      "cityCount": 23828,
-      "sourceCityCount": 6,
-      "centroid": {
-        "lat": 33.9149,
-        "lon": 44.6039
       }
     },
     {
@@ -241,12 +167,6 @@
         "code": "YER",
         "name": "الريال اليمني",
         "symbol": "ر.ي"
-      },
-      "cityCount": 81298,
-      "sourceCityCount": 4,
-      "centroid": {
-        "lat": 14.7397,
-        "lon": 44.062
       }
     },
     {
@@ -260,12 +180,6 @@
         "code": "SDG",
         "name": "الجنيه السوداني",
         "symbol": "ج.س"
-      },
-      "cityCount": 8154,
-      "sourceCityCount": 3,
-      "centroid": {
-        "lat": 13.7488,
-        "lon": 30.1363
       }
     },
     {
@@ -279,12 +193,6 @@
         "code": "LYD",
         "name": "الدينار الليبي",
         "symbol": "د.ل"
-      },
-      "cityCount": 909,
-      "sourceCityCount": 3,
-      "centroid": {
-        "lat": 31.2888,
-        "lon": 15.5439
       }
     },
     {
@@ -298,12 +206,6 @@
         "code": "TND",
         "name": "الدينار التونسي",
         "symbol": "د.ت"
-      },
-      "cityCount": 2244,
-      "sourceCityCount": 4,
-      "centroid": {
-        "lat": 35.8868,
-        "lon": 9.9386
       }
     },
     {
@@ -317,12 +219,6 @@
         "code": "DZD",
         "name": "الدينار الجزائري",
         "symbol": "د.ج"
-      },
-      "cityCount": 8334,
-      "sourceCityCount": 4,
-      "centroid": {
-        "lat": 35.6159,
-        "lon": 2.8806
       }
     },
     {
@@ -336,12 +232,6 @@
         "code": "MAD",
         "name": "الدرهم المغربي",
         "symbol": "د.م"
-      },
-      "cityCount": 46947,
-      "sourceCityCount": 6,
-      "centroid": {
-        "lat": 32.5696,
-        "lon": -7.0218
       }
     },
     {
@@ -355,12 +245,6 @@
         "code": "MRU",
         "name": "الأوقية الموريتانية",
         "symbol": "أ.م"
-      },
-      "cityCount": 7654,
-      "sourceCityCount": 2,
-      "centroid": {
-        "lat": 16.5887,
-        "lon": -11.0885
       }
     },
     {
@@ -374,12 +258,6 @@
         "code": "SOS",
         "name": "الشلن الصومالي",
         "symbol": "ش.ص"
-      },
-      "cityCount": 4514,
-      "sourceCityCount": 2,
-      "centroid": {
-        "lat": 4.1756,
-        "lon": 44.6917
       }
     },
     {
@@ -393,12 +271,6 @@
         "code": "DJF",
         "name": "الفرنك الجيبوتي",
         "symbol": "ف.ج"
-      },
-      "cityCount": 70,
-      "sourceCityCount": 1,
-      "centroid": {
-        "lat": 11.7325,
-        "lon": 42.7771
       }
     },
     {
@@ -412,12 +284,6 @@
         "code": "KMF",
         "name": "الفرنك القمري",
         "symbol": "ف.ق"
-      },
-      "cityCount": 394,
-      "sourceCityCount": 1,
-      "centroid": {
-        "lat": -11.899,
-        "lon": 43.6988
       }
     }
   ]

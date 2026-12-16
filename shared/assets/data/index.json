@@ -4,9 +4,9 @@
   "referenceBranch": "main (commit bec5b8f)",
   "root": "shared",
   "totals": {
-    "bytes": 210415293,
-    "dataBytes": 124081230,
-    "rawBytes": 77625733,
+    "bytes": 69448399,
+    "dataBytes": 31888069,
+    "rawBytes": 12771994,
     "fontBytes": 4781388,
     "imageBytes": 3925806
   },
@@ -45,11 +45,6 @@
           "id": "jalalayn",
           "name": "تفسير الجلالين",
           "file": "tafsir_jalalayn.json"
-        },
-        {
-          "id": "saadi",
-          "name": "تفسير السعدي",
-          "file": "tafsir_saadi.json"
         }
       ]
     },
@@ -75,20 +70,16 @@
           "id": "sahih_muslim",
           "name": "صحيح مسلم",
           "count": 7459
-        },
-        {
-          "id": "hisn_al_muslim",
-          "name": "حصن المسلم",
-          "sections": 134
         }
       ]
     },
     "cities": {
       "path": "data/cities",
       "countries": 22,
-      "places": 228799,
+      "places": 5346,
       "countriesFile": "countries.json",
-      "citiesFile": "cities.json"
+      "citiesFile": "cities.json",
+      "note": "All Palestine and Jordan places, major cities of all 22 Arab countries, and famous world capitals."
     },
     "radio": {
       "path": "data/radio",
@@ -104,9 +95,9 @@
     "adhan": {
       "path": "data/adhan",
       "catalog": "adhans.json",
-      "rawFiles": 64,
-      "mainCatalogEntries": 30,
-      "extras": 33
+      "rawFiles": 15,
+      "mainCatalogEntries": 15,
+      "extras": 0
     },
     "fonts": {
       "path": "data/fonts",
@@ -238,70 +229,21 @@
     ]
   },
   "raw": [
-    "adhan_001.ogg",
-    "adhan_002.mp3",
-    "adhan_003.ogg",
-    "adhan_004.mp3",
-    "adhan_005.mp3",
-    "adhan_006.mp3",
-    "adhan_007.mp3",
-    "adhan_008.mp3",
-    "adhan_009.mp3",
-    "adhan_010.mp3",
-    "adhan_011.mp3",
-    "adhan_012.mp3",
-    "adhan_013.mp3",
-    "adhan_014.mp3",
-    "adhan_015.mp3",
-    "adhan_016.mp3",
-    "adhan_017.mp3",
-    "adhan_018.mp3",
-    "adhan_019.mp3",
-    "adhan_020.mp3",
-    "adhan_021.mp3",
-    "adhan_022.mp3",
-    "adhan_023.mp3",
-    "adhan_024.mp3",
-    "adhan_025.mp3",
-    "adhan_026.mp3",
-    "adhan_027.mp3",
-    "adhan_028.mp3",
-    "adhan_029.mp3",
-    "adhan_030.mp3",
-    "adhan_031.mp3",
-    "adhan_extra_001.mp3",
-    "adhan_extra_002.mp3",
-    "adhan_extra_003.mp3",
-    "adhan_extra_004.mp3",
-    "adhan_extra_005.mp3",
-    "adhan_extra_006.mp3",
-    "adhan_extra_007.mp3",
-    "adhan_extra_008.mp3",
-    "adhan_extra_009.mp3",
-    "adhan_extra_010.mp3",
-    "adhan_extra_011.mp3",
-    "adhan_extra_012.mp3",
-    "adhan_extra_013.mp3",
-    "adhan_extra_014.mp3",
-    "adhan_extra_015.mp3",
-    "adhan_extra_016.mp3",
-    "adhan_extra_017.mp3",
-    "adhan_extra_018.mp3",
-    "adhan_extra_019.mp3",
-    "adhan_extra_020.mp3",
-    "adhan_extra_021.mp3",
-    "adhan_extra_022.mp3",
-    "adhan_extra_023.mp3",
-    "adhan_extra_024.mp3",
-    "adhan_extra_025.mp3",
-    "adhan_extra_026.mp3",
-    "adhan_extra_027.mp3",
-    "adhan_extra_028.mp3",
-    "adhan_extra_029.mp3",
-    "adhan_extra_030.mp3",
-    "adhan_extra_031.mp3",
-    "adhan_extra_032.mp3",
-    "adhan_extra_033.mp3"
+    "athan_abdulbasit.mp3",
+    "athan_alafasy.mp3",
+    "athan_aqsa.mp3",
+    "athan_banna.mp3",
+    "athan_dubai.mp3",
+    "athan_haddad.ogg",
+    "athan_husary.mp3",
+    "athan_madinah.mp3",
+    "athan_makkah.ogg",
+    "athan_mulla.mp3",
+    "athan_mutawalli.mp3",
+    "athan_naeine.mp3",
+    "athan_qatami.mp3",
+    "athan_rufaat.mp3",
+    "athan_shuaisha.mp3"
   ],
   "fontFiles": [
     "almarai_400.ttf",
@@ -335,20 +277,24 @@
   ],
   "dataFiles": [
     {
+      "path": "data/adhan/adhans.json",
+      "bytes": 11665
+    },
+    {
+      "path": "data/cities/cities.json",
+      "bytes": 1264242
+    },
+    {
+      "path": "data/cities/countries.json",
+      "bytes": 6309
+    },
+    {
       "path": "data/config/image_sources.json",
       "bytes": 7873
     },
     {
-      "path": "data/cities/cities.json",
-      "bytes": 54211057
-    },
-    {
-      "path": "data/cities/countries.json",
-      "bytes": 9255
-    },
-    {
-      "path": "data/hadith/hisn_al_muslim.json",
-      "bytes": 113732
+      "path": "data/fonts/fonts.json",
+      "bytes": 4651
     },
     {
       "path": "data/hadith/nawawi_40.json",
@@ -367,44 +313,8 @@
       "bytes": 9574139
     },
     {
-      "path": "data/quran/quran_imlai.json",
-      "bytes": 1336259
-    },
-    {
-      "path": "data/quran/quran_surahs.json",
-      "bytes": 15294
-    },
-    {
-      "path": "data/quran/quran_uthmani.json",
-      "bytes": 1391857
-    },
-    {
-      "path": "data/quran/tafsir_jalalayn.json",
-      "bytes": 2874891
-    },
-    {
-      "path": "data/quran/tafsir_muyassar.json",
-      "bytes": 2936786
-    },
-    {
-      "path": "data/quran/tafsir_saadi.json",
-      "bytes": 38831401
-    },
-    {
-      "path": "data/radio/radios.json",
-      "bytes": 597220
-    },
-    {
-      "path": "data/fonts/fonts.json",
-      "bytes": 4651
-    },
-    {
-      "path": "data/adhan/adhans.json",
-      "bytes": 26041
-    },
-    {
       "path": "data/main/adhan_main.json",
-      "bytes": 14022
+      "bytes": 9667
     },
     {
       "path": "data/main/apps.json",
@@ -441,6 +351,34 @@
     {
       "path": "data/main/sports.json",
       "bytes": 17655
+    },
+    {
+      "path": "data/meta/sources.json",
+      "bytes": 3333
+    },
+    {
+      "path": "data/quran/quran_imlai.json",
+      "bytes": 1336259
+    },
+    {
+      "path": "data/quran/quran_surahs.json",
+      "bytes": 10709
+    },
+    {
+      "path": "data/quran/quran_uthmani.json",
+      "bytes": 1381239
+    },
+    {
+      "path": "data/quran/tafsir_jalalayn.json",
+      "bytes": 2874891
+    },
+    {
+      "path": "data/quran/tafsir_muyassar.json",
+      "bytes": 2659927
+    },
+    {
+      "path": "data/radio/radios.json",
+      "bytes": 597220
     }
   ]
 }

@@ -9,6 +9,7 @@ import android.media.ToneGenerator
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -17,6 +18,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.concurrent.Executors
 
 class AdhkarActivity : Activity() {
 
@@ -35,17 +37,26 @@ class AdhkarActivity : Activity() {
             "أذكار النوم والاستيقاظ",
             "أذكار وأدعية عامة"
         )
+        private val bgExecutor = Executors.newSingleThreadExecutor()
+        @Volatile
+        private var cachedItems: List<Item>? = null
     }
 
     private var accentColor: Int = Color.rgb(56, 189, 248)
     private val allItems = mutableListOf<Item>()
     private val currentList = mutableListOf<Item>()
+    private val tabViews = mutableListOf<TextView>()
 
     private lateinit var tabsRow: LinearLayout
+    private lateinit var card: LinearLayout
     private lateinit var dhikrText: TextView
     private lateinit var fadlText: TextView
     private lateinit var counterBtn: TextView
     private lateinit var indexLabel: TextView
+
+    private lateinit var btnIdleBg: GradientDrawable
+    private lateinit var btnSelectedBg: GradientDrawable
+    private lateinit var btnFocusedBg: GradientDrawable
 
     private var activeCat = 0
     private var cursor = 0
@@ -54,20 +65,36 @@ class AdhkarActivity : Activity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeak: String? = null
+    private var toneGenerator: ToneGenerator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         accentColor = intent.getIntExtra("accentColor", accentColor)
         window.decorView.setBackgroundColor(Color.rgb(12, 17, 27))
+        window.decorView.isSoundEffectsEnabled = false
 
-        loadAdhkar()
-        initTts()
+        btnIdleBg = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(1), Color.rgb(46, 55, 74))
+        }
+        btnSelectedBg = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.argb(235, 34, 42, 59))
+            setStroke(dp(1), accentColor)
+        }
+        btnFocusedBg = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(accentColor)
+            setStroke(dp(1), accentColor)
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(Color.rgb(12, 17, 27))
             setPadding(dp(44), dp(24), dp(44), dp(24))
+            isSoundEffectsEnabled = false
         }
 
         val header = TextView(this).apply {
@@ -85,7 +112,7 @@ class AdhkarActivity : Activity() {
         }
         root.addView(tabsRow)
 
-        val card = LinearLayout(this).apply {
+        card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
@@ -97,6 +124,7 @@ class AdhkarActivity : Activity() {
         }
 
         dhikrText = TextView(this).apply {
+            text = "جاري تحميل الأذكار..."
             setTextColor(Color.WHITE)
             textSize = 22f
             gravity = Gravity.CENTER
@@ -123,8 +151,8 @@ class AdhkarActivity : Activity() {
         controls.addView(actionBtn("قراءة صوتية") {
             if (currentList.isNotEmpty()) speak(currentList[cursor].text)
         })
-        controls.addView(actionBtn("السابق") { stepItem(-1) })
-        controls.addView(actionBtn("التالي") { stepItem(1) })
+        controls.addView(actionBtn("▶ السابق") { stepItem(-1) })
+        controls.addView(actionBtn("التالي ◀") { stepItem(1) })
 
         indexLabel = TextView(this).apply {
             setTextColor(Color.rgb(168, 180, 200))
@@ -136,44 +164,65 @@ class AdhkarActivity : Activity() {
 
         setContentView(root)
         renderTabs()
-        loadCategory(0)
         counterBtn.requestFocus()
+        loadAdhkarAsync()
+        initTts()
     }
 
-    private fun loadAdhkar() {
-        try {
-            BufferedReader(InputStreamReader(assets.open("adhkar/adhkar.txt"), StandardCharsets.UTF_8)).use { br ->
-                var line: String?
-                while (br.readLine().also { line = it } != null) {
-                    val l = line ?: continue
-                    if (l.isBlank() || l.startsWith("#")) continue
-                    val p = l.split("|", limit = 5)
-                    if (p.size < 4) continue
-                    val id = p[0].trim().toIntOrNull() ?: continue
-                    val cat = p[1].trim().toIntOrNull() ?: 0
-                    val cnt = (p[2].trim().toIntOrNull() ?: 1).coerceAtLeast(1)
-                    val text = p[3].trim()
-                    val fadl = if (p.size >= 5) p[4].trim() else ""
-                    allItems.add(Item(id, cat, cnt, text, fadl))
+    private fun loadAdhkarAsync() {
+        val preCached = cachedItems
+        if (preCached != null) {
+            allItems.clear()
+            allItems.addAll(preCached)
+            loadCategory(activeCat)
+            return
+        }
+        bgExecutor.execute {
+            val loaded = ArrayList<Item>(120)
+            try {
+                BufferedReader(InputStreamReader(assets.open("adhkar/adhkar.txt"), StandardCharsets.UTF_8)).use { br ->
+                    var line: String?
+                    while (br.readLine().also { line = it } != null) {
+                        val l = line ?: continue
+                        if (l.isBlank() || l.startsWith("#")) continue
+                        val p = l.split("|", limit = 5)
+                        if (p.size < 4) continue
+                        val id = p[0].trim().toIntOrNull() ?: continue
+                        val cat = p[1].trim().toIntOrNull() ?: 0
+                        val cnt = (p[2].trim().toIntOrNull() ?: 1).coerceAtLeast(1)
+                        val text = p[3].trim()
+                        val fadl = if (p.size >= 5) p[4].trim() else ""
+                        loaded.add(Item(id, cat, cnt, text, fadl))
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+            cachedItems = loaded
+            if (!isFinishing && !isDestroyed) {
+                runOnUiThread {
+                    allItems.clear()
+                    allItems.addAll(loaded)
+                    loadCategory(activeCat)
                 }
             }
-        } catch (_: Throwable) {
         }
     }
 
     private fun initTts() {
-        try {
-            tts = TextToSpeech(applicationContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    val res = tts?.setLanguage(Locale("ar")) ?: TextToSpeech.LANG_NOT_SUPPORTED
-                    ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
-                    pendingSpeak?.let {
-                        pendingSpeak = null
-                        if (ttsReady) speak(it)
+        bgExecutor.execute {
+            try {
+                tts = TextToSpeech(applicationContext) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        val res = tts?.setLanguage(Locale("ar")) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                        ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
+                        pendingSpeak?.let {
+                            pendingSpeak = null
+                            if (ttsReady) speak(it)
+                        }
                     }
                 }
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
         }
     }
 
@@ -191,19 +240,23 @@ class AdhkarActivity : Activity() {
 
     private fun tickChime() {
         try {
-            val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 35)
-            tg.startTone(ToneGenerator.TONE_PROP_ACK, 55)
+            if (toneGenerator == null) {
+                toneGenerator = ToneGenerator(AudioManager.STREAM_MUSIC, 35)
+            }
+            toneGenerator?.startTone(ToneGenerator.TONE_PROP_ACK, 55)
         } catch (_: Throwable) {
         }
     }
 
     private fun renderTabs() {
         tabsRow.removeAllViews()
+        tabViews.clear()
         for (i in CATEGORIES.indices) {
             val tab = TextView(this).apply {
                 text = CATEGORIES[i]
                 isFocusable = true
                 isFocusableInTouchMode = true
+                isSoundEffectsEnabled = false
                 textSize = 14f
                 setPadding(dp(16), dp(8), dp(16), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
@@ -214,9 +267,12 @@ class AdhkarActivity : Activity() {
             tab.setOnFocusChangeListener { _, f -> styleBtn(tab, f, i == activeCat) }
             tab.setOnClickListener {
                 activeCat = i
-                renderTabs()
+                for (j in tabViews.indices) {
+                    styleBtn(tabViews[j], tabViews[j].hasFocus(), j == activeCat)
+                }
                 loadCategory(i)
             }
+            tabViews.add(tab)
             tabsRow.addView(tab)
         }
     }
@@ -265,6 +321,7 @@ class AdhkarActivity : Activity() {
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
+            isSoundEffectsEnabled = false
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(18), dp(10), dp(18), dp(10))
@@ -278,12 +335,27 @@ class AdhkarActivity : Activity() {
     }
 
     private fun styleBtn(tv: TextView, focused: Boolean, selected: Boolean) {
-        tv.background = GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(if (focused) accentColor else if (selected) Color.argb(235, 34, 42, 59) else Color.TRANSPARENT)
-            setStroke(dp(1), if (focused || selected) accentColor else Color.rgb(46, 55, 74))
+        val src = when {
+            focused -> btnFocusedBg
+            selected -> btnSelectedBg
+            else -> btnIdleBg
         }
+        tv.background = src.constantState?.newDrawable()?.mutate() ?: src
         tv.setTextColor(if (focused) Color.rgb(20, 26, 39) else if (selected) accentColor else Color.WHITE)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                    stepItem(1); return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_PAGE_UP -> {
+                    stepItem(-1); return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun toArabicDigits(n: Int): String {
@@ -294,6 +366,8 @@ class AdhkarActivity : Activity() {
     override fun onDestroy() {
         try { tts?.stop(); tts?.shutdown() } catch (_: Throwable) { }
         tts = null
+        try { toneGenerator?.release() } catch (_: Throwable) { }
+        toneGenerator = null
         super.onDestroy()
     }
 

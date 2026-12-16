@@ -8,22 +8,45 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.widget.Toast
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 class RadioService : Service() {
     private var player: MediaPlayer? = null
     private var stationUrl: String = ""
     private var stationName: String = "الإذاعة"
+    private var audioManager: AudioManager? = null
+    private var focusRequest: AudioFocusRequest? = null
+    private var playbackGen = 0
+    private var triedFallback = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS -> stopPlaybackAndSelf()
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> try { player?.setVolume(0.15f, 0.15f) } catch (_: Throwable) { }
+            AudioManager.AUDIOFOCUS_GAIN -> restoreVolume()
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         createChannel()
     }
 
@@ -31,8 +54,7 @@ class RadioService : Service() {
         val prefs = SettingsStore.prefs(this)
         when (intent?.action) {
             "STOP" -> {
-                stopPlayback()
-                stopSelf()
+                stopPlaybackAndSelf()
                 return START_NOT_STICKY
             }
             "PLAY" -> {
@@ -48,6 +70,7 @@ class RadioService : Service() {
                     stationUrl = found.first
                     stationName = found.second
                 }
+                triedFallback = false
                 play()
             }
             else -> {
@@ -55,15 +78,18 @@ class RadioService : Service() {
                 if (explicitUrl.isNotBlank()) {
                     stationUrl = explicitUrl
                     stationName = intent?.getStringExtra("name") ?: "الإذاعة"
+                    triedFallback = false
                     play()
-                } else if (player?.isPlaying == true) {
-                    stopPlayback()
+                } else if (isPlaying || player?.isPlaying == true) {
+                    stopPlaybackAndSelf()
+                    return START_NOT_STICKY
                 } else {
                     val id = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_RADIOSTATIONID, "quran-cairo")
                         .ifBlank { "quran-cairo" }
                     val found = resolveStation(this, id)
                     stationUrl = found.first
                     stationName = found.second
+                    triedFallback = false
                     play()
                 }
             }
@@ -71,12 +97,76 @@ class RadioService : Service() {
         return START_STICKY
     }
 
+    private fun restoreVolume() {
+        val prefs = SettingsStore.prefs(this)
+        val vol = (SettingsStore.getIntSafely(prefs, SettingsStore.KEY_RADIOVOLUME, 70).coerceIn(0, 100) / 100f)
+        try { player?.setVolume(vol, vol) } catch (_: Throwable) { }
+    }
+
+    private fun requestAudioFocus(): Boolean {
+        val am = audioManager ?: return true
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setOnAudioFocusChangeListener(focusListener)
+                    .build()
+                focusRequest = req
+                am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) ==
+                    AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+                focusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(focusListener)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun play() {
         if (stationUrl.isBlank()) return
+        val gen = ++playbackGen
+        startForeground(3, buildNotification())
+        isPlaying = true
+        SettingsStore.prefs(this).edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, true).commit()
+        sendRadioStateBroadcast(true)
+
+        val targetUrl = stationUrl
+        ioExecutor.execute {
+            val resolved = followRedirects(targetUrl)
+            mainHandler.post {
+                if (gen != playbackGen) return@post
+                startPlayerWithUrl(resolved, gen)
+            }
+        }
+    }
+
+    private fun startPlayerWithUrl(resolvedUrl: String, gen: Int) {
+        requestAudioFocus()
         val prefs = SettingsStore.prefs(this)
         val vol = (SettingsStore.getIntSafely(prefs, SettingsStore.KEY_RADIOVOLUME, 70).coerceIn(0, 100) / 100f)
         try {
-            player?.release()
+            try { player?.stop() } catch (_: Throwable) { }
+            try { player?.release() } catch (_: Throwable) { }
             player = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
@@ -85,26 +175,82 @@ class RadioService : Service() {
                         .build()
                 )
                 setVolume(vol, vol)
-                setDataSource(stationUrl)
-                setOnPreparedListener { mp -> mp.start() }
+                val headers = hashMapOf(
+                    "User-Agent" to "Mozilla/5.0 (Linux; Android TV) SaudiTVLauncher/1.0",
+                    "Icy-MetaData" to "0"
+                )
+                setDataSource(this@RadioService, Uri.parse(resolvedUrl), headers)
+                setOnPreparedListener { mp ->
+                    if (gen != playbackGen) {
+                        try { mp.release() } catch (_: Throwable) { }
+                        return@setOnPreparedListener
+                    }
+                    mp.start()
+                    isPlaying = true
+                    SettingsStore.prefs(this@RadioService).edit()
+                        .putBoolean(SettingsStore.KEY_RADIOPLAYING, true)
+                        .commit()
+                    sendRadioStateBroadcast(true)
+                }
                 setOnErrorListener { _, _, _ ->
-                    stopPlayback()
+                    if (gen != playbackGen) return@setOnErrorListener true
+                    if (!triedFallback) {
+                        triedFallback = true
+                        stationUrl = FALLBACK_STREAM_URL
+                        play()
+                    } else {
+                        Toast.makeText(this@RadioService, "تعذّر تشغيل البث حالياً", Toast.LENGTH_SHORT).show()
+                        stopPlaybackAndSelf()
+                    }
                     true
                 }
                 prepareAsync()
             }
-            startForeground(3, buildNotification())
-            prefs.edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, true).apply()
         } catch (_: Throwable) {
-            stopPlayback()
+            if (!triedFallback) {
+                triedFallback = true
+                stationUrl = FALLBACK_STREAM_URL
+                play()
+            } else {
+                stopPlaybackAndSelf()
+            }
         }
     }
 
+    private fun stopPlaybackAndSelf() {
+        stopPlayback()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        } catch (_: Throwable) {
+        }
+        stopSelf()
+    }
+
     private fun stopPlayback() {
+        playbackGen++
+        isPlaying = false
         try { player?.stop() } catch (_: Throwable) { }
         try { player?.release() } catch (_: Throwable) { }
         player = null
-        SettingsStore.prefs(this).edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, false).apply()
+        abandonAudioFocus()
+        SettingsStore.prefs(this).edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, false).commit()
+        sendRadioStateBroadcast(false)
+    }
+
+    private fun sendRadioStateBroadcast(playing: Boolean) {
+        try {
+            sendBroadcast(
+                Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                    .setPackage(packageName)
+                    .putExtra("radioPlaying", playing)
+            )
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onDestroy() {
@@ -131,6 +277,42 @@ class RadioService : Service() {
     }
 
     companion object {
+        private const val FALLBACK_STREAM_URL = "https://n0a.radiojar.com/8s5u5tpdtwzuv"
+        private val ioExecutor = Executors.newSingleThreadExecutor()
+
+        @Volatile
+        var isPlaying: Boolean = false
+            private set
+
+        private fun followRedirects(rawUrl: String): String {
+            var current = rawUrl.trim()
+            for (hop in 0 until 4) {
+                var conn: HttpURLConnection? = null
+                try {
+                    conn = URL(current).openConnection() as HttpURLConnection
+                    conn.instanceFollowRedirects = false
+                    conn.connectTimeout = 5000
+                    conn.readTimeout = 5000
+                    conn.requestMethod = "GET"
+                    conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android TV) SaudiTVLauncher/1.0")
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val loc = conn.getHeaderField("Location")?.trim()
+                        if (!loc.isNullOrBlank()) {
+                            current = URL(URL(current), loc).toString()
+                            continue
+                        }
+                    }
+                    return current
+                } catch (_: Throwable) {
+                    return current
+                } finally {
+                    try { conn?.disconnect() } catch (_: Throwable) { }
+                }
+            }
+            return current
+        }
+
         fun resolveUrl(context: Context, id: String): String = resolveStation(context, id).first
 
         fun resolveStation(context: Context, id: String): Pair<String, String> {

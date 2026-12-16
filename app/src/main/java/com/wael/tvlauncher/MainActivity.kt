@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.LruCache
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -41,18 +42,23 @@ import org.json.JSONObject
 
 class MainActivity : Activity() {
     companion object {
+        private const val REQ_ONBOARDING = 404
         private var onboardingLaunchedThisRun = false
         private const val DOCK_TILE_W_DP = 132f
         private const val DOCK_TILE_H_DP = 76f
         private const val DOCK_TILE_RADIUS_DP = 14f
         private const val DOCK_RING_DP = 2.5f
+
+        private val dominantColorCache = LruCache<String, Int>(64)
+        private val dockDrawableCache = LruCache<String, Pair<Drawable?, Boolean>>(64)
     }
 
-    private lateinit var webView: WebView
-    private lateinit var root: FrameLayout
+    private var webView: WebView? = null
+    private var root: FrameLayout? = null
     private lateinit var topBar: LinearLayout
     private lateinit var toolsInline: LinearLayout
     private lateinit var dock: LinearLayout
+    private var homeInitialized = false
 
     private var accentColor: Int = Color.rgb(56, 189, 248)
     private var currentPanel: String = "prayer"
@@ -69,14 +75,16 @@ class MainActivity : Activity() {
     private var adhkarGhost: View? = null
 
     private val dockApps = mutableListOf<ResolveInfo>()
-    private val dominantColorCache = HashMap<String, Int>()
     private var cardRectReady = false
+    private var receiverRegistered = false
 
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (!homeInitialized) return
             runOnUiThread {
                 try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
-                try { webView.reload() } catch (_: Throwable) { }
+                // Push updated prefs to passive WebView without a full page reload (eliminates flash/clicks).
+                evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
                 try { applyTopBarPrefs() } catch (_: Throwable) { }
                 try { buildDock() } catch (_: Throwable) { }
                 try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this@MainActivity), accentColor) } catch (_: Throwable) { }
@@ -92,6 +100,56 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SettingsStore.ensureDefaults(this)
+        applyImmersiveFullscreen()
+        window.decorView.setBackgroundColor(Color.BLACK)
+        window.decorView.isSoundEffectsEnabled = false
+
+        val prefs = SettingsStore.prefs(this)
+        val onboardingDone = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ONBOARDINGDONE, false)
+        if (!onboardingDone && !onboardingLaunchedThisRun) {
+            onboardingLaunchedThisRun = true
+            startActivityForResult(
+                Intent(this, OnboardingActivity::class.java).putExtra("accentColor", accentColor),
+                REQ_ONBOARDING
+            )
+            return
+        }
+
+        initHomeUi()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_ONBOARDING) {
+            if (!homeInitialized) {
+                initHomeUi()
+            } else {
+                ensureNativeFocus()
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyImmersiveFullscreen() {
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            )
+    }
+
+    private fun initHomeUi() {
+        if (homeInitialized) return
+        homeInitialized = true
+
+        // Keep radio state consistent with real running service.
+        val prefs = SettingsStore.prefs(this)
+        if (!RadioService.isPlaying && SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_RADIOPLAYING, false)) {
+            prefs.edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, false).commit()
+        }
 
         try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
         try { LiveDataSyncService.schedule(this) } catch (_: Throwable) { }
@@ -99,16 +157,16 @@ class MainActivity : Activity() {
             try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
         }.start()
 
-        window.decorView.setBackgroundColor(Color.BLACK)
-
-        root = FrameLayout(this).apply {
+        val rootLayout = FrameLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             clipChildren = false
             clipToPadding = false
+            isSoundEffectsEnabled = false
         }
+        root = rootLayout
 
-        // Passive home WebView + full unified JS bridges.
-        webView = HomeModule.createWebView(
+        // Passive home WebView + full unified JS bridges (strictly unfocusable).
+        val wv = HomeModule.createWebView(
             context = this,
             onCardRect = { json -> runOnUiThread { applyRect(json, isCard = true) } },
             onAdhkarRect = { json -> runOnUiThread { applyRect(json, isCard = false) } },
@@ -120,9 +178,15 @@ class MainActivity : Activity() {
                 "AndroidTV" to SystemBridge(this),
                 "AdhanTV" to AdhanBridge(this)
             )
-        )
-        root.addView(
-            webView,
+        ).apply {
+            isSoundEffectsEnabled = false
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+        webView = wv
+        rootLayout.addView(
+            wv,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
 
@@ -133,15 +197,19 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             clipChildren = false
             clipToPadding = false
+            isSoundEffectsEnabled = false
             setPadding(dp(36), dp(14), dp(36), dp(8))
         }
         btnApps = glassPill("التطبيقات", "\uD83D\uDCF1") {
+            collapseToolsIfUnpinned()
             startActivity(Intent(this@MainActivity, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
         }
         btnSettings = glassPill("الإعدادات", "\u2699\uFE0F") {
+            collapseToolsIfUnpinned()
             startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra("accentColor", accentColor))
         }
         btnDeviceSettings = glassPill("إعدادات الجهاز", "\uD83D\uDCFA") {
+            collapseToolsIfUnpinned()
             openDeviceSettingsSafe()
         }
         toolsBtn = glassPill("الأدوات", "\uD83E\uDDF0") { toggleTools() }
@@ -158,59 +226,68 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             clipChildren = false
             clipToPadding = false
-            visibility = if (SettingsStore.getBooleanSafely(SettingsStore.prefs(this@MainActivity), SettingsStore.KEY_TOOLSPINNEDOPEN, false)) View.VISIBLE else View.GONE
+            isSoundEffectsEnabled = false
+            visibility = if (SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_TOOLSPINNEDOPEN, false)) View.VISIBLE else View.GONE
             setPadding(dp(4), 0, dp(4), 0)
         }
         toolsInline.addView(glassPill("المصحف", "\uD83D\uDCD6") {
-            startActivity(Intent(this@MainActivity, QuranActivity::class.java))
+            collapseToolsIfUnpinned()
+            startActivity(Intent(this@MainActivity, QuranActivity::class.java).putExtra("accentColor", accentColor))
         })
         toolsInline.addView(glassPill("الحديث", "\uD83D\uDCDC") {
-            startActivity(Intent(this@MainActivity, HadithActivity::class.java))
+            collapseToolsIfUnpinned()
+            startActivity(Intent(this@MainActivity, HadithActivity::class.java).putExtra("accentColor", accentColor))
         })
         toolsInline.addView(glassPill("الإذاعة", "\uD83D\uDCFB") { toggleRadioQuick() })
-        toolsInline.addView(glassPill("الواي فاي", "\uD83D\uDCF6") { openWifiSettingsSafe() })
+        toolsInline.addView(glassPill("الواي فاي", "\uD83D\uDCF6") {
+            collapseToolsIfUnpinned()
+            openWifiSettingsSafe()
+        })
         topBar.addView(toolsInline)
 
-        root.addView(
+        rootLayout.addView(
             topBar,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.TOP or Gravity.START
             }
         )
 
-        // Native Dock sitting neatly above compact info bar & ticker (SaudiTV DockRow geometry).
+        // Native Dock sitting cleanly above compact-info-bar + ticker-bar + time-progress-bar at bottom: 0px.
         dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             clipChildren = false
             clipToPadding = false
+            isSoundEffectsEnabled = false
             setPadding(dp(24), dp(4), dp(24), dp(4))
             background = null
         }
-        root.addView(
+        rootLayout.addView(
             dock,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(76)
+                bottomMargin = dp(72)
             }
         )
 
         // Subtle Classic Card step arrows (RTL: left arrow advances to next tab, right arrow goes back).
         arrowLeft = cardStepArrow("\u25C4") { flipCard("next") }
         arrowRight = cardStepArrow("\u25BA") { flipCard("prev") }
-        root.addView(arrowLeft, FrameLayout.LayoutParams(dp(38), dp(38)))
-        root.addView(arrowRight, FrameLayout.LayoutParams(dp(38), dp(38)))
+        rootLayout.addView(arrowLeft, FrameLayout.LayoutParams(dp(38), dp(38)))
+        rootLayout.addView(arrowRight, FrameLayout.LayoutParams(dp(38), dp(38)))
 
         // Ghost overlay aligned over WebView Classic #main-info-card.
         cardGhost = View(this).apply {
             id = View.generateViewId()
             setBackgroundColor(Color.TRANSPARENT)
+            isSoundEffectsEnabled = false
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
             setOnClickListener { openCurrentCardDetail() }
             setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) collapseToolsIfUnpinned()
                 evalHomeJs("window.sauditvSetFocused && window.sauditvSetFocused($hasFocus); window.sauditvHold && window.sauditvHold($hasFocus);")
             }
             setOnKeyListener { _, keyCode, event ->
@@ -228,6 +305,10 @@ class MainActivity : Activity() {
                         openCurrentCardDetail()
                         true
                     }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        firstTopPill()?.requestFocus()
+                        true
+                    }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         val target = adhkarGhost?.takeIf { it.visibility == View.VISIBLE } ?: firstDockChild()
                         target?.requestFocus()
@@ -241,81 +322,113 @@ class MainActivity : Activity() {
             leftMargin = resources.displayMetrics.widthPixels / 2
             topMargin = dp(84)
         }
-        root.addView(cardGhost, fallbackCardLp)
+        rootLayout.addView(cardGhost, fallbackCardLp)
 
         // Ghost overlay aligned over WebView #btn-adhkar pill.
         adhkarGhost = View(this).apply {
             id = View.generateViewId()
             setBackgroundColor(Color.TRANSPARENT)
+            isSoundEffectsEnabled = false
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
             setOnClickListener {
-                startActivity(Intent(this@MainActivity, AdhkarActivity::class.java))
+                startActivity(Intent(this@MainActivity, AdhkarActivity::class.java).putExtra("accentColor", accentColor))
             }
             setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) collapseToolsIfUnpinned()
                 evalHomeJs("window.sauditvAdFocused && window.sauditvAdFocused($hasFocus);")
             }
             setOnKeyListener { _, keyCode, event ->
-                if (event.action == KeyEvent.ACTION_DOWN &&
-                    (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
-                ) {
-                    startActivity(Intent(this@MainActivity, AdhkarActivity::class.java))
-                    return@setOnKeyListener true
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        startActivity(Intent(this@MainActivity, AdhkarActivity::class.java).putExtra("accentColor", accentColor))
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        (cardGhost?.takeIf { cardRectReady } ?: firstTopPill())?.requestFocus()
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        firstDockChild()?.requestFocus()
+                        true
+                    }
+                    else -> false
                 }
-                false
             }
         }
         val fallbackAdhkarLp = FrameLayout.LayoutParams(dp(200), dp(54)).apply {
             leftMargin = dp(100)
             topMargin = resources.displayMetrics.heightPixels / 2
         }
-        root.addView(adhkarGhost, fallbackAdhkarLp)
+        rootLayout.addView(adhkarGhost, fallbackAdhkarLp)
 
-        setContentView(root)
+        setContentView(rootLayout)
 
-        val filter = IntentFilter("com.wael.tvlauncher.SETTINGS_CHANGED")
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(settingsReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                registerReceiver(settingsReceiver, filter)
+        if (!receiverRegistered) {
+            val filter = IntentFilter("com.wael.tvlauncher.SETTINGS_CHANGED")
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(settingsReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    registerReceiver(settingsReceiver, filter)
+                }
+                receiverRegistered = true
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
         }
 
-        webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+        wv.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
 
         applyTopBarPrefs()
         buildDock()
-        ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor)
+        ColorEngine.applyTopBar(topBar, prefs, accentColor)
         updateFocusChains()
 
         // Initial focus on first visible top-bar pill.
         topBar.post { firstTopPill()?.requestFocus() }
+    }
 
-        // Interactive first-run onboarding in its own focusable modal activity (not inside passive WebView).
-        val prefs = SettingsStore.prefs(this)
-        if (!SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ONBOARDINGDONE, false) && !onboardingLaunchedThisRun) {
-            onboardingLaunchedThisRun = true
-            topBar.postDelayed({
-                if (!isFinishing) {
-                    startActivity(Intent(this, OnboardingActivity::class.java).putExtra("accentColor", accentColor))
-                }
-            }, 350L)
+    override fun onResume() {
+        super.onResume()
+        applyImmersiveFullscreen()
+        if (!homeInitialized) {
+            val prefs = SettingsStore.prefs(this)
+            if (SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ONBOARDINGDONE, false) || onboardingLaunchedThisRun) {
+                initHomeUi()
+            }
+        } else {
+            evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+            ensureNativeFocus()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveFullscreen()
+            if (homeInitialized) ensureNativeFocus()
+        }
+    }
+
+    private fun ensureNativeFocus() {
+        if (!homeInitialized) return
+        val cur = currentFocus
+        if (cur == null || !cur.isAttachedToWindow || cur.visibility != View.VISIBLE || cur === webView || cur === root) {
+            topBar.post { firstTopPill()?.requestFocus() }
         }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun dpF(v: Float): Float = v * resources.displayMetrics.density
 
-    private fun isRtlLayout(): Boolean =
-        root.layoutDirection == View.LAYOUT_DIRECTION_RTL ||
-            resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+    private fun isRtlLayout(): Boolean = true // Root layoutDirection is explicitly View.LAYOUT_DIRECTION_RTL.
 
-    private fun firstDockChild(): View? = if (dock.childCount > 0) dock.getChildAt(0) else null
+    private fun firstDockChild(): View? = if (::dock.isInitialized && dock.childCount > 0) dock.getChildAt(0) else null
 
     private fun firstTopPill(): View? {
+        if (!::topBar.isInitialized) return null
         for (i in 0 until topBar.childCount) {
             val v = topBar.getChildAt(i)
             if (v.visibility == View.VISIBLE && v !== toolsInline && v.isFocusable) return v
@@ -328,6 +441,9 @@ class MainActivity : Activity() {
         b.id = View.generateViewId()
         b.text = "$icon  $label"
         b.isAllCaps = false
+        b.isFocusable = true
+        b.isFocusableInTouchMode = true
+        b.isSoundEffectsEnabled = false
         b.setOnClickListener { onClick() }
         b.gravity = Gravity.CENTER
         b.setPadding(dp(14), 0, dp(14), 0)
@@ -341,7 +457,7 @@ class MainActivity : Activity() {
             val curAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
             v.background = ColorEngine.pillBackground(resources.displayMetrics.density, curAlpha, accentColor, hasFocus)
             v.elevation = dp(if (hasFocus) 7 else 3).toFloat()
-            v.animate().scaleX(if (hasFocus) 1.06f else 1f).scaleY(if (hasFocus) 1.06f else 1f).setDuration(130L).start()
+            v.animate().scaleX(if (hasFocus) 1.06f else 1f).scaleY(if (hasFocus) 1.06f else 1f).setDuration(80L).start()
         }
         b.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -356,6 +472,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             isFocusable = false
             isFocusableInTouchMode = false
+            isSoundEffectsEnabled = false
             textSize = 13f
             setTextColor(Color.argb(215, 255, 255, 255))
             setPadding(0, 0, 0, 0)
@@ -373,6 +490,15 @@ class MainActivity : Activity() {
         val pinned = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_TOOLSPINNEDOPEN, false)
         if (pinned && toolsInline.visibility != View.VISIBLE) {
             toolsInline.visibility = View.VISIBLE
+        }
+    }
+
+    private fun collapseToolsIfUnpinned() {
+        if (!::toolsInline.isInitialized || toolsInline.visibility != View.VISIBLE) return
+        val pinned = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOOLSPINNEDOPEN, false)
+        if (!pinned) {
+            toolsInline.visibility = View.GONE
+            updateFocusChains()
         }
     }
 
@@ -419,16 +545,16 @@ class MainActivity : Activity() {
     }
 
     private fun toggleRadioQuick() {
-        val prefs = SettingsStore.prefs(this)
-        val playing = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_RADIOPLAYING, false)
-        if (playing) {
+        if (RadioService.isPlaying) {
             try {
                 startService(Intent(this, RadioService::class.java).setAction("STOP"))
                 Toast.makeText(this, "تم إيقاف الإذاعة", Toast.LENGTH_SHORT).show()
             } catch (_: Throwable) {
             }
         } else {
-            val i = Intent(this, RadioService::class.java).setAction("PLAY")
+            val prefs = SettingsStore.prefs(this)
+            val id = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_RADIOSTATIONID, "quran-cairo")
+            val i = Intent(this, RadioService::class.java).setAction("PLAY").putExtra("stationId", id)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i)
                 else startService(i)
@@ -439,8 +565,13 @@ class MainActivity : Activity() {
     }
 
     private fun openCurrentCardDetail() {
+        val wv = webView
+        if (wv == null) {
+            openDetail(currentPanel)
+            return
+        }
         try {
-            webView.evaluateJavascript(
+            wv.evaluateJavascript(
                 "(function(){return JSON.stringify({p:(window.sauditvCurrentPanel?window.sauditvCurrentPanel():''),l:(window.sauditvDetailList?window.sauditvDetailList():'')});})();"
             ) { raw ->
                 var panel = currentPanel
@@ -466,15 +597,15 @@ class MainActivity : Activity() {
     private fun openDetail(type: String, panelList: String = "prayer,weather,news,standings,matches,sacred,notes") {
         when (type) {
             "quran" -> {
-                startActivity(Intent(this, QuranActivity::class.java))
+                startActivity(Intent(this, QuranActivity::class.java).putExtra("accentColor", accentColor))
                 return
             }
             "hadith" -> {
-                startActivity(Intent(this, HadithActivity::class.java))
+                startActivity(Intent(this, HadithActivity::class.java).putExtra("accentColor", accentColor))
                 return
             }
             "adhkar" -> {
-                startActivity(Intent(this, AdhkarActivity::class.java))
+                startActivity(Intent(this, AdhkarActivity::class.java).putExtra("accentColor", accentColor))
                 return
             }
             "radio" -> {
@@ -492,6 +623,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildDock() {
+        val focusedTag = (currentFocus?.tag as? String)
         dock.removeAllViews()
         dockApps.clear()
 
@@ -533,10 +665,16 @@ class MainActivity : Activity() {
 
         for (ri in dockApps) {
             val pkg = ri.activityInfo.packageName
-            val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
-            val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
-            val hasBanner = banner != null && banner !== icon
-            val displayDrawable = if (hasBanner) banner else icon
+            val cachedDraw = dockDrawableCache.get(pkg) ?: run {
+                val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
+                val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
+                val isBanner = banner != null && banner !== icon
+                val pair = Pair(if (isBanner) banner else icon, isBanner)
+                dockDrawableCache.put(pkg, pair)
+                pair
+            }
+            val displayDrawable = cachedDraw.first
+            val hasBanner = cachedDraw.second
             val customName = prefs.getString("dockName_$pkg", null)
             val label = customName ?: try { ri.loadLabel(pm).toString() } catch (_: Throwable) { pkg }
 
@@ -548,6 +686,8 @@ class MainActivity : Activity() {
                 isFocusable = true
                 isFocusableInTouchMode = true
                 isClickable = true
+                isSoundEffectsEnabled = false
+                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 clipChildren = false
                 clipToPadding = false
                 contentDescription = label
@@ -597,12 +737,13 @@ class MainActivity : Activity() {
             styleDockTile(cardBox, nameView, domColor, focused = false, isMoving = (movingDockPkg == pkg), dockGlow = dockGlow)
 
             tileRoot.setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) collapseToolsIfUnpinned()
                 styleDockTile(cardBox, nameView, domColor, hasFocus, isMoving = (movingDockPkg == pkg), dockGlow = dockGlow)
                 v.animate()
                     .scaleX(if (hasFocus) 1.06f else 1f)
                     .scaleY(if (hasFocus) 1.06f else 1f)
                     .translationY(if (hasFocus) -dp(3).toFloat() else 0f)
-                    .setDuration(140L)
+                    .setDuration(100L)
                     .start()
             }
 
@@ -625,10 +766,10 @@ class MainActivity : Activity() {
                 true
             }
 
-            tileRoot.setOnKeyListener { _, keyCode, event ->
+            tileRoot.setOnKeyListener { v, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                val rtl = isRtlLayout()
                 if (movingDockPkg == pkg) {
-                    val rtl = isRtlLayout()
                     when (keyCode) {
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
                             moveDockItem(pkg, if (rtl) 1 else -1)
@@ -645,23 +786,49 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    val openGrid = SettingsStore.getBooleanSafely(
-                        SettingsStore.prefs(this@MainActivity),
-                        SettingsStore.KEY_OPENAPPSGRIDONDOCKDOWN,
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        val idx = dock.indexOfChild(v)
+                        val nextIdx = if (rtl) idx + 1 else idx - 1
+                        if (nextIdx in 0 until dock.childCount) {
+                            dock.getChildAt(nextIdx)?.requestFocus()
+                        }
                         true
-                    )
-                    if (openGrid) {
-                        startActivity(Intent(this@MainActivity, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
-                        return@setOnKeyListener true
                     }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val idx = dock.indexOfChild(v)
+                        val nextIdx = if (rtl) idx - 1 else idx + 1
+                        if (nextIdx in 0 until dock.childCount) {
+                            dock.getChildAt(nextIdx)?.requestFocus()
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        val target = (cardGhost?.takeIf { cardRectReady } ?: firstTopPill())
+                        target?.requestFocus()
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        val openGrid = SettingsStore.getBooleanSafely(
+                            SettingsStore.prefs(this@MainActivity),
+                            SettingsStore.KEY_OPENAPPSGRIDONDOCKDOWN,
+                            true
+                        )
+                        if (openGrid) {
+                            startActivity(Intent(this@MainActivity, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
+                        }
+                        true
+                    }
+                    else -> false
                 }
-                false
             }
 
             dock.addView(tileRoot)
         }
         updateFocusChains()
+        if (!focusedTag.isNullOrBlank()) {
+            dock.findViewWithTag<View>(focusedTag)?.requestFocus()
+        }
     }
 
     private fun styleDockTile(
@@ -747,7 +914,8 @@ class MainActivity : Activity() {
                     3 -> renameDockItem(pkg, label)
                     4 -> {
                         if (isFav) favorites.remove(pkg) else favorites.add(pkg)
-                        prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favorites.joinToString(",")).apply()
+                        prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favorites.joinToString(",")).commit()
+                        SettingsStore.savePersistentState(this)
                         Toast.makeText(this, if (isFav) "أُزيل من المفضلة" else "أُضيف للمفضلة", Toast.LENGTH_SHORT).show()
                     }
                     5 -> {
@@ -793,7 +961,8 @@ class MainActivity : Activity() {
 
     private fun saveDockOrder() {
         val prefs = SettingsStore.prefs(this)
-        prefs.edit().putString(SettingsStore.KEY_DOCKORDER, dockApps.joinToString(",") { it.activityInfo.packageName }).apply()
+        prefs.edit().putString(SettingsStore.KEY_DOCKORDER, dockApps.joinToString(",") { it.activityInfo.packageName }).commit()
+        SettingsStore.savePersistentState(this)
     }
 
     private fun renameDockItem(pkg: String, defaultLabel: String) {
@@ -805,8 +974,9 @@ class MainActivity : Activity() {
             .setView(input)
             .setPositiveButton("حفظ") { _, _ ->
                 val name = input.text.toString().trim()
-                if (name.isBlank() || name == defaultLabel) prefs.edit().remove("dockName_$pkg").apply()
-                else prefs.edit().putString("dockName_$pkg", name).apply()
+                if (name.isBlank() || name == defaultLabel) prefs.edit().remove("dockName_$pkg").commit()
+                else prefs.edit().putString("dockName_$pkg", name).commit()
+                SettingsStore.savePersistentState(this)
                 buildDock()
             }
             .setNegativeButton("إلغاء", null)
@@ -814,10 +984,11 @@ class MainActivity : Activity() {
     }
 
     private fun applyRect(json: String, isCard: Boolean) {
+        val rootLayout = root ?: return
         try {
             val o = JSONObject(json)
-            val rootW = if (root.width > 0) root.width.toDouble() else resources.displayMetrics.widthPixels.toDouble()
-            val rootH = if (root.height > 0) root.height.toDouble() else resources.displayMetrics.heightPixels.toDouble()
+            val rootW = if (rootLayout.width > 0) rootLayout.width.toDouble() else resources.displayMetrics.widthPixels.toDouble()
+            val rootH = if (rootLayout.height > 0) rootLayout.height.toDouble() else resources.displayMetrics.heightPixels.toDouble()
             val viewW = o.optDouble("viewW", 0.0)
             val viewH = o.optDouble("viewH", 0.0)
             val density = resources.displayMetrics.density.toDouble()
@@ -835,7 +1006,7 @@ class MainActivity : Activity() {
             var clampedY = y
             if (isCard) {
                 val topBound = (if (topBar.height > 0) topBar.height else dp(60)) + dp(6)
-                val dockTop = if (dock.height > 0) (rootH.toInt() - dock.height - dp(84)) else (rootH.toInt() - dp(190))
+                val dockTop = if (dock.height > 0) (rootH.toInt() - dock.height - dp(80)) else (rootH.toInt() - dp(186))
                 val bottomBound = (dockTop - h).coerceAtLeast(topBound)
                 clampedY = y.coerceIn(topBound, bottomBound)
             }
@@ -930,7 +1101,9 @@ class MainActivity : Activity() {
             }
         } catch (_: Throwable) {
         }
-        ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor)
+        if (::topBar.isInitialized) {
+            ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor)
+        }
     }
 
     private fun flipCard(dir: String) {
@@ -939,15 +1112,15 @@ class MainActivity : Activity() {
 
     private fun evalHomeJs(js: String) {
         try {
-            webView.evaluateJavascript("(function(){try{$js}catch(e){}})();", null)
+            webView?.evaluateJavascript("(function(){try{$js}catch(e){}})();", null)
         } catch (_: Throwable) {
         }
     }
 
     private fun dominantColorCached(pkg: String, d: Drawable?): Int {
-        dominantColorCache[pkg]?.let { return it }
+        dominantColorCache.get(pkg)?.let { return it }
         val c = dominantColor(d)
-        dominantColorCache[pkg] = c
+        dominantColorCache.put(pkg, c)
         return c
     }
 
@@ -987,21 +1160,39 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
-            if (movingDockPkg != null) {
-                movingDockPkg = null
-                buildDock()
-                return true
+        if (!homeInitialized) return super.dispatchKeyEvent(event)
+
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_BACK -> {
+                    if (movingDockPkg != null) {
+                        movingDockPkg = null
+                        buildDock()
+                        return true
+                    }
+                    val pinned = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOOLSPINNEDOPEN, false)
+                    if (::toolsInline.isInitialized && toolsInline.visibility == View.VISIBLE && !pinned) {
+                        toolsInline.visibility = View.GONE
+                        updateFocusChains()
+                        toolsBtn?.requestFocus()
+                        return true
+                    }
+                    firstTopPill()?.requestFocus()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER -> {
+                    val cur = currentFocus
+                    if (cur == null || !cur.isAttachedToWindow || cur === webView || cur === root) {
+                        firstTopPill()?.requestFocus()
+                        return true
+                    }
+                }
             }
-            val pinned = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOOLSPINNEDOPEN, false)
-            if (toolsInline.visibility == View.VISIBLE && !pinned) {
-                toolsInline.visibility = View.GONE
-                updateFocusChains()
-                toolsBtn?.requestFocus()
-                return true
-            }
-            firstTopPill()?.requestFocus()
-            return true
         }
         return super.dispatchKeyEvent(event)
     }
@@ -1012,13 +1203,18 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        try { unregisterReceiver(settingsReceiver) } catch (_: Throwable) { }
+        if (receiverRegistered) {
+            try { unregisterReceiver(settingsReceiver) } catch (_: Throwable) { }
+            receiverRegistered = false
+        }
         try {
-            webView.removeJavascriptInterface("AndroidHome")
-            webView.removeJavascriptInterface("AndroidSettings")
-            webView.removeJavascriptInterface("AndroidTV")
-            webView.removeJavascriptInterface("AdhanTV")
-            webView.destroy()
+            webView?.let { wv ->
+                wv.removeJavascriptInterface("AndroidHome")
+                wv.removeJavascriptInterface("AndroidSettings")
+                wv.removeJavascriptInterface("AndroidTV")
+                wv.removeJavascriptInterface("AdhanTV")
+                wv.destroy()
+            }
         } catch (_: Throwable) {
         }
         super.onDestroy()

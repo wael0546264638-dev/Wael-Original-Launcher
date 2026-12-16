@@ -267,6 +267,11 @@ function normalizeOrderList(savedOrder, defaultOrder) {
 }
 
 /** @type {any} */
+const __initSearchParams = new URLSearchParams(window.location.search || '');
+const IS_MODAL_ACTIVITY = Boolean(__initSearchParams.get('modal') || __initSearchParams.get('onboarding') === '1');
+if (IS_MODAL_ACTIVITY) {
+  document.documentElement.classList.add('is-modal-only-activity');
+}
 try {
   const __ap = (window.AndroidSettings && typeof window.AndroidSettings.getPrefs === 'function')
     ? window.AndroidSettings.getPrefs() : '';
@@ -3547,53 +3552,23 @@ function renderAppDock() {
 let lastCardProgressTransform = '';
 let lastModalProgressTransform = '';
 
-/** @type {Animation | null} */
-let tickerAnimation = null;
-let tickerDurationMs = 0;
+let tickerDurationSec = 0;
 /** @type {ResizeObserver | null} */
 let tickerSizeObserver = null;
 
 /**
- * Keep the marquee on one long-lived animation. Rebuilding the track on every market
- * poll used to restart the CSS animation from the first item, which looked on a TV like
- * "the ticker stops for a moment and then jumps". A Web Animation belongs to the track
- * element itself, so replacing its children does not restart it.
+ * Pure GPU-composited CSS keyframe marquee: only update --ticker-duration when
+ * group width changes materially, avoiding WAAPI currentTime jumps on TV WebViews.
  * @param {HTMLElement} track
  * @param {number} durationMs
  */
 function applyTickerDuration(track, durationMs) {
-  const next = Math.max(8000, Math.round(durationMs));
-  // Re-timing a running marquee mid-flight always costs one visible hitch, so only
-  // follow a real width change (a changed digit or a live price is not one).
-  if (tickerAnimation && Math.abs(next - tickerDurationMs) <= Math.max(120, tickerDurationMs * 0.03)) return;
-  const previous = tickerDurationMs;
-  tickerDurationMs = next;
-
-  if (typeof track.animate !== 'function') {
-    // Old WebViews without WAAPI keep the CSS keyframes; only the duration changes.
-    track.style.animationDuration = `${next}ms`;
+  const nextSec = Math.max(8, durationMs / 1000);
+  if (tickerDurationSec > 0 && Math.abs(nextSec - tickerDurationSec) <= Math.max(0.4, tickerDurationSec * 0.04)) {
     return;
   }
-
-  if (!tickerAnimation) {
-    track.style.animation = 'none';
-    tickerAnimation = track.animate(
-      [
-        { transform: 'translate3d(-50%, 0, 0)' },
-        { transform: 'translate3d(0, 0, 0)' },
-      ],
-      { duration: next, iterations: Infinity, easing: 'linear' }
-    );
-    return;
-  }
-
-  const current = Number(tickerAnimation.currentTime) || 0;
-  const progress = previous > 0 ? (current % previous) / previous : 0;
-  const effect = /** @type {any} */ (tickerAnimation.effect);
-  if (effect && typeof effect.updateTiming === 'function') {
-    effect.updateTiming({ duration: next });
-  }
-  tickerAnimation.currentTime = progress * next;
+  tickerDurationSec = nextSec;
+  track.style.setProperty('--ticker-duration', `${nextSec.toFixed(2)}s`);
 }
 
 /** @param {HTMLElement} track */
@@ -3603,7 +3578,7 @@ function observeTickerSize(track) {
     const group = /** @type {HTMLElement | null} */ (track.querySelector('.ticker-group'));
     if (!group) return;
     const width = group.getBoundingClientRect().width;
-    if (width < 40) return; // hidden bar or not laid out yet
+    if (width < 40) return;
     const speedPxPerSec = Math.max(10, Number(getEffectiveTickerSpeed()));
     const smoothFactor = state.tvSmoothMode !== false ? 2 : 1;
     applyTickerDuration(track, (width / speedPxPerSec) * 1000 * smoothFactor);
@@ -3706,9 +3681,7 @@ function syncTickerGroup(group, cells) {
 function renderMarqueeTicker() {
   const track = document.getElementById('ticker-track');
   if (!track) return;
-  // Keep the CSS keyframes fully disabled so they never fight the WAAPI animation
-  // (which would otherwise make the ticker run at double speed).
-  if (typeof track.animate === 'function') track.style.animation = 'none';
+  if (track.style.animation === 'none') track.style.animation = '';
 
   const sections = state.tickerSections || DEFAULT_TICKER_SECTIONS;
   /** @type {TickerCell[]} */
@@ -3776,18 +3749,16 @@ function renderMarqueeTicker() {
     syncTickerGroup(/** @type {HTMLElement} */ (group), cells);
   });
 
-  // Continuous scroll with customizable pixels/sec speed. Always re-measure so a speed
-  // change also applies when the text itself did not change.
-      const speedPxPerSec = Math.max(10, Number(getEffectiveTickerSpeed()));
+  // Continuous scroll with customizable pixels/sec speed using CSS @keyframes tickerScroll.
+  const speedPxPerSec = Math.max(10, Number(getEffectiveTickerSpeed()));
   requestAnimationFrame(() => {
     const firstGroup = /** @type {HTMLElement | null} */ (track.querySelector('.ticker-group'));
     if (!firstGroup) return;
     const width = firstGroup.getBoundingClientRect().width;
     if (width < 40) return;
     const smoothFactor = state.tvSmoothMode !== false ? 2 : 1;
-    const durationSec = Math.max(8, (width / speedPxPerSec) * smoothFactor);
-    track.style.setProperty('--ticker-duration', `${durationSec.toFixed(2)}s`);
-    applyTickerDuration(track, durationSec * 1000);
+    const durationMs = Math.max(8000, (width / speedPxPerSec) * 1000 * smoothFactor);
+    applyTickerDuration(track, durationMs);
   });
 }
 
@@ -3957,6 +3928,7 @@ function buildUiBeepDataUri() {
 }
 function playUiSound(scope) {
   try {
+    if (window.AndroidHome && !IS_MODAL_ACTIVITY) return;
     if (state.uiSoundsEnabled === false) return;
     if (scope === 'menu' && state.uiSoundsMenu === false) return;
     if (scope === 'topbar' && state.uiSoundsTopbar === false) return;
@@ -5335,9 +5307,12 @@ function openModal(modalType) {
     modalType === 'mushaf' && Boolean(state.mushafFullscreen)
   );
   container.classList.toggle('is-compact-menu', modalType === 'app-options');
-  const simpleListOn = state.simpleListMode === true || state.gridListMode === true;
-  container.classList.toggle('is-settings-modal', modalType === 'settings' && simpleListOn);
-  container.classList.toggle('is-settings-detail', modalType === 'settings' && state.settingsView === 'detail' && simpleListOn);
+  overlay.classList.toggle('is-settings-overlay', modalType === 'settings');
+  container.classList.toggle('is-settings-modal', modalType === 'settings');
+  container.classList.toggle('is-settings-detail', modalType === 'settings' && state.settingsView === 'detail');
+  if (modalType === 'settings') {
+    container.style.scrollBehavior = 'auto';
+  }
 
   if (modalType === 'apps') {
     const fetchedApps = readDeviceApps();
@@ -5496,6 +5471,11 @@ function getDefaultHomeFocusElement() {
 }
 
 function closeModal() {
+  if (IS_MODAL_ACTIVITY && window.AndroidTV && typeof window.AndroidTV.closeModal === 'function') {
+    try { savePreferences(); } catch (e) {}
+    try { window.AndroidTV.closeModal(); } catch (e) {}
+    return;
+  }
   invalidateFocusZoneCache();
   if (mushafAudio && !mushafAudio.paused) {
     mushafAudio.pause();
@@ -5517,7 +5497,7 @@ function closeModal() {
   }
   state.modalType = null;
   if (container) {
-    container.classList.remove('is-mushaf-fullscreen', 'is-apps-modal');
+    container.classList.remove('is-mushaf-fullscreen', 'is-apps-modal', 'is-settings-modal', 'is-settings-detail');
     container.style.position = '';
     container.style.left = '';
     container.style.top = '';
@@ -5529,13 +5509,15 @@ function closeModal() {
   document.documentElement.classList.remove('is-settings-open');
   if (overlay) {
     overlay.hidden = true;
-    overlay.classList.remove('is-app-context-menu', 'is-apps-grid');
+    overlay.classList.remove('is-app-context-menu', 'is-apps-grid', 'is-settings-overlay');
   }
   // Restart the frozen home screen once, now that the settings panel is gone.
   updateClockAndDates();
   appMenuAnchor = null;
-  const fallbackFocus = getDefaultHomeFocusElement();
-  if (fallbackFocus) setFocusElement(fallbackFocus);
+  if (!window.AndroidHome || IS_MODAL_ACTIVITY) {
+    const fallbackFocus = getDefaultHomeFocusElement();
+    if (fallbackFocus) setFocusElement(fallbackFocus);
+  }
 }
 
 /** @param {boolean} enabled */
@@ -5602,7 +5584,7 @@ function setFocusElement(el) {
   if (activeFocusEl) activeFocusEl.classList.remove('is-focused');
   activeFocusEl = el;
   el.classList.add('is-focused');
-  if (typeof el.focus === 'function') {
+  if ((!window.AndroidHome || IS_MODAL_ACTIVITY || state.modalType) && typeof el.focus === 'function') {
     el.focus({ preventScroll: true });
   }
   if (el.dataset.zone === 'dock' || el.dataset.zone === 'topBar') {
@@ -10818,30 +10800,34 @@ function init() {
     if (target.closest('#top-bar')) return 'topbar';
     return 'menu';
   };
-  document.addEventListener('focusin', (e) => {
-    const t = e.target;
-    if (!(t instanceof HTMLElement)) return;
-    if (t.tagName !== 'BUTTON' && !t.classList.contains('focusable')) return;
-    playUiSound(uiSoundScopeFor(t));
-  });
-  document.addEventListener('click', (e) => {
-    const t = e.target instanceof HTMLElement ? e.target.closest('button, .focusable') : null;
-    if (!t) return;
-    playUiSound(uiSoundScopeFor(t));
-  }, true);
-  const navSoundKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Backspace']);
-  document.addEventListener('keydown', (e) => {
-    if (!navSoundKeys.has(e.key)) return;
-    const t = document.activeElement;
-    if (t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-    playUiSound(uiSoundScopeFor(t));
-  }, true);
+  if (!window.AndroidHome || IS_MODAL_ACTIVITY) {
+    document.addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (!(t instanceof HTMLElement)) return;
+      if (t.tagName !== 'BUTTON' && !t.classList.contains('focusable')) return;
+      playUiSound(uiSoundScopeFor(t));
+    });
+    document.addEventListener('click', (e) => {
+      const t = e.target instanceof HTMLElement ? e.target.closest('button, .focusable') : null;
+      if (!t) return;
+      playUiSound(uiSoundScopeFor(t));
+    }, true);
+    const navSoundKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Backspace']);
+    document.addEventListener('keydown', (e) => {
+      if (!navSoundKeys.has(e.key)) return;
+      const t = document.activeElement;
+      if (t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      playUiSound(uiSoundScopeFor(t));
+    }, true);
+  }
   startPerfHintWatch();
 
-  const initialFocus = getDefaultHomeFocusElement();
-  if (initialFocus) setFocusElement(initialFocus);
+  if (!window.AndroidHome || IS_MODAL_ACTIVITY) {
+    const initialFocus = getDefaultHomeFocusElement();
+    if (initialFocus) setFocusElement(initialFocus);
+  }
 
-  if (!state.onboardingDone && !window.AndroidHome) {
+  if (!state.onboardingDone && !window.AndroidHome && !IS_MODAL_ACTIVITY) {
     openModal('onboarding');
   }
 
@@ -11017,6 +11003,31 @@ window.addEventListener('storage', (e) => {
       } else {
         stepCard(1);
       }
+    };
+    window.__onNativePrefsChanged = () => {
+      try {
+        const raw = (window.AndroidSettings && typeof window.AndroidSettings.getPrefs === 'function')
+          ? window.AndroidSettings.getPrefs() : '';
+        if (raw) localStorage.setItem(STORAGE_KEY, raw);
+        const prevWpIdx = state.wallpaperIdx;
+        const prevCityId = state.cityId;
+        const nextPrefs = loadPreferences();
+        Object.assign(state, nextPrefs);
+        applyLayoutVisibilityPrefs();
+        applyActiveThemeColors();
+        if (state.wallpaperIdx !== prevWpIdx) {
+          loadWallpaper(state.wallpaperIdx, true);
+        }
+        resetWallpaperTimer();
+        if (state.cityId !== prevCityId) {
+          refreshCityLiveFeeds(getActiveLocation());
+        }
+        updateTopWeatherBadge();
+        updateClockAndDates();
+        renderCompactInfoBar();
+        renderMarqueeTicker();
+        switchCardTab(state.activeTabIdx, true);
+      } catch (e) {}
     };
   } catch (e) {}
 })();

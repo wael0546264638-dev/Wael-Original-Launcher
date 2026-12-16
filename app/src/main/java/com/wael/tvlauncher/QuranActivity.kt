@@ -25,6 +25,8 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 class QuranActivity : Activity() {
 
@@ -56,26 +58,48 @@ class QuranActivity : Activity() {
             Reciter("husary", "محمود خليل الحصري", "https://server13.mp3quran.net/husr/")
         )
 
-        private var cachedVerses: List<Ayah>? = null
+        private val bgExecutor = Executors.newSingleThreadExecutor()
+
+        @Volatile
         private var cachedPages: List<PageStart>? = null
-        private var cachedTafsir: Map<String, String>? = null
+        @Volatile
+        private var cachedPageBodies: Array<String?>? = null
+        @Volatile
+        private var cachedPageTafsirs: Array<String?>? = null
+        @Volatile
         private var cachedAmiri: Typeface? = null
+
+        private val sizeCache = ConcurrentHashMap<String, Float>()
+        private val AR_DIGITS = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
+
+        private fun toArabicDigitsStatic(n: Int): String {
+            return n.toString().map { if (it in '0'..'9') AR_DIGITS[it - '0'] else it }.joinToString("")
+        }
     }
 
     private var accentColor: Int = Color.rgb(56, 189, 248)
-    private lateinit var allVerses: List<Ayah>
-    private lateinit var pageStarts: List<PageStart>
-    private lateinit var tafsirMap: Map<String, String>
+    private var pageStarts: List<PageStart> = emptyList()
+    private var pageBodies: Array<String?> = emptyArray()
+    private var pageTafsirs: Array<String?> = emptyArray()
+    @Volatile
+    private var dataReady = false
 
+    private lateinit var bodyRow: LinearLayout
     private lateinit var headerView: TextView
     private lateinit var pageView: TextView
     private lateinit var tafsirScroll: ScrollView
     private lateinit var tafsirView: TextView
-    private lateinit var suraDrawer: ScrollView
+    private var suraDrawer: ScrollView? = null
+    private lateinit var suraDrawerBtn: TextView
     private lateinit var tafsirBtn: TextView
     private lateinit var audioBtn: TextView
     private lateinit var reciterBtn: TextView
     private lateinit var kahfBtn: TextView
+
+    private lateinit var pageIdleBg: GradientDrawable
+    private lateinit var pageFocusedBg: GradientDrawable
+    private lateinit var drawerIdleBg: GradientDrawable
+    private lateinit var drawerFocusedBg: GradientDrawable
 
     private var currentPage = 1
     private var currentSura = 1
@@ -88,25 +112,41 @@ class QuranActivity : Activity() {
         super.onCreate(savedInstanceState)
         accentColor = intent.getIntExtra("accentColor", accentColor)
         window.decorView.setBackgroundColor(Color.rgb(12, 17, 27))
+        window.decorView.isSoundEffectsEnabled = false
 
-        loadQuranAssets()
+        pageIdleBg = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(Color.argb(232, 22, 28, 42))
+            setStroke(dp(1), Color.rgb(46, 55, 74))
+        }
+        pageFocusedBg = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(Color.argb(240, 24, 32, 48))
+            setStroke(dp(2), accentColor)
+        }
+        drawerIdleBg = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(Color.argb(140, 34, 42, 59))
+            setStroke(dp(1), Color.rgb(46, 55, 74))
+        }
+        drawerFocusedBg = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(accentColor)
+            setStroke(dp(1), accentColor)
+        }
 
         val prefs = SettingsStore.prefs(this)
         val savedReciter = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_MUSHAFRECITERID, "alafasy")
         reciterIdx = RECITERS.indexOfFirst { it.id == savedReciter }.coerceAtLeast(0)
-
-        currentPage = if (intent.hasExtra("sura")) {
-            val sura = intent.getIntExtra("sura", 1).coerceIn(1, 114)
-            val ayah = intent.getIntExtra("ayah", 1).coerceAtLeast(1)
-            pageFor(sura, ayah)
-        } else {
-            SettingsStore.getIntSafely(prefs, "khatmah_page", 1).coerceIn(1, 604)
-        }
+        val initialSuraIntent = if (intent.hasExtra("sura")) intent.getIntExtra("sura", 1).coerceIn(1, 114) else null
+        val initialAyahIntent = intent.getIntExtra("ayah", 1).coerceAtLeast(1)
+        currentPage = SettingsStore.getIntSafely(prefs, "khatmah_page", 1).coerceIn(1, 604)
 
         val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(Color.rgb(12, 17, 27))
+            isSoundEffectsEnabled = false
         }
 
         // Toolbar (SaudiTV Reader layout).
@@ -115,7 +155,8 @@ class QuranActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(36), dp(14), dp(36), dp(8))
         }
-        toolbar.addView(pillButton("فهرس السور") { toggleSuraDrawer() })
+        suraDrawerBtn = pillButton("فهرس السور") { toggleSuraDrawer() }
+        toolbar.addView(suraDrawerBtn)
         toolbar.addView(pillButton("الصفحة التالية ◀") { goToPage(currentPage + 1) })
         toolbar.addView(pillButton("▶ السابقة") { goToPage(currentPage - 1) })
         tafsirBtn = pillButton("التفسير الميسر") { toggleTafsir() }
@@ -127,20 +168,17 @@ class QuranActivity : Activity() {
         val kahfDone = SettingsStore.getBooleanSafely(prefs, "kahf_done", false)
         kahfBtn = pillButton(if (kahfDone) "الكهف ✓" else "سورة الكهف") {
             goToPage(293)
-            prefs.edit().putBoolean("kahf_done", true).apply()
+            prefs.edit().putBoolean("kahf_done", true).commit()
+            SettingsStore.savePersistentState(this)
             kahfBtn.text = "الكهف ✓"
         }
         toolbar.addView(kahfBtn)
         shell.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // Main Split Body: Sura Drawer (collapsible) + Mushaf Reader pane.
-        val body = LinearLayout(this).apply {
+        // Main Split Body: Lazy Sura Drawer + Mushaf Reader pane.
+        bodyRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-
-        suraDrawer = buildSuraDrawer()
-        suraDrawer.visibility = View.GONE
-        body.addView(suraDrawer, LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.MATCH_PARENT))
 
         val readerPane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -148,6 +186,7 @@ class QuranActivity : Activity() {
         }
 
         headerView = TextView(this).apply {
+            text = "جاري تجهيز المصحف الشريف..."
             setTextColor(accentColor)
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
@@ -157,20 +196,39 @@ class QuranActivity : Activity() {
 
         pageView = TextView(this).apply {
             typeface = amiriFont()
+            text = "جاري التحميل..."
+            textSize = 24f
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isSoundEffectsEnabled = false
             setTextColor(Color.rgb(235, 240, 248))
             gravity = Gravity.CENTER
             setLineSpacing(0f, 1.35f)
             setPadding(dp(30), dp(18), dp(30), dp(18))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.argb(232, 22, 28, 42))
-                setStroke(dp(1), Color.rgb(46, 55, 74))
+            background = pageIdleBg
+            setOnFocusChangeListener { v, f ->
+                v.background = if (f) pageFocusedBg else pageIdleBg
+            }
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        goToPage(currentPage + 1)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        goToPage(currentPage - 1)
+                        true
+                    }
+                    else -> false
+                }
             }
         }
         readerPane.addView(pageView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         tafsirScroll = ScrollView(this).apply {
             visibility = View.GONE
+            isSmoothScrollingEnabled = false
             setPadding(dp(20), dp(12), dp(20), dp(12))
             background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
@@ -189,11 +247,12 @@ class QuranActivity : Activity() {
         }
         readerPane.addView(tafsirScroll, tlp)
 
-        body.addView(readerPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        shell.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        bodyRow.addView(readerPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        shell.addView(bodyRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(shell)
-        shell.post { renderPage() }
+        pageView.requestFocus()
+        loadQuranAsync(initialSuraIntent, initialAyahIntent)
     }
 
     private fun amiriFont(): Typeface {
@@ -207,9 +266,24 @@ class QuranActivity : Activity() {
         return tf
     }
 
-    private fun loadQuranAssets() {
-        allVerses = cachedVerses ?: run {
-            val out = ArrayList<Ayah>(6240)
+    private fun loadQuranAsync(initialSura: Int?, initialAyah: Int) {
+        val cPages = cachedPages
+        val cBodies = cachedPageBodies
+        val cTafsirs = cachedPageTafsirs
+        if (cPages != null && cBodies != null && cTafsirs != null) {
+            pageStarts = cPages
+            pageBodies = cBodies
+            pageTafsirs = cTafsirs
+            dataReady = true
+            if (initialSura != null) {
+                currentPage = pageFor(initialSura, initialAyah)
+            }
+            pageView.post { renderPage() }
+            return
+        }
+
+        bgExecutor.execute {
+            val verses = ArrayList<Ayah>(6240)
             try {
                 BufferedReader(InputStreamReader(assets.open("quran/quran-uthmani.txt"), StandardCharsets.UTF_8)).use { br ->
                     var line: String?
@@ -220,18 +294,14 @@ class QuranActivity : Activity() {
                         if (p.size == 3) {
                             val s = p[0].trim().toIntOrNull() ?: continue
                             val a = p[1].trim().toIntOrNull() ?: continue
-                            out.add(Ayah(s, a, p[2].trim()))
+                            verses.add(Ayah(s, a, p[2].trim()))
                         }
                     }
                 }
             } catch (_: Throwable) {
             }
-            cachedVerses = out
-            out
-        }
 
-        pageStarts = cachedPages ?: run {
-            val out = ArrayList<PageStart>(604)
+            val pages = ArrayList<PageStart>(604)
             try {
                 BufferedReader(InputStreamReader(assets.open("quran/pages.txt"), StandardCharsets.UTF_8)).use { br ->
                     var line: String?
@@ -240,7 +310,7 @@ class QuranActivity : Activity() {
                         if (l.isEmpty() || l.startsWith("#")) continue
                         val p = l.split("|")
                         if (p.size >= 5) {
-                            out.add(
+                            pages.add(
                                 PageStart(
                                     p[0].trim().toIntOrNull() ?: continue,
                                     p[1].trim().toIntOrNull() ?: 1,
@@ -254,12 +324,8 @@ class QuranActivity : Activity() {
                 }
             } catch (_: Throwable) {
             }
-            cachedPages = out
-            out
-        }
 
-        tafsirMap = cachedTafsir ?: run {
-            val map = HashMap<String, String>(6240)
+            val tafsirMap = HashMap<String, String>(6240)
             try {
                 BufferedReader(InputStreamReader(assets.open("quran/tafsir-muyassar.txt"), StandardCharsets.UTF_8)).use { br ->
                     var line: String?
@@ -268,14 +334,61 @@ class QuranActivity : Activity() {
                         if (l.isEmpty() || l.startsWith("#")) continue
                         val p = l.split("|", limit = 3)
                         if (p.size == 3) {
-                            map["${p[0].trim()}:${p[1].trim()}"] = p[2].trim()
+                            tafsirMap["${p[0].trim()}:${p[1].trim()}"] = p[2].trim()
                         }
                     }
                 }
             } catch (_: Throwable) {
             }
-            cachedTafsir = map
-            map
+
+            // Pre-bucket all 604 pages once for O(1) instant flips.
+            val bodies = arrayOfNulls<String>(605)
+            val tafsirs = arrayOfNulls<String>(605)
+            var vIdx = 0
+            val vCount = verses.size
+            val bodySb = StringBuilder(1024)
+            val tafsirSb = StringBuilder(1024)
+            for (pIdx in pages.indices) {
+                val ps = pages[pIdx]
+                val nextPs = pages.getOrNull(pIdx + 1)
+                bodySb.setLength(0)
+                tafsirSb.setLength(0)
+                while (vIdx < vCount) {
+                    val v = verses[vIdx]
+                    val beforeNext = nextPs == null || v.sura < nextPs.sura || (v.sura == nextPs.sura && v.ayah < nextPs.ayah)
+                    if (!beforeNext) break
+                    if (v.ayah == 1) {
+                        if (bodySb.isNotEmpty()) bodySb.append("\n\n")
+                        bodySb.append("﴿ سورة ").append(surahName(v.sura)).append(" ﴾\n")
+                    }
+                    bodySb.append(v.text).append(" ﴿").append(toArabicDigitsStatic(v.ayah)).append("﴾ ")
+                    val t = tafsirMap["${v.sura}:${v.ayah}"]
+                    if (!t.isNullOrBlank()) {
+                        tafsirSb.append("﴿").append(toArabicDigitsStatic(v.ayah)).append("﴾ ").append(t).append("\n")
+                    }
+                    vIdx++
+                }
+                val pageNum = ps.page.coerceIn(1, 604)
+                bodies[pageNum] = bodySb.toString().trim()
+                tafsirs[pageNum] = tafsirSb.toString().trim()
+            }
+
+            cachedPages = pages
+            cachedPageBodies = bodies
+            cachedPageTafsirs = tafsirs
+
+            if (!isFinishing && !isDestroyed) {
+                runOnUiThread {
+                    pageStarts = pages
+                    pageBodies = bodies
+                    pageTafsirs = tafsirs
+                    dataReady = true
+                    if (initialSura != null) {
+                        currentPage = pageFor(initialSura, initialAyah)
+                    }
+                    renderPage()
+                }
+            }
         }
     }
 
@@ -288,9 +401,12 @@ class QuranActivity : Activity() {
         return best
     }
 
-    private fun buildSuraDrawer(): ScrollView {
+    private fun ensureSuraDrawer(): ScrollView {
+        suraDrawer?.let { return it }
         val sv = ScrollView(this).apply {
+            isSmoothScrollingEnabled = false
             setBackgroundColor(Color.argb(245, 22, 28, 42))
+            visibility = View.GONE
         }
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -302,17 +418,20 @@ class QuranActivity : Activity() {
                 text = "${toArabicDigits(s)}. ${surahName(s)}"
                 isFocusable = true
                 isFocusableInTouchMode = true
+                isSoundEffectsEnabled = false
                 textSize = 15f
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 setTextColor(Color.WHITE)
-                background = drawerPillBg(false)
+                background = drawerIdleBg.constantState?.newDrawable()?.mutate() ?: drawerIdleBg
                 setOnFocusChangeListener { v, f ->
-                    v.background = drawerPillBg(f)
+                    val src = if (f) drawerFocusedBg else drawerIdleBg
+                    v.background = src.constantState?.newDrawable()?.mutate() ?: src
                     setTextColor(if (f) Color.rgb(20, 26, 39) else Color.WHITE)
                 }
                 setOnClickListener {
                     goToPage(pageFor(suraNum, 1))
-                    suraDrawer.visibility = View.GONE
+                    sv.visibility = View.GONE
+                    pageView.requestFocus()
                 }
             }
             list.addView(
@@ -323,13 +442,9 @@ class QuranActivity : Activity() {
             )
         }
         sv.addView(list)
+        bodyRow.addView(sv, 0, LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.MATCH_PARENT))
+        suraDrawer = sv
         return sv
-    }
-
-    private fun drawerPillBg(focused: Boolean) = GradientDrawable().apply {
-        cornerRadius = dp(10).toFloat()
-        setColor(if (focused) accentColor else Color.argb(140, 34, 42, 59))
-        setStroke(dp(1), if (focused) accentColor else Color.rgb(46, 55, 74))
     }
 
     private fun pillButton(label: String, action: () -> Unit): TextView {
@@ -338,6 +453,7 @@ class QuranActivity : Activity() {
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
+            isSoundEffectsEnabled = false
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -345,7 +461,7 @@ class QuranActivity : Activity() {
             background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.8f, accentColor, false)
             setOnFocusChangeListener { v, f ->
                 v.background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.8f, accentColor, f)
-                v.animate().scaleX(if (f) 1.05f else 1f).scaleY(if (f) 1.05f else 1f).setDuration(120L).start()
+                v.animate().scaleX(if (f) 1.05f else 1f).scaleY(if (f) 1.05f else 1f).setDuration(80L).start()
             }
             setOnClickListener { action() }
             layoutParams = LinearLayout.LayoutParams(
@@ -356,71 +472,83 @@ class QuranActivity : Activity() {
     }
 
     private fun toggleSuraDrawer() {
-        val show = suraDrawer.visibility != View.VISIBLE
-        suraDrawer.visibility = if (show) View.VISIBLE else View.GONE
-        if (show) suraDrawer.requestFocus()
+        val drawer = ensureSuraDrawer()
+        val show = drawer.visibility != View.VISIBLE
+        drawer.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            drawer.requestFocus()
+        } else {
+            pageView.requestFocus()
+        }
+        pageView.post { if (dataReady) renderPage() }
     }
 
     private fun toggleTafsir() {
         tafsirVisible = !tafsirVisible
         tafsirScroll.visibility = if (tafsirVisible) View.VISIBLE else View.GONE
         tafsirBtn.text = if (tafsirVisible) "إخفاء التفسير" else "التفسير الميسر"
-        pageView.post { renderPage() }
+        pageView.post { if (dataReady) renderPage() }
     }
 
     private fun goToPage(page: Int) {
         currentPage = page.coerceIn(1, 604)
-        renderPage()
+        if (dataReady) renderPage()
     }
 
     private fun renderPage() {
+        if (!dataReady) return
         val idx = (currentPage - 1).coerceIn(0, (pageStarts.size - 1).coerceAtLeast(0))
         val ps = pageStarts.getOrNull(idx) ?: PageStart(1, 1, 1, 1, 1)
-        val nextPs = pageStarts.getOrNull(idx + 1)
         currentSura = ps.sura
 
         headerView.text =
             "سورة ${surahName(currentSura)}   •   صفحة ${toArabicDigits(currentPage)} / ٦٠٤   •   الجزء ${toArabicDigits(ps.juz)}"
 
-        val bodySb = StringBuilder()
-        val tafsirSb = StringBuilder()
-        for (v in allVerses) {
-            val afterStart = v.sura > ps.sura || (v.sura == ps.sura && v.ayah >= ps.ayah)
-            val beforeNext = nextPs == null || v.sura < nextPs.sura || (v.sura == nextPs.sura && v.ayah < nextPs.ayah)
-            if (!afterStart) continue
-            if (!beforeNext) break
-            if (v.ayah == 1) {
-                if (bodySb.isNotEmpty()) bodySb.append("\n\n")
-                bodySb.append("﴿ سورة ").append(surahName(v.sura)).append(" ﴾\n")
-            }
-            bodySb.append(v.text).append(" ﴿").append(toArabicDigits(v.ayah)).append("﴾ ")
-            val t = tafsirMap["${v.sura}:${v.ayah}"]
-            if (!t.isNullOrBlank()) {
-                tafsirSb.append("﴿").append(toArabicDigits(v.ayah)).append("﴾ ").append(t).append("\n")
-            }
-        }
-        val bodyStr = bodySb.toString().trim().ifEmpty { "جاري تحميل المصحف الشريف..." }
+        val bodyStr = pageBodies.getOrNull(currentPage)?.takeIf { it.isNotEmpty() } ?: "جاري تحميل المصحف الشريف..."
+        val tafsirStr = pageTafsirs.getOrNull(currentPage)?.takeIf { it.isNotEmpty() } ?: "لا يوجد تفسير لهذه الصفحة."
 
         val availW = (pageView.width - pageView.paddingLeft - pageView.paddingRight)
             .takeIf { it > 100 } ?: (resources.displayMetrics.widthPixels - dp(160)).coerceAtLeast(480)
         val availH = (pageView.height - pageView.paddingTop - pageView.paddingBottom)
             .takeIf { it > 100 } ?: (resources.displayMetrics.heightPixels - dp(210)).coerceAtLeast(280)
 
-        val optimalPx = computeOptimalTextSizePx(bodyStr, pageView.paint, availW, availH, sp(17f), sp(36f))
+        val cacheKey = "$currentPage:$availW:$availH"
+        val optimalPx = sizeCache[cacheKey] ?: computeOptimalTextSizePx(
+            bodyStr, pageView.paint, availW, availH, sp(17f), sp(36f)
+        ).also { sizeCache[cacheKey] = it }
+
         pageView.setTextSize(TypedValue.COMPLEX_UNIT_PX, optimalPx)
         pageView.text = bodyStr
-        tafsirView.text = tafsirSb.toString().trim().ifEmpty { "لا يوجد تفسير لهذه الصفحة." }
+        tafsirView.text = tafsirStr
+
+        prewarmNeighborSizes(currentPage, availW, availH)
 
         val prefs = SettingsStore.prefs(this)
-        prefs.edit()
+        val ed = prefs.edit()
             .putInt("khatmah_page", currentPage)
             .putInt(SettingsStore.KEY_ACTIVESURAHNUM, currentSura)
             .putInt(SettingsStore.KEY_MUSHAFBOOKMARKSURAH, currentSura)
             .putInt(SettingsStore.KEY_MUSHAFBOOKMARKAYAH, ps.ayah)
-            .apply()
         if (currentSura == 18 && currentPage >= 304) {
-            prefs.edit().putBoolean("kahf_done", true).apply()
+            ed.putBoolean("kahf_done", true)
             kahfBtn.text = "الكهف ✓"
+        }
+        ed.commit()
+    }
+
+    private fun prewarmNeighborSizes(centerPage: Int, availW: Int, availH: Int) {
+        val basePaint = TextPaint(pageView.paint)
+        val minPx = sp(17f)
+        val maxPx = sp(36f)
+        bgExecutor.execute {
+            for (p in intArrayOf(centerPage + 1, centerPage - 1)) {
+                if (p < 1 || p > 604) continue
+                val key = "$p:$availW:$availH"
+                if (sizeCache.containsKey(key)) continue
+                val txt = pageBodies.getOrNull(p) ?: continue
+                if (txt.isEmpty()) continue
+                sizeCache[key] = computeOptimalTextSizePx(txt, basePaint, availW, availH, minPx, maxPx)
+            }
         }
     }
 
@@ -437,7 +565,7 @@ class QuranActivity : Activity() {
         var lo = minPx
         var hi = maxPx
         var best = minPx
-        for (i in 0 until 14) {
+        for (i in 0 until 10) {
             val mid = (lo + hi) / 2f
             probe.textSize = mid
             val h = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -464,7 +592,8 @@ class QuranActivity : Activity() {
         reciterIdx = (reciterIdx + 1) % RECITERS.size
         val rec = RECITERS[reciterIdx]
         reciterBtn.text = "القارئ: ${rec.nameAr}"
-        SettingsStore.prefs(this).edit().putString(SettingsStore.KEY_MUSHAFRECITERID, rec.id).apply()
+        SettingsStore.prefs(this).edit().putString(SettingsStore.KEY_MUSHAFRECITERID, rec.id).commit()
+        SettingsStore.savePersistentState(this)
         if (audioPlaying) startSurahAudio(currentSura)
     }
 
@@ -532,8 +661,10 @@ class QuranActivity : Activity() {
                     goToPage(currentPage - 1); return true
                 }
                 KeyEvent.KEYCODE_BACK -> {
-                    if (suraDrawer.visibility == View.VISIBLE) {
-                        suraDrawer.visibility = View.GONE
+                    val drawer = suraDrawer
+                    if (drawer != null && drawer.visibility == View.VISIBLE) {
+                        drawer.visibility = View.GONE
+                        pageView.requestFocus()
                         return true
                     }
                 }
@@ -543,6 +674,7 @@ class QuranActivity : Activity() {
     }
 
     override fun onDestroy() {
+        SettingsStore.savePersistentState(this)
         stopSurahAudio()
         super.onDestroy()
     }
@@ -550,10 +682,7 @@ class QuranActivity : Activity() {
     private fun surahName(sura: Int): String =
         if (sura in 1 until SURAH_NAMES.size) SURAH_NAMES[sura] else "سورة $sura"
 
-    private fun toArabicDigits(n: Int): String {
-        val map = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
-        return n.toString().map { if (it in '0'..'9') map[it - '0'] else it }.joinToString("")
-    }
+    private fun toArabicDigits(n: Int): String = toArabicDigitsStatic(n)
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun sp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)

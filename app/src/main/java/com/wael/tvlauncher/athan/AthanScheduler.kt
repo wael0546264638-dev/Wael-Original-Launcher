@@ -121,7 +121,8 @@ object AthanScheduler {
                     if (o.optString("id") == id) {
                         val raw = o.optString("localRaw", "")
                         if (raw.isNotBlank()) {
-                            return "asset://athan/$raw"
+                            val name = raw.substringBeforeLast(".")
+                            return "android.resource://${context.packageName}/raw/$name"
                         }
                         val remote = o.optString("audioUrl", "")
                         if (remote.isNotBlank()) return remote

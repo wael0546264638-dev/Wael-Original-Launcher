@@ -1,27 +1,11 @@
 {
   "FAMOUS_ADHANS": [
     {
-      "id": "adhan-wikimedia-main",
-      "name": "أذان (ويكيميديا كومنز)",
-      "muezzin": "ويكيميديا كومنز · نداء جامع",
-      "city": "تسجيل عالي النقاء · مصدر سريع موثوق",
-      "audioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
-      "fallbackAudioUrl": "https://archive.org/download/Islamic_Tape-34_uP_bY_mUSLEm/136_uP_bY_mUSLEm.Ettounssi.mp3"
-    },
-    {
-      "id": "adhan-wikimedia-beautiful",
-      "name": "أذان ويكيميديا كومنز · أداء خاشع",
-      "muezzin": "ويكيميديا كومنز · تسجيل ندي",
-      "city": "مقام مؤثر · مدة دقيقتان ونصف",
-      "audioUrl": "https://upload.wikimedia.org/wikipedia/commons/b/b0/Beautiful_adhan.ogg",
-      "fallbackAudioUrl": "https://archive.org/download/azaan-of-world-mosques-english/1st%20Haram%20Makkah%20best.mp3"
-    },
-    {
-      "id": "adhan-ahmad-haddad",
-      "name": "أذان الشيخ أحمد الحداد",
-      "muezzin": "الشيخ أحمد الحداد",
-      "city": "أداء مميز · تسجيل نقي",
-      "audioUrl": "https://archive.org/download/Islamic_Tape-34_uP_bY_mUSLEm/136_uP_bY_mUSLEm.Ettounssi.mp3",
+      "id": "adhan-makkah-haram",
+      "name": "أذان الحرم المكي · المقام الحجازي",
+      "muezzin": "مؤذنو المسجد الحرام",
+      "city": "مكة المكرمة · أداء مهيب",
+      "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/1st%20Haram%20Makkah%20best.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
     },
     {
@@ -33,25 +17,9 @@
       "fallbackAudioUrl": "https://archive.org/download/azaan-of-world-mosques-english/1st%20Haram%20Makkah%20best.mp3"
     },
     {
-      "id": "adhan-makkah-haram",
-      "name": "أذان الحرم المكي · المقام الحجازي",
-      "muezzin": "مؤذنو المسجد الحرام",
-      "city": "مكة المكرمة · أداء مهيب",
-      "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/1st%20Haram%20Makkah%20best.mp3",
-      "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
-    },
-    {
-      "id": "adhan-makkah-fajr",
-      "name": "أذان الفجر · المسجد الحرام (الصلاة خير من النوم)",
-      "muezzin": "المسجد الحرام",
-      "city": "مكة المكرمة · نداء الفجر",
-      "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/2nd%20Fajr%20Haram%20Makkah%20best.mp3",
-      "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/008.mp3"
-    },
-    {
       "id": "adhan-madinah-sunbul",
       "name": "أذان المسجد النبوي · المدينة المنورة",
-      "muezzin": "الشيخ عبد المجيد سنبل",
+      "muezzin": "مؤذنو المسجد النبوي",
       "city": "المدينة المنورة · المسجد النبوي",
       "audioUrl": "https://archive.org/download/31813MadinahFajrAdhanSheikhSunbul/31-8-13%20Madinah%20Fajr%20Adhan%20Sheikh%20Sunbul.mp3",
       "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/013.mp3"
@@ -62,14 +30,6 @@
       "muezzin": "المؤذن ناجي القزاز",
       "city": "القدس الشريف",
       "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Al-Aqsa%20Masjid%20Naaji%20Qazzaaz.mp3",
-      "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/016.mp3"
-    },
-    {
-      "id": "adhan-aqsa-quds",
-      "name": "أذان القدس الشريف · الأقصى المبارك",
-      "muezzin": "نداء المسجد الأقصى",
-      "city": "القدس · تسجيل نقي",
-      "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Al-Aqsa.mp3",
       "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/016.mp3"
     },
     {
@@ -105,20 +65,20 @@
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
     },
     {
+      "id": "adhan-rufaat",
+      "name": "أذان الشيخ محمد رفعت",
+      "muezzin": "الشيخ محمد رفعت",
+      "city": "القاهرة · أداء تراثي خاشع",
+      "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/026.mp3",
+      "fallbackAudioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Azan.ogg"
+    },
+    {
       "id": "adhan-alafasy",
       "name": "أذان الشيخ مشاري راشد العفاسي",
       "muezzin": "الشيخ مشاري العفاسي",
       "city": "الكويت · أداء حجازي",
       "audioUrl": "https://archive.org/download/adhan.notifications/Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
-    },
-    {
-      "id": "adhan-alafasy-dua",
-      "name": "أذان الشيخ مشاري العفاسي مع الدعاء",
-      "muezzin": "الشيخ مشاري العفاسي",
-      "city": "متبوع بالدعاء بعد الأذان",
-      "audioUrl": "https://archive.org/download/adhan.notifications/Mishary_Rashid_al_Afasy_Fajr_Adhan_with_Dua.mp3",
-      "fallbackAudioUrl": "https://archive.org/download/adhan.notifications/Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3"
     },
     {
       "id": "adhan-qatami",
@@ -129,59 +89,35 @@
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
     },
     {
-      "id": "adhan-qatami-dua",
-      "name": "أذان الشيخ ناصر القطامي مع الدعاء",
-      "muezzin": "الشيخ ناصر القطامي",
-      "city": "متبوع بالدعاء بعد الأذان",
-      "audioUrl": "https://archive.org/download/adhan.notifications/Nasser_al_Qatami_Adhan_with_Dua.mp3",
-      "fallbackAudioUrl": "https://archive.org/download/adhan.notifications/Nasser_al_Qatami_Adhan.mp3"
-    },
-    {
-      "id": "adhan-hamathani",
-      "name": "أذان الشيخ ماجد الهمثاني",
-      "muezzin": "الشيخ ماجد الهمثاني",
-      "city": "تسجيل استوديو نقي",
-      "audioUrl": "https://archive.org/download/adhan.notifications/Majed_al_Hamathani_Adhan.mp3",
+      "id": "adhan-naeine",
+      "name": "أذان الشيخ أحمد نعينع",
+      "muezzin": "الشيخ أحمد نعينع",
+      "city": "القاهرة · أداء مصري أصيل",
+      "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/024.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
     },
     {
-      "id": "adhan-imadi",
-      "name": "أذان الشيخ أحمد العمادي",
-      "muezzin": "الشيخ أحمد العمادي",
-      "city": "تسجيل هادئ وخاشع",
-      "audioUrl": "https://archive.org/download/adhan.notifications/Ahmed_al_Imadi_Adhan.mp3",
+      "id": "adhan-mutawalli",
+      "name": "أذان الشيخ السيد متولي العال",
+      "muezzin": "الشيخ السيد متولي العال",
+      "city": "لبنان · مقام خاشع",
+      "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/032.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
     },
     {
-      "id": "adhan-mokhtar",
-      "name": "أذان الشيخ مختار الحاج سليمان",
-      "muezzin": "مختار الحاج سليمان",
-      "city": "تسجيل استوديو ندي",
-      "audioUrl": "https://archive.org/download/adhan.notifications/Mokhtar_Hadj_Slimane_Adhan.mp3",
+      "id": "adhan-dubai",
+      "name": "أذان دبي · الإمارات العربية المتحدة",
+      "muezzin": "مؤذنو دبي",
+      "city": "دبي · نداء إماراتي",
+      "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/011.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
     },
     {
-      "id": "adhan-ajman",
-      "name": "أذان الإمارات · مسجد عجمان",
-      "muezzin": "نداء الإمارات الندي",
-      "city": "الإمارات العربية المتحدة",
-      "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Ajman%20of%20UAE.mp3",
-      "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
-    },
-    {
-      "id": "adhan-oman",
-      "name": "أذان سلطنة عُمان · مقام هادئ",
-      "muezzin": "مؤذن مسجد عُمان",
-      "city": "سلطنة عُمان",
-      "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Oman.mp3",
-      "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
-    },
-    {
-      "id": "adhan-tunisia",
-      "name": "أذان جامع الزيتونة · تونس",
-      "muezzin": "الأذان التونسي الأصيل",
-      "city": "تونس الخضراء",
-      "audioUrl": "https://archive.org/download/azaan-of-world-mosques-english/Tunisia.mp3",
+      "id": "adhan-ahmad-haddad",
+      "name": "أذان الشيخ أحمد الحداد",
+      "muezzin": "الشيخ أحمد الحداد",
+      "city": "أداء مميز · تسجيل نقي",
+      "audioUrl": "https://archive.org/download/Islamic_Tape-34_uP_bY_mUSLEm/136_uP_bY_mUSLEm.Ettounssi.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
     }
   ],
@@ -216,22 +152,6 @@
       "muezzin": "الشيخ مشاري راشد العفاسي",
       "city": "الكويت · أداء الفجر",
       "audioUrl": "https://archive.org/download/adhan.notifications/Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3",
-      "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/014.mp3"
-    },
-    {
-      "id": "fajr-kuwait",
-      "name": "أذان الفجر · حي على الصلاة (الكويت)",
-      "muezzin": "نداء الفجر الكويتي",
-      "city": "الصلاة خير من النوم",
-      "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/002.mp3",
-      "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/014.mp3"
-    },
-    {
-      "id": "fajr-egypt",
-      "name": "أذان الفجر · القاهرة",
-      "muezzin": "نداء الفجر المصري",
-      "city": "مصر · الصلاة خير من النوم",
-      "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/022.mp3",
       "fallbackAudioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/014.mp3"
     },
     {
