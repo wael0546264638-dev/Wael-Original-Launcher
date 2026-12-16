@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-native-architecture-${{ github.ref }}
@@ -65,10 +65,12 @@ jobs:
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Upload TV Launcher APK
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: Wael-TV-Launcher-native-architecture-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Publish APK to GitHub Release (latest-preview)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-preview --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest-preview app/build/outputs/apk/debug/app-debug.apk \
+            --title "Wael TV Launcher (native-architecture preview)" \
+            --notes "Auto-built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}" \
+            --prerelease
