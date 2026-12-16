@@ -186,7 +186,7 @@ class RadioService : Service() {
                         return@setOnPreparedListener
                     }
                     mp.start()
-                    isPlaying = true
+                    this@RadioService.isPlaying = true
                     SettingsStore.prefs(this@RadioService).edit()
                         .putBoolean(SettingsStore.KEY_RADIOPLAYING, true)
                         .commit()
