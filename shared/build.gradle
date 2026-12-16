@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.wael.tvlauncher.shared'
+    compileSdk 34
+
+    defaultConfig {
+        minSdk 23
+    }
+
+    // Phase 1 keeps all shared assets/data and shared/res/{raw,font} at module root,
+    // so both native modules and the WebView layer can read one copy.
+    sourceSets {
+        main {
+            assets.srcDirs += ['assets']
+            res.srcDirs += ['res']
+        }
+    }
+
+    androidResources {
+        // Audio and fonts stay compressed in the APK; Phase 2 can disable
+        // compression for selected audio files if MediaPlayer needs it.
+        noCompress += ['ttf']
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}

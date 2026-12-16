@@ -1,0 +1,243 @@
+{
+  "metadata": {
+    "families": 9,
+    "files": 28,
+    "format": "ttf",
+    "path": "shared/res/font",
+    "source": "Google Fonts CSS (fonts.googleapis.com/css2) downloaded as TrueType",
+    "totalBytes": 4781388
+  },
+  "families": [
+    {
+      "family": "Almarai",
+      "weights": [
+        400,
+        700,
+        800
+      ],
+      "files": [
+        {
+          "weight": 400,
+          "rawFile": "almarai_400.ttf",
+          "bytes": 148276
+        },
+        {
+          "weight": 700,
+          "rawFile": "almarai_700.ttf",
+          "bytes": 152188
+        },
+        {
+          "weight": 800,
+          "rawFile": "almarai_800.ttf",
+          "bytes": 163356
+        }
+      ]
+    },
+    {
+      "family": "Amiri",
+      "weights": [
+        400,
+        700
+      ],
+      "files": [
+        {
+          "weight": 400,
+          "rawFile": "amiri_400.ttf",
+          "bytes": 385840
+        },
+        {
+          "weight": 700,
+          "rawFile": "amiri_700.ttf",
+          "bytes": 368616
+        }
+      ]
+    },
+    {
+      "family": "Cairo",
+      "weights": [
+        400,
+        600,
+        700,
+        800
+      ],
+      "files": [
+        {
+          "weight": 400,
+          "rawFile": "cairo_400.ttf",
+          "bytes": 91500
+        },
+        {
+          "weight": 600,
+          "rawFile": "cairo_600.ttf",
+          "bytes": 91724
+        },
+        {
+          "weight": 700,
+          "rawFile": "cairo_700.ttf",
+          "bytes": 91664
+        },
+        {
+          "weight": 800,
+          "rawFile": "cairo_800.ttf",
+          "bytes": 91748
+        }
+      ]
+    },
+    {
+      "family": "IBM Plex Sans Arabic",
+      "weights": [
+        400,
+        500,
+        700
+      ],
+      "files": [
+        {
+          "weight": 400,
+          "rawFile": "ibm_plex_sans_arabic_400.ttf",
+          "bytes": 219592
+        },
+        {
+          "weight": 500,
+          "rawFile": "ibm_plex_sans_arabic_500.ttf",
+          "bytes": 224816
+        },
+        {
+          "weight": 700,
+          "rawFile": "ibm_plex_sans_arabic_700.ttf",
+          "bytes": 229352
+        }
+      ]
+    },
+    {
+      "family": "Noto Kufi Arabic",
+      "weights": [
+        400,
+        600,
+        700
+      ],
+      "files": [
+        {
+          "weight": 400,
+          "rawFile": "noto_kufi_arabic_400.ttf",
+          "bytes": 178472
+        },
+        {
+          "weight": 600,
+          "rawFile": "noto_kufi_arabic_600.ttf",
+          "bytes": 178760
+        },
+        {
+          "weight": 700,
+          "rawFile": "noto_kufi_arabic_700.ttf",
+          "bytes": 178596
+        }
+      ]
+    },
+    {
+      "family": "Readex Pro",
+      "weights": [
+        400,
+        500,
+        700
+      ],
+      "files": [
+        {
+          "weight": 400,
+          "rawFile": "readex_pro_400.ttf",
+          "bytes": 91772
+        },
+        {
+          "weight": 500,
+          "rawFile": "readex_pro_500.ttf",
+          "bytes": 92312
+        },
+        {
+          "weight": 700,
+          "rawFile": "readex_pro_700.ttf",
+          "bytes": 92420
+        }
+      ]
+    },
+    {
+      "family": "Rubik",
+      "weights": [
+        400,
+        500,
+        700,
+        800
+      ],
+      "files": [
+        {
+          "weight": 400,
+          "rawFile": "rubik_400.ttf",
+          "bytes": 174992
+        },
+        {
+          "weight": 500,
+          "rawFile": "rubik_500.ttf",
+          "bytes": 175596
+        },
+        {
+          "weight": 700,
+          "rawFile": "rubik_700.ttf",
+          "bytes": 175628
+        },
+        {
+          "weight": 800,
+          "rawFile": "rubik_800.ttf",
+          "bytes": 175524
+        }
+      ]
+    },
+    {
+      "family": "Scheherazade New",
+      "weights": [
+        400,
+        700
+      ],
+      "files": [
+        {
+          "weight": 400,
+          "rawFile": "scheherazade_new_400.ttf",
+          "bytes": 263280
+        },
+        {
+          "weight": 700,
+          "rawFile": "scheherazade_new_700.ttf",
+          "bytes": 523244
+        }
+      ]
+    },
+    {
+      "family": "Tajawal",
+      "weights": [
+        400,
+        500,
+        700,
+        800
+      ],
+      "files": [
+        {
+          "weight": 400,
+          "rawFile": "tajawal_400.ttf",
+          "bytes": 55072
+        },
+        {
+          "weight": 500,
+          "rawFile": "tajawal_500.ttf",
+          "bytes": 56284
+        },
+        {
+          "weight": 700,
+          "rawFile": "tajawal_700.ttf",
+          "bytes": 55520
+        },
+        {
+          "weight": 800,
+          "rawFile": "tajawal_800.ttf",
+          "bytes": 55244
+        }
+      ]
+    }
+  ]
+}

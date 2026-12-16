@@ -1,0 +1,108 @@
+{
+  "main": {
+    "repository": "wael0546264638-dev/Wael-TV-Launcher-Web",
+    "branch": "main",
+    "commit": "bec5b8f",
+    "filesUsed": [
+      "src/data.js",
+      "src/locationsData.js",
+      "src/liveApi.js",
+      "server.ts",
+      "worker.js",
+      "index.html",
+      "src/styles.css",
+      "src/assets/images/*",
+      "public/icons/*",
+      "android-res/*"
+    ]
+  },
+  "quran": {
+    "uthmani": {
+      "repo": "fawazahmed0/quran-api",
+      "edition": "ara-quranuthmanihaf",
+      "url": "https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/ara-quranuthmanihaf.min.json",
+      "ayahs": 6236
+    },
+    "imlai": {
+      "repo": "fawazahmed0/quran-api",
+      "edition": "ara-quransimple",
+      "url": "https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/ara-quransimple.min.json",
+      "ayahs": 6236
+    },
+    "surahIndex": {
+      "repo": "Wael-TV-Launcher-Web main / MUSHAF_SURAH_INDEX",
+      "surahs": 114
+    }
+  },
+  "tafsir": {
+    "repo": "spa5k/tafsir_api",
+    "base": "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/",
+    "editions": {
+      "ar-tafsir-muyassar": "التفسير الميسر",
+      "ar-tafsir-al-jalalayn": "تفسير الجلالين",
+      "ar-tafsir-as-saadi": "تفسير السعدي"
+    },
+    "filesPerEdition": 114
+  },
+  "hadith": {
+    "nawawi_40": {
+      "repo": "fawazahmed0/hadith-api",
+      "edition": "ara-nawawi",
+      "url": "https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/ara-nawawi.min.json"
+    },
+    "riyad_as_salihin": {
+      "repo": "CheeseWithSauce/HadithsJSONFormat",
+      "path": "Sunnah/riyadussalihin/*.json (20 files combined)",
+      "note": "Arabic text only; English omitted"
+    },
+    "sahih_bukhari": {
+      "repo": "CheeseWithSauce/HadithsJSONFormat",
+      "path": "Sunnah/bukhari/*.json (97 files combined)",
+      "note": "Arabic text only; English omitted"
+    },
+    "sahih_muslim": {
+      "repo": "CheeseWithSauce/HadithsJSONFormat",
+      "path": "Sunnah/muslim/*.json (57 files combined)",
+      "note": "Arabic text only; English omitted"
+    },
+    "hisn_al_muslim": {
+      "repo": "rn0x/hisn_almuslim_json",
+      "path": "hisn_almuslim.json",
+      "sections": 134
+    }
+  },
+  "cities": {
+    "source": "GeoNames export dump (download.geonames.org/export/dump/{CC}.zip) for 22 Arab countries + main curated cities",
+    "featureFilter": "feature class P, codes PPL*",
+    "currencies": "main ARAB_COUNTRIES metadata"
+  },
+  "radio": {
+    "main": "main RADIO_STATIONS + LOCAL_RADIO_BY_COUNTRY",
+    "quranRadios": "https://mp3quran.net/api/v3/radios?language=ar",
+    "directory": "https://de1.api.radio-browser.info/json/stations/search (22 country codes)"
+  },
+  "adhan": {
+    "main": "main FAMOUS_ADHANS + FAJR_ADHANS + ADHAN_DUA_AUDIO_URL",
+    "extras": "archive.org items Athan_Mawsoa_mp3 (001-038 except duplicates) and azaan-of-world-mosques-english (3rd/4th Haram Makkah)"
+  },
+  "fonts": {
+    "source": "Google Fonts CSS2",
+    "families": [
+      "Almarai",
+      "Amiri",
+      "Cairo",
+      "IBM Plex Sans Arabic",
+      "Noto Kufi Arabic",
+      "Readex Pro",
+      "Rubik",
+      "Scheherazade New",
+      "Tajawal"
+    ],
+    "format": "ttf",
+    "files": 28
+  },
+  "images": {
+    "local": "main WALLPAPERS (4) + public/icons (6) + android-res resources",
+    "remote": "documented in config/image_sources.json (Bing, Reddit/Arctic Shift, Wikipedia/Commons, Wallhaven proxy, NASA)"
+  }
+}

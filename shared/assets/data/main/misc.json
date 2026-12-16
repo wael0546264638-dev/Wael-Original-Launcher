@@ -1,0 +1,488 @@
+{
+  "WALLPAPERS": [
+    {
+      "id": "desert-sunrise",
+      "name": "شروق وادي أريحا",
+      "location": "جبال أريحا والبحر الميت",
+      "url": "src/assets/images/wallpaper_desert_sunrise_1796509235907.jpg",
+      "fallbackAccent": [
+        224,
+        158,
+        72
+      ]
+    },
+    {
+      "id": "emerald-valley",
+      "name": "وادي الزيتون الضبابي",
+      "location": "تلال المتوسط الخضراء",
+      "url": "src/assets/images/wallpaper_emerald_valley_1796509235868.jpg",
+      "fallbackAccent": [
+        110,
+        186,
+        134
+      ]
+    },
+    {
+      "id": "twilight-coast",
+      "name": "شفق الساحل الأزرق",
+      "location": "منحدرات البحر المتوسط",
+      "url": "src/assets/images/wallpaper_twilight_coast_1796509236364.jpg",
+      "fallbackAccent": [
+        88,
+        168,
+        228
+      ]
+    },
+    {
+      "id": "alpine-dusk",
+      "name": "غسق البحيرة الجبلية",
+      "location": "قمم المرتفعات عند الغروب",
+      "url": "src/assets/images/wallpaper_alpine_dusk_1796509236632.jpg",
+      "fallbackAccent": [
+        212,
+        128,
+        146
+      ]
+    }
+  ],
+  "FOREX_CURRENCIES_AR": [
+    {
+      "code": "ILS",
+      "name": "الشيكل",
+      "shortName": "شيكل",
+      "symbol": "₪"
+    },
+    {
+      "code": "USD",
+      "name": "الدولار الأمريكي",
+      "shortName": "دولار",
+      "symbol": "$"
+    },
+    {
+      "code": "EUR",
+      "name": "اليورو",
+      "shortName": "يورو",
+      "symbol": "€"
+    },
+    {
+      "code": "GBP",
+      "name": "الجنيه الإسترليني",
+      "shortName": "إسترليني",
+      "symbol": "£"
+    },
+    {
+      "code": "JOD",
+      "name": "الدينار الأردني",
+      "shortName": "دينار أردني",
+      "symbol": "د.أ"
+    },
+    {
+      "code": "SAR",
+      "name": "الريال السعودي",
+      "shortName": "ريال سعودي",
+      "symbol": "ر.س"
+    },
+    {
+      "code": "AED",
+      "name": "الدرهم الإماراتي",
+      "shortName": "درهم إماراتي",
+      "symbol": "د.إ"
+    },
+    {
+      "code": "KWD",
+      "name": "الدينار الكويتي",
+      "shortName": "دينار كويتي",
+      "symbol": "د.ك"
+    },
+    {
+      "code": "EGP",
+      "name": "الجنيه المصري",
+      "shortName": "جنيه مصري",
+      "symbol": "ج.م"
+    },
+    {
+      "code": "QAR",
+      "name": "الريال القطري",
+      "shortName": "ريال قطري",
+      "symbol": "ر.ق"
+    },
+    {
+      "code": "BHD",
+      "name": "الدينار البحريني",
+      "shortName": "دينار بحريني",
+      "symbol": "د.ب"
+    },
+    {
+      "code": "OMR",
+      "name": "الريال العُماني",
+      "shortName": "ريال عُماني",
+      "symbol": "ر.ع"
+    },
+    {
+      "code": "TRY",
+      "name": "الليرة التركية",
+      "shortName": "ليرة تركية",
+      "symbol": "₺"
+    },
+    {
+      "code": "CHF",
+      "name": "الفرنك السويسري",
+      "shortName": "فرنك سويسري",
+      "symbol": "ف.س"
+    },
+    {
+      "code": "CAD",
+      "name": "الدولار الكندي",
+      "shortName": "دولار كندي",
+      "symbol": "د.ك.د"
+    },
+    {
+      "code": "JPY",
+      "name": "الين الياباني",
+      "shortName": "ين ياباني",
+      "symbol": "¥"
+    },
+    {
+      "code": "MAD",
+      "name": "الدرهم المغربي",
+      "shortName": "درهم مغربي",
+      "symbol": "د.م"
+    },
+    {
+      "code": "TND",
+      "name": "الدينار التونسي",
+      "shortName": "دينار تونسي",
+      "symbol": "د.ت"
+    },
+    {
+      "code": "DZD",
+      "name": "الدينار الجزائري",
+      "shortName": "دينار جزائري",
+      "symbol": "د.ج"
+    },
+    {
+      "code": "IQD",
+      "name": "الدينار العراقي",
+      "shortName": "دينار عراقي",
+      "symbol": "د.ع"
+    },
+    {
+      "code": "LBP",
+      "name": "الليرة اللبنانية",
+      "shortName": "ليرة لبنانية",
+      "symbol": "ل.ل"
+    },
+    {
+      "code": "SYP",
+      "name": "الليرة السورية",
+      "shortName": "ليرة سورية",
+      "symbol": "ل.س"
+    },
+    {
+      "code": "YER",
+      "name": "الريال اليمني",
+      "shortName": "ريال يمني",
+      "symbol": "ر.ي"
+    },
+    {
+      "code": "SDG",
+      "name": "الجنيه السوداني",
+      "shortName": "جنيه سوداني",
+      "symbol": "ج.س"
+    },
+    {
+      "code": "LYD",
+      "name": "الدينار الليبي",
+      "shortName": "دينار ليبي",
+      "symbol": "د.ل"
+    }
+  ],
+  "FOREX_COMMODITIES_CATALOG": [
+    {
+      "id": "cmd-gold",
+      "kind": "commodity",
+      "symbolKey": "gold",
+      "label": "الذهب (أونصة)",
+      "value": "$2,648",
+      "delta": "+0.62%",
+      "trend": "up"
+    },
+    {
+      "id": "cmd-brent",
+      "kind": "commodity",
+      "symbolKey": "brent",
+      "label": "نفط برنت",
+      "value": "$72.40",
+      "delta": "-0.45%",
+      "trend": "down"
+    },
+    {
+      "id": "cmd-btc",
+      "kind": "commodity",
+      "symbolKey": "bitcoin",
+      "label": "بيتكوين",
+      "value": "$98,420",
+      "delta": "+1.85%",
+      "trend": "up"
+    },
+    {
+      "id": "cmd-eth",
+      "kind": "commodity",
+      "symbolKey": "ethereum",
+      "label": "إيثيريوم",
+      "value": "$3,840",
+      "delta": "+1.20%",
+      "trend": "up"
+    },
+    {
+      "id": "cmd-sp500",
+      "kind": "commodity",
+      "symbolKey": "sp500",
+      "label": "مؤشر إس آند بي 500",
+      "value": "6,075",
+      "delta": "+0.32%",
+      "trend": "up"
+    },
+    {
+      "id": "cmd-nasdaq",
+      "kind": "commodity",
+      "symbolKey": "nasdaq",
+      "label": "مؤشر ناسداك 100",
+      "value": "19,704",
+      "delta": "+0.54%",
+      "trend": "up"
+    }
+  ],
+  "TICKER_MARKETS": [
+    {
+      "id": "fx-USD-ILS",
+      "kind": "forex",
+      "base": "USD",
+      "quote": "ILS",
+      "label": "دولار / شيكل",
+      "value": "3.64 ₪",
+      "delta": "مباشر",
+      "trend": "up"
+    },
+    {
+      "id": "fx-EUR-ILS",
+      "kind": "forex",
+      "base": "EUR",
+      "quote": "ILS",
+      "label": "يورو / شيكل",
+      "value": "3.86 ₪",
+      "delta": "مباشر",
+      "trend": "down"
+    },
+    {
+      "id": "fx-JOD-ILS",
+      "kind": "forex",
+      "base": "JOD",
+      "quote": "ILS",
+      "label": "دينار أردني / شيكل",
+      "value": "5.13 ₪",
+      "delta": "مباشر",
+      "trend": "up"
+    },
+    {
+      "id": "fx-SAR-ILS",
+      "kind": "forex",
+      "base": "SAR",
+      "quote": "ILS",
+      "label": "ريال سعودي / شيكل",
+      "value": "0.97 ₪",
+      "delta": "مباشر",
+      "trend": "up"
+    },
+    {
+      "id": "cmd-gold",
+      "kind": "commodity",
+      "symbolKey": "gold",
+      "label": "الذهب (أونصة)",
+      "value": "$2,648",
+      "delta": "+0.62%",
+      "trend": "up"
+    },
+    {
+      "id": "cmd-brent",
+      "kind": "commodity",
+      "symbolKey": "brent",
+      "label": "نفط برنت",
+      "value": "$72.40",
+      "delta": "-0.45%",
+      "trend": "down"
+    },
+    {
+      "id": "cmd-btc",
+      "kind": "commodity",
+      "symbolKey": "bitcoin",
+      "label": "بيتكوين",
+      "value": "$98,420",
+      "delta": "+1.85%",
+      "trend": "up"
+    },
+    {
+      "id": "cmd-sp500",
+      "kind": "commodity",
+      "symbolKey": "sp500",
+      "label": "مؤشر إس آند بي 500",
+      "value": "6,075",
+      "delta": "+0.32%",
+      "trend": "up"
+    },
+    {
+      "id": "cmd-nasdaq",
+      "kind": "commodity",
+      "symbolKey": "nasdaq",
+      "label": "مؤشر ناسداك 100",
+      "value": "19,704",
+      "delta": "+0.54%",
+      "trend": "up"
+    }
+  ],
+  "TICKER_HEADLINES": [
+    "ريال مدريد يمدد عقد فالفيردي حتى يونيو 2031",
+    "موسم قطف الحمضيات والتمور يشهد إنتاجاً قياسياً في أريحا",
+    "توقعات بأمطار متفرقة غداً وانخفاض طفيف على درجات الحرارة",
+    "رمضان المبارك يهل علينا بعد 65 يوماً بإذن الله"
+  ],
+  "DEFAULT_NOTES_TASKS": [],
+  "DEFAULT_BIRTHDAYS": [
+    {
+      "id": "bd-1",
+      "name": "ذكرى عائلية خاصة",
+      "day": 18,
+      "month": 12
+    },
+    {
+      "id": "bd-2",
+      "name": "عيد ميلاد صديق مقرّب",
+      "day": 14,
+      "month": 1
+    }
+  ],
+  "ISLAMIC_OCCASIONS": [
+    {
+      "id": "hijri-newyear",
+      "name": "رأس السنة الهجرية",
+      "hMonth": 1,
+      "hDay": 1
+    },
+    {
+      "id": "ashura",
+      "name": "يوم عاشوراء",
+      "hMonth": 1,
+      "hDay": 10
+    },
+    {
+      "id": "mawlid",
+      "name": "ذكرى المولد النبوي الشريف",
+      "hMonth": 3,
+      "hDay": 12
+    },
+    {
+      "id": "isra",
+      "name": "ليلة الإسراء والمعراج",
+      "hMonth": 7,
+      "hDay": 27
+    },
+    {
+      "id": "shaban15",
+      "name": "ليلة النصف من شعبان",
+      "hMonth": 8,
+      "hDay": 15
+    },
+    {
+      "id": "ramadan",
+      "name": "بداية شهر رمضان المبارك",
+      "hMonth": 9,
+      "hDay": 1
+    },
+    {
+      "id": "qadr",
+      "name": "ليلة القدر (27 رمضان)",
+      "hMonth": 9,
+      "hDay": 27
+    },
+    {
+      "id": "fitr",
+      "name": "عيد الفطر السعيد",
+      "hMonth": 10,
+      "hDay": 1
+    },
+    {
+      "id": "arafah",
+      "name": "يوم عرفة",
+      "hMonth": 12,
+      "hDay": 9
+    },
+    {
+      "id": "adha",
+      "name": "عيد الأضحى المبارك",
+      "hMonth": 12,
+      "hDay": 10
+    }
+  ],
+  "GLOBAL_OCCASIONS": [
+    {
+      "id": "new-year",
+      "name": "رأس السنة الميلادية",
+      "gMonth": 1,
+      "gDay": 1
+    },
+    {
+      "id": "women-day",
+      "name": "اليوم العالمي للمرأة",
+      "gMonth": 3,
+      "gDay": 8
+    },
+    {
+      "id": "mothers-day",
+      "name": "عيد الأم",
+      "gMonth": 3,
+      "gDay": 21
+    },
+    {
+      "id": "earth-day",
+      "name": "يوم الأرض العالمي",
+      "gMonth": 4,
+      "gDay": 22
+    },
+    {
+      "id": "labor-day",
+      "name": "يوم العمال العالمي",
+      "gMonth": 5,
+      "gDay": 1
+    },
+    {
+      "id": "environment-day",
+      "name": "اليوم العالمي للبيئة",
+      "gMonth": 6,
+      "gDay": 5
+    },
+    {
+      "id": "youth-day",
+      "name": "اليوم العالمي للشباب",
+      "gMonth": 8,
+      "gDay": 12
+    },
+    {
+      "id": "peace-day",
+      "name": "اليوم الدولي للسلام",
+      "gMonth": 9,
+      "gDay": 21
+    },
+    {
+      "id": "teachers-day",
+      "name": "اليوم العالمي للمعلم",
+      "gMonth": 10,
+      "gDay": 5
+    },
+    {
+      "id": "arabic-lang-day",
+      "name": "اليوم العالمي للغة العربية",
+      "gMonth": 12,
+      "gDay": 18
+    }
+  ]
+}

@@ -1,0 +1,744 @@
+{
+  "CITIES": {
+    "jericho": {
+      "id": "jericho",
+      "name": "أريحا",
+      "prayers": [
+        {
+          "id": "fajr",
+          "name": "الفجر",
+          "adhan": "5:04 ص",
+          "iqama": "5:24 ص",
+          "minutes": 304,
+          "iqamaDelay": 20
+        },
+        {
+          "id": "sunrise",
+          "name": "الشروق",
+          "adhan": "6:23 ص",
+          "iqama": "—",
+          "minutes": 383,
+          "iqamaDelay": 0
+        },
+        {
+          "id": "dhuhr",
+          "name": "الظهر",
+          "adhan": "11:36 ص",
+          "iqama": "11:51 ص",
+          "minutes": 696,
+          "iqamaDelay": 15
+        },
+        {
+          "id": "asr",
+          "name": "العصر",
+          "adhan": "2:15 م",
+          "iqama": "2:35 م",
+          "minutes": 855,
+          "iqamaDelay": 20
+        },
+        {
+          "id": "maghrib",
+          "name": "المغرب",
+          "adhan": "4:33 م",
+          "iqama": "4:43 م",
+          "minutes": 993,
+          "iqamaDelay": 10
+        },
+        {
+          "id": "isha",
+          "name": "العشاء",
+          "adhan": "5:56 م",
+          "iqama": "6:11 م",
+          "minutes": 1076,
+          "iqamaDelay": 15
+        }
+      ],
+      "weather": {
+        "currentTemp": 19,
+        "feelsLike": 17,
+        "condition": "غائم",
+        "icon": "cloudy",
+        "high": 19,
+        "low": 14,
+        "humidity": 66,
+        "windSpeed": 17,
+        "hourly": [
+          {
+            "time": "3 م",
+            "temp": 18,
+            "rain": 5,
+            "icon": "cloudy"
+          },
+          {
+            "time": "4 م",
+            "temp": 18,
+            "rain": 3,
+            "icon": "cloudy"
+          },
+          {
+            "time": "5 م",
+            "temp": 17,
+            "rain": 3,
+            "icon": "partly"
+          },
+          {
+            "time": "6 م",
+            "temp": 17,
+            "rain": 0,
+            "icon": "partly"
+          },
+          {
+            "time": "7 م",
+            "temp": 15,
+            "rain": 0,
+            "icon": "night"
+          },
+          {
+            "time": "8 م",
+            "temp": 15,
+            "rain": 0,
+            "icon": "night"
+          },
+          {
+            "time": "9 م",
+            "temp": 15,
+            "rain": 3,
+            "icon": "night"
+          },
+          {
+            "time": "10 م",
+            "temp": 15,
+            "rain": 5,
+            "icon": "cloudy"
+          },
+          {
+            "time": "11 م",
+            "temp": 15,
+            "rain": 3,
+            "icon": "cloudy"
+          },
+          {
+            "time": "12 ص",
+            "temp": 14,
+            "rain": 0,
+            "icon": "night"
+          },
+          {
+            "time": "1 ص",
+            "temp": 14,
+            "rain": 5,
+            "icon": "night"
+          },
+          {
+            "time": "2 ص",
+            "temp": 15,
+            "rain": 5,
+            "icon": "night"
+          }
+        ],
+        "fiveDay": [
+          {
+            "day": "اليوم",
+            "condition": "غائم",
+            "icon": "cloudy",
+            "high": 19,
+            "low": 14,
+            "rain": "18%",
+            "sun": "6:23 ص / 4:33 م"
+          },
+          {
+            "day": "غداً",
+            "condition": "مطر خفيف",
+            "icon": "rain",
+            "high": 18,
+            "low": 14,
+            "rain": "45%",
+            "sun": "6:24 ص / 4:33 م"
+          },
+          {
+            "day": "الاثنين",
+            "condition": "غائم جزئياً",
+            "icon": "partly",
+            "high": 19,
+            "low": 14,
+            "rain": "23%",
+            "sun": "6:24 ص / 4:33 م"
+          },
+          {
+            "day": "الثلاثاء",
+            "condition": "زخات متفرقة",
+            "icon": "rain",
+            "high": 16,
+            "low": 10,
+            "rain": "25%",
+            "sun": "6:25 ص / 4:33 م"
+          },
+          {
+            "day": "الأربعاء",
+            "condition": "مشمس لطيف",
+            "icon": "sun",
+            "high": 21,
+            "low": 13,
+            "rain": "5%",
+            "sun": "6:26 ص / 4:34 م"
+          }
+        ]
+      }
+    },
+    "jerusalem": {
+      "id": "jerusalem",
+      "name": "القدس",
+      "prayers": [
+        {
+          "id": "fajr",
+          "name": "الفجر",
+          "adhan": "5:06 ص",
+          "iqama": "5:26 ص",
+          "minutes": 306,
+          "iqamaDelay": 20
+        },
+        {
+          "id": "sunrise",
+          "name": "الشروق",
+          "adhan": "6:25 ص",
+          "iqama": "—",
+          "minutes": 385,
+          "iqamaDelay": 0
+        },
+        {
+          "id": "dhuhr",
+          "name": "الظهر",
+          "adhan": "11:38 ص",
+          "iqama": "11:53 ص",
+          "minutes": 698,
+          "iqamaDelay": 15
+        },
+        {
+          "id": "asr",
+          "name": "العصر",
+          "adhan": "2:16 م",
+          "iqama": "2:36 م",
+          "minutes": 856,
+          "iqamaDelay": 20
+        },
+        {
+          "id": "maghrib",
+          "name": "المغرب",
+          "adhan": "4:34 م",
+          "iqama": "4:44 م",
+          "minutes": 994,
+          "iqamaDelay": 10
+        },
+        {
+          "id": "isha",
+          "name": "العشاء",
+          "adhan": "5:57 م",
+          "iqama": "6:12 م",
+          "minutes": 1077,
+          "iqamaDelay": 15
+        }
+      ],
+      "weather": {
+        "currentTemp": 14,
+        "feelsLike": 12,
+        "condition": "غائم بارد",
+        "icon": "cloudy",
+        "high": 15,
+        "low": 9,
+        "humidity": 72,
+        "windSpeed": 21,
+        "hourly": [
+          {
+            "time": "3 م",
+            "temp": 14,
+            "rain": 10,
+            "icon": "cloudy"
+          },
+          {
+            "time": "4 م",
+            "temp": 13,
+            "rain": 15,
+            "icon": "cloudy"
+          },
+          {
+            "time": "5 م",
+            "temp": 12,
+            "rain": 10,
+            "icon": "partly"
+          },
+          {
+            "time": "6 م",
+            "temp": 11,
+            "rain": 5,
+            "icon": "night"
+          },
+          {
+            "time": "7 م",
+            "temp": 11,
+            "rain": 5,
+            "icon": "night"
+          },
+          {
+            "time": "8 م",
+            "temp": 10,
+            "rain": 0,
+            "icon": "night"
+          },
+          {
+            "time": "9 م",
+            "temp": 10,
+            "rain": 0,
+            "icon": "night"
+          },
+          {
+            "time": "10 م",
+            "temp": 10,
+            "rain": 5,
+            "icon": "cloudy"
+          },
+          {
+            "time": "11 م",
+            "temp": 9,
+            "rain": 10,
+            "icon": "cloudy"
+          },
+          {
+            "time": "12 ص",
+            "temp": 9,
+            "rain": 10,
+            "icon": "night"
+          },
+          {
+            "time": "1 ص",
+            "temp": 9,
+            "rain": 5,
+            "icon": "night"
+          },
+          {
+            "time": "2 ص",
+            "temp": 9,
+            "rain": 5,
+            "icon": "night"
+          }
+        ],
+        "fiveDay": [
+          {
+            "day": "اليوم",
+            "condition": "غائم بارد",
+            "icon": "cloudy",
+            "high": 15,
+            "low": 9,
+            "rain": "22%",
+            "sun": "6:25 ص / 4:34 م"
+          },
+          {
+            "day": "غداً",
+            "condition": "أمطار متفرقة",
+            "icon": "rain",
+            "high": 13,
+            "low": 8,
+            "rain": "60%",
+            "sun": "6:26 ص / 4:34 م"
+          },
+          {
+            "day": "الاثنين",
+            "condition": "غائم جزئياً",
+            "icon": "partly",
+            "high": 14,
+            "low": 9,
+            "rain": "20%",
+            "sun": "6:26 ص / 4:34 م"
+          },
+          {
+            "day": "الثلاثاء",
+            "condition": "ماطر أحياناً",
+            "icon": "rain",
+            "high": 12,
+            "low": 7,
+            "rain": "50%",
+            "sun": "6:27 ص / 4:34 م"
+          },
+          {
+            "day": "الأربعاء",
+            "condition": "صافٍ وبارد",
+            "icon": "sun",
+            "high": 16,
+            "low": 9,
+            "rain": "5%",
+            "sun": "6:28 ص / 4:35 م"
+          }
+        ]
+      }
+    },
+    "ramallah": {
+      "id": "ramallah",
+      "name": "رام الله",
+      "prayers": [
+        {
+          "id": "fajr",
+          "name": "الفجر",
+          "adhan": "5:06 ص",
+          "iqama": "5:26 ص",
+          "minutes": 306,
+          "iqamaDelay": 20
+        },
+        {
+          "id": "sunrise",
+          "name": "الشروق",
+          "adhan": "6:25 ص",
+          "iqama": "—",
+          "minutes": 385,
+          "iqamaDelay": 0
+        },
+        {
+          "id": "dhuhr",
+          "name": "الظهر",
+          "adhan": "11:38 ص",
+          "iqama": "11:53 ص",
+          "minutes": 698,
+          "iqamaDelay": 15
+        },
+        {
+          "id": "asr",
+          "name": "العصر",
+          "adhan": "2:15 م",
+          "iqama": "2:35 م",
+          "minutes": 855,
+          "iqamaDelay": 20
+        },
+        {
+          "id": "maghrib",
+          "name": "المغرب",
+          "adhan": "4:33 م",
+          "iqama": "4:43 م",
+          "minutes": 993,
+          "iqamaDelay": 10
+        },
+        {
+          "id": "isha",
+          "name": "العشاء",
+          "adhan": "5:56 م",
+          "iqama": "6:11 م",
+          "minutes": 1076,
+          "iqamaDelay": 15
+        }
+      ],
+      "weather": {
+        "currentTemp": 13,
+        "feelsLike": 11,
+        "condition": "ضباب خفيف",
+        "icon": "cloudy",
+        "high": 14,
+        "low": 8,
+        "humidity": 78,
+        "windSpeed": 24,
+        "hourly": [
+          {
+            "time": "3 م",
+            "temp": 13,
+            "rain": 15,
+            "icon": "cloudy"
+          },
+          {
+            "time": "4 م",
+            "temp": 12,
+            "rain": 20,
+            "icon": "cloudy"
+          },
+          {
+            "time": "5 م",
+            "temp": 11,
+            "rain": 15,
+            "icon": "partly"
+          },
+          {
+            "time": "6 م",
+            "temp": 10,
+            "rain": 10,
+            "icon": "night"
+          },
+          {
+            "time": "7 م",
+            "temp": 10,
+            "rain": 5,
+            "icon": "night"
+          },
+          {
+            "time": "8 م",
+            "temp": 9,
+            "rain": 5,
+            "icon": "night"
+          },
+          {
+            "time": "9 م",
+            "temp": 9,
+            "rain": 5,
+            "icon": "night"
+          },
+          {
+            "time": "10 م",
+            "temp": 9,
+            "rain": 10,
+            "icon": "cloudy"
+          },
+          {
+            "time": "11 م",
+            "temp": 8,
+            "rain": 10,
+            "icon": "cloudy"
+          },
+          {
+            "time": "12 ص",
+            "temp": 8,
+            "rain": 10,
+            "icon": "night"
+          },
+          {
+            "time": "1 ص",
+            "temp": 8,
+            "rain": 5,
+            "icon": "night"
+          },
+          {
+            "time": "2 ص",
+            "temp": 8,
+            "rain": 5,
+            "icon": "night"
+          }
+        ],
+        "fiveDay": [
+          {
+            "day": "اليوم",
+            "condition": "ضباب خفيف",
+            "icon": "cloudy",
+            "high": 14,
+            "low": 8,
+            "rain": "25%",
+            "sun": "6:25 ص / 4:33 م"
+          },
+          {
+            "day": "غداً",
+            "condition": "أمطار متقطعة",
+            "icon": "rain",
+            "high": 12,
+            "low": 7,
+            "rain": "65%",
+            "sun": "6:26 ص / 4:33 م"
+          },
+          {
+            "day": "الاثنين",
+            "condition": "غائم جزئياً",
+            "icon": "partly",
+            "high": 14,
+            "low": 8,
+            "rain": "20%",
+            "sun": "6:26 ص / 4:33 م"
+          },
+          {
+            "day": "الثلاثاء",
+            "condition": "بارد وماطر",
+            "icon": "rain",
+            "high": 11,
+            "low": 6,
+            "rain": "55%",
+            "sun": "6:27 ص / 4:33 م"
+          },
+          {
+            "day": "الأربعاء",
+            "condition": "مشمس لطيف",
+            "icon": "sun",
+            "high": 15,
+            "low": 8,
+            "rain": "10%",
+            "sun": "6:28 ص / 4:34 م"
+          }
+        ]
+      }
+    },
+    "gaza": {
+      "id": "gaza",
+      "name": "غزة",
+      "prayers": [
+        {
+          "id": "fajr",
+          "name": "الفجر",
+          "adhan": "5:08 ص",
+          "iqama": "5:28 ص",
+          "minutes": 308,
+          "iqamaDelay": 20
+        },
+        {
+          "id": "sunrise",
+          "name": "الشروق",
+          "adhan": "6:26 ص",
+          "iqama": "—",
+          "minutes": 386,
+          "iqamaDelay": 0
+        },
+        {
+          "id": "dhuhr",
+          "name": "الظهر",
+          "adhan": "11:40 ص",
+          "iqama": "11:55 ص",
+          "minutes": 700,
+          "iqamaDelay": 15
+        },
+        {
+          "id": "asr",
+          "name": "العصر",
+          "adhan": "2:19 م",
+          "iqama": "2:39 م",
+          "minutes": 859,
+          "iqamaDelay": 20
+        },
+        {
+          "id": "maghrib",
+          "name": "المغرب",
+          "adhan": "4:37 م",
+          "iqama": "4:47 م",
+          "minutes": 997,
+          "iqamaDelay": 10
+        },
+        {
+          "id": "isha",
+          "name": "العشاء",
+          "adhan": "6:00 م",
+          "iqama": "6:15 م",
+          "minutes": 1080,
+          "iqamaDelay": 15
+        }
+      ],
+      "weather": {
+        "currentTemp": 20,
+        "feelsLike": 19,
+        "condition": "غائم جزئياً",
+        "icon": "partly",
+        "high": 21,
+        "low": 15,
+        "humidity": 68,
+        "windSpeed": 19,
+        "hourly": [
+          {
+            "time": "3 م",
+            "temp": 20,
+            "rain": 10,
+            "icon": "partly"
+          },
+          {
+            "time": "4 م",
+            "temp": 19,
+            "rain": 10,
+            "icon": "cloudy"
+          },
+          {
+            "time": "5 م",
+            "temp": 18,
+            "rain": 5,
+            "icon": "partly"
+          },
+          {
+            "time": "6 م",
+            "temp": 18,
+            "rain": 5,
+            "icon": "night"
+          },
+          {
+            "time": "7 م",
+            "temp": 17,
+            "rain": 0,
+            "icon": "night"
+          },
+          {
+            "time": "8 م",
+            "temp": 17,
+            "rain": 0,
+            "icon": "night"
+          },
+          {
+            "time": "9 م",
+            "temp": 16,
+            "rain": 5,
+            "icon": "night"
+          },
+          {
+            "time": "10 م",
+            "temp": 16,
+            "rain": 5,
+            "icon": "cloudy"
+          },
+          {
+            "time": "11 م",
+            "temp": 16,
+            "rain": 10,
+            "icon": "cloudy"
+          },
+          {
+            "time": "12 ص",
+            "temp": 15,
+            "rain": 10,
+            "icon": "night"
+          },
+          {
+            "time": "1 ص",
+            "temp": 15,
+            "rain": 5,
+            "icon": "night"
+          },
+          {
+            "time": "2 ص",
+            "temp": 15,
+            "rain": 5,
+            "icon": "night"
+          }
+        ],
+        "fiveDay": [
+          {
+            "day": "اليوم",
+            "condition": "غائم جزئياً",
+            "icon": "partly",
+            "high": 21,
+            "low": 15,
+            "rain": "15%",
+            "sun": "6:26 ص / 4:37 م"
+          },
+          {
+            "day": "غداً",
+            "condition": "زخات خفيفة",
+            "icon": "rain",
+            "high": 20,
+            "low": 14,
+            "rain": "40%",
+            "sun": "6:27 ص / 4:37 م"
+          },
+          {
+            "day": "الاثنين",
+            "condition": "معتدل وغائم",
+            "icon": "cloudy",
+            "high": 21,
+            "low": 15,
+            "rain": "20%",
+            "sun": "6:27 ص / 4:37 م"
+          },
+          {
+            "day": "الثلاثاء",
+            "condition": "مطر متفرق",
+            "icon": "rain",
+            "high": 19,
+            "low": 13,
+            "rain": "35%",
+            "sun": "6:28 ص / 4:37 م"
+          },
+          {
+            "day": "الأربعاء",
+            "condition": "مشمس ودافئ",
+            "icon": "sun",
+            "high": 22,
+            "low": 14,
+            "rain": "5%",
+            "sun": "6:29 ص / 4:38 م"
+          }
+        ]
+      }
+    }
+  }
+}
