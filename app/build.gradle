@@ -35,4 +35,5 @@ dependencies {
     implementation project(':home')
     implementation project(':screensaver')
     implementation project(':shared')
+    implementation 'androidx.webkit:webkit:1.10.0'
 }
