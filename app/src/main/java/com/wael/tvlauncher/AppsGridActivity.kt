@@ -9,8 +9,13 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.AbsListView
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.widget.FrameLayout
 import android.widget.GridView
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 
@@ -25,7 +30,7 @@ class AppsGridActivity : Activity() {
 
         val root = FrameLayout(this)
         val grid = GridView(this).apply {
-            numColumns = 6
+            numColumns = 4
             verticalSpacing = dp(12)
             horizontalSpacing = dp(12)
             setPadding(dp(16), dp(16), dp(16), dp(16))
@@ -34,13 +39,44 @@ class AppsGridActivity : Activity() {
                 override fun getItem(pos: Int) = apps[pos]
                 override fun getItemId(pos: Int) = pos.toLong()
                 override fun getView(pos: Int, convertView: View?, parent: ViewGroup?): View {
-                    val tv = (convertView as? TextView) ?: TextView(this@AppsGridActivity)
+                    val container = (convertView as? LinearLayout) ?: LinearLayout(this@AppsGridActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(dp(8), dp(8), dp(8), dp(8))
+                    }
+                    container.removeAllViews()
                     val ri = apps[pos]
-                    tv.text = ri.loadLabel(pm).toString()
-                    tv.gravity = Gravity.CENTER
-                    tv.setPadding(dp(8), dp(8), dp(8), dp(8))
-                    tv.textSize = 12f
-                    return tv
+                    val pm = this@AppsGridActivity.packageManager
+                    val icon = try { ri.activityInfo.loadIcon(pm) } catch (_: Throwable) { null }
+                    val iv = ImageView(this@AppsGridActivity).apply {
+                        setImageDrawable(icon)
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+                    }
+                    val tv = TextView(this@AppsGridActivity).apply {
+                        text = ri.loadLabel(pm).toString()
+                        gravity = Gravity.CENTER
+                        textSize = 12f
+                        maxLines = 1
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                    }
+                    container.addView(iv)
+                    container.addView(tv)
+                    container.layoutParams = AbsListView.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        dp(92)
+                    )
+                    // rounded corners background
+                    val bg = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(12).toFloat()
+                        setColor(Color.argb(60, 22, 28, 42))
+                    }
+                    container.background = bg
+                    return container
                 }
             }
             setOnItemClickListener { _, _, pos, _ ->

@@ -603,13 +603,13 @@ body,
    top-aligned layout. */
 .launcher-root:not([data-screensaver="true"]) .card-column {
   align-items: flex-start;
-  padding-top: clamp(10px, 3.5vh, 34px);
+  padding-top: 102px;
 }
 
 /* Adaptive Main Info Card */
 .main-info-card {
   width: min(calc(760px * var(--card-scale, 1)), 100%);
-  max-height: calc(100vh - 160px);
+  max-height: 819px;
   min-height: 0;
   display: flex;
   flex-direction: column;

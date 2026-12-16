@@ -71,7 +71,7 @@ class MainActivity : Activity() {
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(44), dp(16), dp(44), dp(8))
         }
         topBar.addView(glassPill("التطبيقات", "\uD83D\uDCF1") { startActivity(Intent(this@MainActivity, AppsGridActivity::class.java)) })
         topBar.addView(glassPill("الإعدادات", "\u2699\uFE0F") { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) })
@@ -97,7 +97,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { gravity = Gravity.TOP or Gravity.START })
 
-        // Dock (floating icons, no heavy box).
+        // Dock (rectangular cards).
         dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -107,7 +107,7 @@ class MainActivity : Activity() {
         root.addView(dock, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; bottomMargin = dp(80) })
+        ).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; bottomMargin = dpF(158.6f).toInt() - dp(80) })
 
         // Card tab flip arrows.
         arrowLeft = Button(this).apply {
@@ -180,6 +180,7 @@ class MainActivity : Activity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dpF(v: Float): Float = v * resources.displayMetrics.density
 
     private fun firstDockChild(): View? = if (dock.childCount > 0) dock.getChildAt(0) else null
 
@@ -190,15 +191,15 @@ class MainActivity : Activity() {
         b.isAllCaps = false
         b.setOnClickListener { onClick() }
         b.gravity = Gravity.CENTER
-        b.setPadding(dp(14), dp(8), dp(14), dp(8))
+        b.setPadding(dp(14), dp(0), dp(14), dp(0))
         b.textSize = 13f
         b.setTextColor(Color.WHITE)
-        val topAlpha = SettingsStore.prefs(this).getString("topbarAlpha", "0.55")?.toFloatOrNull() ?: 0.55f
+        val bgAlpha = 0.8f
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(22).toFloat()
-            setColor(Color.argb((topAlpha * 255).toInt().coerceIn(0, 255), 22, 28, 42))
-            setStroke(dp(1), Color.argb(56, 255, 255, 255))
+            cornerRadius = dp(17).toFloat()
+            setColor(Color.argb((bgAlpha * 255).toInt().coerceIn(0, 255), 22, 28, 42))
+            // border: none (no permanent white stroke)
         }
         b.background = bg
         b.elevation = dp(3).toFloat()
@@ -210,16 +211,16 @@ class MainActivity : Activity() {
                 v.scaleX = 1.06f
                 v.scaleY = 1.06f
             } else {
-                d.setColor(Color.argb((topAlpha * 255).toInt().coerceIn(0, 255), 22, 28, 42))
-                d.setStroke(dp(1), Color.argb(56, 255, 255, 255))
+                d.setColor(Color.argb((bgAlpha * 255).toInt().coerceIn(0, 255), 22, 28, 42))
+                // border: none
                 v.scaleX = 1f
                 v.scaleY = 1f
             }
         }
         b.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(dp(6), dp(2), dp(6), dp(2)) }
+            dp(34)
+        ).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
         return b
     }
 
@@ -265,52 +266,92 @@ class MainActivity : Activity() {
         }
         val favorites = (prefs.getString("dockFavorites", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
         for (ri in dockApps) {
-            val btn = ImageButton(this)
             val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
             val icon = banner ?: ri.loadIcon(pm)
-            btn.setImageDrawable(icon)
             val pkg = ri.activityInfo.packageName
             val customName = prefs.getString("dockName_$pkg", null)
-            btn.contentDescription = customName ?: ri.loadLabel(pm).toString()
-            btn.scaleType = ImageView.ScaleType.CENTER_CROP
-            btn.setPadding(dp(6), dp(6), dp(6), dp(6))
-            if (banner == null) {
-                // round corners for icons
-                btn.background = null
+            val label = customName ?: ri.loadLabel(pm).toString()
+
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(6), dp(4), dp(6))
             }
-            btn.setOnClickListener {
+            val bg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(120, 22, 28, 42))
+            }
+            card.background = bg
+            card.id = View.generateViewId()
+            card.layoutParams = LinearLayout.LayoutParams(dp(160), dp(80)).apply {
+                setMargins(dp(7), dp(2), dp(7), dp(2))
+            }
+            card.isFocusable = true
+            card.isClickable = true
+
+            val iconView = ImageView(this).apply {
+                setImageDrawable(icon)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+            }
+            val nameView = android.widget.TextView(this).apply {
+                text = label
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                maxLines = 1
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+            card.addView(iconView)
+            card.addView(nameView)
+            card.contentDescription = label
+
+            card.setOnClickListener {
                 try {
                     val launch = pm.getLaunchIntentForPackage(pkg)
                     if (launch != null) startActivity(launch)
                 } catch (_: Throwable) { }
             }
-            btn.setOnLongClickListener {
+            card.setOnLongClickListener {
                 showDockMenu(ri)
                 true
             }
-            btn.id = View.generateViewId()
-            btn.layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
-                setMargins(dp(4), dp(2), dp(4), dp(2))
+            card.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    val openGrid = SettingsStore.prefs(this@MainActivity).getBoolean(SettingsStore.KEY_OPENAPPSGRIDONDOCKDOWN, true)
+                    if (openGrid) {
+                        startActivity(Intent(this@MainActivity, AppsGridActivity::class.java))
+                        return@setOnKeyListener true
+                    }
+                }
+                false
             }
-            btn.setOnFocusChangeListener { v, hasFocus ->
+            card.setOnFocusChangeListener { v, hasFocus ->
                 if (hasFocus) {
                     val color = dominantColor(icon)
                     val glow = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(Color.argb(150, Color.red(color), Color.green(color), Color.blue(color)))
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(12).toFloat()
+                        setColor(Color.argb(200, Color.red(color), Color.green(color), Color.blue(color)))
                     }
                     v.background = glow
-                    v.scaleX = 1.12f
-                    v.scaleY = 1.12f
+                    v.scaleX = 1.05f
+                    v.scaleY = 1.05f
+                    v.translationY = -dp(3).toFloat()
                     v.elevation = dp(6).toFloat()
                 } else {
-                    v.background = null
+                    v.background = bg
                     v.scaleX = 1f
                     v.scaleY = 1f
+                    v.translationY = 0f
                     v.elevation = 0f
                 }
             }
-            dock.addView(btn)
+            dock.addView(card)
         }
         updateFocusChains()
     }
