@@ -66,7 +66,7 @@ object AthanScheduler {
             val am = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
             val intent = Intent(context, DailyRefreshReceiver::class.java)
             val pi = PendingIntent.getBroadcast(context, 99, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC, cal.timeInMillis, pi)
+            am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC, cal.timeInMillis, pi)
         } catch (t: Throwable) { }
     }
 
