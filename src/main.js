@@ -401,6 +401,7 @@ function loadPreferences() {
     cardScale: 1,
     cardAlpha: 0.78,
     cardNoBlur: false,
+    cardFocusGlow: true,
     tvSmoothMode: true,
     ultraSmoothMode: true,
     balancedSmoothMode: false,
@@ -849,6 +850,7 @@ function loadPreferences() {
       cardScale: Math.min(CARD_MAX_SCALE, Math.max(CARD_MIN_SCALE, rawCardScale)),
       cardAlpha: Math.min(CARD_MAX_ALPHA, Math.max(CARD_MIN_ALPHA, rawCardAlpha)),
       cardNoBlur: Boolean(saved.cardNoBlur),
+      cardFocusGlow: saved.cardFocusGlow !== false,
       compactBarAlpha: Math.min(CARD_MAX_ALPHA, Math.max(CARD_MIN_ALPHA, typeof saved.compactBarAlpha === 'number' ? saved.compactBarAlpha : 0.78)),
       compactBarNoBlur: Boolean(saved.compactBarNoBlur),
       compactBarGlass: Boolean(saved.compactBarGlass),
@@ -1228,6 +1230,7 @@ function savePreferences() {
         cardScale: state.cardScale,
         cardAlpha: state.cardAlpha,
         cardNoBlur: state.cardNoBlur,
+        cardFocusGlow: state.cardFocusGlow !== false,
         compactBarAlpha: state.compactBarAlpha,
         compactBarNoBlur: state.compactBarNoBlur,
         compactBarGlass: state.compactBarGlass,
@@ -2015,6 +2018,7 @@ function applyLayoutVisibilityPrefs() {
   }
   if (mainCard) {
     mainCard.classList.toggle('is-no-blur', Boolean(state.cardNoBlur));
+    document.documentElement.classList.toggle('no-card-focus-glow', state.cardFocusGlow === false);
     mainCard.hidden = !(state.showMainCard !== false) || photoMode === 'replace';
   }
   const photoCardEl = document.getElementById('photo-card');
