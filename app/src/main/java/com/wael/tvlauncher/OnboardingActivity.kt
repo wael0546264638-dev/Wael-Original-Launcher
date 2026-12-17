@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.app.AlertDialog
 import android.widget.AbsListView
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -1067,32 +1068,39 @@ class OnboardingActivity : Activity() {
         clipToPadding = false
     }
 
-    // Step 1: Location
+    // Step 1: Location (dropdowns instead of long lists)
     private fun buildLocationStep() {
         if (!dataReady || countries.isEmpty()) { showLoading(); return }
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        wrap.addView(row, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        val countryCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, MATCH, 0.9f).apply { marginEnd = dp(14) } }
-        val cityCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, MATCH, 1.1f) }
         val countryLabel = TextView(this).apply { text = "الدولة"; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(148, 163, 184)); setPadding(dp(4), 0, dp(4), dp(6)) }
-        val cityTitle = TextView(this).apply { textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(148, 163, 184)); setPadding(dp(4), 0, dp(4), dp(6)) }
+        val cityLabel = TextView(this).apply { text = "المدينة"; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(148, 163, 184)); setPadding(dp(4), dp(8), dp(4), dp(6)) }
 
-        val countryList = styledListView()
-        val cityList = styledListView()
-        countryListRef = countryList
-        cityListRef = cityList
-        countryList.nextFocusLeftId = cityList.id
-        countryList.nextFocusRightId = cityList.id
-        cityList.nextFocusLeftId = countryList.id
-        cityList.nextFocusRightId = countryList.id
-        countryCol.addView(countryLabel)
-        countryCol.addView(countryList, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        cityCol.addView(cityTitle)
-        cityCol.addView(cityList, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        row.addView(countryCol)
-        row.addView(cityCol)
+        fun dropdownButton(initialText: String): TextView = TextView(this).apply {
+            text = initialText
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(226, 232, 240))
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(175, 28, 39, 60))
+                setStroke(dp(1), Color.argb(90, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+        }
+
+        val countryBtn = dropdownButton(countries.firstOrNull { it.code == loc.countryCode }?.name ?: "اختر الدولة")
+        val cityBtn = dropdownButton(loc.cityName.ifBlank { "اختر المدينة" })
+
+        wrap.addView(countryLabel, LinearLayout.LayoutParams(MATCH, WRAP))
+        wrap.addView(countryBtn, LinearLayout.LayoutParams(MATCH, WRAP))
+        wrap.addView(cityLabel, LinearLayout.LayoutParams(MATCH, WRAP))
+        wrap.addView(cityBtn, LinearLayout.LayoutParams(MATCH, WRAP))
 
         val status = TextView(this).apply { textSize = 13f; setTextColor(accentColor); setPadding(dp(4), dp(8), dp(4), 0) }
         wrap.addView(status, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -1102,44 +1110,53 @@ class OnboardingActivity : Activity() {
         fun citiesFor(code: String): List<City> = (citiesByCountry[code] ?: emptyList()).toList()
 
         var displayedCities = citiesFor(loc.countryCode)
-        val countryAdapter = CountryAdapter(countries)
-        val cityAdapter = CityAdapter(displayedCities)
-        countryList.adapter = countryAdapter
-        cityList.adapter = cityAdapter
-        cityTitle.text = "المدينة (${displayedCities.size} مدينة)"
-        countryList.setSelection(countries.indexOfFirst { it.code == loc.countryCode }.coerceAtLeast(0))
-        val ciIdx = displayedCities.indexOfFirst { it.id == loc.cityId }
-        if (ciIdx >= 0) cityList.setSelection(ciIdx)
         updateStatus()
-        firstFocusTarget = countryList
+        firstFocusTarget = countryBtn
 
-        countryList.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
-            val country = countries.getOrNull(position) ?: return@OnItemClickListener
-            val list = citiesFor(country.code)
-            displayedCities = list
-            val keep = list.firstOrNull { it.id == loc.cityId && country.code == loc.countryCode } ?: list.firstOrNull()
-            loc = if (keep != null) {
-                val cityTz = if (keep.timeZone.isNotBlank()) keep.timeZone else country.timeZone
-                LocData(country.code, country.name, keep.id, keep.name, keep.lat, keep.lon, cityTz, country.method, country.gl, country.ceid)
-            } else loc.copy(countryCode = country.code, countryName = country.name)
-            cityAdapter.clear(); cityAdapter.addAll(displayedCities); cityAdapter.notifyDataSetChanged()
-            cityTitle.text = "المدينة (${displayedCities.size} مدينة)"
-            cityList.setSelection(0); countryAdapter.notifyDataSetChanged()
-            updateStatus(); persistAll(false)
-            cityList.requestFocus()
+        countryBtn.setOnClickListener {
+            val names = countries.map { (if (it.code == loc.countryCode) "✓  " else "     ") + it.name }
+            AlertDialog.Builder(this)
+                .setTitle("اختر الدولة")
+                .setSingleChoiceItems(names.toTypedArray(), countries.indexOfFirst { it.code == loc.countryCode }.coerceAtLeast(0)) { dialog, which ->
+                    val country = countries.getOrNull(which) ?: return@setSingleChoiceItems
+                    val list = citiesFor(country.code)
+                    displayedCities = list
+                    val keep = list.firstOrNull { it.id == loc.cityId && country.code == loc.countryCode } ?: list.firstOrNull()
+                    loc = if (keep != null) {
+                        val cityTz = if (keep.timeZone.isNotBlank()) keep.timeZone else country.timeZone
+                        LocData(country.code, country.name, keep.id, keep.name, keep.lat, keep.lon, cityTz, country.method, country.gl, country.ceid)
+                    } else loc.copy(countryCode = country.code, countryName = country.name)
+                    countryBtn.text = country.name
+                    cityBtn.text = loc.cityName.ifBlank { "اختر المدينة" }
+                    updateStatus(); persistAll(false)
+                    dialog.dismiss()
+                    cityBtn.requestFocus()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
         }
 
-        cityList.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
-            val city = displayedCities.getOrNull(position) ?: return@OnItemClickListener
-            val country = countries.firstOrNull { it.code == loc.countryCode }
-            val cityTz = if (city.timeZone.isNotBlank()) city.timeZone else (country?.timeZone ?: loc.timeZone)
-            loc = loc.copy(
-                cityId = city.id, cityName = city.name, lat = city.lat, lon = city.lon, timeZone = cityTz,
-                countryName = country?.name ?: loc.countryName, method = country?.method ?: loc.method,
-                gl = country?.gl ?: loc.gl, ceid = country?.ceid ?: loc.ceid
-            )
-            cityAdapter.notifyDataSetChanged(); updateStatus(); persistAll(false)
-            root.post { primaryButton?.requestFocus() }
+        cityBtn.setOnClickListener {
+            val names = displayedCities.map { (if (it.id == loc.cityId) "✓  " else "     ") + it.name }
+            val sel = displayedCities.indexOfFirst { it.id == loc.cityId }.coerceAtLeast(0)
+            AlertDialog.Builder(this)
+                .setTitle("اختر المدينة (${displayedCities.size})")
+                .setSingleChoiceItems(names.toTypedArray(), sel) { dialog, which ->
+                    val city = displayedCities.getOrNull(which) ?: return@setSingleChoiceItems
+                    val country = countries.firstOrNull { it.code == loc.countryCode }
+                    val cityTz = if (city.timeZone.isNotBlank()) city.timeZone else (country?.timeZone ?: loc.timeZone)
+                    loc = loc.copy(
+                        cityId = city.id, cityName = city.name, lat = city.lat, lon = city.lon, timeZone = cityTz,
+                        countryName = country?.name ?: loc.countryName, method = country?.method ?: loc.method,
+                        gl = country?.gl ?: loc.gl, ceid = country?.ceid ?: loc.ceid
+                    )
+                    cityBtn.text = city.name
+                    updateStatus(); persistAll(false)
+                    dialog.dismiss()
+                    root.post { primaryButton?.requestFocus() }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
         }
     }
 
@@ -1147,26 +1164,49 @@ class OnboardingActivity : Activity() {
     private fun buildTeamStep() {
         if (!dataReady || (localTeamsByCountry.isEmpty() && internationalClubs.isEmpty())) { showLoading(); return }
         val teams = teamsForCurrentCountry()
-        val (sv, content) = scrollBody()
-        content.addView(buildSectionTitle("اختر فريقك المفضل", 0))
-        val items = teams.map { IconOption("⚽", it, if (it == favoriteTeam) "الفريق النشط حالياً" else "", it == favoriteTeam, "team:$it") }
-        addChoiceGrid(content, items, 2) { idx ->
-            favoriteTeam = teams.getOrNull(idx) ?: return@addChoiceGrid
-            pendingFocusTag = null
-            persistAll(false)
-            renderStep()
-            root.post { primaryButton?.requestFocus() }
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        wrap.addView(buildSectionTitle("اختر فريقك المفضل", 0), LinearLayout.LayoutParams(MATCH, WRAP))
+        val teamBtn = TextView(this).apply {
+            text = favoriteTeam.ifBlank { "اختر فريقاً" }
+            textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(226, 232, 240))
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(175, 28, 39, 60))
+                setStroke(dp(1), Color.argb(90, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isFocusable = true; isFocusableInTouchMode = true; isClickable = true
         }
-        bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
+        wrap.addView(teamBtn, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
+        bodyPanel.addView(wrap, FrameLayout.LayoutParams(MATCH, MATCH))
+        firstFocusTarget = teamBtn
+        teamBtn.setOnClickListener {
+            val names = teams.map { (if (it == favoriteTeam) "✓  " else "     ") + it }
+            AlertDialog.Builder(this)
+                .setTitle("اختر فريقك المفضل")
+                .setSingleChoiceItems(names.toTypedArray(), teams.indexOf(favoriteTeam).coerceAtLeast(0)) { dialog, which ->
+                    favoriteTeam = teams.getOrNull(which) ?: favoriteTeam
+                    teamBtn.text = favoriteTeam
+                    pendingFocusTag = null
+                    persistAll(false)
+                    dialog.dismiss()
+                    root.post { primaryButton?.requestFocus() }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
     }
 
     private fun sourceLabel(id: String, name: String): String =
         if (id == "city_local") "أخبار ${loc.cityName}" else name
 
-    // Step 3: News sources (multi-select -> preserve focus on item)
+    // Step 3: News sources (multi-select via dropdown dialog)
     private fun buildSourcesStep() {
         if (!dataReady || newsCatalog.isEmpty()) { showLoading(); return }
-        val (sv, content) = scrollBody()
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         val groupTitles = mapOf(
             "worldNews" to "🌍  مصادر الأخبار العالمية",
             "localNews" to "📍  مصادر الأخبار المحلية (${loc.cityName})",
@@ -1174,27 +1214,53 @@ class OnboardingActivity : Activity() {
         )
         for (g in SOURCE_GROUPS) {
             val cat = newsCatalog[g] ?: continue
-            val active = selectedSources[g] ?: mutableListOf()
-            content.addView(buildSectionTitle(groupTitles[g] ?: g, if (g == SOURCE_GROUPS.first()) 0 else 10))
-            val items = cat.map { (id, name) ->
-                IconOption("📰", sourceLabel(id, name), "", active.contains(id), "src:$g:$id")
+            val active = selectedSources.getOrPut(g) { cat.map { it.first }.toMutableList() }
+            val title = TextView(this).apply { text = groupTitles[g] ?: g; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(accentColor); setPadding(dp(4), dp(8), dp(4), dp(6)) }
+            wrap.addView(title, LinearLayout.LayoutParams(MATCH, WRAP))
+            val btn = TextView(this).apply {
+                text = "${active.size} من ${cat.size} مصادر محددة"
+                textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(226, 232, 240))
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(Color.argb(175, 28, 39, 60))
+                    setStroke(dp(1), Color.argb(90, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                }
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                isFocusable = true; isFocusableInTouchMode = true; isClickable = true
             }
-            addChoiceGrid(content, items, 2) { idx ->
-                val (id, _) = cat.getOrNull(idx) ?: return@addChoiceGrid
-                val cur = selectedSources.getOrPut(g) { mutableListOf() }
-                if (cur.contains(id)) {
-                    if (cur.size <= 1) {
-                        Toast.makeText(this, "يجب إبقاء مصدر واحد على الأقل لكل تبويب", Toast.LENGTH_SHORT).show()
-                        return@addChoiceGrid
+            wrap.addView(btn, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(6) })
+            btn.setOnClickListener {
+                val ids = cat.map { it.first }
+                val names = cat.map { it.second }
+                val checked = BooleanArray(ids.size) { i -> active.contains(ids[i]) }
+                AlertDialog.Builder(this)
+                    .setTitle(groupTitles[g] ?: g)
+                    .setMultiChoiceItems(names.toTypedArray(), checked) { _, idx, isChecked ->
+                        val id = ids[idx]
+                        if (isChecked) {
+                            if (!active.contains(id)) active.add(id)
+                        } else {
+                            if (active.size <= 1) {
+                                Toast.makeText(this, "يجب إبقاء مصدر واحد على الأقل", Toast.LENGTH_SHORT).show()
+                                checked[idx] = true
+                            } else active.remove(id)
+                        }
                     }
-                    cur.remove(id)
-                } else cur.add(id)
-                pendingFocusTag = "src:$g:$id"
-                persistAll(false)
-                renderStep()
+                    .setPositiveButton("تم") { dialog, _ ->
+                        selectedSources[g] = active
+                        btn.text = "${active.size} من ${cat.size} مصادر محددة"
+                        persistAll(false)
+                        dialog.dismiss()
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
             }
         }
-        bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
+        bodyPanel.addView(wrap, FrameLayout.LayoutParams(MATCH, MATCH))
+        firstFocusTarget = wrap.getChildAt(1) as? View
     }
 
     // Step 4: Home Screen Elements Visibility (NEW)
