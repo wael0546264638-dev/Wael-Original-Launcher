@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.service.dreams.DreamService
 import android.view.KeyEvent
+import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.cos
 import kotlin.math.sin
