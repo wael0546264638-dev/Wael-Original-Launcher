@@ -512,7 +512,7 @@ class ScreensaverViewHost(
             typeface = uiTf
             textSize = 13.5f
             maxLines = 1
-            ellipsize = TextUtils.MARQUEE
+            ellipsize = TextUtils.TruncateAt.MARQUEE
             marqueeRepeatLimit = -1
             isSelected = true
             isSingleLine = true
