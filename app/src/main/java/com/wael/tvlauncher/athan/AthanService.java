@@ -10,8 +10,7 @@ import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import androidx.core.content.res.ResourcesCompat;
-import com.wael.tvlauncher.R;
+
 import android.os.Build;
 import android.os.IBinder;
 import android.provider.Settings;
@@ -239,7 +238,7 @@ public class AthanService extends Service {
             name.setTextSize(30f);
             name.setTextColor(0xFFFFFFFF);
             Typeface amiriQuran = null;
-            try { amiriQuran = ResourcesCompat.getFont(this, R.font.amiri_quran_400); } catch (Throwable t) { amiriQuran = null; }
+            try { amiriQuran = Typeface.createFromAsset(getAssets(), "fonts/AmiriQuran-Regular.ttf"); } catch (Throwable t) { amiriQuran = null; }
             name.setTypeface(amiriQuran != null ? amiriQuran : Typeface.create("sans-serif-medium", Typeface.BOLD));
             name.setGravity(Gravity.CENTER);
             name.setPadding(0, dp(4), 0, dp(2));
