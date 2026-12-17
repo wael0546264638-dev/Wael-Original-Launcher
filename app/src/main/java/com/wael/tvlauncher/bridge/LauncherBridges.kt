@@ -25,6 +25,7 @@ import com.wael.tvlauncher.DuaActivity
 import com.wael.tvlauncher.HadithActivity
 import com.wael.tvlauncher.QuranActivity
 import com.wael.tvlauncher.RadioService
+import com.wael.tvlauncher.ScreensaverPreviewActivity
 import com.wael.tvlauncher.athan.AdhanAlarmReceiver
 import com.wael.tvlauncher.athan.AdhanAudioService
 import com.wael.tvlauncher.athan.AthanService
