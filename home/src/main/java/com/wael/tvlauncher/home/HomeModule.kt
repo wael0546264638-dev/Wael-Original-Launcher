@@ -25,10 +25,11 @@ object HomeModule {
         onAccentColor: (String) -> Unit = {},
         onOpenDetail: (String) -> Unit = {},
         onPanelChanged: (String) -> Unit = {},
+        onBottomChromeHeight: (Int, Int) -> Unit = { _, _ -> },
         extraInterfaces: Map<String, Any> = emptyMap()
     ): WebView {
         val webView = WebView(context)
-        webView.setBackgroundColor(Color.BLACK)
+        webView.setBackgroundColor(Color.rgb(11, 15, 23))
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         // Never steal focus from the native Android UI.
@@ -64,7 +65,7 @@ object HomeModule {
         }
 
         webView.addJavascriptInterface(
-            HomeBridge(onCardRect, onAdhkarRect, onAccentColor, onOpenDetail, onPanelChanged),
+            HomeBridge(onCardRect, onAdhkarRect, onAccentColor, onOpenDetail, onPanelChanged, onBottomChromeHeight),
             "AndroidHome"
         )
         for ((name, iface) in extraInterfaces) {
@@ -80,7 +81,8 @@ class HomeBridge(
     private val onAdhkarRect: (String) -> Unit,
     private val onAccentColor: (String) -> Unit = {},
     private val onOpenDetail: (String) -> Unit = {},
-    private val onPanelChanged: (String) -> Unit = {}
+    private val onPanelChanged: (String) -> Unit = {},
+    private val onBottomChromeHeight: (Int, Int) -> Unit = { _, _ -> }
 ) {
     @JavascriptInterface
     fun onCardRect(json: String) {
@@ -105,5 +107,10 @@ class HomeBridge(
     @JavascriptInterface
     fun onPanelChanged(panel: String) {
         try { onPanelChanged.invoke(panel) } catch (_: Throwable) { }
+    }
+
+    @JavascriptInterface
+    fun onBottomChromeHeight(chromeHeightPx: Int, viewHeightPx: Int) {
+        try { onBottomChromeHeight.invoke(chromeHeightPx, viewHeightPx) } catch (_: Throwable) { }
     }
 }

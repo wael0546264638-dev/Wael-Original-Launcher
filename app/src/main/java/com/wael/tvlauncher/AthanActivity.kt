@@ -8,8 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.View
-import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.wael.tvlauncher.athan.AdhanAudioService
@@ -18,66 +17,95 @@ class AthanActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        window.decorView.isSoundEffectsEnabled = false
+
         val prayer = intent.getStringExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_PRAYER) ?: "الأذان"
         val time = intent.getStringExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_TIME) ?: ""
         val city = intent.getStringExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_CITY) ?: ""
-        val root = android.widget.FrameLayout(this).apply { setBackgroundColor(Color.argb(180, 0, 0, 0)) }
+        val accentColor = intent.getIntExtra("accentColor", Color.rgb(56, 189, 248))
+
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(145, 7, 10, 18))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            isSoundEffectsEnabled = false
+            setOnClickListener { close() }
+        }
+
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setPadding(dp(34), dp(24), dp(34), dp(24))
+            isSoundEffectsEnabled = false
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.argb(238, 15, 22, 36))
+                setStroke(dp(2), Color.argb(215, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+            elevation = dp(12).toFloat()
         }
-        val bg = GradientDrawable().apply {
-            setColor(Color.rgb(16, 20, 30))
-            cornerRadius = dp(16).toFloat()
+
+        val badge = TextView(this).apply {
+            text = "حان الآن موعد الأذان"
+            textSize = 13f
+            setTextColor(accentColor)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
         }
-        card.background = bg
+        card.addView(badge)
+
         val name = TextView(this).apply {
-            text = prayerName(prayer)
+            text = "صلاة ${prayerName(prayer)}"
             textSize = 30f
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(4))
         }
         card.addView(name)
-        if (time.isNotBlank()) {
-            val tv = TextView(this).apply { text = time; textSize = 17f; setTextColor(Color.rgb(232, 237, 243)); gravity = Gravity.CENTER }
+
+        if (time.isNotBlank() || city.isNotBlank()) {
+            val meta = listOfNotNull(time.takeIf { it.isNotBlank() }, city.takeIf { it.isNotBlank() }).joinToString("  ·  ")
+            val tv = TextView(this).apply {
+                text = meta
+                textSize = 15.5f
+                setTextColor(Color.rgb(218, 226, 238))
+                gravity = Gravity.CENTER
+            }
             card.addView(tv)
         }
-        if (city.isNotBlank()) {
-            val cv = TextView(this).apply { text = city; textSize = 13f; setTextColor(Color.rgb(159, 176, 195)); gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) }
-            card.addView(cv)
-        }
-        val hint = TextView(this).apply {
-            text = "OK للإغلاق"
-            textSize = 11.5f
-            setTextColor(Color.rgb(11, 18, 32))
-            gravity = Gravity.CENTER
-            val pill = GradientDrawable().apply { setColor(Color.rgb(212, 175, 55)); cornerRadius = dp(20).toFloat() }
-            background = pill
-            setPadding(dp(14), dp(5), dp(14), dp(5))
-        }
-        val hp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) }
-        hint.layoutParams = hp
-        card.addView(hint)
-        card.isClickable = true
-        card.isFocusable = true
-        card.setOnClickListener { close() }
-        card.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_DOWN && (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_BACK)) {
-                close(); true
-            } else false
-        }
-        val lp = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER }
+
+        val lp = FrameLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.CENTER }
         root.addView(card, lp)
         setContentView(root)
+        root.post { root.requestFocus() }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_ESCAPE,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_DPAD_CENTER -> {
+                    close()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun close() {
         try {
             val stop = Intent(this, AdhanAudioService::class.java).apply { action = "STOP" }
             startService(stop)
-        } catch (t: Throwable) { }
+        } catch (_: Throwable) { }
         finish()
     }
 

@@ -54,8 +54,10 @@ class AppsGridActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         accentColor = intent.getIntExtra("accentColor", accentColor)
-        window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        val bgColor = SettingsStore.resolvePageBgColor(this, accentColor)
+        window.decorView.setBackgroundColor(bgColor)
         window.decorView.isSoundEffectsEnabled = false
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
 
         tileIdleBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -73,7 +75,7 @@ class AppsGridActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(Color.rgb(12, 17, 27))
+            setBackgroundColor(bgColor)
             setPadding(dp(36), dp(22), dp(36), dp(20))
             isSoundEffectsEnabled = false
         }
@@ -108,6 +110,7 @@ class AppsGridActivity : Activity() {
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
+            isSoundEffectsEnabled = false
             setTextColor(Color.WHITE)
             setPadding(dp(18), dp(8), dp(18), dp(8))
             background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.8f, accentColor, false)

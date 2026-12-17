@@ -388,6 +388,12 @@ function loadPreferences() {
     customColorHex: '#38bdf8',
     clockNumerals: 'en',
     clockStyle: 'classic',
+    dateFormat: 'both',
+    adhkarAlpha: 0.78,
+    screensaverDateFormat: 'both',
+    screensaverAdhkarAlpha: 0.78,
+    pageBgTheme: 'adaptive',
+    pageBgCustomHex: '#0e1524',
     activeTabIdx: 0,
     tabOrder: [...TAB_ORDER],
     enabledTabs: [...TAB_ORDER],
@@ -829,6 +835,12 @@ function loadPreferences() {
       customColorHex: typeof saved.customColorHex === 'string' ? saved.customColorHex : '#38bdf8',
       clockNumerals: saved.clockNumerals === 'ar' ? 'ar' : 'en',
       clockStyle: ['classic', 'digital', 'glass', 'accent'].includes(saved.clockStyle) ? saved.clockStyle : 'classic',
+      dateFormat: ['both', 'hijri', 'gregorian'].includes(saved.dateFormat) ? saved.dateFormat : 'both',
+      adhkarAlpha: typeof saved.adhkarAlpha === 'number' ? Math.max(0.08, Math.min(1, saved.adhkarAlpha)) : 0.78,
+      screensaverDateFormat: ['both', 'hijri', 'gregorian'].includes(saved.screensaverDateFormat) ? saved.screensaverDateFormat : 'both',
+      screensaverAdhkarAlpha: typeof saved.screensaverAdhkarAlpha === 'number' ? Math.max(0.08, Math.min(1, saved.screensaverAdhkarAlpha)) : 0.78,
+      pageBgTheme: ['adaptive', 'dark', 'custom'].includes(saved.pageBgTheme) ? saved.pageBgTheme : 'adaptive',
+      pageBgCustomHex: typeof saved.pageBgCustomHex === 'string' ? saved.pageBgCustomHex : '#0e1524',
       tabOrder: savedTabOrder,
       enabledTabs: validTabs.length > 0 ? validTabs : defaults.enabledTabs,
       cardRotateSeconds: [5, 8, 10, 15, 20, 30].includes(saved.cardRotateSeconds)
@@ -2051,6 +2063,10 @@ function applyLayoutVisibilityPrefs() {
     '--card-bg-alpha',
     state.cardNoBlur ? '0' : String(state.cardAlpha ?? 0.78)
   );
+  const adhkarOp = inSs
+    ? Math.max(0.08, Math.min(1, Number(state.screensaverAdhkarAlpha ?? state.adhkarAlpha ?? 0.78)))
+    : Math.max(0.08, Math.min(1, Number(state.adhkarAlpha ?? 0.78)));
+  document.documentElement.style.setProperty('--adhkar-alpha', String(adhkarOp));
 
   // Card frame, rim glow and glass brightness. The frame is always visible and
   // both the rim and the inner surface scale with the user's glow/brightness choice.
@@ -2612,6 +2628,8 @@ function resetWallpaperTimer() {
  * @param {number} index
  * @param {boolean} [instant]
  */
+let wallpaperLoadToken = 0;
+
 function loadWallpaper(index, instant = false) {
   const wpList = getWallpaperList();
   if (wpList.length === 0) return;
@@ -2622,6 +2640,7 @@ function loadWallpaper(index, instant = false) {
   const imgB = /** @type {HTMLImageElement} */ (document.getElementById('wallpaper-b'));
   const incoming = activeWallpaperLayer === 'a' ? imgB : imgA;
   const outgoing = activeWallpaperLayer === 'a' ? imgA : imgB;
+  const token = ++wallpaperLoadToken;
 
   /** @param {HTMLImageElement} imgEl */
   const applyFromImage = (imgEl) => {
@@ -2629,21 +2648,46 @@ function loadWallpaper(index, instant = false) {
     applyActiveThemeColors();
   };
 
-  const target = instant ? imgA : incoming;
+  // Always load into the hidden incoming buffer so the visible active wallpaper never clears/flashes black.
   let retriedNoCors = false;
-  target.referrerPolicy = 'no-referrer';
+  incoming.referrerPolicy = 'no-referrer';
   if (/^https?:/i.test(wp.url)) {
-    target.crossOrigin = 'anonymous';
+    incoming.crossOrigin = 'anonymous';
   } else {
-    target.removeAttribute('crossorigin');
+    incoming.removeAttribute('crossorigin');
   }
 
-  target.onload = () => {
-    // Reject corrupted or tiny upscaled placeholder images when loading remote URLs
+  const commitSwap = () => {
+    if (token !== wallpaperLoadToken) return;
+    applyFromImage(incoming);
+    if (instant) {
+      incoming.style.transition = 'none';
+      outgoing.style.transition = 'none';
+    } else {
+      incoming.style.transition = '';
+      outgoing.style.transition = '';
+    }
+    incoming.classList.add('is-active');
+    const nextLayer = activeWallpaperLayer === 'a' ? 'b' : 'a';
+    activeWallpaperLayer = nextLayer;
+    if (instant) {
+      outgoing.classList.remove('is-active');
+      void incoming.offsetWidth;
+      incoming.style.transition = '';
+      outgoing.style.transition = '';
+    } else {
+      window.setTimeout(() => {
+        if (token === wallpaperLoadToken) outgoing.classList.remove('is-active');
+      }, 740);
+    }
+  };
+
+  incoming.onload = () => {
+    if (token !== wallpaperLoadToken) return;
     if (
       /^https?:/i.test(wp.url) &&
-      target.naturalWidth > 0 &&
-      (target.naturalWidth < 1000 || target.naturalHeight < 560)
+      incoming.naturalWidth > 0 &&
+      (incoming.naturalWidth < 1000 || incoming.naturalHeight < 560)
     ) {
       if (Array.isArray(state.customWallpapers)) {
         state.customWallpapers = state.customWallpapers.filter((/** @type {any} */ c) => c.url !== wp.url);
@@ -2652,26 +2696,21 @@ function loadWallpaper(index, instant = false) {
       window.setTimeout(() => loadWallpaper(index + 1, instant), 0);
       return;
     }
-    applyFromImage(target);
-    if (!instant) {
-      incoming.classList.add('is-active');
-      outgoing.classList.remove('is-active');
-      activeWallpaperLayer = activeWallpaperLayer === 'a' ? 'b' : 'a';
+    if (typeof incoming.decode === 'function') {
+      incoming.decode().then(commitSwap).catch(commitSwap);
     } else {
-      imgA.classList.add('is-active');
-      imgB.classList.remove('is-active');
-      activeWallpaperLayer = 'a';
+      commitSwap();
     }
   };
-  target.onerror = () => {
+  incoming.onerror = () => {
+    if (token !== wallpaperLoadToken) return;
     if (!retriedNoCors && /^https?:/i.test(wp.url)) {
       retriedNoCors = true;
-      target.removeAttribute('crossorigin');
-      target.referrerPolicy = 'no-referrer';
-      target.src = wp.url;
+      incoming.removeAttribute('crossorigin');
+      incoming.referrerPolicy = 'no-referrer';
+      incoming.src = wp.url;
       return;
     }
-    // Prune unreachable remote wallpaper from pool so it never appears again
     if (/^https?:/i.test(wp.url) && Array.isArray(state.customWallpapers)) {
       const beforeLen = state.customWallpapers.length;
       state.customWallpapers = state.customWallpapers.filter((/** @type {any} */ c) => c.url !== wp.url);
@@ -2687,7 +2726,7 @@ function loadWallpaper(index, instant = false) {
     };
     applyActiveThemeColors();
   };
-  target.src = wp.url;
+  incoming.src = wp.url;
   savePreferences();
 }
 
@@ -2883,14 +2922,29 @@ function updateClockAndDates() {
     gregText = '5 ديسمبر 2026';
   }
 
+  const dateFmt = state.screensaver
+    ? (state.screensaverDateFormat || 'both')
+    : (state.dateFormat || 'both');
   const hijriEl = document.getElementById('date-hijri');
   const gregEl = document.getElementById('date-gregorian');
   const ssHijri = document.getElementById('ss-date-hijri');
   const ssGreg = document.getElementById('ss-date-greg');
-  if (hijriEl) hijriEl.textContent = hijriText;
-  if (gregEl) gregEl.textContent = gregText;
-  if (ssHijri) ssHijri.textContent = hijriText;
-  if (ssGreg) ssGreg.textContent = gregText;
+  if (hijriEl) {
+    hijriEl.hidden = dateFmt === 'gregorian';
+    setTextIfChanged(hijriEl, hijriText);
+  }
+  if (gregEl) {
+    gregEl.hidden = dateFmt === 'hijri';
+    setTextIfChanged(gregEl, gregText);
+  }
+  if (ssHijri) {
+    ssHijri.hidden = dateFmt === 'gregorian';
+    setTextIfChanged(ssHijri, hijriText);
+  }
+  if (ssGreg) {
+    ssGreg.hidden = dateFmt === 'hijri';
+    setTextIfChanged(ssGreg, gregText);
+  }
 
   // Update Adhkar morning/evening label & remaining count synced to location hour
   const isEvening = rawHours >= 15 || rawHours < 4;
@@ -4207,8 +4261,6 @@ function hideAdhanBanner() {
 function showAdhanBanner({
   title,
   sub,
-  showStopButton = false,
-  showRetryPlayButton = false,
   autoHideMs = 15000,
 }) {
   const banner = document.getElementById('adhan-banner');
@@ -4224,28 +4276,8 @@ function showAdhanBanner({
       <div class="adhan-banner-title">${escapePlain(title)}</div>
       <div class="adhan-banner-sub">${escapePlain(sub)}</div>
     </div>
-    <div class="adhan-banner-actions">
-      ${
-        showRetryPlayButton
-          ? `<button type="button" class="modal-tab-btn is-active focusable" data-modal-action="play-pending-adhan">▶ تشغيل الأذان الآن</button>`
-          : ''
-      }
-      ${
-        showStopButton
-          ? `<button type="button" class="modal-tab-btn focusable" data-modal-action="stop-adhan">إيقاف</button>`
-          : ''
-      }
-
-    </div>
   `;
   banner.hidden = false;
-
-  if (showRetryPlayButton) {
-    const retryBtn = /** @type {HTMLElement | null} */ (
-      banner.querySelector('[data-modal-action="play-pending-adhan"]')
-    );
-    if (retryBtn) setFocusElement(retryBtn);
-  }
 
   if (autoHideMs > 0) {
     liveStore.activeAdhanBannerTimerId = window.setTimeout(() => {
@@ -10986,10 +11018,30 @@ window.addEventListener('storage', (e) => {
     };
     observe('main-info-card', 'onCardRect');
     observe('btn-adhkar', 'onAdhkarRect');
+    const reportBottomChrome = () => {
+      if (!bridge || typeof bridge.onBottomChromeHeight !== 'function') return;
+      const bc = document.querySelector('.bottom-chrome');
+      const h = bc ? Math.round(bc.getBoundingClientRect().height) : 0;
+      try { bridge.onBottomChromeHeight(h, window.innerHeight || 0); } catch (e) {}
+    };
+    const bcEl = document.querySelector('.bottom-chrome');
+    if (bcEl && typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(reportBottomChrome).observe(bcEl);
+    }
+    reportBottomChrome();
     window.addEventListener('resize', () => {
       sendRect('main-info-card', 'onCardRect');
       sendRect('btn-adhkar', 'onAdhkarRect');
+      reportBottomChrome();
     });
+    /** @type {any} */ (window).__tvHasBanner = () => Boolean(liveStore.adhanBannerVisible);
+    /** @type {any} */ (window).__tvDismissBanner = () => {
+      try {
+        hideAdhanBanner();
+        if (liveStore.adhanPlaying) stopAdhanPlayback(false);
+        return true;
+      } catch (e) { return false; }
+    };
 
     const stepCard = (delta) => {
       try {

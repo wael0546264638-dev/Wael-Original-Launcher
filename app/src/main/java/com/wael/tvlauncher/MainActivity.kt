@@ -80,6 +80,8 @@ class MainActivity : Activity() {
     private val dockApps = mutableListOf<ResolveInfo>()
     private var cardRectReady = false
     private var receiverRegistered = false
+    private var prefsDirtyForResume = false
+    private var dockBottomMarginPx = 0
 
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -88,6 +90,7 @@ class MainActivity : Activity() {
                 runOnUiThread { try { updateRadioButton() } catch (_: Throwable) { } }
                 return
             }
+            prefsDirtyForResume = true
             runOnUiThread {
                 try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
                 // Push updated prefs to passive WebView without a full page reload (eliminates flash/clicks).
@@ -101,6 +104,7 @@ class MainActivity : Activity() {
                 Thread {
                     try { LiveDataSyncService.syncWeather(this@MainActivity) } catch (_: Throwable) { }
                 }.start()
+                prefsDirtyForResume = false
             }
         }
     }
@@ -125,14 +129,14 @@ class MainActivity : Activity() {
         SettingsStore.ensureDefaults(this)
         onboardingDoneInMemory = true
         applyImmersiveFullscreen()
-        window.decorView.setBackgroundColor(Color.BLACK)
+        window.decorView.setBackgroundColor(Color.rgb(11, 15, 23))
         window.decorView.isSoundEffectsEnabled = false
         initHomeUi()
     }
 
     @Suppress("DEPRECATION")
     private fun applyImmersiveFullscreen() {
-        window.decorView.systemUiVisibility = (
+        val flags = (
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -140,6 +144,9 @@ class MainActivity : Activity() {
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             )
+        if (window.decorView.systemUiVisibility != flags) {
+            window.decorView.systemUiVisibility = flags
+        }
     }
 
     private fun initHomeUi() {
@@ -174,6 +181,7 @@ class MainActivity : Activity() {
             onAccentColor = { rgb -> runOnUiThread { applyAccentColor(rgb) } },
             onOpenDetail = { panel -> runOnUiThread { openDetail(panel) } },
             onPanelChanged = { panel -> if (panel.isNotBlank()) currentPanel = panel },
+            onBottomChromeHeight = { chromeH, viewH -> runOnUiThread { updateDockBottomMargin(chromeH, viewH) } },
             extraInterfaces = mapOf(
                 "AndroidSettings" to SettingsBridge(this),
                 "AndroidTV" to SystemBridge(this),
@@ -199,7 +207,7 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
             isSoundEffectsEnabled = false
-            setPadding(dp(28), dp(10), dp(28), dp(6))
+            setPadding(dp(26), dp(6), dp(26), dp(4))
         }
         btnApps = glassPill("التطبيقات", "\uD83D\uDCF1") {
             collapseToolsIfUnpinned()
@@ -279,11 +287,12 @@ class MainActivity : Activity() {
             addView(dock, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         dockScroll = dockScroller
+        dockBottomMarginPx = (resources.displayMetrics.heightPixels * 0.068f).toInt().coerceAtLeast(dp(34))
         rootLayout.addView(
             dockScroller,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(68)
+                bottomMargin = dockBottomMarginPx
             }
         )
 
@@ -413,7 +422,13 @@ class MainActivity : Activity() {
         super.onResume()
         applyImmersiveFullscreen()
         if (homeInitialized) {
-            evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+            if (prefsDirtyForResume) {
+                prefsDirtyForResume = false
+                evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+                try { applyTopBarPrefs() } catch (_: Throwable) { }
+                try { buildDock() } catch (_: Throwable) { }
+                try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor) } catch (_: Throwable) { }
+            }
             updateRadioButton()
             ensureNativeFocus()
         }
@@ -461,8 +476,8 @@ class MainActivity : Activity() {
         b.isSoundEffectsEnabled = false
         b.setOnClickListener { onClick() }
         b.gravity = Gravity.CENTER
-        b.            setPadding(dp(8), 0, dp(8), 0)
-        b.textSize = 11f
+        b.setPadding(dp(7), 0, dp(7), 0)
+        b.textSize = 10.5f
         b.setTextColor(Color.WHITE)
         val alpha = SettingsStore.getFloatSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOPBARALPHA, 0.78f)
         b.background = ColorEngine.pillBackground(resources.displayMetrics.density, alpha, accentColor, focused = false)
@@ -1048,9 +1063,9 @@ class MainActivity : Activity() {
             val target = if (isCard) cardGhost else adhkarGhost
             var clampedY = y
             if (isCard) {
-                val topBound = (if (topBar.height > 0) topBar.height else dp(60)) + dp(8)
+                val topBound = (if (topBar.height > 0) topBar.height else dp(44)) + dp(4)
                 val scrollerH = dockScroll?.height ?: 0
-                val dockTop = if (scrollerH > 0) (rootH.toInt() - scrollerH - dp(68)) else (rootH.toInt() - dp(158))
+                val dockTop = if (scrollerH > 0) (rootH.toInt() - scrollerH - dockBottomMarginPx - dp(4)) else (rootH.toInt() - dp(138))
                 val bottomBound = (dockTop - h).coerceAtLeast(topBound)
                 clampedY = y.coerceIn(topBound, bottomBound)
             }
@@ -1190,24 +1205,18 @@ class MainActivity : Activity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_BACK -> {
-                    if (cardTabsEntered) {
-                        exitCardTabs()
-                        cardGhost?.requestFocus()
+                    val wv = webView
+                    if (wv != null) {
+                        wv.evaluateJavascript("(function(){return Boolean(window.__tvHasBanner && window.__tvHasBanner());})();") { raw ->
+                            if (raw == "true") {
+                                evalHomeJs("window.__tvDismissBanner && window.__tvDismissBanner();")
+                            } else {
+                                handleHomeBackAction()
+                            }
+                        }
                         return true
                     }
-                    if (movingDockPkg != null) {
-                        movingDockPkg = null
-                        buildDock()
-                        return true
-                    }
-                    val pinned = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOOLSPINNEDOPEN, false)
-                    if (::toolsInline.isInitialized && toolsInline.visibility == View.VISIBLE && !pinned) {
-                        toolsInline.visibility = View.GONE
-                        updateFocusChains()
-                        toolsBtn?.requestFocus()
-                        return true
-                    }
-                    firstTopPill()?.requestFocus()
+                    handleHomeBackAction()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_UP,
@@ -1225,6 +1234,43 @@ class MainActivity : Activity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun updateDockBottomMargin(chromeHeightCss: Int, viewHeightCss: Int) {
+        val ds = dockScroll ?: return
+        val rootH = root?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val sy = if (viewHeightCss > 1) rootH.toFloat() / viewHeightCss.toFloat() else resources.displayMetrics.density
+        val nextMargin = ((chromeHeightCss * sy).toInt() + dp(3)).coerceAtLeast(dp(4))
+        if (kotlin.math.abs(nextMargin - dockBottomMarginPx) >= 2) {
+            dockBottomMarginPx = nextMargin
+            val lp = ds.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null) {
+                lp.bottomMargin = nextMargin
+                ds.layoutParams = lp
+                ds.requestLayout()
+            }
+        }
+    }
+
+    private fun handleHomeBackAction() {
+        if (cardTabsEntered) {
+            exitCardTabs()
+            cardGhost?.requestFocus()
+            return
+        }
+        if (movingDockPkg != null) {
+            movingDockPkg = null
+            buildDock()
+            return
+        }
+        val pinned = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOOLSPINNEDOPEN, false)
+        if (::toolsInline.isInitialized && toolsInline.visibility == View.VISIBLE && !pinned) {
+            toolsInline.visibility = View.GONE
+            updateFocusChains()
+            toolsBtn?.requestFocus()
+            return
+        }
+        firstTopPill()?.requestFocus()
     }
 
     @Deprecated("Launcher never exits on Back")

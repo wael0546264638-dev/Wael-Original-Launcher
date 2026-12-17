@@ -57,6 +57,7 @@ class SetupActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.decorView.isSoundEffectsEnabled = false
         buildUi()
         val undo = intent != null && intent.getBooleanExtra("undo", false)
         if (undo) {
@@ -74,6 +75,7 @@ class SetupActivity : Activity() {
     private fun buildUi() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
+        root.isSoundEffectsEnabled = false
         root.setBackgroundColor(Color.parseColor("#0B0F14"))
         root.setPadding(dp(48), dp(36), dp(48), dp(28))
 
@@ -138,6 +140,7 @@ class SetupActivity : Activity() {
         pairLabel.setPadding(0, 0, dp(12), 0)
         pairRow.addView(pairLabel)
         codeInput = EditText(this)
+        codeInput.isSoundEffectsEnabled = false
         codeInput.hint = "6 أرقام من شاشة «إقران جهاز بالرمز»"
         codeInput.inputType = android.text.InputType.TYPE_CLASS_NUMBER
         codeInput.maxLines = 1
@@ -173,6 +176,7 @@ class SetupActivity : Activity() {
         b.text = label
         b.isFocusable = true
         b.isFocusableInTouchMode = true
+        b.isSoundEffectsEnabled = false
         b.setPadding(dp(22), dp(10), dp(22), dp(10))
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,

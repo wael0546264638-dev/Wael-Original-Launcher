@@ -5,14 +5,21 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.wael.tvlauncher.shared.SettingsStore
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
@@ -38,25 +45,35 @@ class HadithActivity : Activity() {
     )
 
     companion object {
-        private const val PAGE_SIZE = 12
+        private const val PAGE_SIZE = 14
         private val bgExecutor = Executors.newSingleThreadExecutor()
 
-        @Volatile
-        private var cachedCategories: List<String>? = null
-        @Volatile
-        private var cachedEntries: List<Entry>? = null
-        @Volatile
-        private var cachedSharh: Map<String, Sharh>? = null
+        @Volatile private var cachedCategories: List<String>? = null
+        @Volatile private var cachedEntries: List<Entry>? = null
+        @Volatile private var cachedSharh: Map<String, Sharh>? = null
+
+        private val JSON_BOOKS = listOf(
+            "data/hadith/nawawi_40.json" to "الأربعون النووية",
+            "data/hadith/riyad_as_salihin.json" to "رياض الصالحين",
+            "data/hadith/sahih_bukhari.json" to "صحيح البخاري",
+            "data/hadith/sahih_muslim.json" to "صحيح مسلم"
+        )
     }
 
     private var accentColor: Int = Color.rgb(56, 189, 248)
+    private var pageBgColor: Int = Color.rgb(12, 17, 27)
     private val categories = mutableListOf<String>()
     private val entries = mutableListOf<Entry>()
     private val sharhMap = HashMap<String, Sharh>()
     private val chipViews = mutableListOf<TextView>()
     private val rowViews = mutableListOf<TextView>()
+    private val favoritesSet = LinkedHashSet<String>()
 
     private lateinit var categoryBar: LinearLayout
+    private lateinit var searchInput: EditText
+    private lateinit var clearSearchBtn: TextView
+    private lateinit var favFilterChip: TextView
+    private lateinit var countBadge: TextView
     private lateinit var listScroll: ScrollView
     private lateinit var listPane: LinearLayout
     private lateinit var pagerRow: LinearLayout
@@ -65,6 +82,7 @@ class HadithActivity : Activity() {
     private lateinit var nextPageBtn: TextView
     private lateinit var detailScroll: ScrollView
     private lateinit var detailGrade: TextView
+    private lateinit var favToggleBtn: TextView
     private lateinit var detailText: TextView
     private lateinit var detailSharh: TextView
 
@@ -72,21 +90,29 @@ class HadithActivity : Activity() {
     private lateinit var chipSelectedBg: GradientDrawable
     private lateinit var chipFocusedBg: GradientDrawable
     private lateinit var rowIdleBg: GradientDrawable
+    private lateinit var rowSelectedBg: GradientDrawable
     private lateinit var rowFocusedBg: GradientDrawable
 
-    private var selectedCat = 0
+    private var sacredTypeface: Typeface = Typeface.SERIF
+    private var selectedCat = -1 // -1 = الكل، -2 = المفضلة، >=0 = تصنيف محدد
     private var currentPage = 0
+    private var searchQuery = ""
     private var filteredEntries: List<Entry> = emptyList()
+    private var activeEntry: Entry? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         accentColor = intent.getIntExtra("accentColor", accentColor)
-        window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        pageBgColor = SettingsStore.resolvePageBgColor(this, accentColor)
+        window.decorView.setBackgroundColor(pageBgColor)
         window.decorView.isSoundEffectsEnabled = false
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
+
+        loadFavoritesAndFont()
 
         chipIdleBg = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
-            setColor(Color.TRANSPARENT)
+            setColor(Color.argb(140, 22, 28, 42))
             setStroke(dp(1), Color.rgb(46, 55, 74))
         }
         chipSelectedBg = GradientDrawable().apply {
@@ -97,35 +123,132 @@ class HadithActivity : Activity() {
         chipFocusedBg = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
             setColor(accentColor)
-            setStroke(dp(1), accentColor)
+            setStroke(dp(1), Color.WHITE)
         }
         rowIdleBg = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
-            setColor(Color.argb(220, 22, 28, 42))
+            setColor(Color.argb(205, 22, 28, 42))
             setStroke(dp(1), Color.rgb(46, 55, 74))
+        }
+        rowSelectedBg = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.argb(230, 30, 40, 62))
+            setStroke(dp(1), accentColor)
         }
         rowFocusedBg = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
             setColor(accentColor)
-            setStroke(dp(1), accentColor)
+            setStroke(dp(1), Color.WHITE)
         }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(Color.rgb(12, 17, 27))
-            setPadding(dp(34), dp(22), dp(34), dp(20))
+            setBackgroundColor(pageBgColor)
+            setPadding(dp(34), dp(20), dp(34), dp(18))
             isSoundEffectsEnabled = false
         }
 
+        // Top header bar with title + search box + favorites quick chip + count
+        val topHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
+        }
         val title = TextView(this).apply {
             text = "الحديث النبوي الشريف"
             setTextColor(accentColor)
             textSize = 22f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(10))
         }
-        root.addView(title)
+        topHeader.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(16)
+        })
+
+        searchInput = EditText(this).apply {
+            hint = "ابحث في متن الحديث أو الشرح..."
+            setHintTextColor(Color.rgb(132, 146, 170))
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            isSoundEffectsEnabled = false
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(215, 22, 29, 44))
+                setStroke(dp(1), Color.rgb(52, 63, 84))
+            }
+            setOnFocusChangeListener { _, hasFocus ->
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(Color.argb(235, 26, 35, 52))
+                    setStroke(dp(if (hasFocus) 2 else 1), if (hasFocus) accentColor else Color.rgb(52, 63, 84))
+                }
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    val q = s?.toString()?.trim() ?: ""
+                    if (q != searchQuery) {
+                        searchQuery = q
+                        clearSearchBtn.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
+                        applyFilter(focusFirst = false)
+                    }
+                }
+            })
+        }
+        topHeader.addView(searchInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(8)
+        })
+
+        clearSearchBtn = TextView(this).apply {
+            text = "مسح ✕"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            visibility = View.GONE
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isSoundEffectsEnabled = false
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            styleChip(this, focused = false, selected = false)
+            setOnFocusChangeListener { _, f -> styleChip(this, f, false) }
+            setOnClickListener {
+                searchInput.setText("")
+                searchQuery = ""
+                visibility = View.GONE
+                applyFilter(focusFirst = true)
+            }
+        }
+        topHeader.addView(clearSearchBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(8)
+        })
+
+        favFilterChip = TextView(this).apply {
+            text = "المفضلة ★"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isSoundEffectsEnabled = false
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            styleChip(this, focused = false, selected = false)
+            setOnFocusChangeListener { _, f -> styleChip(this, f, selectedCat == -2) }
+            setOnClickListener { applyCategory(-2, focusFirst = false) }
+        }
+        topHeader.addView(favFilterChip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(10)
+        })
+
+        countBadge = TextView(this).apply {
+            text = "٠٠٠"
+            setTextColor(Color.rgb(176, 189, 209))
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        topHeader.addView(countBadge)
+        root.addView(topHeader)
 
         val catScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -133,7 +256,7 @@ class HadithActivity : Activity() {
         }
         categoryBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, 0, 0, dp(10))
         }
         catScroll.addView(categoryBar)
         root.addView(catScroll)
@@ -180,7 +303,7 @@ class HadithActivity : Activity() {
             }
         }
         pageLabel = TextView(this).apply {
-            text = "1 / 1"
+            text = "١ / ١"
             textSize = 13f
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(176, 189, 209))
@@ -210,42 +333,70 @@ class HadithActivity : Activity() {
 
         split.addView(
             leftCol,
-            LinearLayout.LayoutParams(dp(370), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(18) }
+            LinearLayout.LayoutParams(dp(380), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(18) }
         )
 
         detailScroll = ScrollView(this).apply {
             isSmoothScrollingEnabled = false
             isFocusable = true
             isFocusableInTouchMode = true
+            isSoundEffectsEnabled = false
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
                 setColor(Color.argb(235, 22, 28, 42))
                 setStroke(dp(1), Color.rgb(46, 55, 74))
             }
-            setPadding(dp(26), dp(22), dp(26), dp(22))
+            setPadding(dp(26), dp(20), dp(26), dp(20))
         }
         val detailCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+        }
+
+        val detailTopRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
         }
         detailGrade = TextView(this).apply {
             setTextColor(accentColor)
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(10))
         }
+        favToggleBtn = TextView(this).apply {
+            text = "☆ حفظ في المفضلة"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            isSoundEffectsEnabled = false
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            styleChip(this, focused = false, selected = false)
+            setOnFocusChangeListener { _, f ->
+                val isFav = activeEntry?.let { favoritesSet.contains(it.id) } == true
+                styleChip(this, f, isFav)
+            }
+            setOnClickListener { toggleCurrentFavorite() }
+        }
+        detailTopRow.addView(detailGrade, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(12)
+        })
+        detailTopRow.addView(favToggleBtn)
+        detailCol.addView(detailTopRow)
+
         detailText = TextView(this).apply {
-            text = ""
-            setTextColor(Color.rgb(242, 245, 250))
-            textSize = 20f
-            setLineSpacing(0f, 1.45f)
+            text = "جاري تحميل الموسوعة الحديثية..."
+            setTextColor(Color.rgb(245, 247, 251))
+            textSize = 21f
+            typeface = sacredTypeface
+            setLineSpacing(0f, 1.5f)
             setPadding(0, 0, 0, dp(16))
         }
         detailSharh = TextView(this).apply {
-            setTextColor(Color.rgb(176, 189, 209))
+            setTextColor(Color.rgb(184, 198, 220))
             textSize = 16f
-            setLineSpacing(0f, 1.38f)
+            setLineSpacing(0f, 1.42f)
         }
-        detailCol.addView(detailGrade)
         detailCol.addView(detailText)
         detailCol.addView(detailSharh)
         detailScroll.addView(detailCol)
@@ -257,6 +408,39 @@ class HadithActivity : Activity() {
         loadHadithDataAsync()
     }
 
+    private fun loadFavoritesAndFont() {
+        val sp = SettingsStore.prefs(this)
+        val rawFav = SettingsStore.getStringSafely(sp, SettingsStore.KEY_FAVORITEHADITHIDS, "[]")
+        try {
+            val arr = JSONArray(rawFav)
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i).trim()
+                if (id.isNotEmpty()) favoritesSet.add(id)
+            }
+        } catch (_: Throwable) {
+        }
+        val fontKey = SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTSACRED, "amiri")
+        sacredTypeface = resolveFont(fontKey)
+    }
+
+    private fun resolveFont(key: String): Typeface {
+        val file = when (key.lowercase()) {
+            "amiriquaran", "amiri_quran", "quran" -> "fonts/AmiriQuran-Regular.ttf"
+            "amiri" -> "fonts/Amiri-Regular.ttf"
+            "cairo" -> "fonts/Cairo-Regular.ttf"
+            "tajawal" -> "fonts/Tajawal-Regular.ttf"
+            "almarai" -> "fonts/Almarai-Regular.ttf"
+            "scheherazade" -> "fonts/ScheherazadeNew-Regular.ttf"
+            "noto", "notonaskh" -> "fonts/NotoNaskhArabic-Regular.ttf"
+            else -> "fonts/Amiri-Regular.ttf"
+        }
+        return try {
+            Typeface.createFromAsset(assets, file)
+        } catch (_: Throwable) {
+            Typeface.SERIF
+        }
+    }
+
     private fun loadHadithDataAsync() {
         val cCats = cachedCategories
         val cEntries = cachedEntries
@@ -265,15 +449,16 @@ class HadithActivity : Activity() {
             categories.addAll(cCats)
             entries.addAll(cEntries)
             sharhMap.putAll(cSharh)
-            renderCategories()
-            applyCategory(0, focusFirst = true)
+            finishInitAfterData()
             return
         }
 
         bgExecutor.execute {
-            val loadedCats = ArrayList<String>(16)
-            val loadedEntries = ArrayList<Entry>(600)
-            val loadedSharh = HashMap<String, Sharh>(600)
+            val loadedCats = ArrayList<String>(20)
+            val loadedEntries = ArrayList<Entry>(4500)
+            val loadedSharh = HashMap<String, Sharh>(1200)
+
+            // 1) Indexed thematic collections + Sharh
             try {
                 BufferedReader(InputStreamReader(assets.open("hadith/index.txt"), StandardCharsets.UTF_8)).use { br ->
                     val header = br.readLine()
@@ -315,6 +500,42 @@ class HadithActivity : Activity() {
                 }
             } catch (_: Throwable) {
             }
+
+            // 2) Full 4 Hadith Books under data/hadith/*.json
+            for ((assetPath, defaultBookName) in JSON_BOOKS) {
+                try {
+                    val raw = assets.open(assetPath).bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    val rootObj = JSONObject(raw)
+                    val meta = rootObj.optJSONObject("metadata")
+                    val bookTitle = meta?.optString("arabicName", "")?.takeIf { it.isNotBlank() } ?: defaultBookName
+                    val sourceLabel = meta?.optString("source", "")?.takeIf { it.isNotBlank() } ?: bookTitle
+                    val arr = rootObj.optJSONArray("hadiths") ?: continue
+                    val catIndex = loadedCats.size
+                    loadedCats.add(bookTitle)
+                    val slug = assetPath.substringAfterLast('/').substringBefore('.')
+                    val maxCap = arr.length().coerceAtMost(650)
+                    for (i in 0 until maxCap) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val num = item.optInt("number", i + 1)
+                        val arabic = item.optString("arabic", "").trim()
+                        if (arabic.isBlank()) continue
+                        val preview = if (arabic.length > 74) arabic.substring(0, 72).trim() + "…" else arabic
+                        val grade = if (slug.contains("bukhari") || slug.contains("muslim")) "صحيح" else "متفق عليه / صحيح"
+                        loadedEntries.add(
+                            Entry(
+                                id = "$slug-$num",
+                                sourceCode = sourceLabel,
+                                categoryIdx = catIndex,
+                                grade = grade,
+                                titleText = "${toArabicDigits(num)}. $preview",
+                                fullText = arabic
+                            )
+                        )
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+
             cachedCategories = loadedCats
             cachedEntries = loadedEntries
             cachedSharh = loadedSharh
@@ -326,9 +547,26 @@ class HadithActivity : Activity() {
                     entries.addAll(loadedEntries)
                     sharhMap.clear()
                     sharhMap.putAll(loadedSharh)
-                    renderCategories()
-                    applyCategory(0, focusFirst = true)
+                    finishInitAfterData()
                 }
+            }
+        }
+    }
+
+    private fun finishInitAfterData() {
+        renderCategories()
+        val sp = SettingsStore.prefs(this)
+        val savedId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDHADITHID, "")
+        val initialCat = if (categories.isNotEmpty()) -1 else 0
+        applyCategory(initialCat, focusFirst = true)
+        if (savedId.isNotBlank()) {
+            val idx = filteredEntries.indexOfFirst { it.id == savedId }
+            if (idx >= 0) {
+                currentPage = idx / PAGE_SIZE
+                renderListPage(focusFirst = false)
+                showEntry(filteredEntries[idx])
+                val idxInPage = idx % PAGE_SIZE
+                rowViews.getOrNull(idxInPage)?.requestFocus()
             }
         }
     }
@@ -336,34 +574,66 @@ class HadithActivity : Activity() {
     private fun renderCategories() {
         categoryBar.removeAllViews()
         chipViews.clear()
+
+        // "الكل" chip at index 0 -> maps to selectedCat = -1
+        val allChip = makeCategoryChip("الكل (${toArabicDigits(entries.size)})", -1)
+        chipViews.add(allChip)
+        categoryBar.addView(allChip)
+
         for (i in categories.indices) {
-            val tab = TextView(this).apply {
-                text = categories[i]
-                isFocusable = true
-                isFocusableInTouchMode = true
-                isSoundEffectsEnabled = false
-                textSize = 13f
-                setPadding(dp(14), dp(8), dp(14), dp(8))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(8) }
-            }
-            styleChip(tab, focused = false, selected = (i == selectedCat))
-            tab.setOnFocusChangeListener { _, f -> styleChip(tab, f, i == selectedCat) }
-            tab.setOnClickListener {
-                applyCategory(i, focusFirst = false)
-            }
-            chipViews.add(tab)
-            categoryBar.addView(tab)
+            val chip = makeCategoryChip(categories[i], i)
+            chipViews.add(chip)
+            categoryBar.addView(chip)
+        }
+    }
+
+    private fun makeCategoryChip(label: String, catIdx: Int): TextView {
+        return TextView(this).apply {
+            text = label
+            tag = catIdx
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isSoundEffectsEnabled = false
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) }
+            styleChip(this, focused = false, selected = (catIdx == selectedCat))
+            setOnFocusChangeListener { _, f -> styleChip(this, f, (tag as? Int) == selectedCat) }
+            setOnClickListener { applyCategory(catIdx, focusFirst = false) }
         }
     }
 
     private fun applyCategory(catIndex: Int, focusFirst: Boolean) {
         selectedCat = catIndex
-        for (i in chipViews.indices) {
-            styleChip(chipViews[i], chipViews[i].hasFocus(), i == selectedCat)
+        for (tv in chipViews) {
+            val catTag = tv.tag as? Int
+            styleChip(tv, tv.hasFocus(), catTag == selectedCat)
         }
-        filteredEntries = if (categories.isEmpty()) entries else entries.filter { it.categoryIdx == selectedCat }
+        styleChip(favFilterChip, favFilterChip.hasFocus(), selectedCat == -2)
+        applyFilter(focusFirst)
+    }
+
+    private fun applyFilter(focusFirst: Boolean) {
+        val base = when {
+            selectedCat == -2 -> entries.filter { favoritesSet.contains(it.id) }
+            selectedCat >= 0 -> entries.filter { it.categoryIdx == selectedCat }
+            else -> entries
+        }
+        filteredEntries = if (searchQuery.isBlank()) {
+            base
+        } else {
+            val q = searchQuery.lowercase()
+            base.filter { e ->
+                val sh = sharhMap[e.id]
+                e.fullText.lowercase().contains(q) ||
+                    e.sourceCode.lowercase().contains(q) ||
+                    (sh != null && (sh.explanation.lowercase().contains(q) || sh.benefits.lowercase().contains(q)))
+            }
+        }
+        countBadge.text = "${toArabicDigits(filteredEntries.size)} حديث"
         currentPage = 0
         renderListPage(focusFirst)
     }
@@ -381,9 +651,10 @@ class HadithActivity : Activity() {
         val slice = if (start < end) filteredEntries.subList(start, end) else emptyList()
 
         for ((idxInPage, entry) in slice.withIndex()) {
+            val starPrefix = if (favoritesSet.contains(entry.id)) "★ " else ""
             val item = TextView(this).apply {
                 id = View.generateViewId()
-                text = entry.titleText
+                text = starPrefix + entry.titleText
                 maxLines = 2
                 isFocusable = true
                 isFocusableInTouchMode = true
@@ -394,9 +665,9 @@ class HadithActivity : Activity() {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(6) }
             }
-            styleRow(item, focused = false)
+            styleRow(item, focused = false, selected = (activeEntry?.id == entry.id))
             item.setOnFocusChangeListener { _, f ->
-                styleRow(item, f)
+                styleRow(item, f, activeEntry?.id == entry.id)
                 if (f) showEntry(entry)
             }
             item.setOnClickListener { showEntry(entry) }
@@ -418,7 +689,7 @@ class HadithActivity : Activity() {
                         }
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        detailScroll.requestFocus()
+                        favToggleBtn.requestFocus()
                         return@setOnKeyListener true
                     }
                 }
@@ -430,20 +701,26 @@ class HadithActivity : Activity() {
 
         listScroll.scrollTo(0, 0)
         if (slice.isNotEmpty()) {
-            showEntry(slice.first())
+            if (activeEntry == null || slice.none { it.id == activeEntry?.id }) {
+                showEntry(slice.first())
+            }
             if (focusLast) {
                 rowViews.lastOrNull()?.requestFocus()
             } else if (focusFirst) {
                 rowViews.firstOrNull()?.requestFocus()
             }
         } else {
+            activeEntry = null
             detailGrade.text = ""
-            detailText.text = "لا توجد أحاديث في هذا التصنيف."
+            detailText.text = if (selectedCat == -2) "لا توجد أحاديث محفوظة في المفضلة بعد." else "لا توجد أحاديث مطابقة."
             detailSharh.text = ""
+            favToggleBtn.visibility = View.GONE
         }
     }
 
     private fun showEntry(entry: Entry) {
+        activeEntry = entry
+        favToggleBtn.visibility = View.VISIBLE
         val sh = sharhMap[entry.id]
         val src = if (sh != null && sh.sourceLabel.isNotBlank()) sh.sourceLabel else entry.sourceCode
         detailGrade.text = "$src   •   الحكم: ${entry.grade}"
@@ -454,8 +731,47 @@ class HadithActivity : Activity() {
                 if (sh.benefits.isNotBlank()) append("الفوائد:\n").append(sh.benefits).append("\n\n")
                 if (sh.citations.isNotBlank()) append("التخريج:\n").append(sh.citations)
             }.trim()
-        } else ""
+        } else {
+            "المصدر: $src"
+        }
+        updateFavToggleButton()
         detailScroll.scrollTo(0, 0)
+        SettingsStore.prefs(this).edit().putString(SettingsStore.KEY_SELECTEDHADITHID, entry.id).apply()
+    }
+
+    private fun updateFavToggleButton() {
+        val e = activeEntry ?: return
+        val isFav = favoritesSet.contains(e.id)
+        favToggleBtn.text = if (isFav) "★ في المفضلة" else "☆ حفظ في المفضلة"
+        styleChip(favToggleBtn, favToggleBtn.hasFocus(), isFav)
+    }
+
+    private fun toggleCurrentFavorite() {
+        val e = activeEntry ?: return
+        if (favoritesSet.contains(e.id)) {
+            favoritesSet.remove(e.id)
+        } else {
+            favoritesSet.add(e.id)
+        }
+        val arr = JSONArray()
+        favoritesSet.forEach { arr.put(it) }
+        SettingsStore.updatePrefs(
+            this,
+            mapOf(SettingsStore.KEY_FAVORITEHADITHIDS to arr.toString()),
+            broadcast = false
+        )
+        updateFavToggleButton()
+        if (selectedCat == -2) {
+            applyFilter(focusFirst = false)
+        } else {
+            // Update row star prefixes without losing focus
+            val start = currentPage * PAGE_SIZE
+            for (i in rowViews.indices) {
+                val entry = filteredEntries.getOrNull(start + i) ?: continue
+                val prefix = if (favoritesSet.contains(entry.id)) "★ " else ""
+                rowViews[i].text = prefix + entry.titleText
+            }
+        }
     }
 
     private fun styleChip(tv: TextView, focused: Boolean, selected: Boolean) {
@@ -468,10 +784,46 @@ class HadithActivity : Activity() {
         tv.setTextColor(if (focused) Color.rgb(20, 26, 39) else if (selected) accentColor else Color.WHITE)
     }
 
-    private fun styleRow(tv: TextView, focused: Boolean) {
-        val src = if (focused) rowFocusedBg else rowIdleBg
+    private fun styleRow(tv: TextView, focused: Boolean, selected: Boolean = false) {
+        val src = when {
+            focused -> rowFocusedBg
+            selected -> rowSelectedBg
+            else -> rowIdleBg
+        }
         tv.background = src.constantState?.newDrawable()?.mutate() ?: src
-        tv.setTextColor(if (focused) Color.rgb(20, 26, 39) else Color.WHITE)
+        tv.setTextColor(if (focused) Color.rgb(20, 26, 39) else if (selected) accentColor else Color.WHITE)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                    val totalPages = ((filteredEntries.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
+                    if (currentPage + 1 < totalPages) {
+                        currentPage++
+                        renderListPage(focusFirst = true)
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_PAGE_UP -> {
+                    if (currentPage > 0) {
+                        currentPage--
+                        renderListPage(focusFirst = false, focusLast = true)
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_BACK -> {
+                    if (searchInput.hasFocus() || searchQuery.isNotEmpty()) {
+                        searchInput.setText("")
+                        searchQuery = ""
+                        clearSearchBtn.visibility = View.GONE
+                        applyFilter(focusFirst = true)
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun toArabicDigits(n: Int): String {

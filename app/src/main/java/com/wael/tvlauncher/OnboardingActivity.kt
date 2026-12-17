@@ -1,14 +1,12 @@
 package com.wael.tvlauncher
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -16,23 +14,21 @@ import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import com.wael.tvlauncher.bridge.SettingsBridge
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 100% native Kotlin onboarding wizard (no WebView).
- * Six TV-remote friendly steps: welcome, country/city, favorite team, news sources,
- * card tabs, and summary. All data is read from shared/assets/data and saved directly
- * to SettingsStore (commit) + launcher_state.json.
+ * 100% native Kotlin interactive TV onboarding wizard (9 steps):
+ * 1. Welcome, 2. Location, 3. Favorite Team, 4. News Sources,
+ * 5. Home Elements Visibility, 6. Home Clock & Date Format,
+ * 7. Main Card Tabs, 8. Standalone Screensaver Customization, 9. Summary.
  */
 class OnboardingActivity : Activity() {
 
@@ -66,9 +62,16 @@ class OnboardingActivity : Activity() {
         val ceid: String
     )
 
-    private data class ChipItem(val text: String, val selected: Boolean, val tag: String)
+    private data class IconOption(
+        val icon: String,
+        val title: String,
+        val subtitle: String,
+        val selected: Boolean,
+        val tag: String
+    )
 
     companion object {
+        private const val TOTAL_STEPS = 9
         private val SOURCE_GROUPS = listOf("worldNews", "localNews", "techNews")
         private val ALL_TABS = listOf(
             "prayer" to "مواقيت اليوم",
@@ -94,16 +97,22 @@ class OnboardingActivity : Activity() {
             "حدّد موقعك",
             "اختر فريقك المفضل",
             "اختر مصادر الأخبار",
+            "عناصر الشاشة الرئيسية",
+            "ساعة وتاريخ الشاشة الرئيسية",
             "اختر التبويبات الظاهرة",
+            "تخصيص شاشة التوقف",
             "جاهز للانطلاق"
         )
         private val STEP_SUBTITLES = listOf(
-            "ست خطوات سريعة فقط لتجهيز واجهتك: موقعك، فريقك، مصادر أخبارك، والتبويبات التي تهمّك. كل خطوة اختيارية ويمكن تعديلها لاحقاً من الإعدادات.",
+            "تسع خطوات سريعة لتخصيص اللانشر وشاشة التوقف بالكامل. كل الإعدادات تحفظ فورياً ويمكنك تعديلها من الإعدادات.",
             "الموقع يضبط مواقيت الصلاة والوقت والتاريخ والطقس والأخبار المحلية والمناسبات الوطنية تلقائياً.",
             "يُستخدم فريقك المفضل لترتيب تبويبي الدوري والمباريات وإبراز مبارياته أولاً.",
             "اختر مصادر الأخبار التي تريد متابعتها في تبويبات الأخبار العالمية والمحلية والتقنية.",
-            "حدّد التبويبات التي تظهر في بطاقة المعلومات الرئيسية — ويمكنك إعادة ترتيبها لاحقاً.",
-            "راجع ملخّص إعداداتك، ثم ابدأ الاستخدام أو عدّل أي خطوة من الإعدادات في أي وقت."
+            "أظهر أو أخفِ العناصر الرئيسية للشاشة الرئيسية حسب ذوقك بضغطة زر بالريموت.",
+            "اختر تصميم الساعة وتنسيق التاريخ الهجري والميلادي المتزامن مع الإعدادات.",
+            "حدّد التبويبات التي تتبدّل داخل بطاقة المعلومات الرئيسية.",
+            "خصّص شاشة التوقف المستقلة: الساعة، تنسيق التاريخ، العناصر، والتبويبات الدوّارة.",
+            "راجع ملخّص اختياراتك بالكامل، ثم اضغط ابدأ الآن لتشغيل الشاشة الرئيسية."
         )
     }
 
@@ -132,13 +141,34 @@ class OnboardingActivity : Activity() {
     private var tabOrder: MutableList<String> = ALL_TABS.map { it.first }.toMutableList()
     private val selectedSources = mutableMapOf<String, MutableList<String>>()
 
-    // Initial snapshot (used by "البدء بالإعدادات الافتراضية")
+    // Step 5 (Home elements)
+    private var showMainCard = true
+    private var showAppDock = true
+    private var showCompactBar = true
+    private var showTickerBar = true
+    private var showTopWeather = true
+    private var showWifiBadge = true
+
+    // Step 6 (Home Clock & Date)
+    private var clockStyle = "classic"
+    private var dateFormat = "both"
+
+    // Step 8 (Screensaver customization)
+    private var ssEnabled = true
+    private var ssClockStyle = "analog-simple"
+    private var ssDateFormat = "both"
+    private var ssShowInfobar = true
+    private var ssShowPrayerLine = true
+    private var ssTickerMode = "all"
+    private var ssTabs: MutableList<String> = DEFAULT_TABS.toMutableList()
+
+    // Initial snapshot for Reset Defaults
     private lateinit var initialLoc: LocData
     private var initialTeam: String = "ريال مدريد"
     private var initialTabs: List<String> = emptyList()
     private var initialSources: Map<String, List<String>> = emptyMap()
 
-    // Catalog data loaded from shared/assets/data
+    // Catalog data
     @Volatile private var dataReady = false
     private val countries = mutableListOf<Country>()
     private val citiesByCountry = mutableMapOf<String, MutableList<City>>()
@@ -195,7 +225,7 @@ class OnboardingActivity : Activity() {
             lat = lo.optDouble("lat", 31.8611),
             lon = lo.optDouble("lon", 35.4618),
             timeZone = lo.optString("timeZone", "Asia/Hebron").ifBlank { "Asia/Hebron" },
-            method = lo.optInt("method", 3),
+            method = lo.optInt("method", 4),
             gl = lo.optString("gl", "PS").ifBlank { "PS" },
             ceid = lo.optString("ceid", "PS:ar").ifBlank { "PS:ar" }
         )
@@ -213,6 +243,28 @@ class OnboardingActivity : Activity() {
             .distinct()
             .toMutableList()
         if (tabOrder.isEmpty()) tabOrder = ALL_TABS.map { it.first }.toMutableList()
+
+        showMainCard = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWMAINCARD, true)
+        showAppDock = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWAPPDOCK, true)
+        showCompactBar = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWCOMPACTBAR, true)
+        showTickerBar = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWTICKERBAR, true)
+        showTopWeather = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWTOPWEATHER, true)
+        showWifiBadge = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWWIFIBADGE, true)
+
+        clockStyle = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_CLOCKSTYLE, "classic").ifBlank { "classic" }
+        dateFormat = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DATEFORMAT, "both").ifBlank { "both" }
+
+        ssEnabled = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERENABLED, true)
+        ssClockStyle = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, "analog-simple").ifBlank { "analog-simple" }
+        ssDateFormat = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SCREENSAVERDATEFORMAT, "both").ifBlank { "both" }
+        ssShowInfobar = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
+        ssShowPrayerLine = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE, true)
+        ssTickerMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SCREENSAVERTICKERMODE, "all").ifBlank { "all" }
+        ssTabs = parseStringList(SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SCREENSAVERTABS, ""))
+            .filter { k -> ALL_TABS.any { it.first == k } }
+            .distinct()
+            .toMutableList()
+        if (ssTabs.isEmpty()) ssTabs = DEFAULT_TABS.toMutableList()
 
         val srcRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SELECTEDNEWSSOURCES, "")
         if (srcRaw.isNotBlank()) {
@@ -283,37 +335,33 @@ class OnboardingActivity : Activity() {
         return out
     }
 
-    /** Persist every onboarding choice to SettingsStore (commit) and launcher_state.json. */
     private fun persistAll(markDone: Boolean) {
-        try {
-            val raw = SettingsStore.getStringSafely(prefs, "__web_prefs_json", "")
-            val rootObj = try { if (raw.isNotBlank()) JSONObject(raw) else JSONObject() } catch (_: Throwable) { JSONObject() }
-            rootObj.put(SettingsStore.KEY_CITYID, loc.cityId)
-            rootObj.put(SettingsStore.KEY_LOCATION, locJson())
-            rootObj.put(SettingsStore.KEY_FAVORITETEAM, favoriteTeam)
-            rootObj.put(SettingsStore.KEY_SELECTEDNEWSSOURCES, sourcesJson())
-            rootObj.put(SettingsStore.KEY_TABORDER, JSONArray(normalizedTabOrder()))
-            rootObj.put(SettingsStore.KEY_ENABLEDTABS, JSONArray(enabledTabs.toList()))
-            rootObj.put(SettingsStore.KEY_ONBOARDINGDONE, markDone)
-            rootObj.put(SettingsStore.KEY_ONBOARDINGSTEP, 0)
-            // SettingsBridge.setPrefs commits every key, updates __web_prefs_json, saves
-            // launcher_state.json and broadcasts SETTINGS_CHANGED to the launcher.
-            SettingsBridge(this).setPrefs(rootObj.toString())
-        } catch (_: Throwable) {
-            try {
-                prefs.edit()
-                    .putString(SettingsStore.KEY_CITYID, loc.cityId)
-                    .putString(SettingsStore.KEY_LOCATION, locJson().toString())
-                    .putString(SettingsStore.KEY_FAVORITETEAM, favoriteTeam)
-                    .putString(SettingsStore.KEY_SELECTEDNEWSSOURCES, sourcesJson().toString())
-                    .putString(SettingsStore.KEY_TABORDER, JSONArray(normalizedTabOrder()).toString())
-                    .putString(SettingsStore.KEY_ENABLEDTABS, JSONArray(enabledTabs.toList()).toString())
-                    .putBoolean(SettingsStore.KEY_ONBOARDINGDONE, markDone)
-                    .commit()
-            } catch (_: Throwable) {
-            }
-        }
-        SettingsStore.savePersistentState(this)
+        val updates = linkedMapOf<String, Any?>(
+            SettingsStore.KEY_CITYID to loc.cityId,
+            SettingsStore.KEY_LOCATION to locJson(),
+            SettingsStore.KEY_FAVORITETEAM to favoriteTeam,
+            SettingsStore.KEY_SELECTEDNEWSSOURCES to sourcesJson(),
+            SettingsStore.KEY_TABORDER to JSONArray(normalizedTabOrder()),
+            SettingsStore.KEY_ENABLEDTABS to JSONArray(enabledTabs.toList()),
+            SettingsStore.KEY_SHOWMAINCARD to showMainCard,
+            SettingsStore.KEY_SHOWAPPDOCK to showAppDock,
+            SettingsStore.KEY_SHOWCOMPACTBAR to showCompactBar,
+            SettingsStore.KEY_SHOWTICKERBAR to showTickerBar,
+            SettingsStore.KEY_SHOWTOPWEATHER to showTopWeather,
+            SettingsStore.KEY_SHOWWIFIBADGE to showWifiBadge,
+            SettingsStore.KEY_CLOCKSTYLE to clockStyle,
+            SettingsStore.KEY_DATEFORMAT to dateFormat,
+            SettingsStore.KEY_SCREENSAVERENABLED to ssEnabled,
+            SettingsStore.KEY_SCREENSAVERCLOCKSTYLE to ssClockStyle,
+            SettingsStore.KEY_SCREENSAVERDATEFORMAT to ssDateFormat,
+            SettingsStore.KEY_SCREENSAVERSHOWINFOBAR to ssShowInfobar,
+            SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE to ssShowPrayerLine,
+            SettingsStore.KEY_SCREENSAVERTICKERMODE to ssTickerMode,
+            SettingsStore.KEY_SCREENSAVERTABS to JSONArray(ssTabs.toList()),
+            SettingsStore.KEY_ONBOARDINGDONE to markDone,
+            SettingsStore.KEY_ONBOARDINGSTEP to 0
+        )
+        SettingsStore.updatePrefs(this, updates, broadcast = markDone)
     }
 
     private fun resetToDefaults() {
@@ -322,6 +370,12 @@ class OnboardingActivity : Activity() {
         enabledTabs = initialTabs.toMutableList()
         selectedSources.clear()
         for ((k, v) in initialSources) selectedSources[k] = v.toMutableList()
+        showMainCard = true; showAppDock = true; showCompactBar = true
+        showTickerBar = true; showTopWeather = true; showWifiBadge = true
+        clockStyle = "classic"; dateFormat = "both"
+        ssEnabled = true; ssClockStyle = "analog-simple"; ssDateFormat = "both"
+        ssShowInfobar = true; ssShowPrayerLine = true; ssTickerMode = "all"
+        ssTabs = DEFAULT_TABS.toMutableList()
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -334,7 +388,7 @@ class OnboardingActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 dataReady = true
-                if (step == 1 || step == 2 || step == 3) renderStep()
+                if (step in 1..3) renderStep()
             }
         }.start()
     }
@@ -343,7 +397,6 @@ class OnboardingActivity : Activity() {
         assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
 
     private fun loadDataSync() {
-        // Countries
         try {
             val arr = JSONObject(readAsset("data/cities/countries.json")).optJSONArray("countries")
             if (arr != null) {
@@ -356,17 +409,15 @@ class OnboardingActivity : Activity() {
                             code = code,
                             name = o.optString("name", code),
                             timeZone = o.optString("timeZone", "Asia/Hebron"),
-                            method = o.optInt("method", 3),
+                            method = o.optInt("method", 4),
                             gl = o.optString("gl", code),
                             ceid = o.optString("ceid", "$code:ar")
                         )
                     )
                 }
             }
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) { }
 
-        // Cities (grouped by country code, preserving file order)
         try {
             val arr = JSONObject(readAsset("data/cities/cities.json")).optJSONArray("cities")
             if (arr != null) {
@@ -387,10 +438,8 @@ class OnboardingActivity : Activity() {
                     citiesByCountry.getOrPut(cc) { mutableListOf() }.add(city)
                 }
             }
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) { }
 
-        // News sources catalog
         try {
             val cat = JSONObject(readAsset("data/main/news.json")).optJSONObject("NEWS_SOURCES_CATALOG")
             if (cat != null) {
@@ -406,11 +455,9 @@ class OnboardingActivity : Activity() {
                     newsCatalog[g] = list
                 }
             }
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) { }
         ensureSourcesInitialized()
 
-        // Sports teams
         try {
             val sports = JSONObject(readAsset("data/main/sports.json"))
             val localObj = sports.optJSONObject("LOCAL_SPORTS_TEAMS_BY_COUNTRY")
@@ -439,8 +486,7 @@ class OnboardingActivity : Activity() {
                     if (c.isNotBlank()) internationalClubs.add(c)
                 }
             }
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) { }
     }
 
     private fun ensureSourcesInitialized() {
@@ -462,36 +508,37 @@ class OnboardingActivity : Activity() {
         SOURCE_GROUPS.sumOf { (selectedSources[it] ?: emptyList()).size }
 
     // ---------------------------------------------------------------------------------------------
-    // Shell / styling helpers
+    // Glassy Shell & Choice Card UI helpers
     // ---------------------------------------------------------------------------------------------
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun panelBackground(): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = dp(22).toFloat()
-        setColor(Color.argb(205, 15, 23, 42))
-        setStroke(dp(1), Color.argb(85, 148, 163, 184))
+        cornerRadius = dp(20).toFloat()
+        setColor(Color.argb(214, 14, 21, 38))
+        setStroke(dp(1), Color.argb(85, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
     }
 
     private fun pillBackground(selected: Boolean, focused: Boolean, primary: Boolean = false): GradientDrawable {
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
         return GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
+            cornerRadius = dp(14).toFloat()
             when {
                 primary -> {
-                    setColor(Color.argb(if (focused) 255 else 235, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                    setColor(Color.argb(if (focused) 255 else 235, ar, ag, ab))
                     setStroke(dp(if (focused) 2 else 1), if (focused) Color.WHITE else Color.argb(120, 255, 255, 255))
                 }
                 focused -> {
-                    setColor(Color.argb(210, 30, 58, 95))
+                    setColor(Color.argb(if (selected) 220 else 195, (ar * 0.35f + 22).toInt(), (ag * 0.35f + 36).toInt(), (ab * 0.35f + 62).toInt()))
                     setStroke(dp(2), accentColor)
                 }
                 selected -> {
-                    setColor(Color.argb(165, 22, 78, 99))
-                    setStroke(dp(1), Color.argb(200, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                    setColor(Color.argb(148, (ar * 0.25f + 16).toInt(), (ag * 0.25f + 38).toInt(), (ab * 0.25f + 64).toInt()))
+                    setStroke(dp(1), Color.argb(190, ar, ag, ab))
                 }
                 else -> {
-                    setColor(Color.argb(120, 30, 41, 59))
-                    setStroke(dp(1), Color.argb(70, 148, 163, 184))
+                    setColor(Color.argb(125, 22, 31, 50))
+                    setStroke(dp(1), Color.argb(62, 148, 163, 184))
                 }
             }
         }
@@ -501,44 +548,88 @@ class OnboardingActivity : Activity() {
         return when {
             primary -> if (focused) Color.WHITE else Color.rgb(8, 15, 28)
             selected || focused -> Color.WHITE
-            else -> Color.rgb(203, 213, 225)
+            else -> Color.rgb(210, 222, 238)
         }
     }
 
-    private fun makeChip(text: String, selected: Boolean, pill: Boolean = false): TextView {
-        val tv = TextView(this)
-        tv.text = (if (selected) "✓  " else "   ") + text
-        tv.textSize = 13f
-        tv.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        tv.gravity = Gravity.CENTER
-        tv.maxLines = 1
-        tv.ellipsize = TextUtils.TruncateAt.END
-        tv.setPadding(dp(10), dp(8), dp(10), dp(8))
-        tv.minHeight = dp(38)
-        tv.isFocusable = true
-        tv.isFocusableInTouchMode = true
-        tv.isClickable = true
-        tv.isSoundEffectsEnabled = false
-        tv.setTextColor(textColorFor(false, selected, false))
-        tv.background = pillBackground(selected, false)
-        tv.setOnFocusChangeListener { v, hasFocus ->
-            v.background = pillBackground(selected, hasFocus)
-            (v as? TextView)?.setTextColor(textColorFor(false, selected, hasFocus))
-            val sc = if (hasFocus) 1.04f else 1f
-            v.animate().scaleX(sc).scaleY(sc).setDuration(70L).start()
+    /** Icon choice card with emoji badge, bold title, optional subtitle, zoom + adaptive accent glow on focus. */
+    private fun makeChoiceCard(item: IconOption, onClick: () -> Unit): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            minimumHeight = dp(48)
+            tag = item.tag
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            isSoundEffectsEnabled = false
+            background = pillBackground(item.selected, false)
         }
-        return tv
+
+        val iconView = TextView(this).apply {
+            text = item.icon
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(dp(4), 0, dp(8), 0)
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        }
+        val titleTv = TextView(this).apply {
+            text = item.title
+            textSize = 13.5f
+            typeface = if (item.selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(textColorFor(false, item.selected, false))
+        }
+        textCol.addView(titleTv)
+
+        if (item.subtitle.isNotBlank()) {
+            val subTv = TextView(this).apply {
+                text = item.subtitle
+                textSize = 11f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(if (item.selected) Color.rgb(190, 225, 250) else Color.rgb(148, 163, 184))
+            }
+            textCol.addView(subTv)
+        }
+
+        val badgeTv = TextView(this).apply {
+            text = if (item.selected) "✓" else "○"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (item.selected) accentColor else Color.rgb(110, 128, 152))
+            setPadding(dp(8), 0, dp(4), 0)
+        }
+
+        card.addView(iconView)
+        card.addView(textCol)
+        card.addView(badgeTv)
+
+        card.setOnFocusChangeListener { v, hasFocus ->
+            v.background = pillBackground(item.selected, hasFocus)
+            titleTv.setTextColor(textColorFor(false, item.selected, hasFocus))
+            val sc = if (hasFocus) 1.04f else 1f
+            v.animate().scaleX(sc).scaleY(sc).setDuration(80L).start()
+        }
+        card.setOnClickListener { onClick() }
+        return card
     }
 
     private fun makeActionButton(text: String, primary: Boolean, onClick: () -> Unit): TextView {
-        val tv = TextView(this).apply {
+        return TextView(this).apply {
             id = View.generateViewId()
             this.text = text
             textSize = 14f
             typeface = if (primary) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             gravity = Gravity.CENTER
             setPadding(dp(20), dp(10), dp(20), dp(10))
-            minHeight = dp(44)
+            minHeight = dp(42)
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
@@ -549,41 +640,46 @@ class OnboardingActivity : Activity() {
                 v.background = pillBackground(false, hasFocus, primary)
                 (v as? TextView)?.setTextColor(textColorFor(primary, false, hasFocus))
                 val sc = if (hasFocus) 1.05f else 1f
-                v.animate().scaleX(sc).scaleY(sc).setDuration(70L).start()
+                v.animate().scaleX(sc).scaleY(sc).setDuration(80L).start()
             }
             setOnClickListener { onClick() }
         }
-        return tv
     }
 
     private fun buildShell(): View {
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
         root = FrameLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(8, 13, 24), Color.rgb(17, 29, 52), Color.rgb(8, 15, 28))
+                intArrayOf(
+                    Color.rgb(8, 13, 24),
+                    Color.rgb((ar * 0.14f + 12).toInt(), (ag * 0.14f + 22).toInt(), (ab * 0.18f + 42).toInt()),
+                    Color.rgb(8, 14, 26)
+                )
             )
             isSoundEffectsEnabled = false
         }
-        val column = LinearLayout(this).apply {
+
+        // Centered glassy floating card container
+        val cardFrame = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(40), dp(24), dp(40), dp(20))
+            setPadding(dp(36), dp(22), dp(36), dp(18))
         }
-        root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(cardFrame, FrameLayout.LayoutParams(MATCH, MATCH))
 
-        // Header: progress dots + step label + hero title/subtitle
         val progressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        for (i in 0 until 6) {
+        for (i in 0 until TOTAL_STEPS) {
             val dot = View(this).apply {
                 background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
+                    cornerRadius = dp(6).toFloat()
                     setColor(Color.argb(90, 148, 163, 184))
                 }
-                layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(7) }
+                layoutParams = LinearLayout.LayoutParams(dp(12), dp(8)).apply { marginEnd = dp(6) }
             }
             progressDots.add(dot)
             progressRow.addView(dot)
@@ -591,61 +687,67 @@ class OnboardingActivity : Activity() {
         stepTitleView = TextView(this).apply {
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(125, 211, 252))
+            setTextColor(accentColor)
             setPadding(dp(12), 0, 0, 0)
         }
         progressRow.addView(stepTitleView)
-        column.addView(progressRow)
+        cardFrame.addView(progressRow)
 
         heroTitleView = TextView(this).apply {
-            textSize = 27f
+            textSize = 25f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
-            setPadding(0, dp(8), 0, dp(2))
+            setPadding(0, dp(6), 0, dp(2))
         }
-        column.addView(heroTitleView)
+        cardFrame.addView(heroTitleView)
 
         heroSubtitleView = TextView(this).apply {
-            textSize = 14f
+            textSize = 13.5f
             setTextColor(Color.rgb(175, 190, 212))
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
-        column.addView(heroSubtitleView)
+        cardFrame.addView(heroSubtitleView)
 
         val bodyHost = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(14) }
+            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(12) }
         }
         bodyPanel = FrameLayout(this).apply {
             background = panelBackground()
             setPadding(dp(18), dp(14), dp(18), dp(14))
         }
         bodyHost.addView(bodyPanel, FrameLayout.LayoutParams(MATCH, MATCH))
-        column.addView(bodyHost)
+        cardFrame.addView(bodyHost)
 
         footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) }
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) }
         }
-        column.addView(footer)
+        cardFrame.addView(footer)
         return root
     }
 
     private fun updateProgress() {
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
         for (i in progressDots.indices) {
-            val bg = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
+            val active = i == step
+            val done = i < step
+            val lp = progressDots[i].layoutParams as LinearLayout.LayoutParams
+            lp.width = dp(if (active) 28 else 12)
+            lp.height = dp(8)
+            progressDots[i].layoutParams = lp
+            progressDots[i].background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
                 setColor(
                     when {
-                        i == step -> accentColor
-                        i < step -> Color.argb(190, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-                        else -> Color.argb(80, 148, 163, 184)
+                        active -> accentColor
+                        done -> Color.argb(185, ar, ag, ab)
+                        else -> Color.argb(72, 148, 163, 184)
                     }
                 )
             }
-            progressDots[i].background = bg
         }
     }
 
@@ -661,20 +763,21 @@ class OnboardingActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
+        val lastIdx = TOTAL_STEPS - 1
         if (step > 0) {
             primaryGroup.addView(makeActionButton("◀  السابق", false) { goStep(step - 1) }.withMarginEnd(dp(8)))
         }
-        if (step in 1..4) {
+        if (step in 1 until lastIdx) {
             primaryGroup.addView(makeActionButton("تخطي هذه الخطوة", false) {
                 persistAll(false)
                 goStep(step + 1)
             }.withMarginEnd(dp(8)))
         }
         val primary = makeActionButton(
-            if (step < 5) "التالي  ▶" else "ابدأ الآن  ✓",
+            if (step < lastIdx) "التالي  ▶" else "ابدأ الآن  ✓",
             true
         ) {
-            if (step < 5) {
+            if (step < lastIdx) {
                 persistAll(false)
                 goStep(step + 1)
             } else {
@@ -689,7 +792,7 @@ class OnboardingActivity : Activity() {
             persistAll(false)
             launchMain(markDone = false, toast = "يمكنك إكمال معالج الترحيب لاحقاً من الإعدادات")
         }.withMarginEnd(dp(8)))
-        secondaryGroup.addView(makeActionButton("البدء بالإعدادات الافتراضية", false) {
+        secondaryGroup.addView(makeActionButton("الإعدادات الافتراضية", false) {
             resetToDefaults()
             persistAll(true)
             launchMain(markDone = true, toast = "تم البدء بالإعدادات الافتراضية")
@@ -712,10 +815,7 @@ class OnboardingActivity : Activity() {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             if (!markDone) putExtra(MainActivity.EXTRA_SKIP_ONBOARDING_ONCE, true)
         }
-        try {
-            startActivity(i)
-        } catch (_: Throwable) {
-        }
+        try { startActivity(i) } catch (_: Throwable) { }
         finish()
         try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
     }
@@ -725,38 +825,34 @@ class OnboardingActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
 
     private fun goStep(next: Int) {
-        step = next.coerceIn(0, 5)
+        step = next.coerceIn(0, TOTAL_STEPS - 1)
         renderStep()
     }
 
     private fun renderStep() {
-        stepTitleView?.text = "الإعداد الترحيبي · الخطوة ${step + 1} من 6"
-        heroTitleView?.text = STEP_TITLES[step]
-        heroSubtitleView?.text = STEP_SUBTITLES[step]
+        stepTitleView.text = "الإعداد الترحيبي · الخطوة ${step + 1} من $TOTAL_STEPS"
+        heroTitleView.text = STEP_TITLES[step]
+        heroSubtitleView.text = STEP_SUBTITLES[step]
         updateProgress()
         bodyPanel.removeAllViews()
         firstFocusTarget = null
+        countryListRef = null
+        cityListRef = null
         when (step) {
             0 -> buildWelcomeStep()
             1 -> buildLocationStep()
             2 -> buildTeamStep()
             3 -> buildSourcesStep()
-            4 -> buildTabsStep()
+            4 -> buildHomeElementsStep()
+            5 -> buildHomeClockStep()
+            6 -> buildTabsStep()
+            7 -> buildScreensaverStep()
             else -> buildSummaryStep()
         }
         buildFooter()
         val pbId = primaryButton?.id ?: View.NO_ID
         countryListRef?.nextFocusDownId = pbId
-        countryListRef?.nextFocusLeftId = pbId
         cityListRef?.nextFocusDownId = pbId
-        cityListRef?.nextFocusLeftId = pbId
-        primaryButton?.let { pb ->
-            fun setDown(v: View) {
-                if (v.isFocusable && v !== pb) v.nextFocusDownId = pb.id
-                if (v is ViewGroup) for (i in 0 until v.childCount) setDown(v.getChildAt(i))
-            }
-            setDown(bodyPanel)
-        }
         pendingFocusTag = null
         root.post {
             val target = firstFocusTarget?.takeIf { it.isAttachedToWindow } ?: primaryButton
@@ -774,28 +870,28 @@ class OnboardingActivity : Activity() {
         bodyPanel.addView(tv, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
-    private fun addInfoRow(container: LinearLayout, label: String, value: String, marginTop: Int = 10) {
+    private fun addInfoRow(container: LinearLayout, label: String, value: String, marginTop: Int = 8) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
-                setColor(Color.argb(110, 30, 41, 59))
+                setColor(Color.argb(115, 28, 39, 60))
                 setStroke(dp(1), Color.argb(55, 148, 163, 184))
             }
-            setPadding(dp(14), dp(11), dp(14), dp(11))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
         }
         val l = TextView(this).apply {
             text = label
-            textSize = 14f
+            textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(226, 232, 240))
         }
         val v = TextView(this).apply {
             text = value
             textSize = 13f
-            setTextColor(Color.rgb(148, 226, 250))
+            setTextColor(accentColor)
             gravity = Gravity.END
         }
         row.addView(l, LinearLayout.LayoutParams(WRAP, WRAP))
@@ -803,269 +899,12 @@ class OnboardingActivity : Activity() {
         container.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(marginTop) })
     }
 
-    private fun buildWelcomeStep() {
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        val infoGrid = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        val items = listOf(
-            "📍  موقعك ومدينتك",
-            "⚽  فريقك المفضل",
-            "📰  مصادر الأخبار",
-            "🗂️  التبويبات الظاهرة"
-        )
-        var row: LinearLayout? = null
-        for ((idx, title) in items.withIndex()) {
-            if (idx % 2 == 0) {
-                val newRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutDirection = View.LAYOUT_DIRECTION_RTL
-                }
-                row = newRow
-                infoGrid.addView(newRow, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = if (idx == 0) 0 else dp(8) })
-            }
-            val card = TextView(this).apply {
-                text = title
-                textSize = 15f
-                typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
-                setTextColor(Color.rgb(226, 232, 240))
-                setPadding(dp(12), dp(16), dp(12), dp(16))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat()
-                    setColor(Color.argb(120, 30, 41, 59))
-                    setStroke(dp(1), Color.argb(60, 148, 163, 184))
-                }
-                isFocusable = false
-            }
-            row?.addView(card, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
-                marginEnd = dp(4)
-                marginStart = dp(4)
-            })
-        }
-        content.addView(infoGrid, LinearLayout.LayoutParams(MATCH, WRAP))
-
-        val hint = TextView(this).apply {
-            text = "يمكنك الضغط على «لاحقاً» لإكمال الإعداد من قائمة الإعدادات لاحقاً، أو «البدء بالإعدادات الافتراضية» للانتقال مباشرة إلى الشاشة الرئيسية."
-            textSize = 13f
-            setTextColor(Color.rgb(148, 163, 184))
-            setPadding(0, dp(16), 0, 0)
-        }
-        content.addView(hint, LinearLayout.LayoutParams(MATCH, WRAP))
-        bodyPanel.addView(content, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER_VERTICAL))
-    }
-
-    private inner class CountryAdapter(initial: List<Country>) :
-        ArrayAdapter<Country>(this@OnboardingActivity, 0, initial) {
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val tv = convertView as? TextView ?: TextView(this@OnboardingActivity).apply {
-                textSize = 14f
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                setPadding(dp(14), 0, dp(14), 0)
-                isSingleLine = true
-                ellipsize = TextUtils.TruncateAt.END
-                layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46))
-                setTextColor(Color.rgb(226, 232, 240))
-                isSoundEffectsEnabled = false
-            }
-            val c = getItem(position)
-            if (c == null) {
-                tv.text = ""
-                return tv
-            }
-            val selected = c.code == loc.countryCode
-            tv.text = (if (selected) "✓  " else "     ") + c.name
-            tv.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            tv.setTextColor(if (selected) Color.rgb(125, 211, 252) else Color.rgb(226, 232, 240))
-            return tv
-        }
-    }
-
-    private inner class CityAdapter(initial: List<City>) :
-        ArrayAdapter<City>(this@OnboardingActivity, 0, initial) {
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val tv = convertView as? TextView ?: TextView(this@OnboardingActivity).apply {
-                textSize = 14f
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                setPadding(dp(14), 0, dp(14), 0)
-                isSingleLine = true
-                ellipsize = TextUtils.TruncateAt.END
-                layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46))
-                setTextColor(Color.rgb(226, 232, 240))
-                isSoundEffectsEnabled = false
-            }
-            val c = getItem(position)
-            if (c == null) {
-                tv.text = ""
-                return tv
-            }
-            val selected = c.id == loc.cityId
-            tv.text = (if (selected) "✓  " else "     ") + c.name
-            tv.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            tv.setTextColor(if (selected) Color.rgb(125, 211, 252) else Color.rgb(226, 232, 240))
-            return tv
-        }
-    }
-
-    private fun styledListView(): ListView = ListView(this).apply {
-        id = View.generateViewId()
-        divider = null
-        dividerHeight = 2
-        setBackgroundColor(Color.TRANSPARENT)
-        cacheColorHint = Color.TRANSPARENT
-        isSoundEffectsEnabled = false
-        isFocusable = true
-        isFocusableInTouchMode = true
-        setSelector(GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(Color.argb(175, 30, 70, 112))
-            setStroke(dp(2), accentColor)
-        })
-        setDrawSelectorOnTop(true)
-        setPadding(0, dp(4), 0, dp(4))
-        clipToPadding = false
-    }
-
-    private fun buildLocationStep() {
-        if (!dataReady || countries.isEmpty()) {
-            showLoading()
-            return
-        }
-        val wrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        wrap.addView(row, LinearLayout.LayoutParams(MATCH, 0, 1f))
-
-        val countryCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, MATCH, 0.9f).apply { marginEnd = dp(14) }
-        }
-        val cityCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, MATCH, 1.1f)
-        }
-
-        val countryLabel = TextView(this).apply {
-            text = "الدولة"
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(148, 163, 184))
-            setPadding(dp(4), 0, dp(4), dp(6))
-        }
-        val cityTitle = TextView(this).apply {
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(148, 163, 184))
-            setPadding(dp(4), 0, dp(4), dp(6))
-        }
-        val countryList = styledListView()
-        val cityList = styledListView()
-        countryListRef = countryList
-        cityListRef = cityList
-        countryList.nextFocusLeftId = cityList.id
-        countryList.nextFocusRightId = cityList.id
-        cityList.nextFocusLeftId = countryList.id
-        cityList.nextFocusRightId = countryList.id
-        countryCol.addView(countryLabel)
-        countryCol.addView(countryList, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        cityCol.addView(cityTitle)
-        cityCol.addView(cityList, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        row.addView(countryCol)
-        row.addView(cityCol)
-
-        val status = TextView(this).apply {
-            textSize = 13f
-            setTextColor(Color.rgb(125, 211, 252))
-            setPadding(dp(4), dp(8), dp(4), 0)
-        }
-        wrap.addView(status, LinearLayout.LayoutParams(MATCH, WRAP))
-        bodyPanel.addView(wrap, FrameLayout.LayoutParams(MATCH, MATCH))
-
-        fun updateStatus() {
-            status.text = "الموقع الحالي: ${loc.cityName} · ${loc.countryName}"
-        }
-        fun citiesFor(code: String): List<City> = (citiesByCountry[code] ?: emptyList()).toList()
-
-        var displayedCities: List<City> = citiesFor(loc.countryCode)
-        val countryAdapter = CountryAdapter(countries)
-        val cityAdapter = CityAdapter(displayedCities)
-        countryList.adapter = countryAdapter
-        cityList.adapter = cityAdapter
-        cityTitle.text = "المدينة (${displayedCities.size} مدينة)"
-
-        val cIdx = countries.indexOfFirst { it.code == loc.countryCode }.coerceAtLeast(0)
-        countryList.setSelection(cIdx)
-        val ciIdx = displayedCities.indexOfFirst { it.id == loc.cityId }
-        if (ciIdx >= 0) cityList.setSelection(ciIdx)
-        updateStatus()
-        firstFocusTarget = countryList
-
-        countryList.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
-            val country = countries.getOrNull(position) ?: return@OnItemClickListener
-            val list = citiesFor(country.code)
-            displayedCities = list
-            val keep = list.firstOrNull { it.id == loc.cityId && country.code == loc.countryCode }
-                ?: list.firstOrNull()
-            if (keep != null) {
-                val cityTz = if (keep.timeZone.isNotBlank()) keep.timeZone else country.timeZone
-                loc = LocData(
-                    countryCode = country.code,
-                    countryName = country.name,
-                    cityId = keep.id,
-                    cityName = keep.name,
-                    lat = keep.lat,
-                    lon = keep.lon,
-                    timeZone = cityTz,
-                    method = country.method,
-                    gl = country.gl,
-                    ceid = country.ceid
-                )
-            } else {
-                loc = loc.copy(countryCode = country.code, countryName = country.name)
-            }
-            cityAdapter.clear()
-            cityAdapter.addAll(displayedCities)
-            cityAdapter.notifyDataSetChanged()
-            cityTitle.text = "المدينة (${displayedCities.size} مدينة)"
-            cityList.setSelection(0)
-            countryAdapter.notifyDataSetChanged()
-            updateStatus()
-            persistAll(false)
-            root.post { primaryButton?.requestFocus() }
-        }
-
-        cityList.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
-            val city = displayedCities.getOrNull(position) ?: return@OnItemClickListener
-            val country = countries.firstOrNull { it.code == loc.countryCode }
-            val cityTz = if (city.timeZone.isNotBlank()) city.timeZone else (country?.timeZone ?: loc.timeZone)
-            loc = loc.copy(
-                cityId = city.id,
-                cityName = city.name,
-                lat = city.lat,
-                lon = city.lon,
-                timeZone = cityTz,
-                countryName = country?.name ?: loc.countryName,
-                method = country?.method ?: loc.method,
-                gl = country?.gl ?: loc.gl,
-                ceid = country?.ceid ?: loc.ceid
-            )
-            cityAdapter.notifyDataSetChanged()
-            updateStatus()
-            persistAll(false)
-            root.post { primaryButton?.requestFocus() }
-        }
-    }
-
-    private fun addChipRows(container: LinearLayout, items: List<ChipItem>, columns: Int, onPick: (Int) -> Unit) {
+    private fun addChoiceGrid(
+        container: LinearLayout,
+        items: List<IconOption>,
+        columns: Int,
+        onPick: (Int) -> Unit
+    ) {
         var row: LinearLayout? = null
         for (i in items.indices) {
             if (i % columns == 0) {
@@ -1074,19 +913,17 @@ class OnboardingActivity : Activity() {
                     layoutDirection = View.LAYOUT_DIRECTION_RTL
                 }
                 container.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply {
-                    topMargin = if (i == 0) 0 else dp(6)
+                    topMargin = if (i == 0) 0 else dp(7)
                 })
             }
             val item = items[i]
-            val chip = makeChip(item.text, item.selected)
-            chip.tag = item.tag
+            val card = makeChoiceCard(item) { onPick(i) }
             if (pendingFocusTag != null && pendingFocusTag == item.tag) {
-                firstFocusTarget = chip
+                firstFocusTarget = card
             } else if (firstFocusTarget == null) {
-                firstFocusTarget = chip
+                firstFocusTarget = card
             }
-            chip.setOnClickListener { onPick(i) }
-            row?.addView(chip, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+            row?.addView(card, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
                 marginEnd = dp(4)
                 marginStart = dp(4)
             })
@@ -1114,117 +951,330 @@ class OnboardingActivity : Activity() {
         return sv to content
     }
 
-    private fun buildTeamStep() {
-        if (!dataReady || (localTeamsByCountry.isEmpty() && internationalClubs.isEmpty())) {
-            showLoading()
-            return
-        }
-        val teams = teamsForCurrentCountry()
-        val (sv, content) = scrollBody()
-        val title = TextView(this).apply {
-            text = "اختر فريقك المفضل"
+    private fun buildSectionTitle(text: String, topDp: Int = 10): TextView {
+        return TextView(this).apply {
+            this.text = text
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(226, 232, 240))
+            setTextColor(accentColor)
+            setPadding(0, dp(topDp), 0, dp(6))
         }
-        content.addView(title, LinearLayout.LayoutParams(MATCH, WRAP))
-        val items = teams.map { ChipItem(it, it == favoriteTeam, "team:$it") }
-        addChipRows(content, items, 2) { idx ->
-            val picked = teams.getOrNull(idx) ?: return@addChipRows
-            favoriteTeam = picked
+    }
+
+    // Step 0: Welcome
+    private fun buildWelcomeStep() {
+        val (sv, content) = scrollBody()
+        val cards = listOf(
+            "📍" to "الموقع والمواقيت: ضبط الدولة والمدينة والطقس وأوقات الأذان",
+            "🎛️" to "عناصر الشاشة: إظهار/إخفاء البطاقة وشريط التطبيقات والمعلومات",
+            "🕒" to "الساعة والتاريخ: تنسيق الساعة والهجري والميلادي",
+            "🌙" to "شاشة التوقف المستقلة: ساعة عقارب/رقمية وتبويبات دوّارة"
+        )
+        var row: LinearLayout? = null
+        for ((idx, pair) in cards.withIndex()) {
+            if (idx % 2 == 0) {
+                row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                }
+                content.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = if (idx == 0) 0 else dp(8) })
+            }
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.argb(128, 22, 32, 54))
+                    setStroke(dp(1), Color.argb(65, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                }
+            }
+            box.addView(TextView(this).apply { text = pair.first; textSize = 22f; setPadding(0, 0, dp(10), 0) })
+            box.addView(TextView(this).apply {
+                text = pair.second; textSize = 13.5f; setTextColor(Color.rgb(226, 232, 240))
+                layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            })
+            row?.addView(box, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = dp(4); marginStart = dp(4) })
+        }
+        val hint = TextView(this).apply {
+            text = "اضغط «التالي ▶» للبدء في الإعداد أو «الإعدادات الافتراضية» للانتقال فوراً."
+            textSize = 13f
+            setTextColor(Color.rgb(160, 178, 204))
+            setPadding(0, dp(16), 0, 0)
+        }
+        content.addView(hint)
+        bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    private inner class CountryAdapter(initial: List<Country>) :
+        ArrayAdapter<Country>(this@OnboardingActivity, 0, initial) {
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val tv = convertView as? TextView ?: TextView(this@OnboardingActivity).apply {
+                textSize = 14f
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setPadding(dp(14), 0, dp(14), 0)
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44))
+                isSoundEffectsEnabled = false
+            }
+            val c = getItem(position) ?: return tv.apply { text = "" }
+            val selected = c.code == loc.countryCode
+            tv.text = (if (selected) "✓  " else "     ") + c.name
+            tv.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            tv.setTextColor(if (selected) accentColor else Color.rgb(226, 232, 240))
+            return tv
+        }
+    }
+
+    private inner class CityAdapter(initial: List<City>) :
+        ArrayAdapter<City>(this@OnboardingActivity, 0, initial) {
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val tv = convertView as? TextView ?: TextView(this@OnboardingActivity).apply {
+                textSize = 14f
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                setPadding(dp(14), 0, dp(14), 0)
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44))
+                isSoundEffectsEnabled = false
+            }
+            val c = getItem(position) ?: return tv.apply { text = "" }
+            val selected = c.id == loc.cityId
+            tv.text = (if (selected) "✓  " else "     ") + c.name
+            tv.typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            tv.setTextColor(if (selected) accentColor else Color.rgb(226, 232, 240))
+            return tv
+        }
+    }
+
+    private fun styledListView(): ListView = ListView(this).apply {
+        id = View.generateViewId()
+        divider = null
+        dividerHeight = 2
+        setBackgroundColor(Color.TRANSPARENT)
+        cacheColorHint = Color.TRANSPARENT
+        isSoundEffectsEnabled = false
+        isFocusable = true
+        isFocusableInTouchMode = true
+        setSelector(GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.argb(175, 30, 70, 112))
+            setStroke(dp(2), accentColor)
+        })
+        setDrawSelectorOnTop(true)
+        setPadding(0, dp(4), 0, dp(4))
+        clipToPadding = false
+    }
+
+    // Step 1: Location
+    private fun buildLocationStep() {
+        if (!dataReady || countries.isEmpty()) { showLoading(); return }
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        wrap.addView(row, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        val countryCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, MATCH, 0.9f).apply { marginEnd = dp(14) } }
+        val cityCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, MATCH, 1.1f) }
+        val countryLabel = TextView(this).apply { text = "الدولة"; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(148, 163, 184)); setPadding(dp(4), 0, dp(4), dp(6)) }
+        val cityTitle = TextView(this).apply { textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(148, 163, 184)); setPadding(dp(4), 0, dp(4), dp(6)) }
+
+        val countryList = styledListView()
+        val cityList = styledListView()
+        countryListRef = countryList
+        cityListRef = cityList
+        countryList.nextFocusLeftId = cityList.id
+        countryList.nextFocusRightId = cityList.id
+        cityList.nextFocusLeftId = countryList.id
+        cityList.nextFocusRightId = countryList.id
+        countryCol.addView(countryLabel)
+        countryCol.addView(countryList, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        cityCol.addView(cityTitle)
+        cityCol.addView(cityList, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        row.addView(countryCol)
+        row.addView(cityCol)
+
+        val status = TextView(this).apply { textSize = 13f; setTextColor(accentColor); setPadding(dp(4), dp(8), dp(4), 0) }
+        wrap.addView(status, LinearLayout.LayoutParams(MATCH, WRAP))
+        bodyPanel.addView(wrap, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        fun updateStatus() { status.text = "الموقع الحالي: ${loc.cityName} · ${loc.countryName}" }
+        fun citiesFor(code: String): List<City> = (citiesByCountry[code] ?: emptyList()).toList()
+
+        var displayedCities = citiesFor(loc.countryCode)
+        val countryAdapter = CountryAdapter(countries)
+        val cityAdapter = CityAdapter(displayedCities)
+        countryList.adapter = countryAdapter
+        cityList.adapter = cityAdapter
+        cityTitle.text = "المدينة (${displayedCities.size} مدينة)"
+        countryList.setSelection(countries.indexOfFirst { it.code == loc.countryCode }.coerceAtLeast(0))
+        val ciIdx = displayedCities.indexOfFirst { it.id == loc.cityId }
+        if (ciIdx >= 0) cityList.setSelection(ciIdx)
+        updateStatus()
+        firstFocusTarget = countryList
+
+        countryList.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
+            val country = countries.getOrNull(position) ?: return@OnItemClickListener
+            val list = citiesFor(country.code)
+            displayedCities = list
+            val keep = list.firstOrNull { it.id == loc.cityId && country.code == loc.countryCode } ?: list.firstOrNull()
+            loc = if (keep != null) {
+                val cityTz = if (keep.timeZone.isNotBlank()) keep.timeZone else country.timeZone
+                LocData(country.code, country.name, keep.id, keep.name, keep.lat, keep.lon, cityTz, country.method, country.gl, country.ceid)
+            } else loc.copy(countryCode = country.code, countryName = country.name)
+            cityAdapter.clear(); cityAdapter.addAll(displayedCities); cityAdapter.notifyDataSetChanged()
+            cityTitle.text = "المدينة (${displayedCities.size} مدينة)"
+            cityList.setSelection(0); countryAdapter.notifyDataSetChanged()
+            updateStatus(); persistAll(false)
+            cityList.requestFocus()
+        }
+
+        cityList.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
+            val city = displayedCities.getOrNull(position) ?: return@OnItemClickListener
+            val country = countries.firstOrNull { it.code == loc.countryCode }
+            val cityTz = if (city.timeZone.isNotBlank()) city.timeZone else (country?.timeZone ?: loc.timeZone)
+            loc = loc.copy(
+                cityId = city.id, cityName = city.name, lat = city.lat, lon = city.lon, timeZone = cityTz,
+                countryName = country?.name ?: loc.countryName, method = country?.method ?: loc.method,
+                gl = country?.gl ?: loc.gl, ceid = country?.ceid ?: loc.ceid
+            )
+            cityAdapter.notifyDataSetChanged(); updateStatus(); persistAll(false)
+            root.post { primaryButton?.requestFocus() }
+        }
+    }
+
+    // Step 2: Team (single selection -> auto-advance focus to primaryButton)
+    private fun buildTeamStep() {
+        if (!dataReady || (localTeamsByCountry.isEmpty() && internationalClubs.isEmpty())) { showLoading(); return }
+        val teams = teamsForCurrentCountry()
+        val (sv, content) = scrollBody()
+        content.addView(buildSectionTitle("اختر فريقك المفضل", 0))
+        val items = teams.map { IconOption("⚽", it, if (it == favoriteTeam) "الفريق النشط حالياً" else "", it == favoriteTeam, "team:$it") }
+        addChoiceGrid(content, items, 2) { idx ->
+            favoriteTeam = teams.getOrNull(idx) ?: return@addChoiceGrid
             pendingFocusTag = null
             persistAll(false)
             renderStep()
             root.post { primaryButton?.requestFocus() }
         }
-        val hint = TextView(this).apply {
-            text = "المختار حالياً: $favoriteTeam"
-            textSize = 13f
-            setTextColor(Color.rgb(148, 163, 184))
-            setPadding(0, dp(12), 0, 0)
-        }
-        content.addView(hint, LinearLayout.LayoutParams(MATCH, WRAP))
         bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
-    private fun sourceLabel(group: String, id: String, name: String): String {
-        return if (id == "city_local") "أخبار ${loc.cityName}" else name
-    }
+    private fun sourceLabel(id: String, name: String): String =
+        if (id == "city_local") "أخبار ${loc.cityName}" else name
 
+    // Step 3: News sources (multi-select -> preserve focus on item)
     private fun buildSourcesStep() {
-        if (!dataReady || newsCatalog.isEmpty()) {
-            showLoading()
-            return
-        }
+        if (!dataReady || newsCatalog.isEmpty()) { showLoading(); return }
         val (sv, content) = scrollBody()
         val groupTitles = mapOf(
-            "worldNews" to "مصادر الأخبار العالمية",
-            "localNews" to "مصادر الأخبار المحلية (${loc.cityName})",
-            "techNews" to "مصادر الأخبار التقنية"
+            "worldNews" to "🌍  مصادر الأخبار العالمية",
+            "localNews" to "📍  مصادر الأخبار المحلية (${loc.cityName})",
+            "techNews" to "💻  مصادر الأخبار التقنية"
         )
         for (g in SOURCE_GROUPS) {
             val cat = newsCatalog[g] ?: continue
             val active = selectedSources[g] ?: mutableListOf()
-            val title = TextView(this).apply {
-                text = groupTitles[g] ?: g
-                textSize = 14f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.rgb(226, 232, 240))
-                setPadding(0, if (g == SOURCE_GROUPS.first()) 0 else dp(12), 0, dp(6))
-            }
-            content.addView(title, LinearLayout.LayoutParams(MATCH, WRAP))
+            content.addView(buildSectionTitle(groupTitles[g] ?: g, if (g == SOURCE_GROUPS.first()) 0 else 10))
             val items = cat.map { (id, name) ->
-                ChipItem(sourceLabel(g, id, name), active.contains(id), "src:$g:$id")
+                IconOption("📰", sourceLabel(id, name), "", active.contains(id), "src:$g:$id")
             }
-            addChipRows(content, items, 2) { idx ->
-                val (id, _) = cat.getOrNull(idx) ?: return@addChipRows
+            addChoiceGrid(content, items, 2) { idx ->
+                val (id, _) = cat.getOrNull(idx) ?: return@addChoiceGrid
                 val cur = selectedSources.getOrPut(g) { mutableListOf() }
                 if (cur.contains(id)) {
                     if (cur.size <= 1) {
                         Toast.makeText(this, "يجب إبقاء مصدر واحد على الأقل لكل تبويب", Toast.LENGTH_SHORT).show()
-                        return@addChipRows
+                        return@addChoiceGrid
                     }
                     cur.remove(id)
-                } else {
-                    cur.add(id)
-                }
-                pendingFocusTag = null
+                } else cur.add(id)
+                pendingFocusTag = "src:$g:$id"
                 persistAll(false)
                 renderStep()
-                root.post { primaryButton?.requestFocus() }
             }
         }
-        val hint = TextView(this).apply {
-            text = "المختار: ${totalSelectedSources()} مصدر · يجب إبقاء مصدر واحد على الأقل لكل تبويب."
-            textSize = 13f
-            setTextColor(Color.rgb(148, 163, 184))
-            setPadding(0, dp(12), 0, 0)
-        }
-        content.addView(hint, LinearLayout.LayoutParams(MATCH, WRAP))
         bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
-    private fun tabLabel(key: String): String =
-        ALL_TABS.firstOrNull { it.first == key }?.second ?: key
+    // Step 4: Home Screen Elements Visibility (NEW)
+    private fun buildHomeElementsStep() {
+        val (sv, content) = scrollBody()
+        content.addView(buildSectionTitle("التحكم في عناصر الشاشة الرئيسية", 0))
+        val items = listOf(
+            IconOption("🗂️", "بطاقة المعلومات الرئيسية", "المواقيت والطقس والأخبار والرياضة", showMainCard, "he:card"),
+            IconOption("📱", "شريط التطبيقات المفضلة (Dock)", "الوصول السريع لتطبيقات التلفاز", showAppDock, "he:dock"),
+            IconOption("🧭", "شريط المعلومات السفلي المختصر", "الصلاة القادمة والمباراة والمناسبة", showCompactBar, "he:compact"),
+            IconOption("📰", "الشريط الإخباري والاقتصادي المتحرك", "الأسعار وأبرز العناوين أسفل الشاشة", showTickerBar, "he:ticker"),
+            IconOption("⛅", "كبسولة الطقس العلوية", "درجة الحرارة والمدينة في الزاوية", showTopWeather, "he:weather"),
+            IconOption("📶", "شارة حالة الشبكة", "أيقونة الواي فاي في الشريط العلوي", showWifiBadge, "he:wifi")
+        )
+        addChoiceGrid(content, items, 2) { idx ->
+            when (idx) {
+                0 -> showMainCard = !showMainCard
+                1 -> showAppDock = !showAppDock
+                2 -> showCompactBar = !showCompactBar
+                3 -> showTickerBar = !showTickerBar
+                4 -> showTopWeather = !showTopWeather
+                5 -> showWifiBadge = !showWifiBadge
+            }
+            pendingFocusTag = items[idx].tag
+            persistAll(false)
+            renderStep()
+        }
+        bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
 
+    // Step 5: Home Clock Design & Date Format (NEW, synced with Settings)
+    private fun buildHomeClockStep() {
+        val (sv, content) = scrollBody()
+        content.addView(buildSectionTitle("🕒  شكل الساعة في الشاشة الرئيسية", 0))
+        val clockOptions = listOf(
+            Triple("classic", "✨", "كلاسيكي فخم") to "خط واضح وأنيق يناسب التلفاز",
+            Triple("digital", "🔢", "رقمي عريض") to "أرقام بارزة بوضوح عالٍ",
+            Triple("glass", "🪟", "زجاجي شفاف") to "خلفية زجاجية متناغمة",
+            Triple("accent", "🎨", "بلون الخلفية المتكيف") to "يتلوّن تلقائياً حسب خلفية الشاشة"
+        )
+        addChoiceGrid(content, clockOptions.map { (k, sub) ->
+            IconOption(k.second, k.third, sub, clockStyle == k.first, "hc:${k.first}")
+        }, 2) { idx ->
+            clockStyle = clockOptions[idx].first.first
+            pendingFocusTag = "hf:$dateFormat"
+            persistAll(false)
+            renderStep()
+        }
+
+        content.addView(buildSectionTitle("📅  عرض التاريخ الهجري والميلادي", 12))
+        val dateOptions = listOf(
+            Triple("both", "📅", "الهجري والميلادي معاً") to "الوضع الافتراضي الكامل",
+            Triple("hijri", "🌙", "التاريخ الهجري فقط") to "مظهر بسيط ومركّز",
+            Triple("gregorian", "🗓️", "التاريخ الميلادي فقط") to "عرض التاريخ الميلادي وحده"
+        )
+        addChoiceGrid(content, dateOptions.map { (k, sub) ->
+            IconOption(k.second, k.third, sub, dateFormat == k.first, "hf:${k.first}")
+        }, 3) { idx ->
+            dateFormat = dateOptions[idx].first.first
+            pendingFocusTag = null
+            persistAll(false)
+            renderStep()
+            root.post { primaryButton?.requestFocus() }
+        }
+        bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    // Step 6: Card Tabs
     private fun buildTabsStep() {
         val (sv, content) = scrollBody()
-        val title = TextView(this).apply {
-            text = "التبويبات التي تظهر في البطاقة (${enabledTabs.size} من ${ALL_TABS.size})"
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(226, 232, 240))
-        }
-        content.addView(title, LinearLayout.LayoutParams(MATCH, WRAP))
+        content.addView(buildSectionTitle("التبويبات الظاهرة في البطاقة (${enabledTabs.size} من ${ALL_TABS.size})", 0))
         val items = ALL_TABS.map { (key, label) ->
-            ChipItem(label, enabledTabs.contains(key), "tab:$key")
+            IconOption("📑", label, "", enabledTabs.contains(key), "tab:$key")
         }
-        addChipRows(content, items, 2) { idx ->
-            val (key, _) = ALL_TABS.getOrNull(idx) ?: return@addChipRows
+        addChoiceGrid(content, items, 2) { idx ->
+            val (key, _) = ALL_TABS.getOrNull(idx) ?: return@addChoiceGrid
             if (enabledTabs.contains(key)) {
                 if (enabledTabs.size <= 1) {
                     Toast.makeText(this, "يجب إبقاء تبويب واحد على الأقل مفعّلاً", Toast.LENGTH_SHORT).show()
-                    return@addChipRows
+                    return@addChoiceGrid
                 }
                 enabledTabs.remove(key)
             } else {
@@ -1235,39 +1285,91 @@ class OnboardingActivity : Activity() {
             persistAll(false)
             renderStep()
         }
-        val hint = TextView(this).apply {
-            text = "يمكنك إعادة ترتيب التبويبات لاحقاً من قسم «البطاقة والتبويبات»."
-            textSize = 13f
-            setTextColor(Color.rgb(148, 163, 184))
-            setPadding(0, dp(12), 0, 0)
-        }
-        content.addView(hint, LinearLayout.LayoutParams(MATCH, WRAP))
         bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
+    // Step 7: Standalone Screensaver Customization (NEW)
+    private fun buildScreensaverStep() {
+        val (sv, content) = scrollBody()
+        content.addView(buildSectionTitle("🕰️  شكل الساعة في شاشة التوقف", 0))
+        val ssClockOpts = listOf(
+            "analog-simple" to "ساعة عقارب بسيطة",
+            "analog-classic" to "عقارب كلاسيكية (١٢-٣-٦-٩)",
+            "digital-modern" to "رقمية حديثة",
+            "digital-gradient" to "رقمية متدرجة بلون الخلفية"
+        )
+        addChoiceGrid(content, ssClockOpts.map { (id, lbl) ->
+            IconOption("⏱️", lbl, "", ssClockStyle == id, "ssc:$id")
+        }, 2) { idx ->
+            ssClockStyle = ssClockOpts[idx].first
+            pendingFocusTag = "ssc:${ssClockStyle}"
+            persistAll(false)
+            renderStep()
+        }
+
+        content.addView(buildSectionTitle("📅  تنسيق التاريخ وعناصر شاشة التوقف", 10))
+        val ssDateAndElemOpts = listOf(
+            IconOption("🌙", "التاريخ: " + when (ssDateFormat) { "hijri" -> "هجري فقط"; "gregorian" -> "ميلادي فقط"; else -> "هجري وميلادي" }, "اضغط للتبديل", true, "ss:date"),
+            IconOption("🧭", "الشريط المعلوماتي الثلاثي", if (ssShowInfobar) "ظاهر" else "مخفي", ssShowInfobar, "ss:infobar"),
+            IconOption("🕌", "سطر الصلاة القادمة", if (ssShowPrayerLine) "ظاهر" else "مخفي", ssShowPrayerLine, "ss:prayerline"),
+            IconOption("📰", "شريط الأخبار والذكر السفلي", if (ssTickerMode != "hidden") "ظاهر" else "مخفي", ssTickerMode != "hidden", "ss:ticker")
+        )
+        addChoiceGrid(content, ssDateAndElemOpts, 2) { idx ->
+            when (idx) {
+                0 -> ssDateFormat = when (ssDateFormat) { "both" -> "hijri"; "hijri" -> "gregorian"; else -> "both" }
+                1 -> ssShowInfobar = !ssShowInfobar
+                2 -> ssShowPrayerLine = !ssShowPrayerLine
+                3 -> ssTickerMode = if (ssTickerMode == "hidden") "all" else "hidden"
+            }
+            pendingFocusTag = ssDateAndElemOpts[idx].tag
+            persistAll(false)
+            renderStep()
+        }
+
+        content.addView(buildSectionTitle("🔄  تبويبات البطاقة الدوّارة في شاشة التوقف (${ssTabs.size})", 10))
+        val ssTabOpts = ALL_TABS.take(7).map { (k, lbl) ->
+            IconOption("🗂️", lbl, "", ssTabs.contains(k), "sstab:$k")
+        }
+        addChoiceGrid(content, ssTabOpts, 2) { idx ->
+            val (k, _) = ALL_TABS[idx]
+            if (ssTabs.contains(k)) {
+                if (ssTabs.size <= 1) {
+                    Toast.makeText(this, "يجب إبقاء تبويب واحد على الأقل لشاشة التوقف", Toast.LENGTH_SHORT).show()
+                    return@addChoiceGrid
+                }
+                ssTabs.remove(k)
+            } else {
+                ssTabs.add(k)
+            }
+            pendingFocusTag = "sstab:$k"
+            persistAll(false)
+            renderStep()
+        }
+        bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    // Step 8: Summary
     private fun buildSummaryStep() {
         val (sv, content) = scrollBody()
-        val notifEnabled = SettingsStore.getBooleanSafely(prefs, "notificationsEnabled", true)
-        val leadDays = SettingsStore.getIntSafely(prefs, "notifLeadDays", 1)
-        val leadHours = SettingsStore.getIntSafely(prefs, "notifLeadHours", 0)
         addInfoRow(content, "📍 الموقع", "${loc.cityName} · ${loc.countryName}", marginTop = 0)
         addInfoRow(content, "⚽ الفريق المفضل", favoriteTeam)
-        addInfoRow(content, "📰 مصادر الأخبار", "${totalSelectedSources()} مصدر مختار")
+        addInfoRow(content, "📰 مصادر الأخبار", "${totalSelectedSources()} مصدر")
+        addInfoRow(content, "🎛️ عناصر الشاشة الرئيسية", listOfNotNull(
+            if (showMainCard) "البطاقة" else null,
+            if (showAppDock) "التطبيقات" else null,
+            if (showCompactBar) "الشريط المختصر" else null,
+            if (showTickerBar) "المتحرك" else null
+        ).joinToString(" · ").ifBlank { "وضع مبسط" })
+        addInfoRow(content, "🕒 ساعة وتاريخ الرئيسية", "$clockStyle · ${dateLabel(dateFormat)}")
         addInfoRow(content, "🗂️ التبويبات الظاهرة", "${enabledTabs.size} تبويب")
-        addInfoRow(
-            content,
-            "🔔 الإشعارات",
-            if (!notifEnabled) "ملغاة — يمكن تفعيلها من الإعدادات"
-            else "مفعّلة · قبل $leadDays يوم و $leadHours ساعة"
-        )
-        val hint = TextView(this).apply {
-            text = "كل هذه الإعدادات قابلة للتعديل من قائمة الإعدادات، ويمكنك إعادة هذا المعالج من زر «✨ معالج الترحيب» أسفل قائمة الإعدادات."
-            textSize = 13f
-            setTextColor(Color.rgb(148, 163, 184))
-            setPadding(0, dp(14), 0, 0)
-        }
-        content.addView(hint, LinearLayout.LayoutParams(MATCH, WRAP))
+        addInfoRow(content, "🌙 شاشة التوقف", "$ssClockStyle · ${dateLabel(ssDateFormat)} · ${ssTabs.size} تبويبات دوارة")
         bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    private fun dateLabel(fmt: String): String = when (fmt) {
+        "hijri" -> "هجري فقط"
+        "gregorian" -> "ميلادي فقط"
+        else -> "هجري وميلادي"
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

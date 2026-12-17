@@ -274,6 +274,12 @@ object SettingsStore {
     const val KEY_TOOLSOPEN = "toolsOpen"
     const val KEY_ADHKARREMAINING = "adhkarRemaining"
     const val KEY_DOCKFAVORITES = "dockFavorites"
+    const val KEY_DATEFORMAT = "dateFormat"
+    const val KEY_ADHKARALPHA = "adhkarAlpha"
+    const val KEY_SCREENSAVERADHKARALPHA = "screensaverAdhkarAlpha"
+    const val KEY_SCREENSAVERDATEFORMAT = "screensaverDateFormat"
+    const val KEY_PAGEBGTHEME = "pageBgTheme"
+    const val KEY_PAGEBGCUSTOMHEX = "pageBgCustomHex"
 
     fun prefs(context: Context): SharedPreferences {
         restorePersistentStateIfNeeded(context)
@@ -458,9 +464,110 @@ object SettingsStore {
         if (!sp.contains(KEY_SCREENSAVERCLOCKSTYLE)) e.putString(KEY_SCREENSAVERCLOCKSTYLE, "digital")
         if (!sp.contains(KEY_FONTCLOCK)) e.putString(KEY_FONTCLOCK, "cairo")
         if (!sp.contains(KEY_FONTUI)) e.putString(KEY_FONTUI, "tajawal")
+        if (!sp.contains(KEY_DATEFORMAT)) e.putString(KEY_DATEFORMAT, "both")
+        if (!sp.contains(KEY_ADHKARALPHA)) e.putFloat(KEY_ADHKARALPHA, 0.78f)
+        if (!sp.contains(KEY_SCREENSAVERADHKARALPHA)) e.putFloat(KEY_SCREENSAVERADHKARALPHA, 0.78f)
+        if (!sp.contains(KEY_SCREENSAVERDATEFORMAT)) e.putString(KEY_SCREENSAVERDATEFORMAT, "both")
+        if (!sp.contains(KEY_PAGEBGTHEME)) e.putString(KEY_PAGEBGTHEME, "adaptive")
+        if (!sp.contains(KEY_PAGEBGCUSTOMHEX)) e.putString(KEY_PAGEBGCUSTOMHEX, "#0e1524")
         e.putBoolean("__defaults_seeded_v2", true)
         e.putBoolean("__defaults_seeded", true)
         e.commit()
         savePersistentState(context)
+    }
+
+    /** Atomically merge native updates into SharedPreferences + __web_prefs_json, persist to disk, and broadcast. */
+    @Synchronized
+    fun updatePrefs(context: Context, updates: Map<String, Any?>, broadcast: Boolean = true) {
+        try {
+            val sp = prefs(context)
+            val edit = sp.edit()
+            val rawWeb = sp.getString("__web_prefs_json", "") ?: ""
+            val webObj = try {
+                if (rawWeb.trim().startsWith("{")) org.json.JSONObject(rawWeb) else org.json.JSONObject()
+            } catch (_: Throwable) {
+                org.json.JSONObject()
+            }
+            for ((k, v) in updates) {
+                when (v) {
+                    null -> {
+                        edit.remove(k)
+                        webObj.remove(k)
+                    }
+                    is Boolean -> {
+                        edit.putBoolean(k, v)
+                        webObj.put(k, v)
+                    }
+                    is Int -> {
+                        edit.putInt(k, v)
+                        webObj.put(k, v)
+                    }
+                    is Long -> {
+                        if (v in Int.MIN_VALUE..Int.MAX_VALUE) edit.putInt(k, v.toInt())
+                        else edit.putLong(k, v)
+                        webObj.put(k, v)
+                    }
+                    is Float -> {
+                        edit.putFloat(k, v)
+                        webObj.put(k, v.toDouble())
+                    }
+                    is Double -> {
+                        edit.putFloat(k, v.toFloat())
+                        webObj.put(k, v)
+                    }
+                    is org.json.JSONArray, is org.json.JSONObject -> {
+                        edit.putString(k, v.toString())
+                        webObj.put(k, v)
+                    }
+                    is String -> {
+                        edit.putString(k, v)
+                        val trimmed = v.trim()
+                        if ((trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+                            try { webObj.put(k, org.json.JSONArray(trimmed)) } catch (_: Throwable) { webObj.put(k, v) }
+                        } else if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                            try { webObj.put(k, org.json.JSONObject(trimmed)) } catch (_: Throwable) { webObj.put(k, v) }
+                        } else {
+                            webObj.put(k, v)
+                        }
+                    }
+                    else -> {
+                        edit.putString(k, v.toString())
+                        webObj.put(k, v.toString())
+                    }
+                }
+            }
+            edit.putString("__web_prefs_json", webObj.toString())
+            edit.commit()
+            savePersistentState(context)
+            if (broadcast) {
+                context.sendBroadcast(
+                    android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(context.packageName)
+                )
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Resolve consistent dark glass page background across Quran, Hadith, Adhkar, and Detail screens. */
+    fun resolvePageBgColor(context: Context, accentColor: Int): Int {
+        val sp = prefs(context)
+        val mode = getStringSafely(sp, KEY_PAGEBGTHEME, "adaptive")
+        return when (mode) {
+            "dark" -> android.graphics.Color.rgb(11, 15, 23)
+            "custom" -> {
+                val hex = getStringSafely(sp, KEY_PAGEBGCUSTOMHEX, "#0e1524")
+                try {
+                    android.graphics.Color.parseColor(hex)
+                } catch (_: Throwable) {
+                    android.graphics.Color.rgb(14, 21, 36)
+                }
+            }
+            else -> {
+                val r = (12 * 0.80f + android.graphics.Color.red(accentColor) * 0.20f).toInt().coerceIn(8, 52)
+                val g = (17 * 0.80f + android.graphics.Color.green(accentColor) * 0.20f).toInt().coerceIn(10, 56)
+                val b = (28 * 0.80f + android.graphics.Color.blue(accentColor) * 0.20f).toInt().coerceIn(16, 68)
+                android.graphics.Color.rgb(r, g, b)
+            }
+        }
     }
 }

@@ -26,7 +26,7 @@ object ColorEngine {
         }
         val created = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = density * 16f
+            cornerRadius = density * 13f
             if (focused) {
                 val r = Color.red(accentColor)
                 val g = Color.green(accentColor)
@@ -64,7 +64,7 @@ object ColorEngine {
         scale: Float,
         accentColor: Int
     ) {
-        val pillH = (density * 32f * scale).toInt()
+        val pillH = (density * 26f * scale).toInt()
         for (i in 0 until group.childCount) {
             val child = group.getChildAt(i)
             if (child is LinearLayout) {
@@ -73,7 +73,7 @@ object ColorEngine {
                 val focused = child.hasFocus()
                 child.background = pillBackground(density, alpha, accentColor, focused)
                 child.elevation = 0f
-                child.textSize = 12f * scale
+                child.textSize = 10.5f * scale
                 child.setTextColor(Color.WHITE)
                 val targetScale = if (focused) 1.03f else 1f
                 if (child.scaleX != targetScale) {
