@@ -167,7 +167,6 @@ class ScreensaverViewHost(
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
                 setColor(Color.argb(128, 12, 17, 29))
-                setStroke(dp(1), Color.argb(46, 255, 255, 255))
             }
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -609,7 +608,10 @@ class ScreensaverViewHost(
             analogClockView?.visibility = View.GONE
             digitalClockRow?.visibility = View.VISIBLE
             val use24 = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_USE24HOURCLOCK, false)
-            val useArabDigits = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_CLOCKNUMERALS, "latin") == "arab"
+            val useArabDigits = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_CLOCKNUMERALS, "en") in setOf("ar", "arab") ||
+                style == "digital-arabic"
+            val clockScale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.1f).coerceIn(0.7f, 1.45f)
+            clockView?.textSize = (if (style == "digital-wide") 76f else 68f) * clockScale
             val rawClock = if (use24) {
                 periodView?.visibility = View.GONE
                 String.format(Locale.US, "%02d:%02d", h24, min)
@@ -691,10 +693,16 @@ class ScreensaverViewHost(
         val idx = ((currentTabIdx % safeTabs.size) + safeTabs.size) % safeTabs.size
         val activeTab = safeTabs[idx]
 
-        val ssFontScale = when (SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SCREENSAVERFONTSIZE, "md")) {
-            "sm" -> 0.88f
-            "lg" -> 1.15f
-            "xl" -> 1.28f
+        val rawFontSz = try { prefs.all[SettingsStore.KEY_SCREENSAVERFONTSIZE] } catch (_: Throwable) { null }
+        val ssFontScale = when (rawFontSz) {
+            is Number -> rawFontSz.toFloat().coerceIn(0.75f, 1.5f)
+            is String -> when (rawFontSz.trim().lowercase(Locale.US)) {
+                "sm" -> 0.85f
+                "md" -> 1.0f
+                "lg" -> 1.15f
+                "xl" -> 1.3f
+                else -> rawFontSz.trim().toFloatOrNull()?.coerceIn(0.75f, 1.5f) ?: 1.0f
+            }
             else -> 1.0f
         }
         val uiTf = loadTypeface(SettingsStore.getStringSafely(prefs, SettingsStore.KEY_FONTUI, "tajawal"), bold = false)
@@ -833,27 +841,115 @@ class ScreensaverViewHost(
             }
         }
 
-        // Update 3-slot bottom compact bar
-        slot1Title?.text = "الصلاة القادمة: ${nextPrayer.name}"
-        slot1Sub?.text = "موعد الأذان ${nextPrayer.adhan}"
-
+        // Update 3-slot bottom compact bar (honors screensaverInfoSource: main vs custom slots)
+        val infoSource = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SCREENSAVERINFOSOURCE, "main")
+        val slotsRaw = SettingsStore.getStringSafely(
+            prefs,
+            if (infoSource == "custom") SettingsStore.KEY_SCREENSAVERSLOTS else SettingsStore.KEY_COMPACTBARSLOTS,
+            ""
+        )
+        val slotArr = try { if (slotsRaw.isNotBlank()) JSONArray(slotsRaw) else null } catch (_: Throwable) { null }
+        val defaultTypes = listOf("prayer", "islamicEvents", "match")
         val firstMatch = loadSportsJson()?.optJSONArray("UPCOMING_MATCHES")?.optJSONObject(0)
-        if (firstMatch != null) {
-            slot2Title?.text = "${firstMatch.optString("home")} × ${firstMatch.optString("away")}"
-            slot2Sub?.text = "${firstMatch.optString("displayTime")} · ${firstMatch.optString("channel")}"
-        } else {
-            slot2Title?.text = readCityName(prefs)
-            slot2Sub?.text = PrayerTimeCalculator.hijriArabicToday(tzId)
-        }
+        val firstSacred = loadSacredPairs().firstOrNull()
+        val notesArr = try { JSONArray(SettingsStore.getStringSafely(prefs, SettingsStore.KEY_NOTESTASKS, "[]")) } catch (_: Throwable) { JSONArray() }
+        val birthdaysArr = try { JSONArray(SettingsStore.getStringSafely(prefs, SettingsStore.KEY_BIRTHDAYS, "[]")) } catch (_: Throwable) { JSONArray() }
+        val miscJson = try {
+            val txt = context.assets.open("data/main/misc.json").bufferedReader().use { it.readText() }
+            JSONObject(txt)
+        } catch (_: Throwable) { null }
+        val locObj = try { JSONObject(SettingsStore.getStringSafely(prefs, SettingsStore.KEY_LOCATION, "{}")) } catch (_: Throwable) { JSONObject() }
 
-        val firstNews = loadNewsItems().firstOrNull()
-        if (firstNews != null) {
-            slot3Title?.text = firstNews.first
-            slot3Sub?.text = firstNews.second
-        } else {
-            slot3Title?.text = "ذكر اليوم"
-            slot3Sub?.text = "سبحان الله وبحمده · سبحان الله العظيم"
+        fun fillSlot(index: Int, tView: TextView?, sView: TextView?) {
+            val slotObj = slotArr?.optJSONObject(index)
+            val vis = slotObj?.optBoolean("visible", true) ?: true
+            val box = tView?.parent as? View
+            box?.visibility = if (vis) View.VISIBLE else View.GONE
+            if (!vis) return
+            val rawType = slotObj?.optString("type", defaultTypes[index]).orEmpty().ifBlank { defaultTypes[index] }
+            val slotType = when (rawType) {
+                "occasion", "countdown" -> "islamicEvents"
+                "note" -> "notes"
+                else -> rawType
+            }
+            when (slotType) {
+                "prayer" -> {
+                    tView?.text = "الصلاة القادمة: ${nextPrayer.name}"
+                    sView?.text = "موعد الأذان ${nextPrayer.adhan}"
+                }
+                "islamicEvents" -> {
+                    val islamicArr = miscJson?.optJSONArray("ISLAMIC_OCCASIONS")
+                    val firstEv = islamicArr?.optJSONObject(0)
+                    tView?.text = firstEv?.optString("name", "المناسبات الدينية")?.ifBlank { "المناسبات الدينية" } ?: "المناسبات الدينية"
+                    sView?.text = PrayerTimeCalculator.hijriArabicToday(tzId)
+                }
+                "match" -> {
+                    if (firstMatch != null) {
+                        tView?.text = "${firstMatch.optString("home")} × ${firstMatch.optString("away")}"
+                        val st = firstMatch.optString("scoreOrTime", firstMatch.optString("displayTime", ""))
+                        sView?.text = "$st · ${firstMatch.optString("channel")}"
+                    } else {
+                        tView?.text = "المباريات المرتقبة"
+                        sView?.text = "محدّث تلقائياً"
+                    }
+                }
+                "notes" -> {
+                    var pendingCount = 0
+                    var firstPending = ""
+                    for (i in 0 until notesArr.length()) {
+                        val o = notesArr.optJSONObject(i) ?: continue
+                        if (!o.optBoolean("done", false)) {
+                            pendingCount++
+                            if (firstPending.isBlank()) firstPending = o.optString("text", "")
+                        }
+                    }
+                    tView?.text = if (pendingCount > 0) "المهام ($pendingCount)" else "المذكرة والمهام"
+                    sView?.text = if (firstPending.isNotBlank()) firstPending else "لا توجد مهام معلقة"
+                }
+                "birthdays" -> {
+                    val firstBd = birthdaysArr.optJSONObject(0)
+                    if (firstBd != null) {
+                        tView?.text = "عيد ميلاد ${firstBd.optString("name", "")}".trim()
+                        sView?.text = "${firstBd.optInt("day", 1)}/${firstBd.optInt("month", 1)}"
+                    } else {
+                        tView?.text = "أعياد الميلاد"
+                        sView?.text = "أضف مناسبة من الإعدادات"
+                    }
+                }
+                "nationalEvents" -> {
+                    val countryName = locObj.optString("countryName", "").ifBlank { "الوطن" }
+                    tView?.text = "مناسبات $countryName"
+                    sView?.text = PrayerTimeCalculator.hijriArabicToday(tzId)
+                }
+                "globalEvents" -> {
+                    val globalArr = miscJson?.optJSONArray("GLOBAL_OCCASIONS")
+                    val firstGl = globalArr?.optJSONObject(0)
+                    tView?.text = firstGl?.optString("name", "المناسبات العالمية")?.ifBlank { "المناسبات العالمية" } ?: "المناسبات العالمية"
+                    sView?.text = "${firstGl?.optInt("gDay", 1) ?: 1}/${firstGl?.optInt("gMonth", 1) ?: 1}"
+                }
+                "weather" -> {
+                    tView?.text = "الطقس: ${weatherView?.text ?: "معتدل"}"
+                    sView?.text = readCityName(prefs)
+                }
+                "sacred" -> {
+                    tView?.text = firstSacred?.first ?: "ذكر اليوم"
+                    sView?.text = firstSacred?.second ?: "سبحان الله وبحمده"
+                }
+                else -> {
+                    val firstNews = loadNewsItems().firstOrNull()
+                    if (firstNews != null) {
+                        tView?.text = firstNews.first
+                        sView?.text = firstNews.second
+                    } else {
+                        tView?.text = "ذكر اليوم"
+                        sView?.text = "سبحان الله وبحمده · سبحان الله العظيم"
+                    }
+                }
+            }
         }
+        fillSlot(0, slot1Title, slot1Sub)
+        fillSlot(1, slot2Title, slot2Sub)
+        fillSlot(2, slot3Title, slot3Sub)
 
         // Update ticker strip by mode
         val tickerMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SCREENSAVERTICKERMODE, "all")
@@ -995,7 +1091,7 @@ class ScreensaverViewHost(
         cachedSacredPairs?.let { return it }
         val list = mutableListOf<Pair<String, String>>()
         try {
-            val txt = context.assets.open("data/quran/quran-uthmani.txt").bufferedReader().use { reader ->
+            val txt = context.assets.open("quran/quran-uthmani.txt").bufferedReader().use { reader ->
                 reader.lineSequence().take(60).toList()
             }
             for (line in txt) {
@@ -1075,12 +1171,13 @@ class ScreensaverViewHost(
 
     private fun loadBackdropAndAccent(prefs: SharedPreferences, target: ImageView) {
         val wallpapers = listOf(
-            "images/wallpapers/wallpaper_alpine_dusk_1796509236632.jpg",
             "images/wallpapers/wallpaper_desert_sunrise_1796509235907.jpg",
             "images/wallpapers/wallpaper_emerald_valley_1796509235868.jpg",
-            "images/wallpapers/wallpaper_twilight_coast_1796509236364.jpg"
+            "images/wallpapers/wallpaper_twilight_coast_1796509236364.jpg",
+            "images/wallpapers/wallpaper_alpine_dusk_1796509236632.jpg"
         )
-        val idx = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_WALLPAPERIDX, 0).coerceIn(0, wallpapers.lastIndex)
+        val rawIdx = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_WALLPAPERIDX, 0)
+        val idx = rawIdx.coerceAtLeast(0) % wallpapers.size
         try {
             context.assets.open(wallpapers[idx]).use { ins ->
                 val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
@@ -1131,8 +1228,8 @@ class ScreensaverViewHost(
             "almarai" -> if (bold) SharedR.font.almarai_700 else SharedR.font.almarai_400
             "rubik" -> if (bold) SharedR.font.rubik_700 else SharedR.font.rubik_400
             "readex", "readex_pro" -> if (bold) SharedR.font.readex_pro_700 else SharedR.font.readex_pro_400
-            "ibm", "ibm_plex_sans_arabic" -> if (bold) SharedR.font.ibm_plex_sans_arabic_700 else SharedR.font.ibm_plex_sans_arabic_400
-            "kufi", "noto_kufi_arabic" -> if (bold) SharedR.font.noto_kufi_arabic_700 else SharedR.font.noto_kufi_arabic_400
+            "ibm", "ibmplex", "ibm_plex_sans_arabic" -> if (bold) SharedR.font.ibm_plex_sans_arabic_700 else SharedR.font.ibm_plex_sans_arabic_400
+            "kufi", "notokufi", "noto_kufi_arabic" -> if (bold) SharedR.font.noto_kufi_arabic_700 else SharedR.font.noto_kufi_arabic_400
             "scheherazade", "scheherazade_new" -> if (bold) SharedR.font.scheherazade_new_700 else SharedR.font.scheherazade_new_400
             else -> if (bold) SharedR.font.cairo_700 else SharedR.font.cairo_400
         }

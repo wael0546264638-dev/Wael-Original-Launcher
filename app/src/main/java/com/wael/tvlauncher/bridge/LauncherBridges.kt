@@ -199,7 +199,7 @@ class SystemBridge(private val activity: Activity) {
     fun previewScreensaver(): String {
         return try {
             activity.runOnUiThread {
-                try { activity.startActivity(Intent(activity, ScreensaverPreviewActivity::class.java)) } catch (_: Throwable) { }
+                com.wael.tvlauncher.ScreensaverLauncher.launchLivePreview(activity, android.graphics.Color.rgb(56, 189, 248))
             }
             "ok"
         } catch (_: Throwable) {

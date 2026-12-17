@@ -317,8 +317,8 @@ object SettingsStore {
         val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
         return when (raw) {
             is Boolean -> raw
-            is Number -> raw.toInt() != 0
-            is String -> raw.equals("true", true) || raw == "1"
+            is Number -> raw.toDouble() != 0.0
+            is String -> raw.equals("true", true) || raw == "1" || (raw.toDoubleOrNull()?.let { it != 0.0 } == true)
             else -> def
         }
     }
@@ -449,21 +449,26 @@ object SettingsStore {
         if (!sp.contains(KEY_OPENAPPSGRIDONDOCKDOWN)) e.putBoolean(KEY_OPENAPPSGRIDONDOCKDOWN, true)
         if (!sp.contains(KEY_ADHANENABLED)) e.putBoolean(KEY_ADHANENABLED, true)
         if (!sp.contains(KEY_ADHANSCOPE)) e.putString(KEY_ADHANSCOPE, "both")
-        if (!sp.contains(KEY_ADHANAUTOPLAY)) e.putBoolean(KEY_ADHANAUTOPLAY, true)
-        if (!sp.contains(KEY_ADHANPLAYMODE)) e.putString(KEY_ADHANPLAYMODE, "snippet")
-        if (!sp.contains(KEY_ADHANSNIPPETSECONDS)) e.putInt(KEY_ADHANSNIPPETSECONDS, 35)
-        if (!sp.contains(KEY_ADHANVOLUME)) e.putInt(KEY_ADHANVOLUME, 85)
-        if (!sp.contains(KEY_SELECTEDADHANID)) e.putString(KEY_SELECTEDADHANID, "makkah")
+        if (!sp.contains(KEY_ADHANAUTOPLAY)) e.putString(KEY_ADHANAUTOPLAY, "auto")
+        if (!sp.contains(KEY_ADHANPLAYMODE)) e.putString(KEY_ADHANPLAYMODE, "full")
+        if (!sp.contains(KEY_ADHANSNIPPETSECONDS)) e.putInt(KEY_ADHANSNIPPETSECONDS, 25)
+        if (!sp.contains(KEY_ADHANVOLUME)) e.putFloat(KEY_ADHANVOLUME, 0.85f)
+        if (!sp.contains(KEY_ADHANDUCKLEVEL)) e.putFloat(KEY_ADHANDUCKLEVEL, 0.1f)
+        if (!sp.contains(KEY_SELECTEDADHANID)) e.putString(KEY_SELECTEDADHANID, "adhan-makkah-haram")
         if (!sp.contains(KEY_SELECTEDFAJRADHANID)) e.putString(KEY_SELECTEDFAJRADHANID, "fajr-same")
-        if (!sp.contains(KEY_ADHANREMINDERENABLED)) e.putBoolean(KEY_ADHANREMINDERENABLED, false)
+        if (!sp.contains(KEY_ADHANREMINDERENABLED)) e.putBoolean(KEY_ADHANREMINDERENABLED, true)
         if (!sp.contains(KEY_ADHANREMINDERMINUTES)) e.putInt(KEY_ADHANREMINDERMINUTES, 10)
-        if (!sp.contains(KEY_RADIOVOLUME)) e.putInt(KEY_RADIOVOLUME, 70)
+        if (!sp.contains(KEY_RADIOVOLUME)) e.putFloat(KEY_RADIOVOLUME, 0.8f)
         if (!sp.contains(KEY_SCREENSAVERENABLED)) e.putBoolean(KEY_SCREENSAVERENABLED, true)
+        if (!sp.contains(KEY_SCREENSAVERTIMEOUT)) e.putInt(KEY_SCREENSAVERTIMEOUT, 5)
+        if (!sp.contains(KEY_SCREENSAVERSLEEPTIMEOUT)) e.putInt(KEY_SCREENSAVERSLEEPTIMEOUT, 0)
         if (!sp.contains(KEY_SCREENSAVEROLEDPROTECTION)) e.putBoolean(KEY_SCREENSAVEROLEDPROTECTION, true)
-        if (!sp.contains(KEY_SCREENSAVERROTATESECONDS)) e.putInt(KEY_SCREENSAVERROTATESECONDS, 14)
-        if (!sp.contains(KEY_SCREENSAVERCLOCKSTYLE)) e.putString(KEY_SCREENSAVERCLOCKSTYLE, "digital")
-        if (!sp.contains(KEY_FONTCLOCK)) e.putString(KEY_FONTCLOCK, "cairo")
+        if (!sp.contains(KEY_SCREENSAVERROTATESECONDS)) e.putInt(KEY_SCREENSAVERROTATESECONDS, 10)
+        if (!sp.contains(KEY_SCREENSAVERCLOCKSTYLE)) e.putString(KEY_SCREENSAVERCLOCKSTYLE, "analog-simple")
+        if (!sp.contains(KEY_SCREENSAVERFONTSIZE)) e.putFloat(KEY_SCREENSAVERFONTSIZE, 1.0f)
+        if (!sp.contains(KEY_FONTCLOCK)) e.putString(KEY_FONTCLOCK, "tajawal")
         if (!sp.contains(KEY_FONTUI)) e.putString(KEY_FONTUI, "tajawal")
+        if (!sp.contains(KEY_FONTSACRED)) e.putString(KEY_FONTSACRED, "amiri")
         if (!sp.contains(KEY_DATEFORMAT)) e.putString(KEY_DATEFORMAT, "both")
         if (!sp.contains(KEY_ADHKARALPHA)) e.putFloat(KEY_ADHKARALPHA, 0.78f)
         if (!sp.contains(KEY_SCREENSAVERADHKARALPHA)) e.putFloat(KEY_SCREENSAVERADHKARALPHA, 0.78f)
@@ -537,6 +542,7 @@ object SettingsStore {
                 }
             }
             edit.putString("__web_prefs_json", webObj.toString())
+            edit.putLong("__last_updated_ms", System.currentTimeMillis())
             edit.commit()
             savePersistentState(context)
             if (broadcast) {

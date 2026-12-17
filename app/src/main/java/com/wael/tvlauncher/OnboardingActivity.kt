@@ -361,7 +361,7 @@ class OnboardingActivity : Activity() {
             SettingsStore.KEY_ONBOARDINGDONE to markDone,
             SettingsStore.KEY_ONBOARDINGSTEP to 0
         )
-        SettingsStore.updatePrefs(this, updates, broadcast = markDone)
+        SettingsStore.updatePrefs(this, updates, broadcast = true)
     }
 
     private fun resetToDefaults() {
@@ -408,7 +408,7 @@ class OnboardingActivity : Activity() {
                         Country(
                             code = code,
                             name = o.optString("name", code),
-                            timeZone = o.optString("timeZone", "Asia/Hebron"),
+                            timeZone = o.optString("timeZone", o.optString("timezone", "Asia/Hebron")).ifBlank { "Asia/Hebron" },
                             method = o.optInt("method", 4),
                             gl = o.optString("gl", code),
                             ceid = o.optString("ceid", "$code:ar")
@@ -433,7 +433,7 @@ class OnboardingActivity : Activity() {
                         name = name,
                         lat = o.optDouble("lat", 0.0),
                         lon = o.optDouble("lon", 0.0),
-                        timeZone = o.optString("timezone", "").ifBlank { "Asia/Hebron" }
+                        timeZone = o.optString("timezone", o.optString("timeZone", "")).ifBlank { "Asia/Hebron" }
                     )
                     citiesByCountry.getOrPut(cc) { mutableListOf() }.add(city)
                 }
@@ -1296,6 +1296,8 @@ class OnboardingActivity : Activity() {
             "analog-simple" to "ساعة عقارب بسيطة",
             "analog-classic" to "عقارب كلاسيكية (١٢-٣-٦-٩)",
             "digital-modern" to "رقمية حديثة",
+            "digital-wide" to "رقمية عريضة",
+            "digital-arabic" to "رقمية بأرقام عربية",
             "digital-gradient" to "رقمية متدرجة بلون الخلفية"
         )
         addChoiceGrid(content, ssClockOpts.map { (id, lbl) ->

@@ -81,7 +81,10 @@ class MainActivity : Activity() {
     private var cardRectReady = false
     private var receiverRegistered = false
     private var prefsDirtyForResume = false
+    private var lastPrefsStamp = 0L
     private var dockBottomMarginPx = 0
+    private var lastChromeHeightPx = 0
+    private var lastViewHeightCss = 0
 
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -92,21 +95,27 @@ class MainActivity : Activity() {
             }
             prefsDirtyForResume = true
             runOnUiThread {
-                try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
-                // Push updated prefs to passive WebView without a full page reload (eliminates flash/clicks).
-                evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
-                try { applyTopBarPrefs() } catch (_: Throwable) { }
-                try { buildDock() } catch (_: Throwable) { }
-                try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this@MainActivity), accentColor) } catch (_: Throwable) { }
-                try { updateRadioButton() } catch (_: Throwable) { }
-                try { AthanScheduler.scheduleAll(this@MainActivity) } catch (_: Throwable) { }
-                try { LiveDataSyncService.schedule(this@MainActivity) } catch (_: Throwable) { }
-                Thread {
-                    try { LiveDataSyncService.syncWeather(this@MainActivity) } catch (_: Throwable) { }
-                }.start()
+                applyFreshPrefsToHome()
                 prefsDirtyForResume = false
             }
         }
+    }
+
+    private fun applyFreshPrefsToHome() {
+        val sp = SettingsStore.prefs(this)
+        lastPrefsStamp = sp.getLong("__last_updated_ms", 0L)
+        try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
+        // Push updated prefs to passive WebView without a full page reload (eliminates flash/clicks).
+        evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+        try { applyTopBarPrefs() } catch (_: Throwable) { }
+        try { buildDock() } catch (_: Throwable) { }
+        try { ColorEngine.applyTopBar(topBar, sp, accentColor) } catch (_: Throwable) { }
+        try { updateRadioButton() } catch (_: Throwable) { }
+        try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
+        try { LiveDataSyncService.schedule(this) } catch (_: Throwable) { }
+        Thread {
+            try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
+        }.start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -155,6 +164,7 @@ class MainActivity : Activity() {
 
         // Keep radio state consistent with real running service.
         val prefs = SettingsStore.prefs(this)
+        lastPrefsStamp = prefs.getLong("__last_updated_ms", 0L)
         if (!RadioService.isPlaying && SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_RADIOPLAYING, false)) {
             prefs.edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, false).commit()
         }
@@ -223,6 +233,11 @@ class MainActivity : Activity() {
         }
         toolsBtn = glassPill("الأدوات", "\uD83E\uDDF0") { toggleTools() }
 
+        btnApps?.tag = "apps"
+        btnSettings?.tag = "settings"
+        btnDeviceSettings?.tag = "device"
+        toolsBtn?.tag = "tools"
+
         topBar.addView(btnSettings)
         topBar.addView(btnApps)
         topBar.addView(btnDeviceSettings)
@@ -242,18 +257,22 @@ class MainActivity : Activity() {
         toolsInline.addView(glassPill("المصحف", "\uD83D\uDCD6") {
             collapseToolsIfUnpinned()
             startActivity(Intent(this@MainActivity, QuranActivity::class.java).putExtra("accentColor", accentColor))
-        })
+        }.apply { tag = "mushaf" })
         toolsInline.addView(glassPill("الحديث", "\uD83D\uDCDC") {
             collapseToolsIfUnpinned()
             startActivity(Intent(this@MainActivity, HadithActivity::class.java).putExtra("accentColor", accentColor))
-        })
-        val rp = glassPill("الإذاعة", "\uD83D\uDCFB") { toggleRadioQuick() }
+        }.apply { tag = "hadith" })
+        val rp = glassPill("الإذاعة", "\uD83D\uDCFB") { toggleRadioQuick() }.apply { tag = "radio" }
         radioPill = rp
         toolsInline.addView(rp)
         toolsInline.addView(glassPill("الواي فاي", "\uD83D\uDCF6") {
             collapseToolsIfUnpinned()
             openWifiSettingsSafe()
-        })
+        }.apply { tag = "device" })
+        toolsInline.addView(glassPill("شاشة التوقف", "\uD83D\uDCFA") {
+            collapseToolsIfUnpinned()
+            ScreensaverLauncher.launchLivePreview(this@MainActivity, accentColor)
+        }.apply { tag = "screensaver" })
         topBar.addView(toolsInline)
 
         rootLayout.addView(
@@ -271,7 +290,7 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
             isSoundEffectsEnabled = false
-            setPadding(dp(24), dp(4), dp(24), dp(4))
+            setPadding(dp(24), dp(2), dp(24), 0)
             background = null
         }
         val dockScroller = HorizontalScrollView(this).apply {
@@ -287,7 +306,7 @@ class MainActivity : Activity() {
             addView(dock, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         dockScroll = dockScroller
-        dockBottomMarginPx = (resources.displayMetrics.heightPixels * 0.068f).toInt().coerceAtLeast(dp(34))
+        dockBottomMarginPx = (resources.displayMetrics.heightPixels * 0.044f).toInt().coerceAtLeast(dp(20))
         rootLayout.addView(
             dockScroller,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -418,16 +437,25 @@ class MainActivity : Activity() {
         topBar.post { firstTopPill()?.requestFocus() }
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent?.getBooleanExtra(EXTRA_SKIP_ONBOARDING_ONCE, false) == true) {
+            try { intent.removeExtra(EXTRA_SKIP_ONBOARDING_ONCE) } catch (_: Throwable) { }
+        }
+        if (homeInitialized) {
+            prefsDirtyForResume = true
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         applyImmersiveFullscreen()
         if (homeInitialized) {
-            if (prefsDirtyForResume) {
+            val stamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
+            if (prefsDirtyForResume || stamp != lastPrefsStamp) {
                 prefsDirtyForResume = false
-                evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
-                try { applyTopBarPrefs() } catch (_: Throwable) { }
-                try { buildDock() } catch (_: Throwable) { }
-                try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor) } catch (_: Throwable) { }
+                applyFreshPrefsToHome()
             }
             updateRadioButton()
             ensureNativeFocus()
@@ -527,7 +555,30 @@ class MainActivity : Activity() {
         val pinned = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_TOOLSPINNEDOPEN, false)
         if (pinned && toolsInline.visibility != View.VISIBLE) {
             toolsInline.visibility = View.VISIBLE
+        } else if (!pinned && toolsInline.visibility == View.VISIBLE && !toolsInline.hasFocus()) {
+            toolsInline.visibility = View.GONE
         }
+        val hiddenRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_HIDDENTOPIDS, "[]")
+        val hidden = try {
+            val arr = org.json.JSONArray(hiddenRaw)
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }.toSet()
+        } catch (_: Throwable) { emptySet() }
+
+        btnApps?.visibility = if ("apps" in hidden) View.GONE else View.VISIBLE
+        toolsBtn?.visibility = if ("tools" in hidden) View.GONE else View.VISIBLE
+        for (i in 0 until toolsInline.childCount) {
+            val child = toolsInline.getChildAt(i)
+            val id = child.tag as? String ?: continue
+            child.visibility = if (id in hidden) View.GONE else View.VISIBLE
+        }
+        val swapped = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_TOPBARSWAPPEDSIDES, false)
+        topBar.gravity = (if (swapped) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
+        val scale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.25f)
+        topBar.pivotX = if (swapped) 0f else (topBar.width.takeIf { it > 0 }?.toFloat() ?: 0f)
+        topBar.pivotY = 0f
+        topBar.scaleX = scale
+        topBar.scaleY = scale
+        updateFocusChains()
     }
 
     private fun collapseToolsIfUnpinned() {
@@ -762,7 +813,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setPadding(dp(4), dp(5), dp(4), 0)
+                setPadding(dp(4), dp(3), dp(4), 0)
                 setShadowLayer(4f, 0f, 1f, Color.argb(185, 0, 0, 0))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -867,6 +918,7 @@ class MainActivity : Activity() {
             dock.addView(tileRoot)
         }
         updateFocusChains()
+        dockScroll?.post { pushHomeBottomReserve() }
         if (!focusedTag.isNullOrBlank()) {
             dock.findViewWithTag<View>(focusedTag)?.requestFocus()
         }
@@ -1062,15 +1114,23 @@ class MainActivity : Activity() {
 
             val target = if (isCard) cardGhost else adhkarGhost
             var clampedY = y
+            var clampedH = h
             if (isCard) {
                 val topBound = (if (topBar.height > 0) topBar.height else dp(44)) + dp(4)
-                val scrollerH = dockScroll?.height ?: 0
-                val dockTop = if (scrollerH > 0) (rootH.toInt() - scrollerH - dockBottomMarginPx - dp(4)) else (rootH.toInt() - dp(138))
-                val bottomBound = (dockTop - h).coerceAtLeast(topBound)
+                val scrollerH = dockScroll?.height?.takeIf { it > 0 } ?: dp(96)
+                val dockVisible = ::dock.isInitialized && dock.visibility == View.VISIBLE
+                val dockTop = if (dockVisible) {
+                    (rootH.toInt() - scrollerH - dockBottomMarginPx - dp(12))
+                } else {
+                    (rootH.toInt() - lastChromeHeightPx - dp(12))
+                }
+                val maxCardH = (dockTop - topBound).coerceAtLeast(dp(80))
+                clampedH = h.coerceAtMost(maxCardH)
+                val bottomBound = (dockTop - clampedH).coerceAtLeast(topBound)
                 clampedY = y.coerceIn(topBound, bottomBound)
             }
 
-            val lp = FrameLayout.LayoutParams(w, h).apply {
+            val lp = FrameLayout.LayoutParams(w, clampedH).apply {
                 gravity = Gravity.TOP or Gravity.LEFT
                 leftMargin = x.coerceIn(0, (rootW.toInt() - w).coerceAtLeast(0))
                 topMargin = clampedY
@@ -1240,7 +1300,9 @@ class MainActivity : Activity() {
         val ds = dockScroll ?: return
         val rootH = root?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val sy = if (viewHeightCss > 1) rootH.toFloat() / viewHeightCss.toFloat() else resources.displayMetrics.density
-        val nextMargin = ((chromeHeightCss * sy).toInt() + dp(3)).coerceAtLeast(dp(4))
+        lastViewHeightCss = viewHeightCss
+        lastChromeHeightPx = (chromeHeightCss * sy).toInt()
+        val nextMargin = (lastChromeHeightPx + dp(1)).coerceAtLeast(dp(2))
         if (kotlin.math.abs(nextMargin - dockBottomMarginPx) >= 2) {
             dockBottomMarginPx = nextMargin
             val lp = ds.layoutParams as? FrameLayout.LayoutParams
@@ -1250,6 +1312,29 @@ class MainActivity : Activity() {
                 ds.requestLayout()
             }
         }
+        ds.post { pushHomeBottomReserve() }
+    }
+
+    private fun pushHomeBottomReserve() {
+        val ds = dockScroll ?: return
+        val rootH = root?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val viewH = if (lastViewHeightCss > 1) lastViewHeightCss else (rootH / density).toInt().coerceAtLeast(360)
+        val sy = if (viewH > 1) rootH.toFloat() / viewH.toFloat() else density
+        val sp = SettingsStore.prefs(this)
+        val showDock = ::dock.isInitialized && dock.visibility == View.VISIBLE &&
+            SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWAPPDOCK, true)
+        val reservePx = if (showDock) {
+            val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKSCALE, 1.0f).coerceIn(0.8f, 1.25f)
+            val estDockH = dp((DOCK_TILE_H_DP * scale + 26f).toInt())
+            val measuredDockH = ds.height.takeIf { it > dp(40) } ?: estDockH
+            measuredDockH + dockBottomMarginPx + dp(14)
+        } else {
+            (lastChromeHeightPx + dp(14)).coerceAtLeast(dp(56))
+        }
+        val reserveCss = kotlin.math.ceil((reservePx / sy).toDouble()).toInt()
+            .coerceIn(72, (viewH * 0.45f).toInt().coerceAtLeast(120))
+        evalHomeJs("document.documentElement.style.setProperty('--home-bottom-reserve', '${reserveCss}px'); window.__onHomeReserveChanged && window.__onHomeReserveChanged();")
     }
 
     private fun handleHomeBackAction() {

@@ -11089,6 +11089,10 @@ window.addEventListener('storage', (e) => {
       }
     };
 
+    /** @type {any} */ (window).__onHomeReserveChanged = () => {
+      sendRect('main-info-card', 'onCardRect');
+      sendRect('btn-adhkar', 'onAdhkarRect');
+    };
     window.__onHomeLighting = (cmd) => {
       const on = cmd === true || cmd === 'on' || cmd === 1;
       /** @type {any} */ (window).sauditvSetFocused(on);
@@ -11126,6 +11130,11 @@ window.addEventListener('storage', (e) => {
         renderCompactInfoBar();
         renderMarqueeTicker();
         switchCardTab(state.activeTabIdx, true);
+        window.setTimeout(() => {
+          reportBottomChrome();
+          sendRect('main-info-card', 'onCardRect');
+          sendRect('btn-adhkar', 'onAdhkarRect');
+        }, 60);
       } catch (e) {}
     };
   } catch (e) {}

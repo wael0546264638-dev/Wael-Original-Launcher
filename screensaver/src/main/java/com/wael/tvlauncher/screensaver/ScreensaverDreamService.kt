@@ -18,7 +18,7 @@ class ScreensaverDreamService : DreamService() {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        isInteractive = false
+        isInteractive = true
         isFullscreen = true
 
         val viewHost = ScreensaverViewHost(
