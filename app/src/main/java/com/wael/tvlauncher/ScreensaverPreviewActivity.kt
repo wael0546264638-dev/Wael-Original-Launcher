@@ -25,8 +25,9 @@ class ScreensaverPreviewActivity : Activity() {
             onRequestExit = { finish(); overridePendingTransition(0, 0) }
         )
         host = viewHost
-        setContentView(viewHost.createView())
-        viewHost.requestFocus()
+        val v = viewHost.createView()
+        setContentView(v)
+        v.requestFocus()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
