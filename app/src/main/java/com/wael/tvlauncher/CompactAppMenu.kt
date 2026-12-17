@@ -78,7 +78,7 @@ object CompactAppMenu {
                 background = rowBackground(density, false)
                 setOnFocusChangeListener { v, hasFocus ->
                     v.background = rowBackground(density, hasFocus)
-                    v.setTextColor(
+                    (v as? TextView)?.setTextColor(
                         if (hasFocus) Color.WHITE
                         else if (danger) Color.rgb(252, 165, 165)
                         else Color.rgb(241, 245, 249)
