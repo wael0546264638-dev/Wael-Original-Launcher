@@ -328,6 +328,7 @@ class MainActivity : Activity() {
                 if (hasFocus) collapseToolsIfUnpinned()
                 if (!hasFocus) exitCardTabs()
                 evalHomeJs("window.sauditvSetFocused && window.sauditvSetFocused($hasFocus);")
+                evalHomeJs("window.setCardHovered && window.setCardHovered($hasFocus);")
             }
             setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false

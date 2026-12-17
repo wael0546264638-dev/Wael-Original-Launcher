@@ -527,8 +527,13 @@ class OnboardingActivity : Activity() {
             cornerRadius = dp(14).toFloat()
             when {
                 primary -> {
-                    setColor(Color.argb(if (focused) 255 else 235, ar, ag, ab))
-                    setStroke(dp(if (focused) 2 else 1), if (focused) Color.WHITE else Color.argb(120, 255, 255, 255))
+                    if (focused) {
+                        setColor(Color.argb(255, ar, ag, ab))
+                        setStroke(dp(2), Color.WHITE)
+                    } else {
+                        setColor(Color.argb(95, ar, ag, ab))
+                        setStroke(dp(1), Color.argb(150, ar, ag, ab))
+                    }
                 }
                 focused -> {
                     setColor(Color.argb(if (selected) 220 else 195, (ar * 0.35f + 22).toInt(), (ag * 0.35f + 36).toInt(), (ab * 0.35f + 62).toInt()))
@@ -548,7 +553,7 @@ class OnboardingActivity : Activity() {
 
     private fun textColorFor(primary: Boolean, selected: Boolean, focused: Boolean): Int {
         return when {
-            primary -> if (focused) Color.WHITE else Color.rgb(8, 15, 28)
+            primary -> if (focused) Color.WHITE else Color.rgb(226, 232, 240)
             selected || focused -> Color.WHITE
             else -> Color.rgb(210, 222, 238)
         }
@@ -641,11 +646,35 @@ class OnboardingActivity : Activity() {
             setOnFocusChangeListener { v, hasFocus ->
                 v.background = pillBackground(false, hasFocus, primary)
                 (v as? TextView)?.setTextColor(textColorFor(primary, false, hasFocus))
+                v.elevation = if (hasFocus) dp(10).toFloat() else 0f
                 val sc = if (hasFocus) 1.05f else 1f
                 v.animate().scaleX(sc).scaleY(sc).setDuration(80L).start()
             }
             setOnClickListener { onClick() }
         }
+    }
+
+    /** Focus selector for dropdown fields: glowing accent border + soft elevation glow + slight zoom. */
+    private fun attachDropdownFocus(btn: TextView) {
+        fun applyFocused(v: TextView, focused: Boolean) {
+            val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+            v.background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(
+                    if (focused) Color.argb(230, (ar * 0.30f + 20).toInt(), (ag * 0.30f + 34).toInt(), (ab * 0.30f + 58).toInt())
+                    else Color.argb(175, 28, 39, 60)
+                )
+                setStroke(
+                    dp(if (focused) 2 else 1),
+                    if (focused) accentColor else Color.argb(90, ar, ag, ab)
+                )
+            }
+            v.elevation = if (focused) dp(10).toFloat() else dp(1).toFloat()
+            val sc = if (focused) 1.025f else 1f
+            v.animate().scaleX(sc).scaleY(sc).setDuration(80L).start()
+        }
+        applyFocused(btn, false)
+        btn.setOnFocusChangeListener { v, focused -> applyFocused(v as TextView, focused) }
     }
 
     private fun buildShell(): View {
@@ -803,6 +832,30 @@ class OnboardingActivity : Activity() {
         footer.addView(primaryGroup)
         footer.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         footer.addView(secondaryGroup)
+
+        // RTL horizontal chains: child 0 is the rightmost. LEFT = next index, RIGHT = previous index.
+        fun wireRow(group: LinearLayout) {
+            val n = group.childCount
+            for (i in 0 until n) {
+                val v = group.getChildAt(i)
+                if (i + 1 < n) v.nextFocusLeftId = group.getChildAt(i + 1).id
+                if (i - 1 >= 0) v.nextFocusRightId = group.getChildAt(i - 1).id
+            }
+        }
+        wireRow(primaryGroup)
+        wireRow(secondaryGroup)
+        if (primaryGroup.childCount > 0 && secondaryGroup.childCount > 0) {
+            val lastPrimary = primaryGroup.getChildAt(primaryGroup.childCount - 1)
+            val firstSecondary = secondaryGroup.getChildAt(0)
+            lastPrimary.nextFocusLeftId = firstSecondary.id
+            firstSecondary.nextFocusRightId = lastPrimary.id
+            for (i in 0 until primaryGroup.childCount) {
+                primaryGroup.getChildAt(i).nextFocusDownId = firstSecondary.id
+            }
+            for (i in 0 until secondaryGroup.childCount) {
+                secondaryGroup.getChildAt(i).nextFocusUpId = primary.id
+            }
+        }
     }
 
     private fun TextView.withMarginEnd(margin: Int): TextView {
@@ -1093,6 +1146,7 @@ class OnboardingActivity : Activity() {
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
+            attachDropdownFocus(this)
         }
 
         val countryBtn = dropdownButton(countries.firstOrNull { it.code == loc.countryCode }?.name ?: "اختر الدولة")
@@ -1180,6 +1234,7 @@ class OnboardingActivity : Activity() {
             }
             setPadding(dp(14), dp(12), dp(14), dp(12))
             isFocusable = true; isFocusableInTouchMode = true; isClickable = true
+            attachDropdownFocus(this)
         }
         wrap.addView(teamBtn, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
         bodyPanel.addView(wrap, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -1231,6 +1286,7 @@ class OnboardingActivity : Activity() {
                 }
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 isFocusable = true; isFocusableInTouchMode = true; isClickable = true
+                attachDropdownFocus(this)
             }
             wrap.addView(btn, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(6) })
             btn.setOnClickListener {

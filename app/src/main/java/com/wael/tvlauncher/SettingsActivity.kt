@@ -314,8 +314,12 @@ class SettingsActivity : Activity() {
         navScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             isSmoothScrollingEnabled = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
-        navList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        navList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
         for (sec in SECTIONS) {
             val navBtn = TextView(this).apply {
                 text = "${sec.icon}  ${sec.title}"
@@ -353,6 +357,7 @@ class SettingsActivity : Activity() {
             isVerticalScrollBarEnabled = false
             isSmoothScrollingEnabled = false
             isFocusable = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
                 setColor(Color.argb(215, 13, 18, 30))
@@ -360,7 +365,10 @@ class SettingsActivity : Activity() {
             }
             setPadding(dp(16), dp(12), dp(16), dp(16))
         }
-        detailContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        detailContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
         detailScroll.addView(detailContainer)
         splitDrawer.addView(detailScroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         drawerShell.addView(splitDrawer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -741,11 +749,11 @@ class SettingsActivity : Activity() {
 
     private fun renderSectionContent(secId: String, resetScroll: Boolean = true) {
         val savedScrollY = if (resetScroll) 0 else (if (pendingRestoreScrollY >= 0) pendingRestoreScrollY else detailScroll.scrollY)
-        val restoreTag = if (resetScroll) null else pendingRestoreTag
+        val restoreTag = if (resetScroll) null else (pendingRestoreTag ?: findFocusedTag(detailContainer))
+        val focusWasInDetail = isInsideDetail(currentFocus)
         pendingRestoreTag = null
         pendingRestoreScrollY = -1
 
-        try { currentFocus?.clearFocus() } catch (_: Throwable) { }
         detailContainer.removeAllViews()
         val sp = SettingsStore.prefs(this)
 
@@ -768,12 +776,47 @@ class SettingsActivity : Activity() {
             "backup" -> renderBackupSection(sp)
         }
 
+        // Restore focus immediately after rebuild so the remote cursor stays on the same control
+        // and never jumps to the header close button.
+        val target = if (!restoreTag.isNullOrBlank()) detailContainer.findViewWithTag<View>(restoreTag) else null
+        if (target != null) {
+            try { target.requestFocus() } catch (_: Throwable) { }
+        } else if (focusWasInDetail) {
+            firstFocusableIn(detailContainer)?.let { try { it.requestFocus() } catch (_: Throwable) { } }
+        }
         detailScroll.post {
             detailScroll.scrollTo(0, savedScrollY)
-            if (!restoreTag.isNullOrBlank()) {
-                detailContainer.findViewWithTag<View>(restoreTag)?.requestFocus()
+            if (target != null) {
+                try { target.requestFocus() } catch (_: Throwable) { }
+            } else if (focusWasInDetail) {
+                val cur = currentFocus
+                if (cur == null || cur.tag == "hdr:close") {
+                    firstFocusableIn(detailContainer)?.let { try { it.requestFocus() } catch (_: Throwable) { } }
+                }
             }
         }
+    }
+
+    private fun firstFocusableIn(group: ViewGroup): View? {
+        for (i in 0 until group.childCount) {
+            val v = group.getChildAt(i)
+            if (v.visibility != View.VISIBLE) continue
+            if (v is ViewGroup) {
+                val found = firstFocusableIn(v)
+                if (found != null) return found
+            }
+            if (v.isFocusable) return v
+        }
+        return null
+    }
+
+    private fun isInsideDetail(v: View?): Boolean {
+        var p: Any? = v
+        while (p is View) {
+            if (p === detailContainer) return true
+            p = p.parent
+        }
+        return false
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -820,13 +863,31 @@ class SettingsActivity : Activity() {
                 ioExecutor.execute {
                     try {
                         val conn = URL(url).openConnection() as HttpURLConnection
-                        conn.connectTimeout = 8000; conn.readTimeout = 8000
+                        conn.instanceFollowRedirects = true
+                        conn.connectTimeout = 10000; conn.readTimeout = 10000
+                        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                        conn.setRequestProperty("Accept", "image/*,*/*;q=0.8")
                         conn.inputStream.use { ins ->
                             val bmp = android.graphics.BitmapFactory.decodeStream(ins)
-                            runOnUiThread { if (!isFinishing) thumb.setImageBitmap(bmp) }
+                            if (bmp != null) runOnUiThread { if (!isFinishing) thumb.setImageBitmap(bmp) }
                         }
                     } catch (_: Throwable) { }
                 }
+            } else {
+                // Built-in default wallpapers: show their local asset thumbnail instead of a black box.
+                try {
+                    val localThumbs = listOf(
+                        "images/wallpapers/wallpaper_desert_sunrise_1796509235907.jpg",
+                        "images/wallpapers/wallpaper_emerald_valley_1796509235868.jpg",
+                        "images/wallpapers/wallpaper_twilight_coast_1796509236364.jpg",
+                        "images/wallpapers/wallpaper_alpine_dusk_1796509236632.jpg"
+                    )
+                    val pick = localThumbs.getOrElse(id.toIntOrNull() ?: 0) { localThumbs[0] }
+                    assets.open(pick).use { ins ->
+                        val bmp = android.graphics.BitmapFactory.decodeStream(ins)
+                        if (bmp != null) thumb.setImageBitmap(bmp)
+                    }
+                } catch (_: Throwable) { }
             }
             card.addView(thumb)
             val lbl = TextView(this).apply {
@@ -1329,7 +1390,7 @@ class SettingsActivity : Activity() {
         val famous = adhanRoot?.optJSONArray("famous") ?: JSONArray()
         val adhanPairs = (0 until famous.length()).mapNotNull { i -> famous.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
         if (adhanPairs.isNotEmpty()) {
-            addChoiceChips("صوت المؤذن العام", adhanPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram")) {
+            addChoiceChips("صوت المؤذن العام", adhanPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram"), compact = true) {
                 savePref(SettingsStore.KEY_SELECTEDADHANID, it)
                 AthanScheduler.scheduleAll(this)
                 rerenderKeepFocus("chip:صوت المؤذن العام:$it")
@@ -1338,7 +1399,7 @@ class SettingsActivity : Activity() {
         val fajrList = adhanRoot?.optJSONArray("fajr") ?: JSONArray()
         val fajrPairs = (0 until fajrList.length()).mapNotNull { i -> fajrList.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
         if (fajrPairs.isNotEmpty()) {
-            addChoiceChips("صوت مؤذن الفجر", fajrPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDFAJRADHANID, "fajr-same")) {
+            addChoiceChips("صوت مؤذن الفجر", fajrPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDFAJRADHANID, "fajr-same"), compact = true) {
                 savePref(SettingsStore.KEY_SELECTEDFAJRADHANID, it)
                 AthanScheduler.scheduleAll(this)
                 rerenderKeepFocus("chip:صوت مؤذن الفجر:$it")
@@ -2587,7 +2648,7 @@ class SettingsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
 
     private fun fetchOnlineWallpapers() {
-        wpFetchStatus = "جاري جلب خلفيات جديدة (Bing, NASA, Unsplash, Pexels, Pixabay, Wikimedia)..."
+        wpFetchStatus = "جاري جلب خلفيات جديدة (Picsum, Wikimedia, Unsplash)..."
         rerenderKeepFocus("wp:fetch")
         ioExecutor.execute {
             val found = ArrayList<JSONObject>()
@@ -2598,43 +2659,37 @@ class SettingsActivity : Activity() {
                     put("url", url)
                 })
             }
-            // Bing
+            val ua = "Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            // Picsum Photos: deterministic, reliable, colorful thumbnails (no API key)
+            for (i in 0 until 18) {
+                add("Picsum: منظر ${i + 1}", "https://picsum.photos/seed/mihwar$i/1280/720")
+            }
+            // Wikimedia Commons (nature & mosques, scaled thumbnails)
             try {
-                val bingConn = URL("https://bing.biturl.top/?resolution=UHD&format=json&index=0&mkt=en-US").openConnection() as HttpURLConnection
-                bingConn.connectTimeout = 6000; bingConn.readTimeout = 6000
-                val bJson = JSONObject(bingConn.inputStream.bufferedReader().use { it.readText() })
-                add(bJson.optString("copyright", "صورة اليوم من Bing").substringBefore("(").trim(), bJson.optString("url"))
-            } catch (_: Throwable) { }
-            // NASA
-            try {
-                val nasaConn = URL("https://images-api.nasa.gov/search?q=nebula&media_type=image&page_size=8").openConnection() as HttpURLConnection
-                nasaConn.connectTimeout = 6000; nasaConn.readTimeout = 6000
-                val items = JSONObject(nasaConn.inputStream.bufferedReader().use { it.readText() }).optJSONObject("collection")?.optJSONArray("items")
-                if (items != null) for (i in 0 until minOf(items.length(), 6)) {
-                    val o = items.optJSONObject(i) ?: continue
-                    val thumb = o.optJSONArray("links")?.optJSONObject(0)?.optString("href", "") ?: ""
-                    val title = o.optJSONArray("data")?.optJSONObject(0)?.optString("title", "فضاء") ?: "فضاء"
-                    add("NASA: $title", thumb)
-                }
-            } catch (_: Throwable) { }
-            // Wikimedia Commons (nature/mosques)
-            try {
-                val q = URLEncoder.encode("nature landscape mosque", "UTF-8")
-                val wmConn = URL("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrlimit=10&prop=imageinfo&iiprop=url&format=json").openConnection() as HttpURLConnection
+                val q = URLEncoder.encode("mosque nature landscape", "UTF-8")
+                val wmConn = URL("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url&iiurlwidth=1280&format=json").openConnection() as HttpURLConnection
+                wmConn.setRequestProperty("User-Agent", ua)
                 wmConn.connectTimeout = 8000; wmConn.readTimeout = 8000
                 val pages = JSONObject(wmConn.inputStream.bufferedReader().use { it.readText() }).optJSONObject("query")?.optJSONObject("pages")
                 pages?.keys()?.forEach { k ->
                     val ii = pages.optJSONObject(k)?.optJSONArray("imageinfo")?.optJSONObject(0)
-                    val u = ii?.optString("url", "") ?: ""
-                    if (u.startsWith("http")) add("ويكي: ${pages.optJSONObject(k)?.optString("title", "صورة")?.take(28) ?: "صورة"}", u)
+                    val rawThumb = ii?.optString("thumburl", "") ?: ""
+                    val u = if (rawThumb.isNotBlank()) rawThumb else (ii?.optString("url", "") ?: "")
+                    if (u.startsWith("http")) add("ويكي: ${pages.optJSONObject(k)?.optString("title", "صورة")?.replace("File:", "")?.take(28) ?: "صورة"}", u)
                 }
             } catch (_: Throwable) { }
-            // Unsplash (source.unsplash.com random high-res)
-            for (i in 0 until 6) try { add("Unsplash: طبيعة ${i + 1}", "https://source.unsplash.com/1920x1080/?nature,landscape,mountains,${i}") } catch (_: Throwable) { }
-            // Pexels (static placeholder seeds)
-            for (i in 0 until 4) try { add("Pexels: منظر ${i + 1}", "https://images.pexels.com/photos/${1000000 + i * 1234}/pexels-photo-${1000000 + i * 1234}.jpeg?auto=compress&cs=tinysrgb&w=1920") } catch (_: Throwable) { }
-            // Pixabay (static seeds)
-            for (i in 0 until 4) try { add("Pixabay: منظر ${i + 1}", "https://cdn.pixabay.com/photo/2015/04/23/22/00/tree-${736885 + i * 1000}_1280.jpg") } catch (_: Throwable) { }
+            // Unsplash CDN direct links (reliable, no redirect/API key)
+            val unsplashIds = listOf(
+                "photo-1506744038136-46273834b3fb",
+                "photo-1469474968028-56623f02e42e",
+                "photo-1470071459604-3b5ec3a7fe05",
+                "photo-1441974231531-c6227db76b6e",
+                "photo-1501785888041-af3ef285b470",
+                "photo-1519681393784-d120267933ba"
+            )
+            unsplashIds.forEachIndexed { i, id ->
+                add("Unsplash: طبيعة ${i + 1}", "https://images.unsplash.com/$id?w=1280&q=80&auto=format&fit=crop")
+            }
 
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
@@ -2956,26 +3011,35 @@ class SettingsActivity : Activity() {
         label: String,
         options: List<Pair<String, String>>,
         selectedId: String,
+        compact: Boolean = false,
         onSelect: (String) -> Unit
     ) {
         addSectionSubtitle(label)
-        var currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(6)) }
+        val rowPadBottom = if (compact) dp(2) else dp(6)
+        var currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, rowPadBottom) }
         var countInRow = 0
         for ((id, textLabel) in options) {
             val isSel = id == selectedId
             val chip = TextView(this).apply {
                 tag = "chip:$label:$id"
                 text = textLabel
-                textSize = 12.5f
+                textSize = if (compact) 11.5f else 12.5f
                 typeface = Typeface.DEFAULT_BOLD
                 isFocusable = true
                 isFocusableInTouchMode = true
                 isClickable = true
                 isSoundEffectsEnabled = false
-                setPadding(dp(11), dp(7), dp(11), dp(7))
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(
+                    if (compact) dp(9) else dp(11),
+                    if (compact) dp(4) else dp(7),
+                    if (compact) dp(9) else dp(11),
+                    if (compact) dp(4) else dp(7)
+                )
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(7) }
+                ).apply { marginEnd = if (compact) dp(5) else dp(7) }
                 styleChip(this, focused = false, selected = isSel)
                 setOnFocusChangeListener { _, f -> styleChip(this, f, isSel) }
                 setOnClickListener { onSelect(id) }
@@ -2984,7 +3048,7 @@ class SettingsActivity : Activity() {
             countInRow++
             if (countInRow >= 3) {
                 detailContainer.addView(currentRow)
-                currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(6)) }
+                currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, rowPadBottom) }
                 countInRow = 0
             }
         }

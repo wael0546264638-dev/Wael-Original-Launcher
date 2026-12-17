@@ -11078,6 +11078,13 @@ window.addEventListener('storage', (e) => {
       const card = document.getElementById('main-info-card');
       if (card) card.classList.toggle('is-focused', focused);
     };
+    /** @type {any} */ (window).setCardHovered = (on) => {
+      const hovered = on === true || on === 'on' || on === 1;
+      const glowOn = state.cardFocusGlow !== false;
+      const card = document.getElementById('main-info-card');
+      document.documentElement.classList.toggle('card-hovered-lit', hovered && glowOn);
+      if (card) card.classList.toggle('is-hovered', hovered && glowOn);
+    };
     /** @type {any} */ (window).sauditvAdFocused = (on) => {
       const focused = on === true || on === 'on' || on === 1;
       document.documentElement.classList.toggle('adhkar-lit', focused);
