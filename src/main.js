@@ -6104,6 +6104,7 @@ function handleActionElement(el) {
   } else if (modalAction === 'start-screensaver' || modalAction === 'start-screensaver-preview') {
     closeModal();
     setScreensaver(true);
+    try { if (window.AndroidTV && typeof window.AndroidTV.previewScreensaver === 'function') window.AndroidTV.previewScreensaver(); } catch (e) { }
   } else if (modalAction === 'toggle-clock-format') {
     state.use24HourClock = !state.use24HourClock;
     savePreferences();

@@ -209,9 +209,9 @@ body,
 .top-bar {
   --topbar-scale: 1;
   --topbar-bg-alpha: 0.8;
-  --pill-h: calc(clamp(26px, 4vh, 34px) * var(--topbar-scale));
-  --pill-icon-size: calc(clamp(12px, 1.2vw, 14px) * var(--topbar-scale));
-  --pill-px: calc(clamp(8px, 1.1vw, 14px) * var(--topbar-scale));
+  --pill-h: calc(clamp(24px, 3.6vh, 30px) * var(--topbar-scale));
+  --pill-icon-size: calc(clamp(11px, 1.1vw, 13px) * var(--topbar-scale));
+  --pill-px: calc(clamp(6px, 0.9vw, 11px) * var(--topbar-scale));
   --pill-gap: calc(clamp(4px, 0.6vw, 7px) * var(--topbar-scale));
   position: relative;
   z-index: 10;
@@ -268,7 +268,7 @@ body,
   -webkit-backdrop-filter: blur(6px);
   border: none;
   box-shadow: none;
-  font-size: calc(clamp(12px, 1.05vw, 14px) * var(--topbar-scale));
+  font-size: calc(clamp(11px, 0.95vw, 13px) * var(--topbar-scale));
   font-weight: 500;
   color: var(--text-primary);
   text-shadow: var(--text-shadow);
@@ -473,6 +473,28 @@ body,
   max-height: 24px;
   overflow: hidden;
   transition: max-height 220ms var(--ease-tv), opacity 180ms ease;
+}
+
+.weather-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--topbar-scale));
+  width: 100%;
+}
+
+.weather-row-top {
+  flex-direction: row;
+}
+
+.weather-divider {
+  display: block;
+  height: 2px;
+  width: 100%;
+  margin-top: 4px;
+  border: none;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent-color, #38bdf8), transparent);
 }
 
 .top-bar.is-circular-mode .weather-badge {
@@ -1527,6 +1549,8 @@ html.adhkar-lit .adhkar-pill {
   align-items: center;
   gap: var(--pill-gap, clamp(6px, 0.8vw, 10px));
   flex-shrink: 0;
+  max-width: calc(100vw - 260px);
+  overflow: hidden;
 }
 
 .tools-inline-bar[hidden] {

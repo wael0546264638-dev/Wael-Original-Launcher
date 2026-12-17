@@ -195,6 +195,18 @@ class SystemBridge(private val activity: Activity) {
     }
 
     @JavascriptInterface
+    fun previewScreensaver(): String {
+        return try {
+            activity.runOnUiThread {
+                try { activity.startActivity(Intent(activity, ScreensaverPreviewActivity::class.java)) } catch (_: Throwable) { }
+            }
+            "ok"
+        } catch (_: Throwable) {
+            "failed"
+        }
+    }
+
+    @JavascriptInterface
     fun openDreamSettings(): String {
         if (startFirstAvailable(listOf(Intent(Settings.ACTION_DREAM_SETTINGS)))) return "ok"
         if (startFirstAvailable(listOf(Intent(Settings.ACTION_DISPLAY_SETTINGS)))) return "fallback"

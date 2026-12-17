@@ -211,8 +211,8 @@ class MainActivity : Activity() {
         }
         toolsBtn = glassPill("الأدوات", "\uD83E\uDDF0") { toggleTools() }
 
-        topBar.addView(btnApps)
         topBar.addView(btnSettings)
+        topBar.addView(btnApps)
         topBar.addView(btnDeviceSettings)
         topBar.addView(toolsBtn)
 
@@ -279,7 +279,7 @@ class MainActivity : Activity() {
             dockScroller,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(80)
+                bottomMargin = dp(68)
             }
         )
 
@@ -1046,7 +1046,7 @@ class MainActivity : Activity() {
             if (isCard) {
                 val topBound = (if (topBar.height > 0) topBar.height else dp(60)) + dp(8)
                 val scrollerH = dockScroll?.height ?: 0
-                val dockTop = if (scrollerH > 0) (rootH.toInt() - scrollerH - dp(80)) else (rootH.toInt() - dp(184))
+                val dockTop = if (scrollerH > 0) (rootH.toInt() - scrollerH - dp(68)) else (rootH.toInt() - dp(172))
                 val bottomBound = (dockTop - h).coerceAtLeast(topBound)
                 clampedY = y.coerceIn(topBound, bottomBound)
             }

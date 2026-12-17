@@ -121,12 +121,12 @@ class ScreensaverDreamService : DreamService() {
             )
         }
         val weatherRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(14), dp(7), dp(16), dp(7))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(14), dp(8), dp(16), dp(8))
             background = GradientDrawable().apply {
-                cornerRadius = dp(999).toFloat()
+                cornerRadius = dp(18).toFloat()
                 setColor(Color.argb(120, 14, 20, 34))
                 setStroke(dp(1), Color.argb(72, 255, 255, 255))
             }
@@ -137,26 +137,42 @@ class ScreensaverDreamService : DreamService() {
         }
         val motionOn = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ICONMOTIONSS, true)
         val animatedIcon = AnimatedWeatherIconView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(8) }
             if (motionOn) startAnim()
         }
         weatherIconView = animatedIcon
-        weatherRow.addView(animatedIcon)
 
+        val row1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        row1.addView(animatedIcon)
         weatherView = TextView(this).apply {
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(245, 248, 255))
             setPadding(dp(2), 0, dp(6), 0)
         }
-        weatherRow.addView(weatherView)
+        row1.addView(weatherView)
+        weatherRow.addView(row1)
 
         weatherCityView = TextView(this).apply {
             text = readCityName(prefs)
-            textSize = 14f
+            textSize = 13f
             setTextColor(Color.rgb(200, 212, 232))
+            setPadding(0, dp(2), 0, 0)
         }
         weatherRow.addView(weatherCityView)
+
+        val divider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { topMargin = dp(6) }
+            background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                colors = intArrayOf(Color.argb(0, 96, 178, 224), Color.argb(200, 96, 178, 224), Color.argb(0, 96, 178, 224))
+            }
+        }
+        weatherRow.addView(divider)
         header.addView(weatherRow)
         layer.addView(header)
 
@@ -421,6 +437,8 @@ class ScreensaverDreamService : DreamService() {
         var condLabel = ""
         var code = if (isNight) 0 else 1
 
+        var highLabel = ""
+        var lowLabel = ""
         if (!cached.isNullOrBlank()) {
             try {
                 val cur = JSONObject(cached).optJSONObject("current")
@@ -433,6 +451,13 @@ class ScreensaverDreamService : DreamService() {
                     code = wc
                     condLabel = wmoArabicLabel(wc, isNight)
                 }
+                val daily = JSONObject(cached).optJSONObject("daily")
+                val maxArr = daily?.optJSONArray("temperature_2m_max")
+                val minArr = daily?.optJSONArray("temperature_2m_min")
+                val mx = maxArr?.optDouble(0, Double.NaN) ?: Double.NaN
+                val mn = minArr?.optDouble(0, Double.NaN) ?: Double.NaN
+                if (!mx.isNaN()) highLabel = "${mx.toInt()}°"
+                if (!mn.isNaN()) lowLabel = "${mn.toInt()}°"
             } catch (_: Throwable) {
             }
         } else if (!weatherFetchAttempted) {
@@ -440,7 +465,7 @@ class ScreensaverDreamService : DreamService() {
             Thread {
                 try {
                     val tzParam = if (tzId != "auto" && tzId.isNotBlank()) java.net.URLEncoder.encode(tzId, "UTF-8") else "auto"
-                    val u = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&timezone=$tzParam"
+                    val u = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=$tzParam"
                     val conn = URL(u).openConnection() as HttpURLConnection
                     conn.connectTimeout = 8000
                     conn.readTimeout = 8000
@@ -453,7 +478,11 @@ class ScreensaverDreamService : DreamService() {
         }
 
         weatherView?.text = if (condLabel.isNotEmpty()) "$tempLabel  $condLabel" else tempLabel
-        try { weatherCityView?.text = readCityName(prefs) } catch (_: Throwable) { }
+        try {
+            val city = readCityName(prefs)
+            val range = if (highLabel.isNotBlank() && lowLabel.isNotBlank()) " · $highLabel / $lowLabel" else ""
+            weatherCityView?.text = "$city$range"
+        } catch (_: Throwable) { }
         weatherIconView?.setWeather(code, isNight)
     }
 

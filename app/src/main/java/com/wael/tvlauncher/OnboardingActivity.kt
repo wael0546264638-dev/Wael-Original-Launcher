@@ -121,6 +121,8 @@ class OnboardingActivity : Activity() {
 
     private var primaryButton: TextView? = null
     private var firstFocusTarget: View? = null
+    private var countryListRef: ListView? = null
+    private var cityListRef: ListView? = null
     private var pendingFocusTag: String? = null
 
     // Live onboarding state
@@ -742,6 +744,18 @@ class OnboardingActivity : Activity() {
             else -> buildSummaryStep()
         }
         buildFooter()
+        val pbId = primaryButton?.id ?: View.NO_ID
+        countryListRef?.nextFocusDownId = pbId
+        countryListRef?.nextFocusLeftId = pbId
+        cityListRef?.nextFocusDownId = pbId
+        cityListRef?.nextFocusLeftId = pbId
+        primaryButton?.let { pb ->
+            fun setDown(v: View) {
+                if (v.isFocusable && v !== pb) v.nextFocusDownId = pb.id
+                if (v is ViewGroup) for (i in 0 until v.childCount) setDown(v.getChildAt(i))
+            }
+            setDown(bodyPanel)
+        }
         pendingFocusTag = null
         root.post {
             val target = firstFocusTarget?.takeIf { it.isAttachedToWindow } ?: primaryButton
@@ -954,6 +968,8 @@ class OnboardingActivity : Activity() {
         }
         val countryList = styledListView()
         val cityList = styledListView()
+        countryListRef = countryList
+        cityListRef = cityList
         countryList.nextFocusLeftId = cityList.id
         countryList.nextFocusRightId = cityList.id
         cityList.nextFocusLeftId = countryList.id
@@ -1023,6 +1039,7 @@ class OnboardingActivity : Activity() {
             countryAdapter.notifyDataSetChanged()
             updateStatus()
             persistAll(false)
+            root.post { primaryButton?.requestFocus() }
         }
 
         cityList.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
@@ -1043,6 +1060,7 @@ class OnboardingActivity : Activity() {
             cityAdapter.notifyDataSetChanged()
             updateStatus()
             persistAll(false)
+            root.post { primaryButton?.requestFocus() }
         }
     }
 
@@ -1113,9 +1131,10 @@ class OnboardingActivity : Activity() {
         addChipRows(content, items, 2) { idx ->
             val picked = teams.getOrNull(idx) ?: return@addChipRows
             favoriteTeam = picked
-            pendingFocusTag = "team:$picked"
+            pendingFocusTag = null
             persistAll(false)
             renderStep()
+            root.post { primaryButton?.requestFocus() }
         }
         val hint = TextView(this).apply {
             text = "المختار حالياً: $favoriteTeam"
@@ -1168,9 +1187,10 @@ class OnboardingActivity : Activity() {
                 } else {
                     cur.add(id)
                 }
-                pendingFocusTag = "src:$g:$id"
+                pendingFocusTag = null
                 persistAll(false)
                 renderStep()
+                root.post { primaryButton?.requestFocus() }
             }
         }
         val hint = TextView(this).apply {

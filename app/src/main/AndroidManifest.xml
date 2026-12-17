@@ -55,6 +55,7 @@
         <activity android:name=".HadithActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
         <activity android:name=".AdhkarActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
         <activity android:name=".DuaActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
+        <activity android:name=".ScreensaverPreviewActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
         <activity
             android:name=".setup.SetupActivity"
             android:exported="false"
