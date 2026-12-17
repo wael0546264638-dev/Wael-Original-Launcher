@@ -1,6 +1,7 @@
 package com.wael.tvlauncher
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -54,8 +55,28 @@ class QuranActivity : Activity() {
             Reciter("alafasy", "مشاري راشد العفاسي", "https://server8.mp3quran.net/afs/"),
             Reciter("maher", "ماهر المعيقلي", "https://server12.mp3quran.net/maher/"),
             Reciter("sudais", "عبدالرحمن السديس", "https://server11.mp3quran.net/sds/"),
+            Reciter("shuraim", "سعود الشريم", "https://server7.mp3quran.net/shur/"),
             Reciter("minshawi", "محمد صديق المنشاوي", "https://server10.mp3quran.net/minsh/"),
-            Reciter("husary", "محمود خليل الحصري", "https://server13.mp3quran.net/husr/")
+            Reciter("husary", "محمود خليل الحصري", "https://server13.mp3quran.net/husr/"),
+            Reciter("abdulbasit", "عبد الباسط عبد الصمد", "https://server7.mp3quran.net/basit/"),
+            Reciter("ghamdi", "سعد الغامدي", "https://server7.mp3quran.net/s_gmd/"),
+            Reciter("ayyub", "محمد أيوب", "https://server8.mp3quran.net/ayyub/"),
+            Reciter("jaber", "علي جابر", "https://server11.mp3quran.net/a_jbr/"),
+            Reciter("abkar", "إدريس أبكر", "https://server6.mp3quran.net/abkr/"),
+            Reciter("jalil", "خالد الجليل", "https://server10.mp3quran.net/jleel/"),
+            Reciter("dosari", "ياسر الدوسري", "https://server11.mp3quran.net/yasser/"),
+            Reciter("qatami", "ناصر القطامي", "https://server6.mp3quran.net/qtm/"),
+            Reciter("ajmi", "أحمد العجمي", "https://server10.mp3quran.net/ajm/"),
+            Reciter("abbad", "فارس عباد", "https://server8.mp3quran.net/frs/"),
+            Reciter("basfar", "عبد الله بصفر", "https://server6.mp3quran.net/bsfr/"),
+            Reciter("shatri", "أبو بكر الشاطري", "https://server11.mp3quran.net/shatri/"),
+            Reciter("balushi", "هزاع البلوشي", "https://server11.mp3quran.net/hzam/"),
+            Reciter("bukhatir", "صلاح بوخاطر", "https://server8.mp3quran.net/bu_khtr/"),
+            Reciter("taniji", "خليفة الطنيجي", "https://server12.mp3quran.net/tnjy/"),
+            Reciter("tablawi", "محمود الطبلاوي", "https://server12.mp3quran.net/tblawy/"),
+            Reciter("shaat", "محمد شعيشع", "https://server10.mp3quran.net/sh3/"),
+            Reciter("lahdani", "مفتاح السلامي", "https://server13.mp3quran.net/mftah/"),
+            Reciter("haddad", "أحمد الحداد", "https://server6.mp3quran.net/ahmad_haddad/")
         )
 
         private val bgExecutor = Executors.newSingleThreadExecutor()
@@ -163,7 +184,7 @@ class QuranActivity : Activity() {
         toolbar.addView(tafsirBtn)
         audioBtn = pillButton("استماع للسورة") { toggleAudio() }
         toolbar.addView(audioBtn)
-        reciterBtn = pillButton("القارئ: ${RECITERS[reciterIdx].nameAr}") { cycleReciter() }
+        reciterBtn = pillButton("القارئ: ${RECITERS[reciterIdx].nameAr}") { openReciterPicker() }
         toolbar.addView(reciterBtn)
         val kahfDone = SettingsStore.getBooleanSafely(prefs, "kahf_done", false)
         kahfBtn = pillButton(if (kahfDone) "الكهف ✓" else "سورة الكهف") {
@@ -186,7 +207,7 @@ class QuranActivity : Activity() {
         }
 
         headerView = TextView(this).apply {
-            text = "جاري تجهيز المصحف الشريف..."
+            text = ""
             setTextColor(accentColor)
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
@@ -196,7 +217,7 @@ class QuranActivity : Activity() {
 
         pageView = TextView(this).apply {
             typeface = amiriFont()
-            text = "جاري التحميل..."
+            text = ""
             textSize = 24f
             isFocusable = true
             isFocusableInTouchMode = true
@@ -504,7 +525,7 @@ class QuranActivity : Activity() {
         headerView.text =
             "سورة ${surahName(currentSura)}   •   صفحة ${toArabicDigits(currentPage)} / ٦٠٤   •   الجزء ${toArabicDigits(ps.juz)}"
 
-        val bodyStr = pageBodies.getOrNull(currentPage)?.takeIf { it.isNotEmpty() } ?: "جاري تحميل المصحف الشريف..."
+        val bodyStr = pageBodies.getOrNull(currentPage)?.takeIf { it.isNotEmpty() } ?: ""
         val tafsirStr = pageTafsirs.getOrNull(currentPage)?.takeIf { it.isNotEmpty() } ?: "لا يوجد تفسير لهذه الصفحة."
 
         val availW = (pageView.width - pageView.paddingLeft - pageView.paddingRight)
@@ -586,6 +607,26 @@ class QuranActivity : Activity() {
             }
         }
         return best
+    }
+
+    private fun openReciterPicker() {
+        try {
+            val names = RECITERS.map { it.nameAr }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("اختر القارئ")
+                .setItems(names) { _, which ->
+                    reciterIdx = which.coerceIn(0, RECITERS.lastIndex)
+                    val rec = RECITERS[reciterIdx]
+                    reciterBtn.text = "القارئ: ${rec.nameAr}"
+                    SettingsStore.prefs(this).edit().putString(SettingsStore.KEY_MUSHAFRECITERID, rec.id).commit()
+                    SettingsStore.savePersistentState(this)
+                    if (audioPlaying) startSurahAudio(currentSura)
+                }
+                .setNegativeButton("إغلاق", null)
+                .show()
+        } catch (_: Throwable) {
+            cycleReciter()
+        }
     }
 
     private fun cycleReciter() {

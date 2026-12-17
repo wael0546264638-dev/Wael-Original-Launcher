@@ -70,6 +70,7 @@ abstract class WebModalActivity : Activity() {
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
+            defaultTextEncodingName = "UTF-8"
             useWideViewPort = true
             loadWithOverviewMode = true
             setSupportMultipleWindows(false)

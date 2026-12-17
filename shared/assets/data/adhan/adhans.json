@@ -1,12 +1,12 @@
 {
   "metadata": {
-    "count": 15,
-    "mainCatalogCount": 15,
-    "mainRawFiles": 15,
+    "count": 20,
+    "mainCatalogCount": 20,
+    "mainRawFiles": 20,
     "extraRawFiles": 0,
     "rawPath": "shared/res/raw",
     "note": "15 offline adhan audio files; famous/fajr localRaw values match bundled raw resources only.",
-    "rawFiles": 15
+    "rawFiles": 20
   },
   "famous": [
     {
@@ -157,6 +157,56 @@
       "audioUrl": "https://archive.org/download/Islamic_Tape-34_uP_bY_mUSLEm/136_uP_bY_mUSLEm.Ettounssi.mp3",
       "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
       "localRaw": "athan_haddad.ogg",
+      "localFallbackRaw": "athan_makkah.ogg"
+    },
+    {
+      "id": "adhan-minshawi",
+      "name": "أذان الشيخ محمد صديق المنشاوي",
+      "muezzin": "الشيخ محمد صديق المنشاوي",
+      "city": "المنيا · أداء خاشع",
+      "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/009.mp3",
+      "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
+      "localRaw": "athan_minshawi.mp3",
+      "localFallbackRaw": "athan_makkah.ogg"
+    },
+    {
+      "id": "adhan-naqshbandi",
+      "name": "أذان الشيخ النقشبندي",
+      "muezzin": "الشيخ النقشبندي",
+      "city": "أداء خاشع",
+      "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/010.mp3",
+      "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
+      "localRaw": "athan_naqsbandi.mp3",
+      "localFallbackRaw": "athan_makkah.ogg"
+    },
+    {
+      "id": "adhan-yasser-dossari",
+      "name": "أذان الشيخ ياسر الدوسري",
+      "muezzin": "الشيخ ياسر الدوسري",
+      "city": "الرياض · أداء مهيب",
+      "audioUrl": "https://archive.org/download/adhan.notifications/Mishary_Rashid_al_Afasy_Fajr_Adhan.mp3",
+      "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
+      "localRaw": "athan_yasser.mp3",
+      "localFallbackRaw": "athan_makkah.ogg"
+    },
+    {
+      "id": "adhan-bukhari",
+      "name": "أذان الشيخ عصام بخاري",
+      "muezzin": "الشيخ عصام بخاري",
+      "city": "أداء مميز",
+      "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/012.mp3",
+      "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
+      "localRaw": "athan_bukhari.mp3",
+      "localFallbackRaw": "athan_makkah.ogg"
+    },
+    {
+      "id": "adhan-refaat",
+      "name": "أذان الشيخ محمد رفعت",
+      "muezzin": "الشيخ محمد رفعت",
+      "city": "القاهرة · أداء تراثي خاشع",
+      "audioUrl": "https://archive.org/download/Athan_Mawsoa_mp3/026.mp3",
+      "fallbackAudioUrl": "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg",
+      "localRaw": "athan_refaat.mp3",
       "localFallbackRaw": "athan_makkah.ogg"
     }
   ],

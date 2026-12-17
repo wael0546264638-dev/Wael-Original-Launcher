@@ -4235,7 +4235,7 @@ function showAdhanBanner({
           ? `<button type="button" class="modal-tab-btn focusable" data-modal-action="stop-adhan">إيقاف</button>`
           : ''
       }
-      <button type="button" class="modal-tab-btn focusable" data-modal-action="dismiss-adhan-banner">حسناً</button>
+
     </div>
   `;
   banner.hidden = false;

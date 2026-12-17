@@ -234,7 +234,7 @@ class HadithActivity : Activity() {
             setPadding(0, 0, 0, dp(10))
         }
         detailText = TextView(this).apply {
-            text = "جاري تحميل الأحاديث..."
+            text = ""
             setTextColor(Color.rgb(242, 245, 250))
             textSize = 20f
             setLineSpacing(0f, 1.45f)

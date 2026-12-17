@@ -44,6 +44,8 @@ import org.json.JSONObject
 class MainActivity : Activity() {
     companion object {
         const val EXTRA_SKIP_ONBOARDING_ONCE = "skip_onboarding_once"
+        @Volatile
+        var onboardingDoneInMemory: Boolean = false
         private const val DOCK_TILE_W_DP = 132f
         private const val DOCK_TILE_H_DP = 76f
         private const val DOCK_TILE_RADIUS_DP = 14f
@@ -110,7 +112,8 @@ class MainActivity : Activity() {
         val onboardingPrefs = SettingsStore.prefs(this)
         val skipOnce = intent?.getBooleanExtra(EXTRA_SKIP_ONBOARDING_ONCE, false) == true
         if (skipOnce) { try { intent?.removeExtra(EXTRA_SKIP_ONBOARDING_ONCE) } catch (_: Throwable) { } }
-        if (!skipOnce && !SettingsStore.getBooleanSafely(onboardingPrefs, SettingsStore.KEY_ONBOARDINGDONE, false)) {
+        val onboardingDonePersisted = onboardingDoneInMemory || SettingsStore.getBooleanSafely(onboardingPrefs, SettingsStore.KEY_ONBOARDINGDONE, false)
+        if (!skipOnce && !onboardingDonePersisted) {
             try {
                 startActivity(Intent(this, OnboardingActivity::class.java))
             } catch (_: Throwable) {
@@ -120,6 +123,7 @@ class MainActivity : Activity() {
             return
         }
         SettingsStore.ensureDefaults(this)
+        onboardingDoneInMemory = true
         applyImmersiveFullscreen()
         window.decorView.setBackgroundColor(Color.BLACK)
         window.decorView.isSoundEffectsEnabled = false

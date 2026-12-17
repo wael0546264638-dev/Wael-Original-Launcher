@@ -706,6 +706,7 @@ class OnboardingActivity : Activity() {
     }
 
     private fun launchMain(markDone: Boolean, toast: String) {
+        if (markDone) MainActivity.onboardingDoneInMemory = true
         try { Toast.makeText(this, toast, Toast.LENGTH_SHORT).show() } catch (_: Throwable) { }
         val i = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
