@@ -743,6 +743,7 @@ class SettingsActivity : Activity() {
         pendingRestoreTag = null
         pendingRestoreScrollY = -1
 
+        try { currentFocus?.clearFocus() } catch (_: Throwable) { }
         detailContainer.removeAllViews()
         val sp = SettingsStore.prefs(this)
 
