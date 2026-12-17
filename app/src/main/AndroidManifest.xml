@@ -47,23 +47,25 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".AppsGridActivity" android:exported="false" android:screenOrientation="landscape" />
-        <activity android:name=".DetailActivity" android:exported="false" android:screenOrientation="landscape" />
-        <activity android:name=".SettingsActivity" android:exported="false" android:screenOrientation="landscape" />
-        <activity android:name=".OnboardingActivity" android:exported="false" android:screenOrientation="landscape" />
-        <activity android:name=".QuranActivity" android:exported="false" android:screenOrientation="landscape" />
-        <activity android:name=".HadithActivity" android:exported="false" android:screenOrientation="landscape" />
-        <activity android:name=".AdhkarActivity" android:exported="false" android:screenOrientation="landscape" />
-        <activity android:name=".DuaActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".AppsGridActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
+        <activity android:name=".DetailActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
+        <activity android:name=".SettingsActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
+        <activity android:name=".OnboardingActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
+        <activity android:name=".QuranActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
+        <activity android:name=".HadithActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
+        <activity android:name=".AdhkarActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
+        <activity android:name=".DuaActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
         <activity
             android:name=".setup.SetupActivity"
             android:exported="false"
             android:screenOrientation="landscape"
+            android:theme="@style/AppTransparentTheme"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".AthanActivity"
             android:exported="false"
             android:screenOrientation="landscape"
+            android:theme="@style/AppTransparentTheme"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 

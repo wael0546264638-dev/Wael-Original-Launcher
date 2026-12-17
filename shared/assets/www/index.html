@@ -25,6 +25,8 @@
     <link
       href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=Noto+Kufi+Arabic:wght@400;600;700&family=Readex+Pro:wght@400;500;700&family=Rubik:wght@400;500;700;800&family=Scheherazade+New:wght@400;700&family=Tajawal:wght@400;500;700;800&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
     <script>
       try {
@@ -34,8 +36,8 @@
         }
       } catch (e) {}
     </script>
-    <script type="module" crossorigin src="./assets/index-CbW4a8ia.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DIxkkGs6.css">
+    <script type="module" crossorigin src="./assets/index-BKNalzlx.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-NB7zLPpk.css">
   </head>
   <body>
     <div id="app" class="launcher-root" data-screensaver="false">
@@ -48,19 +50,19 @@
       <!-- Independent Top Weather Badge (kept, extracted from removed top-bar) -->
       <button
         type="button"
-        class="weather-badge focusable"
+        class="weather-badge weather-capsule focusable"
         data-zone="hero"
         data-action="open-weather-modal"
         id="btn-weather"
         aria-label="عرض تفاصيل الطقس"
-        style="position:fixed; top:64px; left:36px; z-index:5;"
+        style="position:fixed; top:10px; left:20px; z-index:6;"
       >
-        <div class="weather-badge-main">
+        <span id="top-weather-icon" class="weather-icon-slot weather-capsule-icon" aria-hidden="true"></span>
+        <span class="weather-badge-main">
           <span class="weather-temp" id="top-weather-temp">19°</span>
           <span class="weather-cond" id="top-weather-cond">غائم</span>
-          <span id="top-weather-icon" class="weather-icon-slot" aria-hidden="true"></span>
-        </div>
-        <div class="weather-badge-sub" id="top-weather-sub">أريحا · 19° / 14°</div>
+        </span>
+        <span class="weather-badge-sub" id="top-weather-sub">أريحا · 19° / 14°</span>
       </button>
 
 
@@ -201,6 +203,14 @@
 
       <!-- Ambient Screensaver Hint Overlay -->
       <div id="screensaver-overlay" class="screensaver-overlay" hidden>
+        <div class="ss-weather">
+          <div class="ss-weather-main">
+            <span id="ss-weather-icon" class="ss-weather-icon-slot" aria-hidden="true"></span>
+            <span class="ss-weather-temp" id="ss-weather-temp">19°</span>
+            <span class="ss-weather-cond" id="ss-weather-cond">غائم</span>
+          </div>
+          <span class="ss-weather-sub" id="ss-weather-sub">أريحا · 19° / 14°</span>
+        </div>
         <div class="screensaver-clock">
           <div class="screensaver-time" id="screensaver-time">2:15 م</div>
           <div class="screensaver-date" id="screensaver-date">الجمعة · 25 جمادى الآخرة 1448 هـ</div>

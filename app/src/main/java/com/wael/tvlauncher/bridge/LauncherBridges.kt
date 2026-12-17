@@ -532,6 +532,9 @@ class SystemBridge(private val activity: Activity) {
     }
 
     @JavascriptInterface
+    fun isRadioPlaying(): Boolean = RadioService.isPlaying
+
+    @JavascriptInterface
     fun openUrl(url: String) {
         try {
             val uri = Uri.parse(url.trim())

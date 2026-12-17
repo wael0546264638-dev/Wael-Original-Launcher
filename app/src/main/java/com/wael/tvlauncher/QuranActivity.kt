@@ -111,7 +111,7 @@ class QuranActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         accentColor = intent.getIntExtra("accentColor", accentColor)
-        window.decorView.setBackgroundColor(Color.rgb(12, 17, 27))
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
         window.decorView.isSoundEffectsEnabled = false
 
         pageIdleBg = GradientDrawable().apply {
@@ -686,4 +686,9 @@ class QuranActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun sp(v: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
+
+    override fun finish() {
+        super.finish()
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
+    }
 }

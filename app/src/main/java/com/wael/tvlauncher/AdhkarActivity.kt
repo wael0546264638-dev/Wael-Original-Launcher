@@ -70,7 +70,7 @@ class AdhkarActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         accentColor = intent.getIntExtra("accentColor", accentColor)
-        window.decorView.setBackgroundColor(Color.rgb(12, 17, 27))
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
         window.decorView.isSoundEffectsEnabled = false
 
         btnIdleBg = GradientDrawable().apply {
@@ -372,4 +372,9 @@ class AdhkarActivity : Activity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    override fun finish() {
+        super.finish()
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
+    }
 }

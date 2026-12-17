@@ -10,10 +10,11 @@ import android.widget.TextView
 class DuaActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(Color.rgb(12, 17, 27))
             setPadding(40, 40, 40, 40)
         }
         val title = TextView(this).apply {
@@ -31,5 +32,10 @@ class DuaActivity : Activity() {
         root.addView(title)
         root.addView(body)
         setContentView(root)
+    }
+
+    override fun finish() {
+        super.finish()
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
     }
 }

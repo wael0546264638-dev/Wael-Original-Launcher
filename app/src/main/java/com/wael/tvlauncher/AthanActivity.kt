@@ -17,6 +17,7 @@ import com.wael.tvlauncher.athan.AdhanAudioService
 class AthanActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
         val prayer = intent.getStringExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_PRAYER) ?: "الأذان"
         val time = intent.getStringExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_TIME) ?: ""
         val city = intent.getStringExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_CITY) ?: ""
@@ -90,4 +91,9 @@ class AthanActivity : Activity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    override fun finish() {
+        super.finish()
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
+    }
 }

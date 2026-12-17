@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -16,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.widget.Toast
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
@@ -32,6 +35,8 @@ class RadioService : Service() {
     private var focusRequest: AudioFocusRequest? = null
     private var playbackGen = 0
     private var triedFallback = false
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var prefsReceiver: BroadcastReceiver? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val focusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
@@ -48,11 +53,36 @@ class RadioService : Service() {
         super.onCreate()
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         createChannel()
+        // Keep the live volume in sync while the user changes it from settings.
+        try {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (intent?.hasExtra("radioPlaying") == true) return
+                    if (player != null) restoreVolume()
+                }
+            }
+            prefsReceiver = receiver
+            val filter = IntentFilter("com.wael.tvlauncher.SETTINGS_CHANGED")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(receiver, filter)
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) {
+            // System restarted the service: never start audio on our own.
+            if (!isPlaying) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            return START_STICKY
+        }
         val prefs = SettingsStore.prefs(this)
-        when (intent?.action) {
+        when (intent.action) {
             "STOP" -> {
                 stopPlaybackAndSelf()
                 return START_NOT_STICKY
@@ -162,13 +192,29 @@ class RadioService : Service() {
         SettingsStore.prefs(this).edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, true).commit()
         sendRadioStateBroadcast(true)
 
-        val targetUrl = stationUrl
-        ioExecutor.execute {
-            val resolved = followRedirects(targetUrl)
-            mainHandler.post {
-                if (gen != playbackGen) return@post
-                startPlayerWithUrl(resolved, gen)
+        acquireWakeLock()
+        mainHandler.post {
+            if (gen != playbackGen) return@post
+            startPlayerWithUrl(stationUrl, gen)
+        }
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock == null) {
+                wakeLock = (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                    ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SaudiTV:Radio")
+                    ?.apply { setReferenceCounted(false) }
             }
+            wakeLock?.let { if (!it.isHeld) it.acquire() }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Throwable) {
         }
     }
 
@@ -196,6 +242,8 @@ class RadioService : Service() {
                         try { mp.release() } catch (_: Throwable) { }
                         return@setOnPreparedListener
                     }
+                    val volNow = readRadioVolume()
+                    try { mp.setVolume(volNow, volNow) } catch (_: Throwable) { }
                     mp.start()
                     RadioService.isPlaying = true
                     SettingsStore.prefs(this@RadioService).edit()
@@ -249,6 +297,7 @@ class RadioService : Service() {
         try { player?.release() } catch (_: Throwable) { }
         player = null
         abandonAudioFocus()
+        releaseWakeLock()
         SettingsStore.prefs(this).edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, false).commit()
         sendRadioStateBroadcast(false)
     }
@@ -265,6 +314,11 @@ class RadioService : Service() {
     }
 
     override fun onDestroy() {
+        try {
+            prefsReceiver?.let { unregisterReceiver(it) }
+        } catch (_: Throwable) {
+        }
+        prefsReceiver = null
         stopPlayback()
         super.onDestroy()
     }

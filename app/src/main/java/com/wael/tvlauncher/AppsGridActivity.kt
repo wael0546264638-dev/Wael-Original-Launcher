@@ -54,7 +54,7 @@ class AppsGridActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         accentColor = intent.getIntExtra("accentColor", accentColor)
-        window.decorView.setBackgroundColor(Color.rgb(12, 17, 27))
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
         window.decorView.isSoundEffectsEnabled = false
 
         tileIdleBg = GradientDrawable().apply {
@@ -335,14 +335,14 @@ class AppsGridActivity : Activity() {
             }
             tile.setOnClickListener { launchApp(ri) }
             tile.setOnLongClickListener {
-                showAppMenu(ri)
+                showAppMenu(ri, tile)
                 true
             }
             tile.setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 when (keyCode) {
                     KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
-                        showAppMenu(ri)
+                        showAppMenu(ri, tile)
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -451,7 +451,7 @@ class AppsGridActivity : Activity() {
         }
     }
 
-    private fun showAppMenu(ri: ResolveInfo) {
+    private fun showAppMenu(ri: ResolveInfo, anchor: View) {
         val pm = packageManager
         val pkg = ri.activityInfo.packageName
         val prefs = SettingsStore.prefs(this)
@@ -469,40 +469,45 @@ class AppsGridActivity : Activity() {
             "معلومات التطبيق",
             "إلغاء التثبيت"
         )
-        AlertDialog.Builder(this)
-            .setTitle(ri.loadLabel(pm))
-            .setItems(labels) { _, which ->
-                when (which) {
-                    0 -> launchApp(ri)
-                    1 -> {
-                        if (inDock) dockOrder.remove(pkg) else dockOrder.add(0, pkg)
-                        prefs.edit().putString(SettingsStore.KEY_DOCKORDER, dockOrder.joinToString(",")).commit()
-                        SettingsStore.savePersistentState(this)
-                        sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName))
-                        Toast.makeText(this, if (inDock) "أُزيل من الشريط" else "ثُبّت في الشريط", Toast.LENGTH_SHORT).show()
+        val title = try { ri.loadLabel(pm).toString() } catch (_: Throwable) { pkg }
+        CompactAppMenu.show(this, anchor, title, labels, { which ->
+            when (which) {
+                0 -> launchApp(ri)
+                1 -> {
+                    if (inDock) dockOrder.remove(pkg) else dockOrder.add(0, pkg)
+                    prefs.edit().putString(SettingsStore.KEY_DOCKORDER, dockOrder.joinToString(",")).commit()
+                    SettingsStore.savePersistentState(this)
+                    sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName))
+                    Toast.makeText(this, if (inDock) "أُزيل من الشريط" else "ثُبّت في الشريط", Toast.LENGTH_SHORT).show()
+                }
+                2 -> {
+                    if (isFav) favs.remove(pkg) else favs.add(pkg)
+                    prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favs.joinToString(",")).commit()
+                    SettingsStore.savePersistentState(this)
+                    applyFilter()
+                    sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName))
+                }
+                3 -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+                    } catch (_: Throwable) {
                     }
-                    2 -> {
-                        if (isFav) favs.remove(pkg) else favs.add(pkg)
-                        prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favs.joinToString(",")).commit()
-                        SettingsStore.savePersistentState(this)
-                        applyFilter()
-                        sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName))
-                    }
-                    3 -> {
-                        try {
-                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
-                        } catch (_: Throwable) {
-                        }
-                    }
-                    4 -> {
-                        try {
-                            startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
-                        } catch (_: Throwable) {
-                        }
+                }
+                4 -> {
+                    try {
+                        startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
+                    } catch (_: Throwable) {
                     }
                 }
             }
-            .show()
+        }, {
+            try { anchor.post { if (anchor.isAttachedToWindow) anchor.requestFocus() } } catch (_: Throwable) { }
+        })
+    }
+
+    override fun finish() {
+        super.finish()
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

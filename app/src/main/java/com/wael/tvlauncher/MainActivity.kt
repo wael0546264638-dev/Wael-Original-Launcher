@@ -28,6 +28,7 @@ import android.webkit.WebView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -69,10 +70,11 @@ class MainActivity : Activity() {
     private var btnDeviceSettings: Button? = null
     private var toolsBtn: Button? = null
 
-    private var arrowLeft: Button? = null
-    private var arrowRight: Button? = null
     private var cardGhost: View? = null
     private var adhkarGhost: View? = null
+    private var dockScroll: HorizontalScrollView? = null
+    private var radioPill: Button? = null
+    private var cardTabsEntered = false
 
     private val dockApps = mutableListOf<ResolveInfo>()
     private var cardRectReady = false
@@ -81,6 +83,10 @@ class MainActivity : Activity() {
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (!homeInitialized) return
+            if (intent?.hasExtra("radioPlaying") == true) {
+                runOnUiThread { try { updateRadioButton() } catch (_: Throwable) { } }
+                return
+            }
             runOnUiThread {
                 try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
                 // Push updated prefs to passive WebView without a full page reload (eliminates flash/clicks).
@@ -88,6 +94,7 @@ class MainActivity : Activity() {
                 try { applyTopBarPrefs() } catch (_: Throwable) { }
                 try { buildDock() } catch (_: Throwable) { }
                 try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this@MainActivity), accentColor) } catch (_: Throwable) { }
+                try { updateRadioButton() } catch (_: Throwable) { }
                 try { AthanScheduler.scheduleAll(this@MainActivity) } catch (_: Throwable) { }
                 try { LiveDataSyncService.schedule(this@MainActivity) } catch (_: Throwable) { }
                 Thread {
@@ -238,7 +245,9 @@ class MainActivity : Activity() {
             collapseToolsIfUnpinned()
             startActivity(Intent(this@MainActivity, HadithActivity::class.java).putExtra("accentColor", accentColor))
         })
-        toolsInline.addView(glassPill("الإذاعة", "\uD83D\uDCFB") { toggleRadioQuick() })
+        val rp = glassPill("الإذاعة", "\uD83D\uDCFB") { toggleRadioQuick() }
+        radioPill = rp
+        toolsInline.addView(rp)
         toolsInline.addView(glassPill("الواي فاي", "\uD83D\uDCF6") {
             collapseToolsIfUnpinned()
             openWifiSettingsSafe()
@@ -252,7 +261,7 @@ class MainActivity : Activity() {
             }
         )
 
-        // Native Dock sitting cleanly above compact-info-bar + ticker-bar + time-progress-bar at bottom: 0px.
+        // Native Dock inside a horizontal scroller so every tile is reachable at both edges.
         dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -263,19 +272,26 @@ class MainActivity : Activity() {
             setPadding(dp(24), dp(4), dp(24), dp(4))
             background = null
         }
+        val dockScroller = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            isFocusable = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            clipChildren = false
+            clipToPadding = false
+            isSoundEffectsEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setPadding(dp(10), 0, dp(10), 0)
+            addView(dock, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        dockScroll = dockScroller
         rootLayout.addView(
-            dock,
+            dockScroller,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(72)
+                bottomMargin = dp(92)
             }
         )
-
-        // Subtle Classic Card step arrows (RTL: left arrow advances to next tab, right arrow goes back).
-        arrowLeft = cardStepArrow("\u25C4") { flipCard("next") }
-        arrowRight = cardStepArrow("\u25BA") { flipCard("prev") }
-        rootLayout.addView(arrowLeft, FrameLayout.LayoutParams(dp(38), dp(38)))
-        rootLayout.addView(arrowRight, FrameLayout.LayoutParams(dp(38), dp(38)))
 
         // Ghost overlay aligned over WebView Classic #main-info-card.
         cardGhost = View(this).apply {
@@ -288,31 +304,35 @@ class MainActivity : Activity() {
             setOnClickListener { openCurrentCardDetail() }
             setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) collapseToolsIfUnpinned()
-                evalHomeJs("window.sauditvSetFocused && window.sauditvSetFocused($hasFocus); window.sauditvHold && window.sauditvHold($hasFocus);")
+                if (!hasFocus) exitCardTabs()
+                evalHomeJs("window.sauditvSetFocused && window.sauditvSetFocused($hasFocus);")
             }
             setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        flipCard("next")
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        flipCard("prev")
-                        true
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (cardTabsEntered) {
+                            flipCard(if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) "next" else "prev")
+                            true
+                        } else {
+                            val target = adhkarGhost?.takeIf { it.visibility == View.VISIBLE } ?: firstTopPill()
+                            target?.requestFocus()
+                            target != null
+                        }
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        openCurrentCardDetail()
+                        if (!cardTabsEntered) enterCardTabs() else openCurrentCardDetail()
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
+                        exitCardTabs()
                         firstTopPill()?.requestFocus()
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        val target = adhkarGhost?.takeIf { it.visibility == View.VISIBLE } ?: firstDockChild()
-                        target?.requestFocus()
-                        target != null
+                        exitCardTabs()
+                        firstDockChild()?.requestFocus()
+                        true
                     }
                     else -> false
                 }
@@ -342,6 +362,10 @@ class MainActivity : Activity() {
             setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        (cardGhost?.takeIf { cardRectReady } ?: firstTopPill())?.requestFocus()
+                        true
+                    }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                         startActivity(Intent(this@MainActivity, AdhkarActivity::class.java).putExtra("accentColor", accentColor))
                         true
@@ -384,6 +408,7 @@ class MainActivity : Activity() {
         applyTopBarPrefs()
         buildDock()
         ColorEngine.applyTopBar(topBar, prefs, accentColor)
+        updateRadioButton()
         updateFocusChains()
 
         // Initial focus on first visible top-bar pill.
@@ -400,6 +425,7 @@ class MainActivity : Activity() {
             }
         } else {
             evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+            updateRadioButton()
             ensureNativeFocus()
         }
     }
@@ -446,43 +472,50 @@ class MainActivity : Activity() {
         b.isSoundEffectsEnabled = false
         b.setOnClickListener { onClick() }
         b.gravity = Gravity.CENTER
-        b.setPadding(dp(14), 0, dp(14), 0)
-        b.textSize = 13f
+        b.setPadding(dp(11), 0, dp(11), 0)
+        b.textSize = 12f
         b.setTextColor(Color.WHITE)
         val alpha = SettingsStore.getFloatSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOPBARALPHA, 0.78f)
         b.background = ColorEngine.pillBackground(resources.displayMetrics.density, alpha, accentColor, focused = false)
-        b.elevation = dp(3).toFloat()
+        b.elevation = 0f
         b.setOnFocusChangeListener { v, hasFocus ->
             val sp = SettingsStore.prefs(this)
             val curAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
             v.background = ColorEngine.pillBackground(resources.displayMetrics.density, curAlpha, accentColor, hasFocus)
-            v.elevation = dp(if (hasFocus) 7 else 3).toFloat()
-            v.animate().scaleX(if (hasFocus) 1.06f else 1f).scaleY(if (hasFocus) 1.06f else 1f).setDuration(80L).start()
+            val target = if (hasFocus) 1.03f else 1f
+            v.animate().scaleX(target).scaleY(target).setDuration(70L).start()
+            if (hasFocus && ::toolsInline.isInitialized) {
+                val pinned = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOOLSPINNEDOPEN, false)
+                if (v.parent !== toolsInline && toolsInline.visibility == View.VISIBLE && !pinned) {
+                    toolsInline.visibility = View.GONE
+                    updateFocusChains()
+                }
+            }
         }
         b.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
-            dp(36)
-        ).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }
+            dp(32)
+        ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
         return b
     }
 
-    private fun cardStepArrow(symbol: String, onClick: () -> Unit): Button {
-        return Button(this).apply {
-            text = symbol
-            isAllCaps = false
-            isFocusable = false
-            isFocusableInTouchMode = false
-            isSoundEffectsEnabled = false
-            textSize = 13f
-            setTextColor(Color.argb(215, 255, 255, 255))
-            setPadding(0, 0, 0, 0)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.argb(120, 16, 22, 34))
-                setStroke(dp(1), Color.argb(70, 255, 255, 255))
-            }
-            setOnClickListener { onClick() }
-        }
+    private fun updateRadioButton() {
+        val b = radioPill ?: return
+        val playing = RadioService.isPlaying
+        b.text = if (playing) "\u23F9  إيقاف الإذاعة" else "\uD83D\uDCFB  الإذاعة"
+        b.contentDescription = if (playing) "إيقاف الإذاعة" else "تشغيل الإذاعة"
+    }
+
+    private fun enterCardTabs() {
+        if (cardTabsEntered) return
+        cardTabsEntered = true
+        evalHomeJs("window.sauditvHold && window.sauditvHold(true);")
+    }
+
+    private fun exitCardTabs() {
+        if (!cardTabsEntered) return
+        cardTabsEntered = false
+        evalHomeJs("window.sauditvHold && window.sauditvHold(false);")
     }
 
     private fun applyTopBarPrefs() {
@@ -686,6 +719,7 @@ class MainActivity : Activity() {
                 isFocusable = true
                 isFocusableInTouchMode = true
                 isClickable = true
+                isLongClickable = true
                 isSoundEffectsEnabled = false
                 descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 clipChildren = false
@@ -737,7 +771,10 @@ class MainActivity : Activity() {
             styleDockTile(cardBox, nameView, domColor, focused = false, isMoving = (movingDockPkg == pkg), dockGlow = dockGlow)
 
             tileRoot.setOnFocusChangeListener { v, hasFocus ->
-                if (hasFocus) collapseToolsIfUnpinned()
+                if (hasFocus) {
+                    collapseToolsIfUnpinned()
+                    scrollDockToTile(v)
+                }
                 styleDockTile(cardBox, nameView, domColor, hasFocus, isMoving = (movingDockPkg == pkg), dockGlow = dockGlow)
                 v.animate()
                     .scaleX(if (hasFocus) 1.06f else 1f)
@@ -762,7 +799,7 @@ class MainActivity : Activity() {
             }
 
             tileRoot.setOnLongClickListener {
-                showDockMenu(ri)
+                showDockMenu(ri, tileRoot)
                 true
             }
 
@@ -881,7 +918,25 @@ class MainActivity : Activity() {
         return map.values.toList()
     }
 
-    private fun showDockMenu(ri: ResolveInfo) {
+    private fun scrollDockToTile(v: View) {
+        val sv = dockScroll ?: return
+        sv.post {
+            if (!v.isAttachedToWindow) return@post
+            val pad = dp(18)
+            val viewW = sv.width
+            if (viewW <= 0) return@post
+            val vLeft = v.left
+            val vRight = v.right
+            val curX = sv.scrollX
+            if (vLeft - pad < curX) {
+                sv.smoothScrollTo((vLeft - pad).coerceAtLeast(0), 0)
+            } else if (vRight + pad > curX + viewW) {
+                sv.smoothScrollTo((vRight + pad - viewW).coerceAtLeast(0), 0)
+            }
+        }
+    }
+
+    private fun showDockMenu(ri: ResolveInfo, anchor: View) {
         val pm = packageManager
         val pkg = ri.activityInfo.packageName
         val prefs = SettingsStore.prefs(this)
@@ -899,52 +954,51 @@ class MainActivity : Activity() {
             "إلغاء التثبيت",
             "إزالة من الشريط"
         )
-        AlertDialog.Builder(this)
-            .setTitle(label)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> {
-                        movingDockPkg = pkg
-                        buildDock()
-                        dock.findViewWithTag<View>(pkg)?.requestFocus()
-                        Toast.makeText(this, "استخدم ◄ ► لنقل التطبيق ثم اضغط موافق", Toast.LENGTH_SHORT).show()
-                    }
-                    1 -> moveDockItem(pkg, -1)
-                    2 -> moveDockItem(pkg, 1)
-                    3 -> renameDockItem(pkg, label)
-                    4 -> {
-                        if (isFav) favorites.remove(pkg) else favorites.add(pkg)
-                        prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favorites.joinToString(",")).commit()
-                        SettingsStore.savePersistentState(this)
-                        Toast.makeText(this, if (isFav) "أُزيل من المفضلة" else "أُضيف للمفضلة", Toast.LENGTH_SHORT).show()
-                    }
-                    5 -> {
-                        try {
-                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
-                        } catch (_: Throwable) {
-                        }
-                    }
-                    6 -> {
-                        try {
-                            startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
-                        } catch (_: Throwable) {
-                        }
-                    }
-                    7 -> {
-                        for (i in 0 until dock.childCount) {
-                            val v = dock.getChildAt(i)
-                            if (v.tag == pkg) {
-                                dock.removeViewAt(i)
-                                break
-                            }
-                        }
-                        dockApps.removeAll { it.activityInfo.packageName == pkg }
-                        saveDockOrder()
-                        updateFocusChains()
+        CompactAppMenu.show(this, anchor, label, items, { which ->
+            when (which) {
+                0 -> {
+                    movingDockPkg = pkg
+                    buildDock()
+                    dock.findViewWithTag<View>(pkg)?.requestFocus()
+                    Toast.makeText(this, "استخدم ◄ ► لنقل التطبيق ثم اضغط موافق", Toast.LENGTH_SHORT).show()
+                }
+                1 -> moveDockItem(pkg, -1)
+                2 -> moveDockItem(pkg, 1)
+                3 -> renameDockItem(pkg, label)
+                4 -> {
+                    if (isFav) favorites.remove(pkg) else favorites.add(pkg)
+                    prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favorites.joinToString(",")).commit()
+                    SettingsStore.savePersistentState(this)
+                    Toast.makeText(this, if (isFav) "أُزيل من المفضلة" else "أُضيف للمفضلة", Toast.LENGTH_SHORT).show()
+                }
+                5 -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+                    } catch (_: Throwable) {
                     }
                 }
+                6 -> {
+                    try {
+                        startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
+                    } catch (_: Throwable) {
+                    }
+                }
+                7 -> {
+                    for (i in 0 until dock.childCount) {
+                        val v = dock.getChildAt(i)
+                        if (v.tag == pkg) {
+                            dock.removeViewAt(i)
+                            break
+                        }
+                    }
+                    dockApps.removeAll { it.activityInfo.packageName == pkg }
+                    saveDockOrder()
+                    updateFocusChains()
+                }
             }
-            .show()
+        }, {
+            try { anchor.post { if (anchor.isAttachedToWindow) anchor.requestFocus() } } catch (_: Throwable) { }
+        })
     }
 
     private fun moveDockItem(pkg: String, delta: Int) {
@@ -1005,8 +1059,9 @@ class MainActivity : Activity() {
             val target = if (isCard) cardGhost else adhkarGhost
             var clampedY = y
             if (isCard) {
-                val topBound = (if (topBar.height > 0) topBar.height else dp(60)) + dp(6)
-                val dockTop = if (dock.height > 0) (rootH.toInt() - dock.height - dp(80)) else (rootH.toInt() - dp(186))
+                val topBound = (if (topBar.height > 0) topBar.height else dp(60)) + dp(8)
+                val scrollerH = dockScroll?.height ?: 0
+                val dockTop = if (scrollerH > 0) (rootH.toInt() - scrollerH - dp(92)) else (rootH.toInt() - dp(196))
                 val bottomBound = (dockTop - h).coerceAtLeast(topBound)
                 clampedY = y.coerceIn(topBound, bottomBound)
             }
@@ -1024,21 +1079,6 @@ class MainActivity : Activity() {
                     cardRectReady = true
                     updateFocusChains()
                 }
-                val arrowSize = dp(38)
-                val midY = clampedY + (h / 2) - (arrowSize / 2)
-                arrowLeft?.layoutParams = FrameLayout.LayoutParams(arrowSize, arrowSize).apply {
-                    gravity = Gravity.TOP or Gravity.LEFT
-                    leftMargin = (lp.leftMargin - arrowSize - dp(6)).coerceAtLeast(dp(8))
-                    topMargin = midY
-                }
-                arrowLeft?.requestLayout()
-
-                arrowRight?.layoutParams = FrameLayout.LayoutParams(arrowSize, arrowSize).apply {
-                    gravity = Gravity.TOP or Gravity.LEFT
-                    leftMargin = (lp.leftMargin + w + dp(6)).coerceAtMost(rootW.toInt() - arrowSize - dp(8))
-                    topMargin = midY
-                }
-                arrowRight?.requestLayout()
             }
         } catch (_: Throwable) {
         }
@@ -1066,22 +1106,18 @@ class MainActivity : Activity() {
         FocusEngine.wireRow(topList, isRtl = rtl, upId = View.NO_ID, downId = downTarget, wrap = false)
 
         val anchorTop = firstTopPill()?.id ?: View.NO_ID
+        val adhkarId = adhkarGhost?.id ?: View.NO_ID
         cardGhost?.let { cg ->
             cg.nextFocusUpId = anchorTop
             cg.nextFocusDownId = dockId
-            cg.nextFocusLeftId = View.NO_ID
-            cg.nextFocusRightId = View.NO_ID
+            cg.nextFocusLeftId = adhkarId
+            cg.nextFocusRightId = adhkarId
         }
         adhkarGhost?.let { ag ->
-            ag.nextFocusUpId = cardId
+            ag.nextFocusUpId = anchorTop
             ag.nextFocusDownId = dockId
             ag.nextFocusLeftId = cardId
             ag.nextFocusRightId = cardId
-        }
-        cardGhost?.let { cg ->
-            adhkarGhost?.id?.takeIf { it != View.NO_ID }?.let { adId ->
-                if (rtl) cg.nextFocusLeftId = adId else cg.nextFocusRightId = adId
-            }
         }
 
         val dockList = (0 until dock.childCount).map { dock.getChildAt(it) }
@@ -1165,6 +1201,11 @@ class MainActivity : Activity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_BACK -> {
+                    if (cardTabsEntered) {
+                        exitCardTabs()
+                        cardGhost?.requestFocus()
+                        return true
+                    }
                     if (movingDockPkg != null) {
                         movingDockPkg = null
                         buildDock()
@@ -1200,6 +1241,16 @@ class MainActivity : Activity() {
     @Deprecated("Launcher never exits on Back")
     override fun onBackPressed() {
         // Keep user inside the TV launcher.
+    }
+
+    override fun startActivity(intent: Intent) {
+        super.startActivity(intent)
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
+    }
+
+    override fun startActivityForResult(intent: Intent, requestCode: Int) {
+        super.startActivityForResult(intent, requestCode)
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
     }
 
     override fun onDestroy() {

@@ -26,16 +26,15 @@ object ColorEngine {
         }
         val created = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = density * 17f
+            cornerRadius = density * 16f
             if (focused) {
                 val r = Color.red(accentColor)
                 val g = Color.green(accentColor)
                 val b = Color.blue(accentColor)
-                setColor(Color.argb(128, r, g, b))
-                setStroke((density * 2.5f).toInt().coerceAtLeast(2), accentColor)
+                // Borderless, soft focus: only a calm accent tint, no ring and no glow.
+                setColor(Color.argb(112, r, g, b))
             } else {
-                setColor(Color.argb(a, 18, 24, 38))
-                setStroke((density * 1f).toInt().coerceAtLeast(1), Color.argb(54, 255, 255, 255))
+                setColor(Color.argb(a, 16, 22, 36))
             }
         }
         pillCache.put(key, created)
@@ -65,7 +64,7 @@ object ColorEngine {
         scale: Float,
         accentColor: Int
     ) {
-        val pillH = (density * 36f * scale).toInt()
+        val pillH = (density * 32f * scale).toInt()
         for (i in 0 until group.childCount) {
             val child = group.getChildAt(i)
             if (child is LinearLayout) {
@@ -73,11 +72,16 @@ object ColorEngine {
             } else if (child is Button) {
                 val focused = child.hasFocus()
                 child.background = pillBackground(density, alpha, accentColor, focused)
-                child.elevation = if (focused) density * 7f else density * 3f
-                child.textSize = 13f * scale
+                child.elevation = 0f
+                child.textSize = 12f * scale
                 child.setTextColor(Color.WHITE)
-                child.scaleX = if (focused) 1.06f else 1f
-                child.scaleY = if (focused) 1.06f else 1f
+                val targetScale = if (focused) 1.03f else 1f
+                if (child.scaleX != targetScale) {
+                    child.animate().scaleX(targetScale).scaleY(targetScale).setDuration(70L).start()
+                } else {
+                    child.scaleX = targetScale
+                    child.scaleY = targetScale
+                }
                 val lp = child.layoutParams as? LinearLayout.LayoutParams
                 if (lp != null && lp.height != pillH) {
                     lp.height = pillH

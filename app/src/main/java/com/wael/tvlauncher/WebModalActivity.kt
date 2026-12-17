@@ -35,8 +35,9 @@ abstract class WebModalActivity : Activity() {
         super.onCreate(savedInstanceState)
         SettingsStore.ensureDefaults(this)
         accentColor = intent.getIntExtra("accentColor", accentColor)
-        window.decorView.setBackgroundColor(Color.BLACK)
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
         window.decorView.isSoundEffectsEnabled = false
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
 
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = (
@@ -51,13 +52,10 @@ abstract class WebModalActivity : Activity() {
         val modal = intent.getStringExtra("modal") ?: modalParam
 
         webView = WebView(this)
-        webView.setBackgroundColor(Color.BLACK)
+        webView.setBackgroundColor(Color.TRANSPARENT)
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         webView.isSoundEffectsEnabled = false
-
-        // Keep modal WebView invisible until right-aligned drawer / onboarding modal finishes
-        // layout so neither flashes centered or unstyled frames before settling.
-        webView.visibility = View.INVISIBLE
+        webView.visibility = View.VISIBLE
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -87,7 +85,7 @@ abstract class WebModalActivity : Activity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                revealAfterLayout()
+                revealNow()
             }
         }
 
@@ -103,26 +101,16 @@ abstract class WebModalActivity : Activity() {
         webView.isFocusableInTouchMode = true
         webView.requestFocus()
         setContentView(webView)
-
-        webView.postDelayed({ revealNow() }, 450L)
-    }
-
-    private fun revealAfterLayout() {
-        if (revealed) return
-        webView.evaluateJavascript(
-            "(function(){try{requestAnimationFrame(function(){requestAnimationFrame(function(){});});}catch(e){}return 'ok';})();"
-        ) {
-            webView.postDelayed({ revealNow() }, 45L)
-        }
+        revealed = true
     }
 
     private fun revealNow() {
-        if (revealed || isFinishing) return
+        if (isFinishing) return
         revealed = true
         if (webView.visibility != View.VISIBLE) {
             webView.visibility = View.VISIBLE
         }
-        webView.requestFocus()
+        try { webView.requestFocus() } catch (_: Throwable) { }
     }
 
     override fun onRequestPermissionsResult(
@@ -182,6 +170,16 @@ abstract class WebModalActivity : Activity() {
         } catch (_: Throwable) {
         }
         super.onDestroy()
+    }
+
+    override fun finish() {
+        super.finish()
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
+    }
+
+    override fun startActivity(intent: Intent) {
+        super.startActivity(intent)
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
     }
 
     companion object {

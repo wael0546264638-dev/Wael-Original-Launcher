@@ -5806,3 +5806,198 @@ html.is-modal-only-activity .wallpaper-stage {
   filter: brightness(0.62) !important;
 }
 
+
+
+/* ==========================================================================
+   Native TV launcher fixes (native-architecture)
+   ========================================================================== */
+
+/* --- Weather glass capsule (home + settings side view) --- */
+.weather-badge.weather-capsule {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px 12px 6px 15px;
+  border-radius: 999px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.17), rgba(16, 22, 36, 0.56));
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(16px) saturate(1.25);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  white-space: nowrap;
+  transition: transform 140ms var(--ease-tv), background-color 140ms ease;
+}
+.weather-badge.weather-capsule:hover,
+.weather-badge.weather-capsule.is-focused {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.23), rgba(16, 22, 36, 0.62));
+  border-color: rgba(255, 255, 255, 0.30);
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.35), 0 10px 26px rgba(0, 0, 0, 0.32);
+  transform: scale(1.03);
+  outline: none;
+}
+.weather-capsule .weather-capsule-icon {
+  width: 27px;
+  height: 27px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.weather-capsule .weather-badge-icon {
+  width: 25px;
+  height: 25px;
+  color: var(--accent-color);
+}
+.weather-capsule .weather-icon-sun,
+.weather-capsule .weather-icon-partly { color: #fbbf24; }
+.weather-capsule .weather-icon-rain { color: #60a5fa; }
+.weather-capsule .weather-icon-night { color: #c4b5fd; }
+.weather-capsule .weather-icon-cloudy,
+.weather-capsule .weather-icon-default { color: #e2e8f0; }
+.weather-capsule .weather-badge-main {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+.weather-capsule .weather-temp {
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1;
+  max-width: none;
+  opacity: 1;
+}
+.weather-capsule .weather-cond {
+  font-size: 13px;
+  font-weight: 500;
+  max-width: none;
+  opacity: 1;
+  color: rgba(248, 250, 252, 0.92);
+}
+.weather-capsule .weather-badge-sub {
+  font-size: 12px;
+  font-weight: 500;
+  max-height: none;
+  opacity: 1;
+  color: rgba(241, 245, 249, 0.78);
+  padding-inline-start: 2px;
+}
+
+/* Web preview screensaver weather capsule: top-left */
+.screensaver-overlay .ss-weather {
+  position: absolute;
+  top: clamp(14px, 2.4vh, 30px);
+  left: clamp(18px, 3vw, 44px);
+  padding: 6px 12px 6px 15px;
+  border-radius: 999px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(16, 22, 36, 0.56));
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.screensaver-overlay .ss-weather-icon-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+
+/* --- Home center stage: fixed independent top/bottom bounds and stable clock --- */
+.launcher-root:not([data-screensaver="true"]) .center-stage {
+  position: fixed;
+  top: 66px;
+  bottom: 196px;
+  left: 0;
+  right: 0;
+  margin-top: 0 !important;
+  padding: 4px clamp(16px, 3vw, 44px);
+  overflow: visible;
+  align-items: stretch;
+}
+.launcher-root:not([data-screensaver="true"]) .card-column {
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding-top: 0;
+  padding-bottom: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: visible;
+  contain: none;
+}
+.launcher-root:not([data-screensaver="true"]) .hero-clock-column {
+  height: 100%;
+  max-height: 100%;
+  overflow: visible;
+  align-items: center;
+  justify-content: flex-end;
+}
+.launcher-root:not([data-screensaver="true"]) .main-info-card {
+  width: min(calc(760px * var(--card-scale, 1)), calc(100% - 16px));
+  max-height: 100%;
+}
+.main-info-card.is-focused,
+html.home-lit .main-info-card {
+  transform: scale(1.01);
+}
+
+/* --- Settings side elements match main: clock, dates, Ramadan, weather stay visible --- */
+html.is-modal-only-activity .center-stage {
+  display: grid !important;
+}
+html.is-modal-only-activity #btn-weather {
+  display: inline-flex !important;
+}
+html.is-modal-only-activity .wallpaper-stage {
+  filter: none !important;
+}
+html.is-settings-open .center-stage {
+  display: grid !important;
+}
+html.is-settings-open .card-column,
+html.is-settings-open .adhkar-pill {
+  visibility: hidden !important;
+}
+html.is-settings-open .hero-clock-column {
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+html.is-settings-open .weather-badge,
+html.is-settings-open #btn-weather {
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+html.is-settings-open .wallpaper-stage {
+  filter: none !important;
+}
+
+/* --- Settings drawer: anchored right from first frame, no width transition, light & instant --- */
+.modal-container.is-settings-modal,
+html.is-settings-open .modal-container {
+  transition: none !important;
+  animation: none !important;
+  margin: 0 0 0 auto !important;
+  left: auto !important;
+  right: 0 !important;
+}
+.modal-overlay.is-settings-overlay,
+.modal-overlay:has(.modal-container.is-settings-modal) {
+  justify-content: flex-end !important;
+  transition: none !important;
+  animation: none !important;
+}
+.modal-overlay.is-settings-overlay *,
+.modal-overlay:has(.modal-container.is-settings-modal) * {
+  transition: none !important;
+  animation: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  scroll-behavior: auto !important;
+}
+.weather-icon-sun .weather-sun-rays,
+.weather-icon-partly .weather-sun-rays { transform-origin: 12px 12px; }

@@ -3928,6 +3928,7 @@ function buildUiBeepDataUri() {
 }
 function playUiSound(scope) {
   try {
+    if (window.AndroidTV) return;
     if (window.AndroidHome && !IS_MODAL_ACTIVITY) return;
     if (state.uiSoundsEnabled === false) return;
     if (scope === 'menu' && state.uiSoundsMenu === false) return;
@@ -4930,6 +4931,16 @@ function playRadioStation(stationId) {
   const station = all.find((s) => s.id === stationId) || RADIO_STATIONS[0];
   state.radioStationId = station.id;
   savePreferences();
+  if (window.AndroidTV && typeof window.AndroidTV.startRadio === 'function') {
+    try {
+      window.AndroidTV.startRadio(station.id, station.streamUrl || '');
+      radioStatusText = 'جاري الاتصال...';
+      state.radioPlaying = true;
+      renderToolsInlineBar(false);
+      updateScreensaverWorshipStatus();
+      return;
+    } catch (e) {}
+  }
   const audio = ensureRadioAudio();
   if (audio.src !== station.streamUrl) {
     audio.src = station.streamUrl;
@@ -4948,6 +4959,30 @@ function playRadioStation(stationId) {
 }
 
 function toggleRadioPlayback() {
+  if (
+    window.AndroidTV &&
+    typeof window.AndroidTV.startRadio === 'function' &&
+    typeof window.AndroidTV.stopRadio === 'function'
+  ) {
+    if (state.radioPlaying) {
+      try { window.AndroidTV.stopRadio(); } catch (e) {}
+      state.radioPlaying = false;
+      radioStatusText = 'متوقف';
+      renderToolsInlineBar(false);
+      updateScreensaverWorshipStatus();
+      showToast('تم إيقاف الإذاعة');
+    } else {
+      if (state.radioPlaybackScope === 'off') {
+        state.radioPlaybackScope = 'both';
+        savePreferences();
+      }
+      const station =
+        getAllRadioStations().find((s) => s.id === state.radioStationId) || RADIO_STATIONS[0];
+      playRadioStation(station.id);
+      showToast(`جاري تشغيل: ${station.name}`);
+    }
+    return;
+  }
   const audio = ensureRadioAudio();
   if (state.radioPlaying && !audio.paused) {
     wasPlayingMainBeforeScreensaver = false;
@@ -10450,6 +10485,8 @@ async function refreshGlobalLiveFeeds(forceRefresh = false) {
 
 let screensaverIdleTimer = null;
 function scheduleScreensaverIdle() {
+  // Native builds use the system DreamService screensaver; never swap the home page itself.
+  if (window.AndroidHome) return;
   if (screensaverIdleTimer) {
     clearTimeout(screensaverIdleTimer);
     screensaverIdleTimer = null;
@@ -10753,6 +10790,12 @@ function startPerfHintWatch() {
 }
 
 function init() {
+  try {
+    if (window.AndroidTV && typeof window.AndroidTV.isRadioPlaying === 'function') {
+      state.radioPlaying = Boolean(window.AndroidTV.isRadioPlaying());
+      radioStatusText = state.radioPlaying ? 'يبث الآن' : 'متوقف';
+    }
+  } catch (e) {}
   if (Array.isArray(state.forexItems) && state.forexItems.length > 0) {
     liveStore.markets = structuredClone(state.forexItems);
   }
@@ -10865,7 +10908,7 @@ function init() {
   // Auto-start modal or screensaver synchronously when launched from a native wrapper.
   try {
     const __sp = new URLSearchParams(window.location.search || '');
-    if ((__sp.get('screensaver') === '1' || __sp.get('dream') === '1') && state.screensaverEnabled !== false) {
+    if ((__sp.get('screensaver') === '1' || __sp.get('dream') === '1') && state.screensaverEnabled !== false && !window.AndroidHome) {
       try { setScreensaver(true); } catch (e) {}
     }
     const __modal = __sp.get('modal');
@@ -11013,6 +11056,9 @@ window.addEventListener('storage', (e) => {
         const prevCityId = state.cityId;
         const nextPrefs = loadPreferences();
         Object.assign(state, nextPrefs);
+        if (window.AndroidHome && state.screensaver) {
+          try { setScreensaver(false); } catch (e) {}
+        }
         applyLayoutVisibilityPrefs();
         applyActiveThemeColors();
         if (state.wallpaperIdx !== prevWpIdx) {
