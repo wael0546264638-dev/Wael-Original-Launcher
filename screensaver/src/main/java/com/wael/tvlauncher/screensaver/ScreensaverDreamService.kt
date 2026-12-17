@@ -15,6 +15,7 @@ import kotlin.math.sin
 
 class ScreensaverDreamService : DreamService() {
     private var host: ScreensaverViewHost? = null
+    private var hostView: View? = null
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -29,12 +30,14 @@ class ScreensaverDreamService : DreamService() {
             }
         )
         host = viewHost
-        setContentView(viewHost.createView())
+        val v = viewHost.createView()
+        hostView = v
+        setContentView(v)
     }
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
-        host?.requestFocus()
+        hostView?.requestFocus()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -47,6 +50,7 @@ class ScreensaverDreamService : DreamService() {
 
     override fun onDetachedFromWindow() {
         host?.destroy()
+        hostView = null
         host = null
         super.onDetachedFromWindow()
     }
