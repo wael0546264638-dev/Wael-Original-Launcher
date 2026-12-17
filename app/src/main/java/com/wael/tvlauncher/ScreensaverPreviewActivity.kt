@@ -433,4 +433,3 @@ class ScreensaverPreviewActivity : Activity() {
         }
     }
 }
-PY
