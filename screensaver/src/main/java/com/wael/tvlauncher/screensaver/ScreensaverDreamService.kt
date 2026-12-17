@@ -218,7 +218,9 @@ class ScreensaverDreamService : DreamService() {
                 setColor(Color.argb((cardAlpha * 215).toInt(), 20, 26, 40))
                 setStroke(dp(1), Color.argb(70, 157, 184, 242))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(420), LinearLayout.LayoutParams.WRAP_CONTENT)
+            layoutParams = LinearLayout.LayoutParams(dp(420), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_VERTICAL
+            }
         }
         prayerTitleView = TextView(this).apply {
             text = "مواقيت الصلاة"

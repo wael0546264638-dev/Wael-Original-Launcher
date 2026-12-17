@@ -6001,3 +6001,13 @@ html.is-settings-open .modal-container {
 }
 .weather-icon-sun .weather-sun-rays,
 .weather-icon-partly .weather-sun-rays { transform-origin: 12px 12px; }
+
+/* --- Card vertical centering: shortened card sits in the middle of its available area --- */
+.launcher-root:not([data-screensaver="true"]) .card-column {
+  justify-content: center !important;
+  align-items: flex-start !important;
+}
+.launcher-root[data-screensaver="true"] .card-column {
+  align-self: stretch;
+  justify-content: center !important;
+}

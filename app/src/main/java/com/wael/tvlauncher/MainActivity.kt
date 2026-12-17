@@ -43,8 +43,7 @@ import org.json.JSONObject
 
 class MainActivity : Activity() {
     companion object {
-        private const val REQ_ONBOARDING = 404
-        private var onboardingLaunchedThisRun = false
+        const val EXTRA_SKIP_ONBOARDING_ONCE = "skip_onboarding_once"
         private const val DOCK_TILE_W_DP = 132f
         private const val DOCK_TILE_H_DP = 76f
         private const val DOCK_TILE_RADIUS_DP = 14f
@@ -106,34 +105,25 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // First line: block the home UI until onboarding is complete, so the wizard
+        // is the very first screen with no flash of the launcher behind it.
+        val onboardingPrefs = SettingsStore.prefs(this)
+        val skipOnce = intent?.getBooleanExtra(EXTRA_SKIP_ONBOARDING_ONCE, false) == true
+        if (skipOnce) { try { intent?.removeExtra(EXTRA_SKIP_ONBOARDING_ONCE) } catch (_: Throwable) { } }
+        if (!skipOnce && !SettingsStore.getBooleanSafely(onboardingPrefs, SettingsStore.KEY_ONBOARDINGDONE, false)) {
+            try {
+                startActivity(Intent(this, OnboardingActivity::class.java))
+            } catch (_: Throwable) {
+            }
+            finish()
+            try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
+            return
+        }
         SettingsStore.ensureDefaults(this)
         applyImmersiveFullscreen()
         window.decorView.setBackgroundColor(Color.BLACK)
         window.decorView.isSoundEffectsEnabled = false
-
-        val prefs = SettingsStore.prefs(this)
-        val onboardingDone = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ONBOARDINGDONE, false)
-        if (!onboardingDone && !onboardingLaunchedThisRun) {
-            onboardingLaunchedThisRun = true
-            startActivityForResult(
-                Intent(this, OnboardingActivity::class.java).putExtra("accentColor", accentColor),
-                REQ_ONBOARDING
-            )
-            return
-        }
-
         initHomeUi()
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_ONBOARDING) {
-            if (!homeInitialized) {
-                initHomeUi()
-            } else {
-                ensureNativeFocus()
-            }
-        }
     }
 
     @Suppress("DEPRECATION")
@@ -289,7 +279,7 @@ class MainActivity : Activity() {
             dockScroller,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(92)
+                bottomMargin = dp(80)
             }
         )
 
@@ -418,12 +408,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         applyImmersiveFullscreen()
-        if (!homeInitialized) {
-            val prefs = SettingsStore.prefs(this)
-            if (SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ONBOARDINGDONE, false) || onboardingLaunchedThisRun) {
-                initHomeUi()
-            }
-        } else {
+        if (homeInitialized) {
             evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
             updateRadioButton()
             ensureNativeFocus()
@@ -1061,7 +1046,7 @@ class MainActivity : Activity() {
             if (isCard) {
                 val topBound = (if (topBar.height > 0) topBar.height else dp(60)) + dp(8)
                 val scrollerH = dockScroll?.height ?: 0
-                val dockTop = if (scrollerH > 0) (rootH.toInt() - scrollerH - dp(92)) else (rootH.toInt() - dp(196))
+                val dockTop = if (scrollerH > 0) (rootH.toInt() - scrollerH - dp(80)) else (rootH.toInt() - dp(184))
                 val bottomBound = (dockTop - h).coerceAtLeast(topBound)
                 clampedY = y.coerceIn(topBound, bottomBound)
             }
