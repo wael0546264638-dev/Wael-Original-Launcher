@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import androidx.core.content.res.ResourcesCompat;
+import com.wael.tvlauncher.R;
 import android.os.Build;
 import android.os.IBinder;
 import android.provider.Settings;
@@ -204,11 +206,18 @@ public class AthanService extends Service {
                     GradientDrawable.Orientation.TL_BR,
                     new int[] { 0xFF16223A, 0xFF0A1120 });
             bg.setCornerRadius(dp(26));
-            bg.setStroke(dp(2), 0xFFD4AF37);
+            bg.setStroke(dp(3), 0xFFD4AF37);
             card.setBackground(bg);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 card.setElevation(dp(14));
             }
+
+            TextView ornament = new TextView(this);
+            ornament.setText("۞");
+            ornament.setTextSize(22f);
+            ornament.setTextColor(0xFFD4AF37);
+            ornament.setGravity(Gravity.CENTER);
+            card.addView(ornament);
 
             TextView label = new TextView(this);
             label.setText("حان الآن وقت الصلاة");
@@ -229,7 +238,9 @@ public class AthanService extends Service {
             name.setText(prayerArabic(prayer));
             name.setTextSize(30f);
             name.setTextColor(0xFFFFFFFF);
-            name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            Typeface amiriQuran = null;
+            try { amiriQuran = ResourcesCompat.getFont(this, R.font.amiri_quran_400); } catch (Throwable t) { amiriQuran = null; }
+            name.setTypeface(amiriQuran != null ? amiriQuran : Typeface.create("sans-serif-medium", Typeface.BOLD));
             name.setGravity(Gravity.CENTER);
             name.setPadding(0, dp(4), 0, dp(2));
             card.addView(name);
@@ -250,6 +261,39 @@ public class AthanService extends Service {
                 cityView.setGravity(Gravity.CENTER);
                 cityView.setPadding(0, dp(3), 0, 0);
                 card.addView(cityView);
+            }
+
+            // Audio wave (simple animated bars)
+            LinearLayout wave = new LinearLayout(this);
+            wave.setOrientation(LinearLayout.HORIZONTAL);
+            wave.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams waveParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            waveParams.topMargin = dp(10);
+            wave.setLayoutParams(waveParams);
+            int barCount = 9;
+            View[] bars = new View[barCount];
+            for (int i = 0; i < barCount; i++) {
+                View bar = new View(this);
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(4), dp(18));
+                bp.setMargins(dp(3), 0, dp(3), 0);
+                bar.setLayoutParams(bp);
+                GradientDrawable bd = new GradientDrawable();
+                bd.setColor(0xFFD4AF37);
+                bd.setCornerRadius(dp(2));
+                bar.setBackground(bd);
+                wave.addView(bar);
+                bars[i] = bar;
+            }
+            card.addView(wave);
+            // animate bars
+            for (int i = 0; i < barCount; i++) {
+                final View b = bars[i];
+                android.animation.ObjectAnimator anim = android.animation.ObjectAnimator.ofFloat(b, "scaleY", 0.3f, 1.4f, 0.3f);
+                anim.setDuration(900);
+                anim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                anim.setStartDelay(i * 90L);
+                anim.start();
             }
 
             TextView hint = new TextView(this);
