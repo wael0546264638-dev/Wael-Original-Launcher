@@ -287,6 +287,7 @@ object SettingsStore {
     const val KEY_SUHOORREMINDERENABLED = "suhoorReminderEnabled"
     const val KEY_SUHOORREMINDERMINUTES = "suhoorReminderMinutes"
     const val KEY_IMSAKALERTENABLED = "imsakAlertEnabled"
+    const val KEY_IMSAKALERTMINUTES = "imsakAlertMinutes"
     const val KEY_RESOLVEDACCENTRGB = "__resolved_accent_rgb"
 
     fun prefs(context: Context): SharedPreferences {
@@ -467,12 +468,13 @@ object SettingsStore {
         if (!sp.contains(KEY_SELECTEDFAJRADHANID)) e.putString(KEY_SELECTEDFAJRADHANID, "fajr-same")
         if (!sp.contains(KEY_ADHANREMINDERENABLED)) e.putBoolean(KEY_ADHANREMINDERENABLED, true)
         if (!sp.contains(KEY_ADHANREMINDERMINUTES)) e.putInt(KEY_ADHANREMINDERMINUTES, 10)
-        if (!sp.contains(KEY_IMSAKIYYAHMODE)) e.putString(KEY_IMSAKIYYAHMODE, "auto")
+        if (!sp.contains(KEY_IMSAKIYYAHMODE)) e.putString(KEY_IMSAKIYYAHMODE, "always")
         if (!sp.contains(KEY_HIJRIOFFSETDAYS)) e.putInt(KEY_HIJRIOFFSETDAYS, 0)
         if (!sp.contains(KEY_IMSAKOFFSETMINUTES)) e.putInt(KEY_IMSAKOFFSETMINUTES, 10)
         if (!sp.contains(KEY_SUHOORREMINDERENABLED)) e.putBoolean(KEY_SUHOORREMINDERENABLED, false)
         if (!sp.contains(KEY_SUHOORREMINDERMINUTES)) e.putInt(KEY_SUHOORREMINDERMINUTES, 30)
         if (!sp.contains(KEY_IMSAKALERTENABLED)) e.putBoolean(KEY_IMSAKALERTENABLED, false)
+        if (!sp.contains(KEY_IMSAKALERTMINUTES)) e.putInt(KEY_IMSAKALERTMINUTES, 10)
         if (!sp.contains(KEY_RADIOVOLUME)) e.putFloat(KEY_RADIOVOLUME, 0.8f)
         if (!sp.contains(KEY_SCREENSAVERENABLED)) e.putBoolean(KEY_SCREENSAVERENABLED, true)
         if (!sp.contains(KEY_SCREENSAVERTIMEOUT)) e.putInt(KEY_SCREENSAVERTIMEOUT, 5)

@@ -76,6 +76,7 @@ class OnboardingActivity : Activity() {
         private val SOURCE_GROUPS = listOf("worldNews", "localNews", "techNews")
         private val ALL_TABS = listOf(
             "prayer" to "مواقيت اليوم",
+            "imsakiyyah" to "إمساكية رمضان",
             "weather" to "الطقس",
             "news" to "الأخبار",
             "standings" to "ترتيب الدوري",

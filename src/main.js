@@ -86,6 +86,7 @@ const SETTINGS_SECTION_TITLES = {
 
 const TAB_ORDER = [
   'prayer',
+  'imsakiyyah',
   'weather',
   'news',
   'standings',
@@ -103,6 +104,7 @@ const TAB_ORDER = [
 /** @type {Record<string, string>} */
 const TAB_TITLES = {
   prayer: 'مواقيت اليوم',
+  imsakiyyah: 'إمساكية رمضان',
   weather: 'الطقس',
   news: 'الأخبار',
   standings: 'ترتيب الدوري',
@@ -3160,6 +3162,14 @@ function renderCardTabMarkup(tabKey) {
       title: TAB_TITLES.prayer,
       subtitle: `${city.name} · ${nextInfo.prayer.name} القادمة`,
       html: `<div class="card-rows">${rows}</div>`,
+    };
+  }
+
+  if (tabKey === 'imsakiyyah') {
+    return {
+      title: TAB_TITLES.imsakiyyah,
+      subtitle: 'جدول 30 يوماً · الإمساك · السحور · الإفطار',
+      html: `<div class="card-rows"><div class="card-row"><span class="card-row-label">إمساكية رمضان</span><span class="card-row-value">عرض التفاصيل في شاشة التفاصيل</span></div></div>`,
     };
   }
 

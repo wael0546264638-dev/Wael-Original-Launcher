@@ -109,6 +109,7 @@ class SettingsActivity : Activity() {
 
         private val ALL_TABS = listOf(
             "prayer" to "مواقيت الصلاة",
+            "imsakiyyah" to "إمساكية رمضان",
             "weather" to "الطقس",
             "news" to "الأخبار",
             "standings" to "جدول الترتيب",
@@ -1436,6 +1437,29 @@ class SettingsActivity : Activity() {
                 rerenderKeepFocus("adh:test")
             })
         }
+
+        addSectionTitle("إمساكية رمضان")
+        addChoiceChips(
+            "إظهار تبويب إمساكية رمضان",
+            listOf("always" to "ظاهر دائماً", "auto" to "تلقائي (شعبان ورمضان)"),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_IMSAKIYYAHMODE, "always")
+        ) { savePref(SettingsStore.KEY_IMSAKIYYAHMODE, it); rerenderKeepFocus("chip:إظهار تبويب إمساكية رمضان:$it") }
+        addChoiceChips(
+            "تعديل بداية الشهر الهجري (أيام)",
+            listOf("-2" to "-2", "-1" to "-1", "0" to "0", "1" to "+1", "2" to "+2"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0).toString()
+        ) { savePref(SettingsStore.KEY_HIJRIOFFSETDAYS, it.toIntOrNull() ?: 0); rerenderKeepFocus("chip:تعديل بداية الشهر الهجري (أيام):$it") }
+        addChoiceChips(
+            "مدة الإمساك قبل الفجر (دقائق)",
+            listOf("5" to "5", "10" to "10", "15" to "15", "20" to "20"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKOFFSETMINUTES, 10).toString()
+        ) { savePref(SettingsStore.KEY_IMSAKOFFSETMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:مدة الإمساك قبل الفجر (دقائق):$it") }
+        addToggleRow("تنبيه صوتي/بصري عند الإمساك", SettingsStore.KEY_IMSAKALERTENABLED, false)
+        addChoiceChips(
+            "وقت التنبيه قبل الإمساك (دقائق)",
+            listOf("5" to "5", "10" to "10", "15" to "15", "30" to "30"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKALERTMINUTES, 10).toString()
+        ) { savePref(SettingsStore.KEY_IMSAKALERTMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:وقت التنبيه قبل الإمساك (دقائق):$it") }
     }
 
     // ---------------------------------------------------------------------------------------------
