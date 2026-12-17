@@ -2,6 +2,7 @@ package com.wael.tvlauncher
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -904,12 +905,12 @@ class OnboardingActivity : Activity() {
         isSoundEffectsEnabled = false
         isFocusable = true
         isFocusableInTouchMode = true
-        listSelector = GradientDrawable().apply {
+        setSelector(GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
             setColor(Color.argb(175, 30, 70, 112))
             setStroke(dp(2), accentColor)
-        }
-        drawSelectorOnTop = true
+        })
+        setDrawSelectorOnTop(true)
         setPadding(0, dp(4), 0, dp(4))
         clipToPadding = false
     }
