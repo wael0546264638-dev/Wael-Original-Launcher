@@ -131,7 +131,7 @@ def main():
     raw_dir = os.path.join(SHARED, "res", "raw")
     raw_files = sorted(os.listdir(raw_dir)) if os.path.isdir(raw_dir) else []
     if adhans:
-        check(len(raw_files) == 20, f"adhan raw files: expected 20 audio files, got {len(raw_files)}")
+        check(len(raw_files) == 15, f"adhan raw files: expected 15 audio files, got {len(raw_files)}")
         for item in adhans.get("famous", []) + adhans.get("fajr", []):
             if item.get("id") == "fajr-same":
                 continue

@@ -199,7 +199,7 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
             isSoundEffectsEnabled = false
-            setPadding(dp(36), dp(14), dp(36), dp(8))
+            setPadding(dp(28), dp(10), dp(28), dp(6))
         }
         btnApps = glassPill("التطبيقات", "\uD83D\uDCF1") {
             collapseToolsIfUnpinned()
@@ -461,8 +461,8 @@ class MainActivity : Activity() {
         b.isSoundEffectsEnabled = false
         b.setOnClickListener { onClick() }
         b.gravity = Gravity.CENTER
-        b.setPadding(dp(11), 0, dp(11), 0)
-        b.textSize = 12f
+        b.            setPadding(dp(8), 0, dp(8), 0)
+        b.textSize = 11f
         b.setTextColor(Color.WHITE)
         val alpha = SettingsStore.getFloatSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOPBARALPHA, 0.78f)
         b.background = ColorEngine.pillBackground(resources.displayMetrics.density, alpha, accentColor, focused = false)
@@ -483,8 +483,8 @@ class MainActivity : Activity() {
         }
         b.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
-            dp(32)
-        ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+            dp(28)
+        ).apply { setMargins(dp(1), dp(1), dp(1), dp(1)) }
         return b
     }
 
@@ -1050,7 +1050,7 @@ class MainActivity : Activity() {
             if (isCard) {
                 val topBound = (if (topBar.height > 0) topBar.height else dp(60)) + dp(8)
                 val scrollerH = dockScroll?.height ?: 0
-                val dockTop = if (scrollerH > 0) (rootH.toInt() - scrollerH - dp(68)) else (rootH.toInt() - dp(172))
+                val dockTop = if (scrollerH > 0) (rootH.toInt() - scrollerH - dp(68)) else (rootH.toInt() - dp(158))
                 val bottomBound = (dockTop - h).coerceAtLeast(topBound)
                 clampedY = y.coerceIn(topBound, bottomBound)
             }
