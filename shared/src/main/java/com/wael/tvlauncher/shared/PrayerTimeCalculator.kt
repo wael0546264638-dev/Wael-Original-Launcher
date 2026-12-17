@@ -22,6 +22,34 @@ data class PrayerTime(
     val adhan: String
 )
 
+data class HijriDateInfo(
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val monthName: String,
+    val weekdayAr: String,
+    val formatted: String
+)
+
+data class ImsakiyyahDay(
+    val ramadanDay: Int,
+    val hijriDate: String,
+    val gregDate: String,
+    val weekdayAr: String,
+    val dateMillis: Long,
+    val isToday: Boolean,
+    val imsak: String,
+    val imsakMinutes: Int,
+    val fajr: String,
+    val fajrMinutes: Int,
+    val sunrise: String,
+    val dhuhr: String,
+    val asr: String,
+    val maghrib: String,
+    val maghribMinutes: Int,
+    val isha: String
+)
+
 object PrayerTimeCalculator {
     private val names = mapOf(
         "fajr" to "الفجر",
@@ -51,6 +79,13 @@ object PrayerTimeCalculator {
     fun formatArabic24h(hour24: Int, minute: Int): String =
         String.format(Locale.US, "%02d:%02d", hour24, minute)
 
+    fun formatTime(totalMinutes: Int, use24Hour: Boolean = false): String {
+        val norm = ((totalMinutes % 1440) + 1440) % 1440
+        val h = norm / 60
+        val m = norm % 60
+        return if (use24Hour) formatArabic24h(h, m) else formatArabic12h(h, m)
+    }
+
     fun resolveTimeZone(timeZoneId: String): TimeZone {
         return try {
             if (timeZoneId.isBlank() || timeZoneId == "auto") TimeZone.getDefault()
@@ -60,10 +95,19 @@ object PrayerTimeCalculator {
         }
     }
 
-    fun hijriArabicToday(timeZoneId: String = "auto"): String {
+    fun hijriDateFor(
+        dateMillis: Long = System.currentTimeMillis(),
+        timeZoneId: String = "auto",
+        hijriOffsetDays: Int = 0
+    ): HijriDateInfo {
         val tz = resolveTimeZone(timeZoneId)
-        val cal = Calendar.getInstance(tz)
-        val dayName = arabicDays.getOrElse(cal.get(Calendar.DAY_OF_WEEK)) { "" }
+        val realCal = Calendar.getInstance(tz).apply { timeInMillis = dateMillis }
+        val dayName = arabicDays.getOrElse(realCal.get(Calendar.DAY_OF_WEEK)) { "" }
+
+        val cal = Calendar.getInstance(tz).apply {
+            timeInMillis = dateMillis
+            add(Calendar.DAY_OF_MONTH, hijriOffsetDays.coerceIn(-3, 3))
+        }
         val y = cal.get(Calendar.YEAR)
         val m = cal.get(Calendar.MONTH) + 1
         val d = cal.get(Calendar.DAY_OF_MONTH)
@@ -85,7 +129,140 @@ object PrayerTimeCalculator {
         val hd = l - (709 * hm) / 24
         val hy = 30 * n + j - 30
         val monthName = hijriMonths.getOrElse(hm - 1) { "" }
-        return "$dayName · $hd $monthName $hy هـ"
+        return HijriDateInfo(
+            year = hy,
+            month = hm,
+            day = hd,
+            monthName = monthName,
+            weekdayAr = dayName,
+            formatted = "$dayName · $hd $monthName $hy هـ"
+        )
+    }
+
+    fun hijriArabicToday(timeZoneId: String = "auto", hijriOffsetDays: Int = 0): String =
+        hijriDateFor(System.currentTimeMillis(), timeZoneId, hijriOffsetDays).formatted
+
+    fun daysUntilRamadan(timeZoneId: String = "auto", hijriOffsetDays: Int = 0): Int? {
+        val tz = resolveTimeZone(timeZoneId)
+        val baseCal = Calendar.getInstance(tz).apply {
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val todayInfo = hijriDateFor(baseCal.timeInMillis, timeZoneId, hijriOffsetDays)
+        if (todayInfo.month == 9) return 0
+        for (i in 1..400) {
+            val probe = (baseCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, i) }
+            val info = hijriDateFor(probe.timeInMillis, timeZoneId, hijriOffsetDays)
+            if (info.month == 9 && info.day == 1) return i
+        }
+        return null
+    }
+
+    fun isShabanOrRamadan(timeZoneId: String = "auto", hijriOffsetDays: Int = 0): Boolean {
+        val m = hijriDateFor(System.currentTimeMillis(), timeZoneId, hijriOffsetDays).month
+        return m == 8 || m == 9
+    }
+
+    fun calculateImsakiyyah30Days(
+        lat: Double,
+        lon: Double,
+        timeZoneId: String,
+        method: Int,
+        offsetsJson: String = "{}",
+        imsakOffsetMinutes: Int = 10,
+        hijriOffsetDays: Int = 0,
+        use24Hour: Boolean = false
+    ): List<ImsakiyyahDay> {
+        val tz = resolveTimeZone(timeZoneId)
+        val todayCal = Calendar.getInstance(tz)
+        val todayYear = todayCal.get(Calendar.YEAR)
+        val todayMonth = todayCal.get(Calendar.MONTH)
+        val todayDay = todayCal.get(Calendar.DAY_OF_MONTH)
+
+        val noonCal = Calendar.getInstance(tz).apply {
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val currentHijri = hijriDateFor(noonCal.timeInMillis, timeZoneId, hijriOffsetDays)
+        val startCal = (noonCal.clone() as Calendar)
+        var found = false
+
+        if (currentHijri.month == 9) {
+            for (back in 0..31) {
+                val probe = (noonCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -back) }
+                val h = hijriDateFor(probe.timeInMillis, timeZoneId, hijriOffsetDays)
+                if (h.month == 9 && h.day == 1) {
+                    startCal.timeInMillis = probe.timeInMillis
+                    found = true
+                    break
+                }
+            }
+            if (!found) {
+                startCal.add(Calendar.DAY_OF_MONTH, -(currentHijri.day - 1).coerceAtLeast(0))
+                found = true
+            }
+        } else {
+            for (ahead in 0..380) {
+                val probe = (noonCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, ahead) }
+                val h = hijriDateFor(probe.timeInMillis, timeZoneId, hijriOffsetDays)
+                if (h.month == 9 && h.day == 1) {
+                    startCal.timeInMillis = probe.timeInMillis
+                    found = true
+                    break
+                }
+            }
+        }
+        if (!found) return emptyList()
+
+        val safeImsakOffset = imsakOffsetMinutes.coerceIn(5, 30)
+        val out = mutableListOf<ImsakiyyahDay>()
+        for (i in 0 until 30) {
+            val dayCal = (startCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, i) }
+            val ms = dayCal.timeInMillis
+            val h = hijriDateFor(ms, timeZoneId, hijriOffsetDays)
+            if (i > 27 && h.month != 9) break
+            val prayers = calculate(lat, lon, timeZoneId, method, ms, offsetsJson)
+            val byId = prayers.associateBy { it.id }
+            val fajrMin = byId["fajr"]?.minutes ?: 300
+            val imsakMin = ((fajrMin - safeImsakOffset) + 1440) % 1440
+            val sunriseMin = byId["sunrise"]?.minutes ?: 380
+            val dhuhrMin = byId["dhuhr"]?.minutes ?: 720
+            val asrMin = byId["asr"]?.minutes ?: 930
+            val maghribMin = byId["maghrib"]?.minutes ?: 1080
+            val ishaMin = byId["isha"]?.minutes ?: 1170
+
+            val isToday = dayCal.get(Calendar.YEAR) == todayYear &&
+                dayCal.get(Calendar.MONTH) == todayMonth &&
+                dayCal.get(Calendar.DAY_OF_MONTH) == todayDay
+
+            val gMonth = dayCal.get(Calendar.MONTH) + 1
+            val gDay = dayCal.get(Calendar.DAY_OF_MONTH)
+            out.add(
+                ImsakiyyahDay(
+                    ramadanDay = if (h.month == 9) h.day else i + 1,
+                    hijriDate = "${h.day} رمضان",
+                    gregDate = String.format(Locale.US, "%02d/%02d", gDay, gMonth),
+                    weekdayAr = h.weekdayAr,
+                    dateMillis = ms,
+                    isToday = isToday,
+                    imsak = formatTime(imsakMin, use24Hour),
+                    imsakMinutes = imsakMin,
+                    fajr = formatTime(fajrMin, use24Hour),
+                    fajrMinutes = fajrMin,
+                    sunrise = formatTime(sunriseMin, use24Hour),
+                    dhuhr = formatTime(dhuhrMin, use24Hour),
+                    asr = formatTime(asrMin, use24Hour),
+                    maghrib = formatTime(maghribMin, use24Hour),
+                    maghribMinutes = maghribMin,
+                    isha = formatTime(ishaMin, use24Hour)
+                )
+            )
+        }
+        return out
     }
 
     fun calculate(

@@ -2,6 +2,35 @@
    Arabic (RTL) Android TV / Google TV Launcher — Pure CSS3 Stylesheet
    ========================================================================== */
 
+@font-face {
+  font-family: 'ThmanyahDisplay';
+  src: url('./fonts/ThmanyahDisplay-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Thmanyah';
+  src: url('./fonts/Thmanyah-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Thmanyah';
+  src: url('./fonts/Thmanyah-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'AmiriQuran';
+  src: url('./fonts/AmiriQuran-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --accent-rgb: 224, 158, 72;
   --accent-color: rgb(224, 158, 72);
@@ -43,7 +72,7 @@
   --text-muted: rgba(226, 232, 240, 0.62);
 
   --font-ui: 'Tajawal', system-ui, -apple-system, sans-serif;
-  --font-sacred: 'Amiri', 'Scheherazade New', serif;
+  --font-sacred: 'AmiriQuran', 'Amiri', serif;
   --font-clock: 'Tajawal', system-ui, -apple-system, sans-serif;
   --font-scale: 1;
   --font-weight-base: 400;
@@ -718,10 +747,18 @@ html.adhkar-lit .adhkar-pill {
 }
 
 .card-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
+  font-family: 'ThmanyahDisplay', var(--font-ui);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--accent-color);
   letter-spacing: 0.01em;
+}
+
+html.no-card-focus-glow .main-info-card.is-focused,
+html.no-card-focus-glow html.home-lit .main-info-card {
+  transform: none !important;
+  box-shadow: 0 0 10px rgba(0,0,0,0.3) !important;
+  border-color: rgba(var(--accent-rgb), 0.35) !important;
 }
 
 .card-subtitle {

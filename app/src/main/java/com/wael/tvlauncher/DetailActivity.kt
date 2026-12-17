@@ -38,6 +38,7 @@ class DetailActivity : Activity() {
     companion object {
         private val TABS = listOf(
             TabDef("prayer", "مواقيت الصلاة"),
+            TabDef("imsakiyyah", "إمساكية رمضان"),
             TabDef("weather", "الطقس التفصيلي"),
             TabDef("news", "الأخبار"),
             TabDef("worldNews", "العالمية"),
@@ -251,6 +252,7 @@ class DetailActivity : Activity() {
         contentScroll.scrollTo(0, 0)
         when (tabId) {
             "prayer" -> renderPrayerPanel()
+            "imsakiyyah" -> renderImsakiyyahPanel()
             "weather" -> renderWeatherPanel()
             "news", "worldNews", "localNews", "techNews" -> renderNewsPanel(tabId)
             "standings" -> renderStandingsPanel()
@@ -1195,6 +1197,120 @@ class DetailActivity : Activity() {
         }
         leftTv.setTextColor(if (focused) Color.rgb(18, 24, 38) else if (highlight) accentColor else Color.WHITE)
         rightTv.setTextColor(if (focused) Color.rgb(22, 30, 46) else if (highlight) accentColor else Color.rgb(184, 198, 220))
+    }
+
+    private fun renderImsakiyyahPanel() {
+        val sp = SettingsStore.prefs(this)
+        val locObj = readLocationJson()
+        val cityName = locObj.optString("cityName", "أريحا")
+        val countryName = locObj.optString("countryName", "فلسطين")
+        val lat = locObj.optDouble("lat", 31.8667)
+        val lon = locObj.optDouble("lon", 35.45)
+        val tzId = locObj.optString("timeZone", "Asia/Hebron")
+        val methodStr = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYERMETHOD, "auto")
+        val method = if (methodStr == "auto") locObj.optInt("method", 4) else methodStr.toIntOrNull() ?: 4
+        val offsets = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYEROFFSETS, "{}")
+        val imsakOffset = SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKOFFSETMINUTES, 10)
+        val hijriOffset = SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0)
+        val use24h = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
+
+        val days = PrayerTimeCalculator.calculateImsakiyyah30Days(lat, lon, tzId, method, offsets, imsakOffset, hijriOffset, use24h)
+
+        val titleTv = TextView(this).apply {
+            text = "إمساكية شهر رمضان المبارك · $cityName ($countryName)"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(accentColor)
+            setPadding(0, 0, 0, dp(12))
+        }
+        contentContainer.addView(titleTv)
+
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.argb(120, 28, 39, 60))
+            }
+        }
+        val cols = listOf("اليوم", "التاريخ", "الإمساك", "الفجر", "الشروق", "الظهر", "العصر", "المغرب", "العشاء")
+        val colWeights = listOf(0.6f, 1.2f, 1f, 1f, 1f, 1f, 1f, 1f, 1f)
+        for ((i, colTitle) in cols.withIndex()) {
+            val tv = TextView(this).apply {
+                text = colTitle
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(226, 232, 240))
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, colWeights[i])
+            }
+            headerRow.addView(tv)
+        }
+        contentContainer.addView(headerRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+
+        var focusTargetRow: View? = null
+        for (day in days) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isSoundEffectsEnabled = false
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(if (day.isToday) Color.argb(220, 33, 52, 85) else Color.argb(180, 20, 28, 44))
+                    setStroke(dp(1), if (day.isToday) accentColor else Color.rgb(42, 54, 76))
+                }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                if (day.isToday) focusTargetRow = this
+            }
+
+            val values = listOf(
+                "رمضان ${day.ramadanDay}",
+                "${day.hijriDate} (${day.gregDate})",
+                day.imsak,
+                day.fajr,
+                day.sunrise,
+                day.dhuhr,
+                day.asr,
+                day.maghrib,
+                day.isha
+            )
+
+            val textViews = mutableListOf<TextView>()
+            for ((i, v) in values.withIndex()) {
+                val tv = TextView(this).apply {
+                    text = v
+                    textSize = 12.5f
+                    setTextColor(if (day.isToday && i <= 1) accentColor else Color.rgb(235, 242, 250))
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, colWeights[i])
+                }
+                textViews.add(tv)
+                row.addView(tv)
+            }
+
+            row.setOnFocusChangeListener { _, hasFocus ->
+                row.background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(if (hasFocus) accentColor else if (day.isToday) Color.argb(220, 33, 52, 85) else Color.argb(180, 20, 28, 44))
+                    setStroke(dp(2), if (hasFocus) Color.WHITE else if (day.isToday) accentColor else Color.rgb(42, 54, 76))
+                }
+                val tc = if (hasFocus) Color.rgb(12, 17, 28) else if (day.isToday) accentColor else Color.rgb(235, 242, 250)
+                for (tv in textViews) tv.setTextColor(tc)
+                if (hasFocus) {
+                    contentScroll.smoothScrollTo(0, (row.top - dp(80)).coerceAtLeast(0))
+                }
+            }
+            contentContainer.addView(row)
+        }
+
+        if (focusTargetRow != null) {
+            focusTargetRow?.post { (focusTargetRow as? View)?.requestFocus() }
+        }
     }
 
     private fun stopPrayerTicker() {

@@ -280,6 +280,14 @@ object SettingsStore {
     const val KEY_SCREENSAVERDATEFORMAT = "screensaverDateFormat"
     const val KEY_PAGEBGTHEME = "pageBgTheme"
     const val KEY_PAGEBGCUSTOMHEX = "pageBgCustomHex"
+    const val KEY_CARDFOCUSGLOW = "cardFocusGlow"
+    const val KEY_IMSAKIYYAHMODE = "imsakiyyahMode"
+    const val KEY_HIJRIOFFSETDAYS = "hijriOffsetDays"
+    const val KEY_IMSAKOFFSETMINUTES = "imsakOffsetMinutes"
+    const val KEY_SUHOORREMINDERENABLED = "suhoorReminderEnabled"
+    const val KEY_SUHOORREMINDERMINUTES = "suhoorReminderMinutes"
+    const val KEY_IMSAKALERTENABLED = "imsakAlertEnabled"
+    const val KEY_RESOLVEDACCENTRGB = "__resolved_accent_rgb"
 
     fun prefs(context: Context): SharedPreferences {
         restorePersistentStateIfNeeded(context)
@@ -435,15 +443,16 @@ object SettingsStore {
             )
         }
         if (!sp.contains(KEY_TABORDER)) {
-            e.putString(KEY_TABORDER, """["prayer","weather","news","standings","matches","sacred","notes"]""")
+            e.putString(KEY_TABORDER, """["prayer","imsakiyyah","weather","news","standings","matches","sacred","notes"]""")
         }
         if (!sp.contains(KEY_ENABLEDTABS)) {
-            e.putString(KEY_ENABLEDTABS, """["prayer","weather","news","standings","matches","sacred","notes"]""")
+            e.putString(KEY_ENABLEDTABS, """["prayer","imsakiyyah","weather","news","standings","matches","sacred","notes"]""")
         }
         if (!sp.contains(KEY_PRAYERMETHOD)) e.putString(KEY_PRAYERMETHOD, "auto")
         if (!sp.contains(KEY_TOPBARALPHA)) e.putFloat(KEY_TOPBARALPHA, 0.78f)
         if (!sp.contains(KEY_TOPBARSCALE)) e.putFloat(KEY_TOPBARSCALE, 1.0f)
         if (!sp.contains(KEY_CARDALPHA)) e.putFloat(KEY_CARDALPHA, 0.66f)
+        if (!sp.contains(KEY_CARDFOCUSGLOW)) e.putBoolean(KEY_CARDFOCUSGLOW, true)
         if (!sp.contains(KEY_DOCKSCALE)) e.putFloat(KEY_DOCKSCALE, 1.0f)
         if (!sp.contains(KEY_DOCKGLOW)) e.putBoolean(KEY_DOCKGLOW, true)
         if (!sp.contains(KEY_OPENAPPSGRIDONDOCKDOWN)) e.putBoolean(KEY_OPENAPPSGRIDONDOCKDOWN, true)
@@ -458,6 +467,12 @@ object SettingsStore {
         if (!sp.contains(KEY_SELECTEDFAJRADHANID)) e.putString(KEY_SELECTEDFAJRADHANID, "fajr-same")
         if (!sp.contains(KEY_ADHANREMINDERENABLED)) e.putBoolean(KEY_ADHANREMINDERENABLED, true)
         if (!sp.contains(KEY_ADHANREMINDERMINUTES)) e.putInt(KEY_ADHANREMINDERMINUTES, 10)
+        if (!sp.contains(KEY_IMSAKIYYAHMODE)) e.putString(KEY_IMSAKIYYAHMODE, "auto")
+        if (!sp.contains(KEY_HIJRIOFFSETDAYS)) e.putInt(KEY_HIJRIOFFSETDAYS, 0)
+        if (!sp.contains(KEY_IMSAKOFFSETMINUTES)) e.putInt(KEY_IMSAKOFFSETMINUTES, 10)
+        if (!sp.contains(KEY_SUHOORREMINDERENABLED)) e.putBoolean(KEY_SUHOORREMINDERENABLED, false)
+        if (!sp.contains(KEY_SUHOORREMINDERMINUTES)) e.putInt(KEY_SUHOORREMINDERMINUTES, 30)
+        if (!sp.contains(KEY_IMSAKALERTENABLED)) e.putBoolean(KEY_IMSAKALERTENABLED, false)
         if (!sp.contains(KEY_RADIOVOLUME)) e.putFloat(KEY_RADIOVOLUME, 0.8f)
         if (!sp.contains(KEY_SCREENSAVERENABLED)) e.putBoolean(KEY_SCREENSAVERENABLED, true)
         if (!sp.contains(KEY_SCREENSAVERTIMEOUT)) e.putInt(KEY_SCREENSAVERTIMEOUT, 5)
@@ -574,6 +589,36 @@ object SettingsStore {
                 val b = (28 * 0.80f + android.graphics.Color.blue(accentColor) * 0.20f).toInt().coerceIn(16, 68)
                 android.graphics.Color.rgb(r, g, b)
             }
+        }
+    }
+
+    /** Resolve active adaptive accent color from live resolved RGB, custom color mode, or wallpaper index. */
+    fun resolveAccentColor(context: Context): Int {
+        val sp = prefs(context)
+        val mode = getStringSafely(sp, KEY_THEMECOLORMODE, "adaptive")
+        if (mode == "custom") {
+            val hex = getStringSafely(sp, KEY_CUSTOMCOLORHEX, "#38bdf8").trim()
+            try { return android.graphics.Color.parseColor(hex) } catch (_: Throwable) { }
+        }
+        val cachedRgb = getStringSafely(sp, KEY_RESOLVEDACCENTRGB, "").trim()
+        if (cachedRgb.isNotBlank()) {
+            val parts = cachedRgb.split(",")
+            if (parts.size == 3) {
+                try {
+                    return android.graphics.Color.rgb(
+                        parts[0].trim().toInt().coerceIn(0, 255),
+                        parts[1].trim().toInt().coerceIn(0, 255),
+                        parts[2].trim().toInt().coerceIn(0, 255)
+                    )
+                } catch (_: Throwable) { }
+            }
+        }
+        val idx = getIntSafely(sp, KEY_WALLPAPERIDX, 0)
+        return when (idx % 4) {
+            0 -> android.graphics.Color.rgb(224, 158, 72)
+            1 -> android.graphics.Color.rgb(74, 222, 128)
+            2 -> android.graphics.Color.rgb(56, 189, 248)
+            else -> android.graphics.Color.rgb(167, 139, 250)
         }
     }
 }
