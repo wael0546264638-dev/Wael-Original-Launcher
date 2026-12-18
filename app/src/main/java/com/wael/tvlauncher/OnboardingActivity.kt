@@ -255,12 +255,16 @@ class OnboardingActivity : Activity() {
         showWifiBadge = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWWIFIBADGE, true)
 
         val rawClockStyle = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_CLOCKSTYLE, "classic").ifBlank { "classic" }
-        clockStyle = if (rawClockStyle == "accent") "classic" else rawClockStyle
+        clockStyle = when (rawClockStyle) {
+            "accent", "amiri-royal", "kufi-arch", "gradient" -> "classic"
+            else -> rawClockStyle
+        }
         clockAdaptiveColor = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_CLOCKADAPTIVECOLOR, rawClockStyle == "accent")
         dateFormat = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DATEFORMAT, "both").ifBlank { "both" }
 
         ssEnabled = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERENABLED, true)
-        ssClockStyle = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, "analog-simple").ifBlank { "analog-simple" }
+        val rawSsClock = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, "analog-simple").ifBlank { "analog-simple" }
+        ssClockStyle = if (rawSsClock == "digital-gradient") "digital-modern" else rawSsClock
         ssDateFormat = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SCREENSAVERDATEFORMAT, "both").ifBlank { "both" }
         ssShowInfobar = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
         ssShowPrayerLine = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE, true)
@@ -1364,9 +1368,7 @@ class OnboardingActivity : Activity() {
             Triple("classic", "✨", "كلاسيكية أنيقة") to "خط واضح وأنيق يناسب التلفاز",
             Triple("digital", "🔢", "رقمية LED") to "إطار رقمي بوضوح عالٍ",
             Triple("glass", "🪟", "زجاجية شفافة") to "خلفية زجاجية متناغمة",
-            Triple("ruqaa", "🖋️", "خط الرقعة المزخرف") to "أرقام عربية بخط الرقعة الأصيل",
-            Triple("amiri-royal", "🕌", "أميري ملكي بإطار") to "تراث عربي بإطار زخرفي راقٍ",
-            Triple("gradient", "🌈", "تدرج لوني حديث") to "تدرج متناسق مع لون السمة"
+            Triple("ruqaa", "🖋️", "خط الرقعة المزخرف") to "أرقام عربية بخط الرقعة الأصيل"
         )
         addChoiceGrid(content, clockOptions.map { (k, sub) ->
             IconOption(k.second, k.third, sub, clockStyle == k.first, "hc:${k.first}")
@@ -1438,8 +1440,7 @@ class OnboardingActivity : Activity() {
             "analog-classic" to "عقارب كلاسيكية (١٢-٣-٦-٩)",
             "digital-modern" to "رقمية حديثة",
             "digital-wide" to "رقمية عريضة",
-            "digital-arabic" to "رقمية بأرقام عربية",
-            "digital-gradient" to "رقمية متدرجة بلون الخلفية"
+            "digital-arabic" to "رقمية بأرقام عربية"
         )
         addChoiceGrid(content, ssClockOpts.map { (id, lbl) ->
             IconOption("⏱️", lbl, "", ssClockStyle == id, "ssc:$id")

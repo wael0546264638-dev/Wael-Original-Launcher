@@ -25,16 +25,19 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.util.LruCache
 import android.view.FocusFinder
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -44,6 +47,7 @@ import android.widget.Toast
 import com.wael.tvlauncher.athan.AdhanAudioService
 import com.wael.tvlauncher.athan.AthanScheduler
 import com.wael.tvlauncher.athan.AthanService
+import com.wael.tvlauncher.athan.OverlayDesignBuilder
 import com.wael.tvlauncher.setup.SetupActivity
 import com.wael.tvlauncher.shared.PrayerTimeCalculator
 import com.wael.tvlauncher.shared.R as SharedR
@@ -51,12 +55,14 @@ import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -165,7 +171,16 @@ class SettingsActivity : Activity() {
             "isha" to "العشاء"
         )
 
+        private const val REQ_PICK_WALLPAPER_IMAGE = 4201
+        private const val REQ_PICK_WALLPAPER_FOLDER = 4202
+        private const val MAX_FOLDER_WALLPAPERS = 40
+
         private val ioExecutor = Executors.newSingleThreadExecutor()
+        private val thumbExecutor = Executors.newFixedThreadPool(4)
+        private val thumbMemCache: LruCache<String, Bitmap> =
+            object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+                override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+            }
 
         fun launchSettings(context: Context, accentColor: Int, section: String? = null) {
             val intent = Intent(context, SettingsActivity::class.java).putExtra("accentColor", accentColor)
@@ -178,8 +193,13 @@ class SettingsActivity : Activity() {
     private var pageBgColor: Int = Color.rgb(12, 17, 27)
     private var activeSectionId: String = "appearance"
 
+    private lateinit var activityRootFrame: FrameLayout
     private lateinit var rootLayout: LinearLayout
     private lateinit var drawerShell: LinearLayout
+    private var livePreviewOverlay: FrameLayout? = null
+    private var livePreviewIsReminder: Boolean = false
+    private val livePreviewAnimators = ArrayList<android.animation.ObjectAnimator>()
+    private var livePreviewAutoHide: Runnable? = null
     private lateinit var navScroll: ScrollView
     private lateinit var navList: LinearLayout
     private lateinit var detailTitleView: TextView
@@ -410,7 +430,15 @@ class SettingsActivity : Activity() {
         globalFocusListener = focusListener
         rootLayout.viewTreeObserver.addOnGlobalFocusChangeListener(focusListener)
 
-        setContentView(rootLayout)
+        activityRootFrame = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            isSoundEffectsEnabled = false
+        }
+        activityRootFrame.addView(
+            rootLayout,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        setContentView(activityRootFrame)
         updateLivePreview()
         updateSectionHeader(activeSectionId)
         showSectionPlaceholder()
@@ -705,15 +733,16 @@ class SettingsActivity : Activity() {
 
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
         val rawClockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
-        val clockStyle = if (rawClockStyle == "accent") "classic" else rawClockStyle
+        val clockStyle = when (rawClockStyle) {
+            "accent", "amiri-royal", "kufi-arch", "gradient" -> "classic"
+            else -> rawClockStyle
+        }
         val clockAdaptive = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CLOCKADAPTIVECOLOR, rawClockStyle == "accent")
         val clockNum = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "en")
         val dateFmtMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DATEFORMAT, "both")
         val adhkarAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHKARALPHA, 0.78f).coerceIn(0f, 1f)
         val clockTf = when (clockStyle) {
             "ruqaa" -> try { Typeface.createFromAsset(assets, "fonts/ArefRuqaa-Bold.ttf") } catch (_: Throwable) { loadTypefaceSafe("amiri", bold = true) }
-            "amiri-royal" -> loadTypefaceSafe("amiri", bold = true)
-            "kufi-arch" -> loadTypefaceSafe("notokufi", bold = true)
             else -> loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTCLOCK, "tajawal"), bold = true)
         }
         val uiTf = loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = false)
@@ -722,7 +751,7 @@ class SettingsActivity : Activity() {
         val rawTime = sdf.format(Date())
         previewClockView.typeface = clockTf
         previewClockView.text = if (clockNum in setOf("ar", "arab") || clockStyle == "ruqaa") toArabicDigits(rawTime) else rawTime
-        previewClockView.setTextColor(if (clockAdaptive || clockStyle == "gradient") accentColor else Color.WHITE)
+        previewClockView.setTextColor(if (clockAdaptive) accentColor else Color.WHITE)
 
         val gregSdf = SimpleDateFormat("EEEE d MMMM yyyy", Locale("ar")).apply { timeZone = tz }
         val hijriStr = PrayerTimeCalculator.hijriArabicToday(tzId)
@@ -915,6 +944,7 @@ class SettingsActivity : Activity() {
         }
         detailScroll.post {
             detailScroll.scrollTo(0, savedScrollY)
+            lockDetailRightFocus()
             if (target != null) {
                 try { target.requestFocus() } catch (_: Throwable) { }
             } else if (focusWasInDetail) {
@@ -952,30 +982,37 @@ class SettingsActivity : Activity() {
     // 1. APPEARANCE
     // ---------------------------------------------------------------------------------------------
     private fun renderAppearanceSection(sp: SharedPreferences) {
-        addSectionTitle("الخلفية والخلفيات المخصصة والإنترنت")
+        addSectionTitle("الخلفية والخلفيات المحلية والإنترنت")
         val wpOptions = ArrayList<Pair<String, String>>(DEFAULT_WALLPAPERS)
         val customWps = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
-        val wpUrlMap = LinkedHashMap<String, String>()
+        val wpSourceMap = LinkedHashMap<String, String>()
         for (i in 0 until customWps.length()) {
             val o = customWps.optJSONObject(i) ?: continue
             val idx = DEFAULT_WALLPAPERS.size + i
             wpOptions.add(idx.toString() to o.optString("name", "خلفية مخصصة ${i + 1}"))
-            val u = o.optString("url", "")
-            if (u.startsWith("http")) wpUrlMap[idx.toString()] = u
+            val thumbU = o.optString("thumbUrl", "")
+            val fullU = o.optString("url", "")
+            val pickUrl = when {
+                fullU.startsWith(SettingsStore.LOCAL_WP_URL_PREFIX) -> fullU
+                thumbU.startsWith("http") -> thumbU
+                fullU.startsWith("http") -> makeThumbUrl(fullU)
+                else -> ""
+            }
+            if (pickUrl.isNotBlank()) wpSourceMap[idx.toString()] = pickUrl
         }
         val curWp = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERIDX, 0).toString()
-        addSectionSubtitle("الخلفية الحالية")
-        var wpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(3)) }
-        var wpCount = 0
+        addSectionSubtitle("الخلفية الحالية (${wpOptions.size})")
+        val wpGrid = newFlowRow(hGapDp = 8, vGapDp = 6)
         for ((id, name) in wpOptions) {
             val isSel = id == curWp
+            val idxNum = id.toIntOrNull() ?: 0
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 isFocusable = true; isFocusableInTouchMode = true; isClickable = true
                 isSoundEffectsEnabled = false
-                setPadding(dp(6), dp(4), dp(6), dp(4))
-                layoutParams = LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8); bottomMargin = dp(4) }
+                setPadding(dp(5), dp(4), dp(5), dp(4))
+                layoutParams = ViewGroup.LayoutParams(dp(102), ViewGroup.LayoutParams.WRAP_CONTENT)
                 background = GradientDrawable().apply {
                     cornerRadius = dp(12).toFloat()
                     setColor(if (isSel) Color.argb(180, 30, 70, 112) else Color.argb(115, 28, 39, 60))
@@ -983,92 +1020,65 @@ class SettingsActivity : Activity() {
                 }
             }
             val thumb = ImageView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(80), dp(52))
+                layoutParams = LinearLayout.LayoutParams(dp(92), dp(52))
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                setBackgroundColor(Color.rgb(20, 30, 48))
+                background = makeWallpaperPlaceholder(idxNum)
             }
-            val url = wpUrlMap[id]
-            if (url != null) {
-                ioExecutor.execute {
-                    try {
-                        val conn = URL(url).openConnection() as HttpURLConnection
-                        conn.instanceFollowRedirects = true
-                        conn.connectTimeout = 10000; conn.readTimeout = 10000
-                        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-                        conn.setRequestProperty("Accept", "image/*,*/*;q=0.8")
-                        conn.inputStream.use { ins ->
-                            val bmp = decodeSampledBitmap(ins.readBytes(), dp(80), dp(52))
-                            if (bmp != null) runOnUiThread {
-                                if (!isFinishing && !isDestroyed && thumb.parent != null) thumb.setImageBitmap(bmp)
-                            }
-                        }
-                    } catch (_: Throwable) { }
-                }
-            } else {
-                // Built-in default wallpapers: decode a small sampled thumbnail off the main thread.
-                val pick = DEFAULT_WALLPAPER_THUMBS.getOrElse(id.toIntOrNull() ?: 0) { DEFAULT_WALLPAPER_THUMBS[0] }
-                val reqW = dp(80)
-                val reqH = dp(52)
-                ioExecutor.execute {
-                    try {
-                        assets.open(pick).use { ins ->
-                            val bmp = decodeSampledBitmap(ins.readBytes(), reqW, reqH)
-                            if (bmp != null) runOnUiThread {
-                                if (!isFinishing && !isDestroyed && thumb.parent != null) thumb.setImageBitmap(bmp)
-                            }
-                        }
-                    } catch (_: Throwable) { }
-                }
-            }
+            val srcUrl = wpSourceMap[id]
+            val assetPick = if (srcUrl == null) DEFAULT_WALLPAPER_THUMBS.getOrElse(idxNum) { DEFAULT_WALLPAPER_THUMBS[0] } else null
+            bindWallpaperThumbFast(thumb, srcUrl, assetPick, dp(92), dp(52), idxNum)
+
             card.addView(thumb)
-            val lbl = TextView(this).apply {
+            card.addView(TextView(this).apply {
                 text = name
                 textSize = 10.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(if (isSel) accentColor else Color.rgb(226, 232, 240))
                 gravity = Gravity.CENTER
                 setPadding(0, dp(4), 0, 0)
-                maxLines = 2
+                maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-            }
-            card.addView(lbl)
+                layoutParams = LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT)
+            })
             card.tag = "chip:الخلفية الحالية:$id"
             card.setOnFocusChangeListener { _, f ->
                 card.background = GradientDrawable().apply {
                     cornerRadius = dp(12).toFloat()
-                    setColor(if (f || isSel) Color.argb(200, 30, 70, 112) else Color.argb(115, 28, 39, 60))
+                    setColor(if (f || isSel) Color.argb(205, 30, 70, 112) else Color.argb(115, 28, 39, 60))
                     setStroke(dp(if (f || isSel) 2 else 1), if (f || isSel) accentColor else Color.argb(55, 148, 163, 184))
                 }
             }
             card.setOnClickListener {
-                savePref(SettingsStore.KEY_WALLPAPERIDX, id.toIntOrNull() ?: 0)
+                savePref(SettingsStore.KEY_WALLPAPERIDX, idxNum)
                 rerenderKeepFocus("chip:الخلفية الحالية:$id")
             }
-            wpRow.addView(card)
-            wpCount++
-            if (wpCount >= 4) {
-                detailContainer.addView(wpRow)
-                wpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(3)) }
-                wpCount = 0
-            }
+            wpGrid.addView(card)
         }
-        if (wpCount > 0) detailContainer.addView(wpRow)
+        detailContainer.addView(wpGrid)
 
-        val wpActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
+        val wpActions = newFlowRow(hGapDp = 6, vGapDp = 5)
+        wpActions.addView(makeActionBtn("🖼️ صورة من الجهاز", focusTag = "wp:pickimg") {
+            openDeviceImagePicker()
+        })
+        wpActions.addView(makeActionBtn("📁 مجلد صور من الجهاز", focusTag = "wp:pickdir") {
+            openDeviceFolderPicker()
+        })
         wpActions.addView(makeActionBtn("🌐 جلب خلفيات", focusTag = "wp:fetch") {
             fetchOnlineWallpapers()
         })
         wpActions.addView(makeActionBtn("🔄 جلب المزيد", focusTag = "wp:fetchmore") {
             fetchOnlineWallpapers()
         })
-        wpActions.addView(makeActionBtn("➕ إضافة رابط صورة", focusTag = "wp:addurl") {
+        wpActions.addView(makeActionBtn("➕ إضافة رابط", focusTag = "wp:addurl") {
             promptTwoInputs("إضافة خلفية بالرابط", "اسم الخلفية", "مثال: غروب ساحر", "رابط الصورة (https://...)", "https://") { name, url ->
                 if (url.startsWith("http", ignoreCase = true)) {
+                    val trimmed = url.trim()
                     val arr = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
                     arr.put(JSONObject().apply {
                         put("id", "custom-${System.currentTimeMillis()}")
                         put("name", name.ifBlank { "خلفية مخصصة" })
-                        put("url", url.trim())
+                        put("url", trimmed)
+                        put("thumbUrl", makeThumbUrl(trimmed))
                     })
                     savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, arr)
                     savePref(SettingsStore.KEY_WALLPAPERIDX, DEFAULT_WALLPAPERS.size + arr.length() - 1)
@@ -1078,15 +1088,18 @@ class SettingsActivity : Activity() {
         })
         if (customWps.length() > 0) {
             wpActions.addView(makeActionBtn("🗑️ مسح المضافة (${customWps.length()})", focusTag = "wp:clear") {
+                SettingsStore.clearLocalWallpapers(this)
+                clearThumbCaches()
                 savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, JSONArray())
                 if (SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERIDX, 0) >= DEFAULT_WALLPAPERS.size) {
                     savePref(SettingsStore.KEY_WALLPAPERIDX, 0)
                 }
-                rerenderKeepFocus("wp:fetch")
+                wpFetchStatus = "✓ تم مسح جميع الخلفيات المضافة"
+                rerenderKeepFocus("wp:pickimg")
             })
         }
         detailContainer.addView(wpActions)
-        if (wpFetchStatus.isNotBlank()) addInfoCard("حالة جلب الخلفيات", wpFetchStatus)
+        if (wpFetchStatus.isNotBlank()) addInfoCard("حالة الخلفيات", wpFetchStatus)
 
         val rotMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERROTATEMINUTES, 5).toString()
         addChoiceChips(
@@ -1132,17 +1145,17 @@ class SettingsActivity : Activity() {
 
         addSectionTitle("ساعة وتاريخ الشاشة الرئيسية")
         val rawClockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
-        val normClockStyle = if (rawClockStyle == "accent") "classic" else rawClockStyle
+        val normClockStyle = when (rawClockStyle) {
+            "accent", "amiri-royal", "kufi-arch", "gradient" -> "classic"
+            else -> rawClockStyle
+        }
         addChoiceChips(
             "نمط ساعة الرئيسية",
             listOf(
                 "classic" to "كلاسيكية أنيقة",
                 "digital" to "رقمية LED",
                 "glass" to "زجاجية شفافة",
-                "ruqaa" to "خط الرقعة المزخرف",
-                "amiri-royal" to "أميري ملكي بإطار",
-                "kufi-arch" to "كوفي هندسي مُؤطّر",
-                "gradient" to "تدرج لوني حديث"
+                "ruqaa" to "خط الرقعة المزخرف"
             ),
             normClockStyle
         ) {
@@ -1201,8 +1214,8 @@ class SettingsActivity : Activity() {
                 "الإحداثيات: ${String.format(Locale.US, "%.3f, %.3f", loc.optDouble("lat", 31.8667), loc.optDouble("lon", 35.45))}  •  المنطقة: ${loc.optString("timeZone", "Asia/Hebron")}"
         )
 
-        val gpsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
-        gpsRow.addView(makeActionBtn("📡 تحديد الموقع تلقائياً (GPS / الشبكة)", focusTag = "loc:gps") { detectDeviceLocation() })
+        val gpsRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        gpsRow.addView(makeActionBtn("📡 تحديد الموقع تلقائياً (GPS)", focusTag = "loc:gps") { detectDeviceLocation() })
         gpsRow.addView(makeActionBtn("🌐 بحث عالمي أونلاين", focusTag = "loc:online") {
             if (citySearchQuery.isBlank()) {
                 promptOneInput("بحث مدينة عبر الإنترنت", "اكتب اسم المدينة (عربي/إنجليزي)", "") { q ->
@@ -1371,7 +1384,7 @@ class SettingsActivity : Activity() {
 
         if (radioSubTab == "radio") {
             val isRadioPlaying = RadioService.isPlaying
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
+            val row = newFlowRow(hGapDp = 6, vGapDp = 5)
             row.addView(makeActionBtn(if (isRadioPlaying) "⏹ إيقاف الإذاعة" else "▶ تشغيل الإذاعة الآن", focusTag = "rad:play") {
                 val intent = Intent(this, RadioService::class.java).apply { action = if (RadioService.isPlaying) "STOP" else "PLAY" }
                 if (!RadioService.isPlaying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
@@ -1645,8 +1658,21 @@ class SettingsActivity : Activity() {
         ) { savePref(SettingsStore.KEY_ADHANREMINDERMINUTES, it.toIntOrNull() ?: 10); AthanScheduler.scheduleAll(this); rerenderKeepFocus("chip:التنبيه قبل الصلاة بـ:$it") }
         addToggleRow("صوت تنبيه ما قبل الأذان", SettingsStore.KEY_ADHANREMINDERSOUND, false)
 
-        val testRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(4)) }
-        testRow.addView(makeActionBtn("🔔 اختبار الأذان الآن", focusTag = "adh:test") {
+        val curAdhanOverlayStyle = OverlayDesignBuilder.getSelectedAdhanStyle(this)
+        addChoiceChips(
+            "تصميم الإشعار العائم للأذان (4 أشكال)",
+            OverlayDesignBuilder.ADHAN_STYLES,
+            curAdhanOverlayStyle
+        ) {
+            savePref(SettingsStore.KEY_ADHANOVERLAYSTYLE, it)
+            rerenderKeepFocus("chip:تصميم الإشعار العائم للأذان (4 أشكال):$it")
+        }
+
+        val testRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        testRow.addView(makeActionBtn("🔔 تجربة الإشعار العائم للأذان", focusTag = "adh:preview") {
+            showLiveOverlayPreview(isReminder = false)
+        })
+        testRow.addView(makeActionBtn("🔊 اختبار الأذان الكامل", focusTag = "adh:test") {
             val svc = Intent(this, AthanService::class.java).apply {
                 action = AthanService.ACTION_START
                 putExtra(AthanService.EXTRA_PRAYER, "dhuhr")
@@ -1698,7 +1724,7 @@ class SettingsActivity : Activity() {
             if (dreamActive) "✓ مِحور TV مفعّل كشاشة توقف النظام — ستعمل المعاينة الحية عبر النظام مباشرة"
             else "لم يُعيّن مِحور TV كشاشة توقف افتراضية بعد — المعاينة ستعمل بمحرك شاشة التوقف المباشر المشترك"
         )
-        val previewRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(5)) }
+        val previewRow = newFlowRow(hGapDp = 6, vGapDp = 5)
         previewRow.addView(makeActionBtn("👁️ معاينة شاشة التوقف الحية الآن", focusTag = "ss:preview") {
             ScreensaverLauncher.launchLivePreview(this, accentColor)
         })
@@ -1717,19 +1743,18 @@ class SettingsActivity : Activity() {
 
         addSectionTitle("الساعة والخط والشفافية")
         val curSsClock = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, "analog-simple")
-            .let { if (it == "digital") "digital-modern" else it }
+            .let { if (it == "digital" || it == "digital-gradient") "digital-modern" else it }
         addChoiceChips(
-            "نمط ساعة شاشة التوقف (6 أشكال)",
+            "نمط ساعة شاشة التوقف (5 أشكال)",
             listOf(
                 "analog-simple" to "عقارب بسيطة",
                 "analog-classic" to "عقارب بأرقام عربية",
                 "digital-modern" to "رقمية حديثة",
                 "digital-wide" to "رقمية عريضة",
-                "digital-arabic" to "رقمية بأرقام عربية",
-                "digital-gradient" to "رقمية متدرجة بالسمة"
+                "digital-arabic" to "رقمية بأرقام عربية"
             ),
             curSsClock
-        ) { savePref(SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, it); rerenderKeepFocus("chip:نمط ساعة شاشة التوقف (6 أشكال):$it") }
+        ) { savePref(SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, it); rerenderKeepFocus("chip:نمط ساعة شاشة التوقف (5 أشكال):$it") }
 
         addFloatSliderRow("حجم ساعة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.1f, 0.7f, 1.4f)
         addFloatSliderRow("تعتيم ساعة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKALPHA, 0.0f, 0.0f, 0.85f)
@@ -1976,7 +2001,7 @@ class SettingsActivity : Activity() {
                 })
 
                 addSectionTitle("المذكرة وأعياد الميلاد")
-                val notesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
+                val notesRow = newFlowRow(hGapDp = 6, vGapDp = 5)
                 notesRow.addView(makeActionBtn("➕ إضافة مهمة/ملاحظة", focusTag = "note:add") {
                     promptOneInput("إضافة مهمة أو ملاحظة سريعة", "اكتب النص...", "") { text ->
                         if (text.isNotBlank()) {
@@ -2061,8 +2086,8 @@ class SettingsActivity : Activity() {
         addToggleRow("المفضلة الذكية حسب الاستخدام", SettingsStore.KEY_SMARTFAVORITESENABLED, true)
         addToggleRow("ترتيب Dock تلقائياً حسب الأكثر استخداماً", SettingsStore.KEY_DOCKSORTBYUSAGE, true)
 
-        val dockActs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(2), 0, dp(4)) }
-        dockActs.addView(makeActionBtn("📱 فتح شبكة التطبيقات وإدارة المفضلة", focusTag = "dock:grid") {
+        val dockActs = newFlowRow(hGapDp = 6, vGapDp = 5)
+        dockActs.addView(makeActionBtn("📱 فتح شبكة التطبيقات والمفضلة", focusTag = "dock:grid") {
             startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
         })
         dockActs.addView(makeActionBtn("➕ إضافة تطبيق للشريط", focusTag = "dock:addapp") {
@@ -2252,8 +2277,8 @@ class SettingsActivity : Activity() {
             }
         }
 
-        val addRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
-        addRow.addView(makeActionBtn("➕ إضافة زوج عملات (مثل USD/SAR)", focusTag = "fx:addpair") {
+        val addRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        addRow.addView(makeActionBtn("➕ إضافة زوج عملات", focusTag = "fx:addpair") {
             val currencies = misc.optJSONArray("FOREX_CURRENCIES_AR") ?: JSONArray()
             val cLabels = (0 until currencies.length()).mapNotNull { i ->
                 currencies.optJSONObject(i)?.let { "${it.optString("code")} — ${it.optString("name")}" to it.optString("code") }
@@ -2440,47 +2465,58 @@ class SettingsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     private fun renderModalsSection(sp: SharedPreferences) {
         addSectionTitle("فتح سريع للشاشات الأصلية (100% Native)")
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
-        row1.addView(makeActionBtn("📖 المصحف الشريف", focusTag = "qm:quran") {
+        val grid = newFlowRow(hGapDp = 6, vGapDp = 6)
+        grid.addView(makeActionBtn("📖 المصحف الشريف", focusTag = "qm:quran") {
             startActivity(Intent(this, QuranActivity::class.java).putExtra("accentColor", accentColor))
         })
-        row1.addView(makeActionBtn("📜 الحديث الشريف", focusTag = "qm:hadith") {
+        grid.addView(makeActionBtn("📜 الحديث الشريف", focusTag = "qm:hadith") {
             startActivity(Intent(this, HadithActivity::class.java).putExtra("accentColor", accentColor))
         })
-        row1.addView(makeActionBtn("🤲 حصن المسلم", focusTag = "qm:adhkar") {
+        grid.addView(makeActionBtn("🤲 حصن المسلم", focusTag = "qm:adhkar") {
             startActivity(Intent(this, AdhkarActivity::class.java).putExtra("accentColor", accentColor))
         })
-        detailContainer.addView(row1)
-
-        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
-        row2.addView(makeActionBtn("🌙 إمساكية رمضان", focusTag = "qm:imsakiyyah") {
+        grid.addView(makeActionBtn("🌙 إمساكية رمضان", focusTag = "qm:imsakiyyah") {
             startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "imsakiyyah").putExtra("accentColor", accentColor))
         })
-        row2.addView(makeActionBtn("☁️ الطقس التفصيلي", focusTag = "qm:weather") {
+        grid.addView(makeActionBtn("☁️ الطقس التفصيلي", focusTag = "qm:weather") {
             startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "weather").putExtra("accentColor", accentColor))
         })
-        row2.addView(makeActionBtn("🕌 مواقيت الصلاة", focusTag = "qm:prayer") {
+        grid.addView(makeActionBtn("🕌 مواقيت الصلاة", focusTag = "qm:prayer") {
             startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "prayer").putExtra("accentColor", accentColor))
         })
-        detailContainer.addView(row2)
-
-        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
-        row3.addView(makeActionBtn("📻 الإذاعات المباشرة", focusTag = "qm:radio") {
+        grid.addView(makeActionBtn("📻 الإذاعات المباشرة", focusTag = "qm:radio") {
             startActivity(Intent(this, RadioActivity::class.java).putExtra("accentColor", accentColor))
         })
-        row3.addView(makeActionBtn("📱 كل التطبيقات", focusTag = "qm:apps") {
+        grid.addView(makeActionBtn("📱 كل التطبيقات", focusTag = "qm:apps") {
             startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
         })
-        row3.addView(makeActionBtn("🔍 البحث الشامل", focusTag = "qm:search") {
+        grid.addView(makeActionBtn("🔍 البحث الشامل", focusTag = "qm:search") {
             startActivity(Intent(this, SearchActivity::class.java).putExtra("accentColor", accentColor))
         })
-        detailContainer.addView(row3)
+        detailContainer.addView(grid)
     }
 
     // ---------------------------------------------------------------------------------------------
     // 13. NOTIFICATIONS
     // ---------------------------------------------------------------------------------------------
     private fun renderNotificationsSection(sp: SharedPreferences) {
+        addSectionTitle("شكل إشعارات التذكير وتجربتها الحية")
+        val curRemStyle = OverlayDesignBuilder.getSelectedReminderStyle(this)
+        addChoiceChips(
+            "تصميم إشعارات التذكير (3 أشكال — بدون أزرار)",
+            OverlayDesignBuilder.REMINDER_STYLES,
+            curRemStyle
+        ) {
+            savePref(SettingsStore.KEY_REMINDEROVERLAYSTYLE, it)
+            rerenderKeepFocus("chip:تصميم إشعارات التذكير (3 أشكال — بدون أزرار):$it")
+        }
+        val remPreviewRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        remPreviewRow.addView(makeActionBtn("✨ تجربة إشعارات التذكير", focusTag = "ntf:preview") {
+            showLiveOverlayPreview(isReminder = true)
+        })
+        detailContainer.addView(remPreviewRow)
+
+        addSectionTitle("فئات الإشعارات")
         addToggleRow("تفعيل الإشعارات الذكية", SettingsStore.KEY_NOTIFICATIONSENABLED, true)
         addToggleRow("تذكير الملاحظات والمهام", SettingsStore.KEY_NOTIFTASKS, true)
         addToggleRow("تنبيه أعياد الميلاد والذكريات", SettingsStore.KEY_NOTIFBIRTHDAYS, true)
@@ -2812,8 +2848,291 @@ class SettingsActivity : Activity() {
     // Background Network & Device Actions
     // ---------------------------------------------------------------------------------------------
 
+    // ---------------------------------------------------------------------------------------------
+    // Fast Wallpaper Thumbnails (Memory LRU + Disk Cache + 4-Thread Pool + 5s Timeout)
+    // ---------------------------------------------------------------------------------------------
+
+    private fun makeThumbUrl(rawUrl: String): String {
+        val u = rawUrl.trim()
+        return when {
+            u.contains("picsum.photos") -> u.replace(Regex("/\\d+/\\d+$"), "/320/180")
+            u.contains("images.unsplash.com") -> {
+                val base = u.substringBefore("?")
+                "$base?w=320&h=180&q=70&fit=crop&auto=format"
+            }
+            u.contains("upload.wikimedia.org") && u.contains("/thumb/") ->
+                u.replace(Regex("/\\d+px-"), "/320px-")
+            else -> u
+        }
+    }
+
+    private fun makeWallpaperPlaceholder(seed: Int): GradientDrawable {
+        val palettes = arrayOf(
+            intArrayOf(Color.rgb(26, 41, 66), Color.rgb(16, 24, 42)),
+            intArrayOf(Color.rgb(22, 50, 48), Color.rgb(12, 26, 32)),
+            intArrayOf(Color.rgb(52, 38, 28), Color.rgb(22, 20, 32)),
+            intArrayOf(Color.rgb(38, 30, 58), Color.rgb(16, 19, 34))
+        )
+        val p = palettes[kotlin.math.abs(seed) % palettes.size]
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, p).apply {
+            cornerRadius = dp(8).toFloat()
+        }
+    }
+
+    private fun thumbDiskDir(): File {
+        val d = File(cacheDir, "wp_thumbs")
+        if (!d.exists()) try { d.mkdirs() } catch (_: Throwable) { }
+        return d
+    }
+
+    private fun thumbDiskFile(key: String): File {
+        val md = MessageDigest.getInstance("MD5").digest(key.toByteArray(StandardCharsets.UTF_8))
+        val hex = md.joinToString("") { "%02x".format(it) }
+        return File(thumbDiskDir(), "$hex.jpg")
+    }
+
+    private fun clearThumbCaches() {
+        try { thumbMemCache.evictAll() } catch (_: Throwable) { }
+        try { thumbDiskDir().listFiles()?.forEach { try { it.delete() } catch (_: Throwable) { } } } catch (_: Throwable) { }
+    }
+
+    private fun bindWallpaperThumbFast(
+        thumb: ImageView,
+        srcUrl: String?,
+        assetPick: String?,
+        reqW: Int,
+        reqH: Int,
+        seed: Int
+    ) {
+        val key = srcUrl ?: "asset:${assetPick ?: ""}"
+        thumb.tag = key
+        thumbMemCache.get(key)?.let { cached ->
+            if (!cached.isRecycled) {
+                thumb.setImageBitmap(cached)
+                return
+            }
+        }
+        thumb.setImageDrawable(null)
+        thumb.background = makeWallpaperPlaceholder(seed)
+        thumbExecutor.execute {
+            try {
+                var bmp: Bitmap? = null
+                when {
+                    srcUrl != null && srcUrl.startsWith(SettingsStore.LOCAL_WP_URL_PREFIX) -> {
+                        val rel = srcUrl.removePrefix(SettingsStore.LOCAL_WP_URL_PREFIX)
+                        val f = SettingsStore.resolveLocalWallpaperFile(this, rel)
+                        if (f != null && f.exists()) {
+                            bmp = decodeSampledBitmap(f.readBytes(), reqW, reqH)
+                        }
+                    }
+                    srcUrl != null && srcUrl.startsWith("http") -> {
+                        val disk = thumbDiskFile(key)
+                        if (disk.exists() && disk.length() > 256L) {
+                            bmp = decodeSampledBitmap(disk.readBytes(), reqW, reqH)
+                        }
+                        if (bmp == null) {
+                            val conn = URL(srcUrl).openConnection() as HttpURLConnection
+                            conn.instanceFollowRedirects = true
+                            conn.connectTimeout = 5000
+                            conn.readTimeout = 5000
+                            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android TV) AppleWebKit/537.36 Chrome/120.0")
+                            conn.setRequestProperty("Accept", "image/*,*/*;q=0.8")
+                            val bytes = conn.inputStream.use { it.readBytes() }
+                            conn.disconnect()
+                            if (bytes.size > 256) {
+                                bmp = decodeSampledBitmap(bytes, reqW, reqH)
+                                if (bmp != null) {
+                                    try {
+                                        FileOutputStream(disk).use { out ->
+                                            bmp.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                                        }
+                                    } catch (_: Throwable) { }
+                                }
+                            }
+                        }
+                    }
+                    !assetPick.isNullOrBlank() -> {
+                        assets.open(assetPick).use { ins ->
+                            bmp = decodeSampledBitmap(ins.readBytes(), reqW, reqH)
+                        }
+                    }
+                }
+                val result = bmp
+                if (result != null) {
+                    thumbMemCache.put(key, result)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && thumb.tag == key && thumb.parent != null) {
+                            thumb.setImageBitmap(result)
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Keep clean gradient placeholder instead of black square.
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Local Device Image & Folder Pickers (Persistable + Copied into App Storage)
+    // ---------------------------------------------------------------------------------------------
+
+    private fun openDeviceImagePicker() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_PICK_WALLPAPER_IMAGE)
+        } catch (_: Throwable) {
+            try {
+                val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent.createChooser(fallback, "اختر صورة خلفية"), REQ_PICK_WALLPAPER_IMAGE)
+            } catch (_: Throwable) {
+                wpFetchStatus = "لا يوجد متصفح ملفات أو معرض صور متاح على هذا التلفاز"
+                rerenderKeepFocus("wp:pickimg")
+            }
+        }
+    }
+
+    private fun openDeviceFolderPicker() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_PICK_WALLPAPER_FOLDER)
+        } catch (_: Throwable) {
+            wpFetchStatus = "لا يدعم هذا الجهاز اختيار مجلد الصور مباشرة — جرّب «صورة من الجهاز»"
+            rerenderKeepFocus("wp:pickdir")
+        }
+    }
+
+    @Deprecated("Handles local wallpaper image & folder picker results")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != Activity.RESULT_OK || data == null) return
+        val uri = data.data ?: return
+        try {
+            val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            if (flags != 0) {
+                contentResolver.takePersistableUriPermission(uri, flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } catch (_: Throwable) { }
+
+        when (requestCode) {
+            REQ_PICK_WALLPAPER_IMAGE -> importSingleDeviceImage(uri)
+            REQ_PICK_WALLPAPER_FOLDER -> importDeviceFolderImages(uri)
+        }
+    }
+
+    private fun copyScaledImageToLocalWallpapers(uri: Uri, labelHint: String): JSONObject? {
+        return try {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            if (bytes.size < 256) return null
+            val bmp = decodeSampledBitmap(bytes, 1920, 1080) ?: return null
+            val fileName = "local_${System.currentTimeMillis()}_${(Math.random() * 9999).toInt()}.jpg"
+            val outFile = File(SettingsStore.localWallpapersDir(this), fileName)
+            FileOutputStream(outFile).use { out ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 86, out)
+            }
+            val url = "${SettingsStore.LOCAL_WP_URL_PREFIX}$fileName"
+            val cleanName = labelHint.substringBeforeLast('.').trim().ifBlank { "صورة محلية" }.take(28)
+            val thumbBmp = decodeSampledBitmap(outFile.readBytes(), dp(92), dp(52))
+            if (thumbBmp != null) thumbMemCache.put(url, thumbBmp)
+            bmp.recycle()
+            JSONObject().apply {
+                put("id", "local-${outFile.nameWithoutExtension}")
+                put("name", cleanName)
+                put("url", url)
+                put("thumbUrl", url)
+                put("isLocal", true)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun importSingleDeviceImage(uri: Uri) {
+        wpFetchStatus = "جاري استيراد الصورة وحفظها كخلفية دائمة..."
+        rerenderKeepFocus("wp:pickimg")
+        ioExecutor.execute {
+            var label = "صورة محلية"
+            try {
+                contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) label = c.getString(0) ?: label
+                }
+            } catch (_: Throwable) { }
+            val obj = copyScaledImageToLocalWallpapers(uri, label)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (obj != null) {
+                    val sp = SettingsStore.prefs(this)
+                    val cur = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
+                    cur.put(obj)
+                    savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, cur)
+                    savePref(SettingsStore.KEY_WALLPAPERIDX, DEFAULT_WALLPAPERS.size + cur.length() - 1)
+                    wpFetchStatus = "✓ تم حفظ الخلفية «${obj.optString("name")}» وتطبيقها بنجاح!"
+                } else {
+                    wpFetchStatus = "تعذّر قراءة الصورة المختارة — تأكد أنها صورة صالحة"
+                }
+                if (activeSectionId == "appearance" && openedSectionId == "appearance") {
+                    rerenderKeepFocus("wp:pickimg")
+                }
+            }
+        }
+    }
+
+    private fun importDeviceFolderImages(treeUri: Uri) {
+        wpFetchStatus = "جاري قراءة صور المجلد وحفظها في اللانشر..."
+        rerenderKeepFocus("wp:pickdir")
+        ioExecutor.execute {
+            val imported = ArrayList<JSONObject>()
+            try {
+                val docId = DocumentsContract.getTreeDocumentId(treeUri)
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+                val proj = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                )
+                contentResolver.query(childrenUri, proj, null, null, null)?.use { cursor ->
+                    while (cursor.moveToNext() && imported.size < MAX_FOLDER_WALLPAPERS) {
+                        val childId = cursor.getString(0) ?: continue
+                        val name = cursor.getString(1) ?: "خلفية"
+                        val mime = cursor.getString(2) ?: ""
+                        if (!mime.startsWith("image/")) continue
+                        val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                        copyScaledImageToLocalWallpapers(childUri, name)?.let { imported.add(it) }
+                    }
+                }
+            } catch (_: Throwable) { }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (imported.isNotEmpty()) {
+                    val sp = SettingsStore.prefs(this)
+                    val cur = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
+                    imported.forEach { cur.put(it) }
+                    savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, cur)
+                    wpFetchStatus = "✓ تم استيراد ${imported.size} صورة من المجلد بنجاح!"
+                } else {
+                    wpFetchStatus = "لم يتم العثور على صور مدعومة داخل المجلد المختار"
+                }
+                if (activeSectionId == "appearance" && openedSectionId == "appearance") {
+                    rerenderKeepFocus("wp:pickdir")
+                }
+            }
+        }
+    }
+
     private fun fetchOnlineWallpapers() {
-        wpFetchStatus = "جاري جلب خلفيات جديدة (Picsum, Wikimedia, Unsplash)..."
+        wpFetchStatus = "جاري جلب خلفيات سريعة عالية الدقة..."
         rerenderKeepFocus("wp:fetch")
         val prefsNow = SettingsStore.prefs(this)
         val existing = parseJsonArrayPref(prefsNow, SettingsStore.KEY_CUSTOMWALLPAPERS)
@@ -2824,46 +3143,62 @@ class SettingsActivity : Activity() {
         val seedOffset = existing.length()
         ioExecutor.execute {
             val found = ArrayList<JSONObject>()
-            fun add(name: String, url: String) {
+            fun add(name: String, url: String, thumbUrl: String = makeThumbUrl(url)) {
                 if (!url.startsWith("http")) return
-                if (!seenUrls.add(url)) return // skip wallpapers the user already has
+                if (!seenUrls.add(url)) return
                 found.add(JSONObject().apply {
                     put("id", "wp-${System.currentTimeMillis()}-${found.size}")
-                    put("name", name.take(36))
+                    put("name", name.take(30))
                     put("url", url)
+                    put("thumbUrl", thumbUrl)
                 })
             }
-            val ua = "Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-            // Picsum Photos: deterministic, reliable, colorful thumbnails (no API key)
-            for (i in 0 until 18) {
-                add("Picsum: منظر ${i + 1}", "https://picsum.photos/seed/mihwar${seedOffset + i}/1280/720")
+            // Fast direct Unsplash CDN photos (lightweight 320x180 thumbnails + crisp 1280px wallpaper)
+            val unsplashIds = listOf(
+                "photo-1506744038136-46273834b3fb" to "جبال وبحيرة",
+                "photo-1469474968028-56623f02e42e" to "وادي الشمس",
+                "photo-1470071459604-3b5ec3a7fe05" to "ضباب القمم",
+                "photo-1441974231531-c6227db76b6e" to "غابة مضيئة",
+                "photo-1501785888041-af3ef285b470" to "ساحل هادئ",
+                "photo-1519681393784-d120267933ba" to "ليل النجوم",
+                "photo-1507525428034-b723cf961d3e" to "شاطئ ذهبي",
+                "photo-1472214103451-9374bd1c798e" to "مروج خضراء",
+                "photo-1464822759023-fed622ff2c3b" to "قمم ثلجية",
+                "photo-1433086966358-54859d0ed716" to "شلال طبيعي"
+            )
+            unsplashIds.forEach { (id, title) ->
+                add(
+                    title,
+                    "https://images.unsplash.com/$id?w=1280&q=80&auto=format&fit=crop",
+                    "https://images.unsplash.com/$id?w=320&h=180&q=70&auto=format&fit=crop"
+                )
             }
-            // Wikimedia Commons (nature & mosques, scaled thumbnails)
+            // Picsum Photos CDN (320x180 fast thumbnail + 1280x720 full wallpaper)
+            for (i in 0 until 12) {
+                val seed = "mihwar${seedOffset + i}"
+                add(
+                    "منظر ${seedOffset + i + 1}",
+                    "https://picsum.photos/seed/$seed/1280/720",
+                    "https://picsum.photos/seed/$seed/320/180"
+                )
+            }
+            // Wikimedia Commons scaled thumbnails (5s fast timeout)
             try {
-                val q = URLEncoder.encode("mosque nature landscape", "UTF-8")
-                val wmConn = URL("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url&iiurlwidth=1280&format=json").openConnection() as HttpURLConnection
-                wmConn.setRequestProperty("User-Agent", ua)
-                wmConn.connectTimeout = 8000; wmConn.readTimeout = 8000
+                val q = URLEncoder.encode("islamic mosque architecture sunset", "UTF-8")
+                val wmConn = URL("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrnamespace=6&gsrlimit=4&prop=imageinfo&iiprop=url&iiurlwidth=1280&format=json").openConnection() as HttpURLConnection
+                wmConn.setRequestProperty("User-Agent", "MihwarTVLauncher/1.0")
+                wmConn.connectTimeout = 5000; wmConn.readTimeout = 5000
                 val pages = JSONObject(wmConn.inputStream.bufferedReader().use { it.readText() }).optJSONObject("query")?.optJSONObject("pages")
                 pages?.keys()?.forEach { k ->
                     val ii = pages.optJSONObject(k)?.optJSONArray("imageinfo")?.optJSONObject(0)
                     val rawThumb = ii?.optString("thumburl", "") ?: ""
                     val u = if (rawThumb.isNotBlank()) rawThumb else (ii?.optString("url", "") ?: "")
-                    if (u.startsWith("http")) add("ويكي: ${pages.optJSONObject(k)?.optString("title", "صورة")?.replace("File:", "")?.take(28) ?: "صورة"}", u)
+                    if (u.startsWith("http")) {
+                        val title = pages.optJSONObject(k)?.optString("title", "معلم")?.replace("File:", "")?.substringBeforeLast('.')?.take(22) ?: "معلم"
+                        add(title, u, makeThumbUrl(u))
+                    }
                 }
             } catch (_: Throwable) { }
-            // Unsplash CDN direct links (reliable, no redirect/API key)
-            val unsplashIds = listOf(
-                "photo-1506744038136-46273834b3fb",
-                "photo-1469474968028-56623f02e42e",
-                "photo-1470071459604-3b5ec3a7fe05",
-                "photo-1441974231531-c6227db76b6e",
-                "photo-1501785888041-af3ef285b470",
-                "photo-1519681393784-d120267933ba"
-            )
-            unsplashIds.forEachIndexed { i, id ->
-                add("Unsplash: طبيعة ${i + 1}", "https://images.unsplash.com/$id?w=1280&q=80&auto=format&fit=crop")
-            }
 
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
@@ -2883,8 +3218,8 @@ class SettingsActivity : Activity() {
                         }
                     }
                     if (added > 0) savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, cur)
-                    wpFetchStatus = if (added > 0) "✓ تمت إضافة $added خلفية عالية الدقة بنجاح!"
-                    else "كل الخلفيات المتاحة مضافة مسبقاً — جرّب مجدداً لاحقاً"
+                    wpFetchStatus = if (added > 0) "✓ تمت إضافة $added خلفية جديدة بنجاح!"
+                    else "كل الخلفيات المتاحة مضافة مسبقاً"
                 } else {
                     wpFetchStatus = "تعذر الاتصال بخوادم الخلفيات حالياً — تحقق من الإنترنت"
                 }
@@ -3217,6 +3552,100 @@ class SettingsActivity : Activity() {
         detailContainer.addView(wrap)
     }
 
+    /** RTL-aware wrapping horizontal flow layout preventing crushed vertical text and random gaps. */
+    private inner class RtlFlowLayout(
+        context: Context,
+        private val hGapPx: Int,
+        private val vGapPx: Int
+    ) : ViewGroup(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val maxW = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+                Int.MAX_VALUE
+            } else {
+                MeasureSpec.getSize(widthMeasureSpec)
+            }
+            val innerW = (maxW - paddingLeft - paddingRight).coerceAtLeast(1)
+            var rowW = 0
+            var rowH = 0
+            var totalH = paddingTop + paddingBottom
+            var maxLineW = 0
+
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == View.GONE) continue
+                val lp = child.layoutParams
+                val cwSpec = if (lp != null && lp.width > 0) {
+                    MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY)
+                } else {
+                    MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.AT_MOST)
+                }
+                val chSpec = if (lp != null && lp.height > 0) {
+                    MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)
+                } else {
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                }
+                child.measure(cwSpec, chSpec)
+                val cw = child.measuredWidth
+                val ch = child.measuredHeight
+
+                if (rowW > 0 && rowW + hGapPx + cw > innerW) {
+                    totalH += rowH + vGapPx
+                    if (rowW > maxLineW) maxLineW = rowW
+                    rowW = cw
+                    rowH = ch
+                } else {
+                    if (rowW > 0) rowW += hGapPx
+                    rowW += cw
+                    if (ch > rowH) rowH = ch
+                }
+            }
+            if (rowH > 0) {
+                totalH += rowH
+                if (rowW > maxLineW) maxLineW = rowW
+            }
+            val resolvedW = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) maxW else (maxLineW + paddingLeft + paddingRight)
+            setMeasuredDimension(resolvedW, totalH)
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val width = r - l
+            val innerLeft = paddingLeft
+            val innerRight = width - paddingRight
+            val innerW = (innerRight - innerLeft).coerceAtLeast(1)
+            var curRight = innerRight
+            var curTop = paddingTop
+            var rowH = 0
+            var rowCount = 0
+
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == View.GONE) continue
+                val cw = child.measuredWidth
+                val ch = child.measuredHeight
+                if (rowCount > 0 && curRight - cw < innerLeft) {
+                    curTop += rowH + vGapPx
+                    curRight = innerRight
+                    rowH = 0
+                    rowCount = 0
+                }
+                val childRight = curRight.coerceAtMost(innerRight)
+                val childLeft = (childRight - cw).coerceAtLeast(innerLeft)
+                child.layout(childLeft, curTop, childLeft + cw.coerceAtMost(innerW), curTop + ch)
+                curRight = childLeft - hGapPx
+                if (ch > rowH) rowH = ch
+                rowCount++
+            }
+        }
+    }
+
+    private fun newFlowRow(hGapDp: Int = 6, vGapDp: Int = 5): RtlFlowLayout {
+        return RtlFlowLayout(this, dp(hGapDp), dp(vGapDp)).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(4) }
+        }
+    }
+
     private fun addChoiceChips(
         label: String,
         options: List<Pair<String, String>>,
@@ -3225,45 +3654,39 @@ class SettingsActivity : Activity() {
         onSelect: (String) -> Unit
     ) {
         addSectionSubtitle(label)
-        val rowPadBottom = if (compact) dp(1) else dp(2)
-        val perRow = if (compact) 2 else 3
-        var currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, rowPadBottom) }
-        var countInRow = 0
+        val flow = newFlowRow(hGapDp = if (compact) 4 else 6, vGapDp = if (compact) 4 else 5)
         for ((id, textLabel) in options) {
             val isSel = id == selectedId
             val chip = TextView(this).apply {
                 tag = "chip:$label:$id"
                 text = textLabel
-                textSize = if (compact) 11f else 12.5f
+                textSize = if (compact) 11.5f else 12.5f
                 typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
                 isFocusable = true
                 isFocusableInTouchMode = true
                 isClickable = true
                 isSoundEffectsEnabled = false
                 minHeight = 0
                 minimumHeight = 0
+                minWidth = dp(52)
                 setPadding(
-                    if (compact) dp(7) else dp(9),
-                    if (compact) dp(2) else dp(4),
-                    if (compact) dp(7) else dp(9),
-                    if (compact) dp(2) else dp(4)
+                    if (compact) dp(8) else dp(11),
+                    if (compact) dp(4) else dp(5),
+                    if (compact) dp(8) else dp(11),
+                    if (compact) dp(4) else dp(5)
                 )
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = if (compact) dp(4) else dp(5) }
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 styleChip(this, focused = false, selected = isSel)
                 setOnFocusChangeListener { _, f -> styleChip(this, f, isSel) }
                 setOnClickListener { onSelect(id) }
             }
-            currentRow.addView(chip)
-            countInRow++
-            if (countInRow >= perRow) {
-                detailContainer.addView(currentRow)
-                currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, rowPadBottom) }
-                countInRow = 0
-            }
+            flow.addView(chip)
         }
-        if (countInRow > 0) detailContainer.addView(currentRow)
+        detailContainer.addView(flow)
     }
 
     private fun addMultiToggleChips(
@@ -3272,8 +3695,7 @@ class SettingsActivity : Activity() {
         tagPrefix: String,
         onChange: (LinkedHashSet<String>) -> Unit
     ) {
-        var currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(3)) }
-        var countInRow = 0
+        val flow = newFlowRow(hGapDp = 6, vGapDp = 5)
         for ((id, textLabel) in options) {
             val isSel = activeSet.contains(id)
             val chip = TextView(this).apply {
@@ -3281,14 +3703,17 @@ class SettingsActivity : Activity() {
                 text = (if (isSel) "✓ " else "") + textLabel
                 textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
                 isFocusable = true
                 isFocusableInTouchMode = true
                 isClickable = true
                 isSoundEffectsEnabled = false
-                setPadding(dp(10), dp(5), dp(10), dp(5))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(7) }
+                minWidth = dp(58)
+                setPadding(dp(11), dp(5), dp(11), dp(5))
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 styleChip(this, focused = false, selected = isSel)
                 setOnFocusChangeListener { _, f -> styleChip(this, f, isSel) }
                 setOnClickListener {
@@ -3298,15 +3723,9 @@ class SettingsActivity : Activity() {
                     onChange(next)
                 }
             }
-            currentRow.addView(chip)
-            countInRow++
-            if (countInRow >= 3) {
-                detailContainer.addView(currentRow)
-                currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(3)) }
-                countInRow = 0
-            }
+            flow.addView(chip)
         }
-        if (countInRow > 0) detailContainer.addView(currentRow)
+        detailContainer.addView(flow)
     }
 
     private fun makeRowAction(label: String, badgeText: String, focusTag: String? = null, onClick: () -> Unit): LinearLayout {
@@ -3347,13 +3766,18 @@ class SettingsActivity : Activity() {
         return TextView(this).apply {
             tag = focusTag ?: "btn:$label"
             text = label
-            textSize = 13f
+            textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER
+            minWidth = if (label.length <= 3) dp(40) else dp(72)
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
             isSoundEffectsEnabled = false
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setPadding(if (label.length <= 3) dp(10) else dp(12), dp(5), if (label.length <= 3) dp(10) else dp(12), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = dp(5) }
@@ -3678,7 +4102,152 @@ class SettingsActivity : Activity() {
         return band.minByOrNull { (_, r) -> kotlin.math.abs(r.centerX() - curCx) }?.first
     }
 
+    /** Show a live in-Activity floating preview of the chosen Adhan (4 styles) or Reminder (3 button-free styles). */
+    private fun showLiveOverlayPreview(isReminder: Boolean) {
+        dismissLiveOverlayPreview()
+        val prevFocus = currentFocus
+        livePreviewIsReminder = isReminder
+        val styleId = if (isReminder) {
+            OverlayDesignBuilder.getSelectedReminderStyle(this)
+        } else {
+            OverlayDesignBuilder.getSelectedAdhanStyle(this)
+        }
+        val city = readLocationJson().optString("cityName", "أريحا")
+        val backdrop = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(if (isReminder) Color.argb(65, 4, 8, 16) else Color.argb(128, 4, 8, 16))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            isSoundEffectsEnabled = false
+            tag = prevFocus
+        }
+        val card = if (isReminder) {
+            OverlayDesignBuilder.buildReminderCard(
+                context = this,
+                styleId = styleId,
+                title = "تذكير تجريبي",
+                body = "تبقى 10 دقائق على صلاة العصر",
+                meta = city,
+                accentColor = accentColor
+            )
+        } else {
+            OverlayDesignBuilder.buildAdhanCard(
+                context = this,
+                styleId = styleId,
+                prayer = "dhuhr",
+                time = "12:15 م · معاينة",
+                city = city,
+                accentColor = accentColor,
+                animOut = livePreviewAnimators
+            )
+        }
+        val gravity = if (isReminder) {
+            OverlayDesignBuilder.windowGravityForReminder(styleId)
+        } else {
+            OverlayDesignBuilder.windowGravityForAdhan(styleId)
+        }
+        val topMargin = dp(
+            if (isReminder) OverlayDesignBuilder.windowTopOffsetDpForReminder(styleId)
+            else OverlayDesignBuilder.windowTopOffsetDpForAdhan(styleId)
+        )
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            this.gravity = gravity
+            this.topMargin = topMargin
+            if (isReminder && styleId == "side-card") marginEnd = dp(24)
+        }
+        backdrop.addView(card, lp)
+        if (!isReminder) {
+            backdrop.setOnClickListener { dismissLiveOverlayPreview() }
+        }
+        livePreviewOverlay = backdrop
+        activityRootFrame.addView(
+            backdrop,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        card.alpha = 0f
+        card.animate().alpha(1f).setDuration(200L).start()
+        backdrop.post { backdrop.requestFocus() }
+        val autoHide = Runnable { dismissLiveOverlayPreview() }
+        livePreviewAutoHide = autoHide
+        backdrop.postDelayed(autoHide, if (isReminder) 9000L else 14000L)
+    }
+
+    private fun dismissLiveOverlayPreview() {
+        livePreviewAutoHide?.let { r -> livePreviewOverlay?.removeCallbacks(r) }
+        livePreviewAutoHide = null
+        livePreviewAnimators.forEach { try { it.cancel() } catch (_: Throwable) { } }
+        livePreviewAnimators.clear()
+        val ov = livePreviewOverlay ?: return
+        livePreviewOverlay = null
+        val restore = ov.tag as? View
+        try {
+            ov.animate().cancel()
+            activityRootFrame.removeView(ov)
+        } catch (_: Throwable) { }
+        if (restore != null && restore.isAttachedToWindow) {
+            try { restore.requestFocus() } catch (_: Throwable) { }
+        } else {
+            lastDetailFocus?.takeIf { it.isAttachedToWindow && isInsideDetail(it) }?.let {
+                try { it.requestFocus() } catch (_: Throwable) { }
+            }
+        }
+    }
+
+    /**
+     * Lock nextFocusRight on every focusable child inside detailContainer so pressing RIGHT
+     * from the rightmost column edge can NEVER escape to the main sections nav list.
+     * Only KEYCODE_BACK returns focus from detail content to the sections nav list.
+     */
+    private fun lockDetailRightFocus() {
+        val list = ArrayList<View>()
+        collectFocusables(detailContainer, list)
+        if (list.isEmpty()) return
+        val items = ArrayList<Pair<View, android.graphics.Rect>>()
+        for (v in list) {
+            if (v.id == View.NO_ID) v.id = View.generateViewId()
+            val r = android.graphics.Rect(0, 0, v.width, v.height)
+            try { detailContainer.offsetDescendantRectToMyCoords(v, r) } catch (_: Throwable) { continue }
+            items.add(v to r)
+        }
+        if (items.isEmpty()) return
+        val visited = BooleanArray(items.size)
+        val bandTol = dp(18)
+        for (i in items.indices) {
+            if (visited[i]) continue
+            val band = ArrayList<Pair<View, android.graphics.Rect>>()
+            val baseCy = items[i].second.centerY()
+            for (j in items.indices) {
+                if (!visited[j] && kotlin.math.abs(items[j].second.centerY() - baseCy) <= bandTol) {
+                    visited[j] = true
+                    band.add(items[j])
+                }
+            }
+            // Sort strictly right-to-left (highest right edge first)
+            band.sortByDescending { it.second.right }
+            band.forEachIndexed { idx, (view, _) ->
+                view.nextFocusRightId = if (idx == 0) view.id else band[idx - 1].first.id
+            }
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (livePreviewOverlay != null) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                    dismissLiveOverlayPreview()
+                    return true
+                }
+                if (!livePreviewIsReminder && (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER)) {
+                    dismissLiveOverlayPreview()
+                    return true
+                }
+            }
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             val cur = currentFocus
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -3716,7 +4285,25 @@ class SettingsActivity : Activity() {
                 }
                 if (openedSectionId != null && isInsideDetail(cur)) {
                     val horizontal = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                    if (horizontal && (cur is SeekBar || cur is EditText)) {
+                    if (horizontal && cur is SeekBar) {
+                        // Let SeekBar adjust value internally, but never allow escaping to navButtons on boundary.
+                        val atMin = cur.progress <= 0
+                        val atMax = cur.progress >= cur.max
+                        if ((event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && atMax) ||
+                            (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && atMin)) {
+                            return true
+                        }
+                        return super.dispatchKeyEvent(event)
+                    }
+                    if (horizontal && cur is EditText) {
+                        // Keep EditText cursor movement inside field without leaking RIGHT to navButtons.
+                        val len = cur.text?.length ?: 0
+                        val atEdge = cur.selectionStart <= 0 || cur.selectionEnd >= len
+                        if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && atEdge &&
+                            (cur.nextFocusRightId == View.NO_ID || cur.nextFocusRightId == cur.id)
+                        ) {
+                            return true
+                        }
                         return super.dispatchKeyEvent(event)
                     }
                     var next = FocusFinder.getInstance().findNextFocus(detailContainer, cur, dir)
@@ -3742,11 +4329,7 @@ class SettingsActivity : Activity() {
                         }
                         return true
                     }
-                    if (dir == View.FOCUS_RIGHT) {
-                        // Pressing RIGHT from rightmost edge returns smoothly to the section list.
-                        navButtons[activeSectionId]?.requestFocus()
-                        return true
-                    }
+                    // Strictly block RIGHT (and LEFT) from leaving detailContainer; ONLY BACK returns to nav list.
                     return true
                 }
                 if (navButtons.containsValue(cur)) {
@@ -3779,6 +4362,7 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
+        dismissLiveOverlayPreview()
         accentReceiver?.let { rx ->
             try { unregisterReceiver(rx) } catch (_: Throwable) { }
         }

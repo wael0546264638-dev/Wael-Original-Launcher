@@ -42,6 +42,20 @@ class ScreensaverViewHost(
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+            .addPathHandler("/local-wp/") { path ->
+                val f = SettingsStore.resolveLocalWallpaperFile(context, path)
+                if (f != null) {
+                    try {
+                        WebResourceResponse(
+                            SettingsStore.mimeForImageFile(f),
+                            null,
+                            java.io.FileInputStream(f)
+                        )
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else null
+            }
             .build()
 
         wv.settings.apply {

@@ -289,7 +289,10 @@ object SettingsStore {
     const val KEY_SUHOORREMINDERMINUTES = "suhoorReminderMinutes"
     const val KEY_IMSAKALERTENABLED = "imsakAlertEnabled"
     const val KEY_IMSAKALERTMINUTES = "imsakAlertMinutes"
+    const val KEY_ADHANOVERLAYSTYLE = "adhanOverlayStyle"
+    const val KEY_REMINDEROVERLAYSTYLE = "reminderOverlayStyle"
     const val KEY_RESOLVEDACCENTRGB = "__resolved_accent_rgb"
+    const val LOCAL_WP_URL_PREFIX = "https://appassets.androidplatform.net/local-wp/"
 
     fun prefs(context: Context): SharedPreferences {
         restorePersistentStateIfNeeded(context)
@@ -494,6 +497,8 @@ object SettingsStore {
         if (!sp.contains(KEY_SCREENSAVERDATEFORMAT)) e.putString(KEY_SCREENSAVERDATEFORMAT, "both")
         if (!sp.contains(KEY_PAGEBGTHEME)) e.putString(KEY_PAGEBGTHEME, "adaptive")
         if (!sp.contains(KEY_PAGEBGCUSTOMHEX)) e.putString(KEY_PAGEBGCUSTOMHEX, "#0e1524")
+        if (!sp.contains(KEY_ADHANOVERLAYSTYLE)) e.putString(KEY_ADHANOVERLAYSTYLE, "islamic-glass")
+        if (!sp.contains(KEY_REMINDEROVERLAYSTYLE)) e.putString(KEY_REMINDEROVERLAYSTYLE, "top-capsule")
         e.putBoolean("__defaults_seeded_v2", true)
         e.putBoolean("__defaults_seeded", true)
         e.commit()
@@ -643,6 +648,44 @@ object SettingsStore {
             )
         } catch (_: Throwable) {
         }
+    }
+
+    /** App-private folder storing permanently copied local device wallpapers. */
+    fun localWallpapersDir(context: Context): java.io.File {
+        val dir = java.io.File(context.filesDir, "custom_wallpapers")
+        if (!dir.exists()) {
+            try { dir.mkdirs() } catch (_: Throwable) { }
+        }
+        return dir
+    }
+
+    /** Resolve a /local-wp/<name> WebView path safely against custom_wallpapers (no traversal). */
+    fun resolveLocalWallpaperFile(context: Context, relativePath: String): java.io.File? {
+        val cleanName = relativePath.trimStart('/').substringAfterLast('/')
+        if (cleanName.isBlank() || cleanName.contains("..") || cleanName.contains("/") || cleanName.contains("\\")) {
+            return null
+        }
+        val f = java.io.File(localWallpapersDir(context), cleanName)
+        return if (f.exists() && f.isFile) f else null
+    }
+
+    /** Detect MIME type for a local wallpaper file extension. */
+    fun mimeForImageFile(file: java.io.File): String = when (file.extension.lowercase(java.util.Locale.US)) {
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "bmp" -> "image/bmp"
+        else -> "image/jpeg"
+    }
+
+    /** Delete all copied local wallpapers inside custom_wallpapers. */
+    fun clearLocalWallpapers(context: Context) {
+        try {
+            val dir = java.io.File(context.filesDir, "custom_wallpapers")
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) { } }
+            }
+        } catch (_: Throwable) { }
     }
 
     /** Increment launch count for an app package to support usage-based dock sorting. */

@@ -3,14 +3,10 @@ package com.wael.tvlauncher
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
 import com.wael.tvlauncher.athan.AdhanAudioService
 
 class AthanActivity : Activity() {
@@ -34,90 +30,16 @@ class AthanActivity : Activity() {
             setOnClickListener { close() }
         }
 
-        val gold = Color.rgb(212, 175, 55)
-        val blendedStroke = Color.argb(
-            230,
-            ((Color.red(gold) * 2 + Color.red(accentColor)) / 3),
-            ((Color.green(gold) * 2 + Color.green(accentColor)) / 3),
-            ((Color.blue(gold) * 2 + Color.blue(accentColor)) / 3)
+        val styleId = com.wael.tvlauncher.athan.OverlayDesignBuilder.getSelectedAdhanStyle(this)
+        val card = com.wael.tvlauncher.athan.OverlayDesignBuilder.buildAdhanCard(
+            context = this,
+            styleId = styleId,
+            prayer = prayer,
+            time = time,
+            city = city,
+            accentColor = accentColor,
+            animOut = waveAnimators
         )
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            minimumWidth = dp(380)
-            setPadding(dp(40), dp(24), dp(40), dp(22))
-            isSoundEffectsEnabled = false
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb(238, 19, 28, 48), Color.argb(244, 8, 14, 27))
-            ).apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(26).toFloat()
-                setStroke(dp(2), blendedStroke)
-            }
-            elevation = dp(14).toFloat()
-        }
-
-        val ornament = TextView(this).apply {
-            text = "۞"
-            textSize = 24f
-            setTextColor(gold)
-            gravity = Gravity.CENTER
-        }
-        card.addView(ornament)
-
-        val badge = TextView(this).apply {
-            text = "حان الآن وقت الصلاة"
-            textSize = 14f
-            setTextColor(Color.rgb(229, 193, 88))
-            typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.05f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(2), 0, 0)
-        }
-        card.addView(badge)
-
-        val divider = android.view.View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(76), dp(2)).apply { topMargin = dp(8) }
-            setBackgroundColor(Color.argb(115, 212, 175, 55))
-        }
-        card.addView(divider)
-
-        val amiriQuran = try {
-            Typeface.createFromAsset(assets, "fonts/AmiriQuran-Regular.ttf")
-        } catch (_: Throwable) {
-            null
-        }
-        val name = TextView(this).apply {
-            text = "صلاة ${prayerName(prayer)}"
-            textSize = 32f
-            setTextColor(Color.WHITE)
-            typeface = amiriQuran ?: Typeface.create("sans-serif-medium", Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, dp(4))
-        }
-        card.addView(name)
-
-        if (time.isNotBlank() || city.isNotBlank()) {
-            val meta = listOfNotNull(time.takeIf { it.isNotBlank() }, city.takeIf { it.isNotBlank() }).joinToString("  ·  ")
-            val tv = TextView(this).apply {
-                text = meta
-                textSize = 15.5f
-                setTextColor(Color.rgb(218, 226, 238))
-                gravity = Gravity.CENTER
-            }
-            card.addView(tv)
-        }
-
-        val hint = TextView(this).apply {
-            text = "اضغط OK أو BACK للإغلاق"
-            textSize = 12f
-            setTextColor(Color.argb(185, 203, 213, 225))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, 0)
-        }
-        card.addView(hint)
 
         val lp = FrameLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -126,6 +48,14 @@ class AthanActivity : Activity() {
         root.addView(card, lp)
         setContentView(root)
         root.post { root.requestFocus() }
+    }
+
+    private val waveAnimators = ArrayList<android.animation.ObjectAnimator>()
+
+    override fun onDestroy() {
+        waveAnimators.forEach { try { it.cancel() } catch (_: Throwable) { } }
+        waveAnimators.clear()
+        super.onDestroy()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -150,17 +80,6 @@ class AthanActivity : Activity() {
         } catch (_: Throwable) { }
         finish()
     }
-
-    private fun prayerName(p: String): String = when (p.lowercase()) {
-        "fajr" -> "الفجر"
-        "dhuhr" -> "الظهر"
-        "asr" -> "العصر"
-        "maghrib" -> "المغرب"
-        "isha" -> "العشاء"
-        else -> p
-    }
-
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     override fun finish() {
         super.finish()

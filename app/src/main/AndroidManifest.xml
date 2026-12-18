@@ -50,8 +50,6 @@
 
         <activity android:name=".AppsGridActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
         <activity android:name=".DetailActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
-        <activity android:name=".RadioActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
-        <activity android:name=".SearchActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
         <activity android:name=".SettingsActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
         <activity android:name=".OnboardingActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppOnboardingTheme" />
         <activity android:name=".QuranActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
@@ -59,6 +57,8 @@
         <activity android:name=".AdhkarActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
         <activity android:name=".DuaActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
         <activity android:name=".ScreensaverPreviewActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
+        <activity android:name=".RadioActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
+        <activity android:name=".SearchActivity" android:exported="false" android:screenOrientation="landscape" android:theme="@style/AppTransparentTheme" />
         <activity
             android:name=".setup.SetupActivity"
             android:exported="false"

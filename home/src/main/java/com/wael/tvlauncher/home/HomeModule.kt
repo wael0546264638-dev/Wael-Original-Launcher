@@ -44,6 +44,20 @@ object HomeModule {
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+            .addPathHandler("/local-wp/") { path ->
+                val f = com.wael.tvlauncher.shared.SettingsStore.resolveLocalWallpaperFile(context, path)
+                if (f != null) {
+                    try {
+                        WebResourceResponse(
+                            com.wael.tvlauncher.shared.SettingsStore.mimeForImageFile(f),
+                            null,
+                            java.io.FileInputStream(f)
+                        )
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else null
+            }
             .build()
 
         webView.settings.apply {

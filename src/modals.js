@@ -2075,7 +2075,7 @@ export function renderModalContent(ctx) {
     {
       id: 'screensaver',
       label: 'شاشة التوقف',
-      meta: `${state.screensaverEnabled === false ? 'متوقفة' : `${state.screensaverTimeout || 5} د`} · ${state.screensaverClockStyle === 'analog-simple' ? 'عقارب بسيطة' : state.screensaverClockStyle === 'analog-classic' ? 'عقارب كلاسيكية' : state.screensaverClockStyle === 'digital-gradient' ? 'ساعة متدرجة' : 'رقمية'} · ${state.screensaverOledProtection ? 'حماية OLED' : 'عادي'}`,
+      meta: `${state.screensaverEnabled === false ? 'متوقفة' : `${state.screensaverTimeout || 5} د`} · ${state.screensaverClockStyle === 'analog-simple' ? 'عقارب بسيطة' : state.screensaverClockStyle === 'analog-classic' ? 'عقارب كلاسيكية' : 'رقمية'} · ${state.screensaverOledProtection ? 'حماية OLED' : 'عادي'}`,
       linkedArea: 'شاشة التوقف المحيطية + حماية شاشات OLED من التطبيع + إيقاف الشاشة التلقائي',
       jumpLabel: 'معاينة شاشة التوقف الآن',
     },
@@ -2587,15 +2587,6 @@ export function renderModalContent(ctx) {
           </button>
           <button type="button" class="modal-tab-btn focusable ${clockStyle === 'ruqaa' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="ruqaa">
             خط الرقعة المزخرف
-          </button>
-          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'amiri-royal' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="amiri-royal">
-            أميري ملكي بإطار
-          </button>
-          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'kufi-arch' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="kufi-arch">
-            كوفي هندسي مُؤطّر
-          </button>
-          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'gradient' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="gradient">
-            تدرج لوني حديث
           </button>
           <button type="button" class="modal-tab-btn focusable ${state.clockAdaptiveColor ? 'is-active' : ''}" data-modal-action="toggle-clock-adaptive-color">
             🎨 تلوين الساعة باللون التكيفي
@@ -4775,7 +4766,6 @@ export function renderModalContent(ctx) {
       { id: 'digital-modern', label: 'رقمية حديثة' },
       { id: 'digital-wide', label: 'رقمية عريضة' },
       { id: 'digital-arabic', label: 'ديجيتال عربية' },
-      { id: 'digital-gradient', label: 'متدرّج بلون الخلفية' },
     ];
 
     const tabOptions = [

@@ -840,7 +840,7 @@ function loadPreferences() {
       colorPullDegree: typeof saved.colorPullDegree === 'number' ? Math.max(0, Math.min(2, saved.colorPullDegree)) : 1,
       customColorHex: typeof saved.customColorHex === 'string' ? saved.customColorHex : '#38bdf8',
       clockNumerals: saved.clockNumerals === 'ar' ? 'ar' : 'en',
-      clockStyle: ['classic', 'digital', 'glass', 'ruqaa', 'amiri-royal', 'kufi-arch', 'gradient'].includes(saved.clockStyle)
+      clockStyle: ['classic', 'digital', 'glass', 'ruqaa'].includes(saved.clockStyle)
         ? saved.clockStyle
         : 'classic',
       clockAdaptiveColor: typeof saved.clockAdaptiveColor === 'boolean'
@@ -2670,7 +2670,8 @@ function loadWallpaper(index, instant = false) {
   // Always load into the hidden incoming buffer so the visible active wallpaper never clears/flashes black.
   let retriedNoCors = false;
   incoming.referrerPolicy = 'no-referrer';
-  if (/^https?:/i.test(wp.url)) {
+  const isLocalHostedWp = /\/local-wp\//i.test(wp.url);
+  if (/^https?:/i.test(wp.url) && !isLocalHostedWp) {
     incoming.crossOrigin = 'anonymous';
   } else {
     incoming.removeAttribute('crossorigin');
@@ -2734,6 +2735,7 @@ function loadWallpaper(index, instant = false) {
     if (token !== wallpaperLoadToken) return;
     if (
       /^https?:/i.test(wp.url) &&
+      !isLocalHostedWp &&
       incoming.naturalWidth > 0 &&
       (incoming.naturalWidth < 1000 || incoming.naturalHeight < 560)
     ) {
@@ -2752,14 +2754,14 @@ function loadWallpaper(index, instant = false) {
   };
   incoming.onerror = () => {
     if (token !== wallpaperLoadToken) return;
-    if (!retriedNoCors && /^https?:/i.test(wp.url)) {
+    if (!retriedNoCors && /^https?:/i.test(wp.url) && !isLocalHostedWp) {
       retriedNoCors = true;
       incoming.removeAttribute('crossorigin');
       incoming.referrerPolicy = 'no-referrer';
       incoming.src = wp.url;
       return;
     }
-    if (/^https?:/i.test(wp.url) && Array.isArray(state.customWallpapers)) {
+    if (/^https?:/i.test(wp.url) && !isLocalHostedWp && Array.isArray(state.customWallpapers)) {
       const beforeLen = state.customWallpapers.length;
       state.customWallpapers = state.customWallpapers.filter((/** @type {any} */ c) => c.url !== wp.url);
       if (state.customWallpapers.length !== beforeLen) {
@@ -2901,9 +2903,14 @@ function updateClockAndDates() {
 
   const clockWrap = document.getElementById('digital-clock');
   const clockAdaptiveCls = state.clockAdaptiveColor ? ' is-clock-adaptive' : '';
-  const activeClockStyle = state.screensaver
+  const rawActiveClockStyle = state.screensaver
     ? state.screensaverClockStyle || 'analog-simple'
     : state.clockStyle || 'classic';
+  const activeClockStyle = ['amiri-royal', 'kufi-arch', 'gradient', 'accent'].includes(rawActiveClockStyle)
+    ? 'classic'
+    : rawActiveClockStyle === 'digital-gradient'
+      ? 'digital-modern'
+      : rawActiveClockStyle;
 
   if (activeClockStyle === 'analog-simple' || activeClockStyle === 'analog-classic') {
     if (clockWrap) {

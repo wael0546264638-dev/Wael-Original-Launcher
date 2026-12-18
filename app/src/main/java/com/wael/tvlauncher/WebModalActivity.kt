@@ -59,6 +59,20 @@ abstract class WebModalActivity : Activity() {
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/local-wp/") { path ->
+                val f = com.wael.tvlauncher.shared.SettingsStore.resolveLocalWallpaperFile(this, path)
+                if (f != null) {
+                    try {
+                        WebResourceResponse(
+                            com.wael.tvlauncher.shared.SettingsStore.mimeForImageFile(f),
+                            null,
+                            java.io.FileInputStream(f)
+                        )
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else null
+            }
             .build()
 
         webView.settings.apply {
