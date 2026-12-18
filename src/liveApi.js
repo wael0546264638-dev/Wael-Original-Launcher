@@ -390,7 +390,7 @@ export async function fetchLiveMarkets(configuredItems) {
   const [fxRes, cgRes] = await Promise.allSettled([
     fetchJson('https://open.er-api.com/v6/latest/USD'),
     fetchJson(
-      'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,tether-gold,pax-gold&vs_currencies=usd&include_24hr_change=true'
+      'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,tether-gold,pax-gold,kinesis-silver&vs_currencies=usd&include_24hr_change=true'
     ),
   ]);
 
@@ -428,6 +428,18 @@ export async function fetchLiveMarkets(configuredItems) {
     );
     const label = item.label || basePreset?.label || '';
 
+    if (item.symbolKey === 'silver' && cg?.['kinesis-silver']?.usd) {
+      const sv = cg['kinesis-silver'];
+      const chg = Number(sv.usd_24h_change ?? 0);
+      results.push({
+        ...item,
+        label,
+        value: `$${Number(sv.usd).toFixed(2)}`,
+        delta: `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`,
+        trend: chg >= 0 ? 'up' : 'down',
+      });
+      continue;
+    }
     if (item.symbolKey === 'gold' && cg) {
       const gold = cg['tether-gold'] || cg['pax-gold'];
       if (gold?.usd) {

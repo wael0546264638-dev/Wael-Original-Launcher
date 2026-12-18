@@ -447,6 +447,7 @@ class AppsGridActivity : Activity() {
     private fun launchApp(ri: ResolveInfo) {
         val pkg = ri.activityInfo.packageName
         try {
+            SettingsStore.recordAppLaunch(this, pkg)
             val launch = packageManager.getLaunchIntentForPackage(pkg)
                 ?: packageManager.getLeanbackLaunchIntentForPackage(pkg)
             if (launch != null) startActivity(launch)
@@ -508,7 +509,22 @@ class AppsGridActivity : Activity() {
         })
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (CompactAppMenu.handleKeyEvent(this, event)) return true
+        if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+            finish()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onPause() {
+        CompactAppMenu.dismiss(this, invokeDismissCallback = false)
+        super.onPause()
+    }
+
     override fun finish() {
+        CompactAppMenu.dismiss(this, invokeDismissCallback = false)
         super.finish()
         try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
     }

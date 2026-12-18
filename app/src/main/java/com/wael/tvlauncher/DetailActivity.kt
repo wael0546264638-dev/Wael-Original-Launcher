@@ -423,7 +423,7 @@ class DetailActivity : Activity() {
             try {
                 val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
                     "&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code" +
-                    "&hourly=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,weather_code&timezone=auto"
+                    "&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,weather_code&timezone=auto"
                 val conn = URL(url).openConnection() as HttpURLConnection
                 conn.connectTimeout = 6000
                 conn.readTimeout = 6000
@@ -444,6 +444,29 @@ class DetailActivity : Activity() {
         }
     }
 
+    private fun weatherEmoji(code: Int, isDay: Int = 1): String = when (code) {
+        0 -> if (isDay == 1) "☀️" else "🌙"
+        1, 2 -> if (isDay == 1) "⛅" else "🌙"
+        3 -> "☁️"
+        45, 48 -> "🌫️"
+        51, 53, 55, 61, 63, 65, 80, 81, 82 -> "🌧️"
+        71, 73, 75, 85, 86 -> "❄️"
+        95, 96, 99 -> "⛈️"
+        else -> "⛅"
+    }
+
+    private fun formatHourLabel(isoTime: String): String {
+        val tIdx = isoTime.indexOf('T')
+        if (tIdx < 0) return isoTime
+        val hh = isoTime.substring(tIdx + 1).take(2).toIntOrNull() ?: return isoTime
+        return when {
+            hh == 0 -> "12 ص"
+            hh < 12 -> "$hh ص"
+            hh == 12 -> "12 م"
+            else -> "${hh - 12} م"
+        }
+    }
+
     private fun bindWeatherJson(cityName: String, root: JSONObject) {
         val current = root.optJSONObject("current")
         val temp = current?.optDouble("temperature_2m", 24.0) ?: 24.0
@@ -451,10 +474,11 @@ class DetailActivity : Activity() {
         val hum = current?.optInt("relative_humidity_2m", 45) ?: 45
         val wind = current?.optDouble("wind_speed_10m", 12.0) ?: 12.0
         val code = current?.optInt("weather_code", 1) ?: 1
+        val currentTimePrefix = current?.optString("time", "")?.take(13) ?: ""
 
         val hero = makeGlassCard()
         hero.addView(TextView(this).apply {
-            text = "☁️ الطقس في $cityName — ${weatherLabel(code)}"
+            text = "${weatherEmoji(code, 1)} الطقس في $cityName — ${weatherLabel(code)}"
             setTextColor(accentColor)
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
@@ -471,6 +495,94 @@ class DetailActivity : Activity() {
             setTextColor(Color.rgb(184, 198, 220))
             textSize = 15f
         })
+
+        // Hourly forecast strip inside the first card
+        val hourly = root.optJSONObject("hourly")
+        val hTimes = hourly?.optJSONArray("time")
+        val hTemps = hourly?.optJSONArray("temperature_2m")
+        val hCodes = hourly?.optJSONArray("weather_code")
+        val hDays = hourly?.optJSONArray("is_day")
+        if (hTimes != null && hTemps != null && hTimes.length() > 0) {
+            var startIdx = 0
+            if (currentTimePrefix.isNotBlank()) {
+                for (i in 0 until hTimes.length()) {
+                    if (hTimes.optString(i, "").startsWith(currentTimePrefix)) {
+                        startIdx = i
+                        break
+                    }
+                }
+            }
+            val divider = View(this).apply {
+                setBackgroundColor(Color.argb(48, 255, 255, 255))
+            }
+            hero.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(8)
+            })
+            hero.addView(TextView(this).apply {
+                text = "توقعات الساعات القادمة"
+                setTextColor(accentColor)
+                textSize = 13.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, 0, 0, dp(6))
+            })
+            val hScroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+            val hRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            val endIdx = (startIdx + 12).coerceAtMost(hTimes.length())
+            for (i in startIdx until endIdx) {
+                val hIso = hTimes.optString(i, "")
+                val hTemp = hTemps.optDouble(i, temp).toInt()
+                val hCode = hCodes?.optInt(i, code) ?: code
+                val hIsDay = hDays?.optInt(i, 1) ?: 1
+                val slot = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(dp(11), dp(7), dp(11), dp(7))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(11).toFloat()
+                        setColor(Color.argb(if (i == startIdx) 110 else 75, 18, 27, 46))
+                        setStroke(
+                            dp(1),
+                            if (i == startIdx) accentColor else Color.argb(45, 255, 255, 255)
+                        )
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(74), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = dp(8)
+                    }
+                }
+                slot.addView(TextView(this).apply {
+                    text = if (i == startIdx) "الآن" else formatHourLabel(hIso)
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(if (i == startIdx) accentColor else Color.rgb(192, 208, 228))
+                    gravity = Gravity.CENTER
+                })
+                slot.addView(TextView(this).apply {
+                    text = weatherEmoji(hCode, hIsDay)
+                    textSize = 18f
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(3), 0, dp(2))
+                })
+                slot.addView(TextView(this).apply {
+                    text = "${hTemp}°"
+                    textSize = 15f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                })
+                hRow.addView(slot)
+            }
+            hScroll.addView(hRow)
+            hero.addView(hScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
         makeCardFocusable(hero)
         contentContainer.addView(hero)
 

@@ -2577,16 +2577,28 @@ export function renderModalContent(ctx) {
         </div>
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable ${clockStyle === 'classic' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="classic">
-            رقمي كلاسيكي
+            كلاسيكية أنيقة
           </button>
           <button type="button" class="modal-tab-btn focusable ${clockStyle === 'digital' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="digital">
-            ديجيتال إلكتروني LED
+            رقمية LED
           </button>
           <button type="button" class="modal-tab-btn focusable ${clockStyle === 'glass' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="glass">
-            لوحة زجاجية مؤطرة
+            زجاجية شفافة
           </button>
-          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'accent' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="accent">
-            رقمي متوهج بلون الثيم
+          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'ruqaa' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="ruqaa">
+            خط الرقعة المزخرف
+          </button>
+          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'amiri-royal' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="amiri-royal">
+            أميري ملكي بإطار
+          </button>
+          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'kufi-arch' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="kufi-arch">
+            كوفي هندسي مُؤطّر
+          </button>
+          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'gradient' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="gradient">
+            تدرج لوني حديث
+          </button>
+          <button type="button" class="modal-tab-btn focusable ${state.clockAdaptiveColor ? 'is-active' : ''}" data-modal-action="toggle-clock-adaptive-color">
+            🎨 تلوين الساعة باللون التكيفي
           </button>
         </div>
       </div>

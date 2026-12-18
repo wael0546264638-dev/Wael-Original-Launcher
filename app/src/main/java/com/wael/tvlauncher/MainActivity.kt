@@ -66,6 +66,16 @@ class MainActivity : Activity() {
     private var accentColor: Int = Color.rgb(56, 189, 248)
     private var currentPanel: String = "prayer"
     private var movingDockPkg: String? = null
+    private var pendingDockFocusPkg: String? = null
+    private var pendingDockFocusIdx: Int = -1
+    private var suppressDockDismissRefocus: Boolean = false
+
+    private data class DockTileStyleMeta(
+        val cardBox: FrameLayout,
+        val nameView: TextView,
+        val domColor: Int,
+        val pkg: String
+    )
 
     private var btnApps: Button? = null
     private var btnSettings: Button? = null
@@ -118,6 +128,7 @@ class MainActivity : Activity() {
     private fun applyFreshPrefsToHome() {
         val sp = SettingsStore.prefs(this)
         lastPrefsStamp = sp.getLong("__last_updated_ms", 0L)
+        accentColor = SettingsStore.resolveAccentColor(this)
         try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
         // Push updated prefs to passive WebView without a full page reload (eliminates flash/clicks).
         evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
@@ -186,6 +197,7 @@ class MainActivity : Activity() {
         // Keep radio state consistent with real running service.
         val prefs = SettingsStore.prefs(this)
         lastPrefsStamp = prefs.getLong("__last_updated_ms", 0L)
+        accentColor = SettingsStore.resolveAccentColor(this)
         if (!RadioService.isPlaying && SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_RADIOPLAYING, false)) {
             prefs.edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, false).commit()
         }
@@ -551,6 +563,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         isActivityResumed = false
+        CompactAppMenu.dismiss(this, invokeDismissCallback = false)
         super.onPause()
     }
 
@@ -564,10 +577,38 @@ class MainActivity : Activity() {
 
     private fun ensureNativeFocus() {
         if (!homeInitialized) return
+        if (CompactAppMenu.isShowing(this)) return
         val cur = currentFocus
         if (cur == null || !cur.isAttachedToWindow || cur.visibility != View.VISIBLE || cur === webView || cur === root) {
-            topBar.post { firstTopPill()?.requestFocus() }
+            val pendingTarget = resolvePendingDockView()
+            if (pendingTarget != null) {
+                dock.post {
+                    if (!CompactAppMenu.isShowing(this) && (currentFocus == null || currentFocus === webView || currentFocus === root || !currentFocus!!.isAttachedToWindow)) {
+                        pendingTarget.requestFocus()
+                    }
+                }
+            } else {
+                topBar.post {
+                    if (!CompactAppMenu.isShowing(this) && (currentFocus == null || currentFocus === webView || currentFocus === root || !currentFocus!!.isAttachedToWindow)) {
+                        firstTopPill()?.requestFocus()
+                    }
+                }
+            }
         }
+    }
+
+    private fun resolvePendingDockView(): View? {
+        if (!::dock.isInitialized || dock.visibility != View.VISIBLE || dock.childCount == 0) return null
+        val pkg = pendingDockFocusPkg
+        if (!pkg.isNullOrBlank()) {
+            val found = dock.findViewWithTag<View>(pkg)
+            if (found != null) return found
+        }
+        val idx = pendingDockFocusIdx
+        if (idx >= 0) {
+            return dock.getChildAt(idx.coerceIn(0, dock.childCount - 1))
+        }
+        return null
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -600,12 +641,14 @@ class MainActivity : Activity() {
         b.textSize = 10.5f
         b.setTextColor(Color.WHITE)
         val alpha = SettingsStore.getFloatSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOPBARALPHA, 0.78f)
-        b.background = ColorEngine.pillBackground(resources.displayMetrics.density, alpha, accentColor, focused = false)
+        val circular = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOPBARCIRCULARMODE, false)
+        b.background = ColorEngine.pillBackground(resources.displayMetrics.density, alpha, accentColor, focused = false, circular = circular)
         b.elevation = 0f
         b.setOnFocusChangeListener { v, hasFocus ->
             val sp = SettingsStore.prefs(this)
             val curAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
-            v.background = ColorEngine.pillBackground(resources.displayMetrics.density, curAlpha, accentColor, hasFocus)
+            val curCircular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
+            v.background = ColorEngine.pillBackground(resources.displayMetrics.density, curAlpha, accentColor, hasFocus, circular = curCircular)
             val target = if (hasFocus) 1.03f else 1f
             v.animate().scaleX(target).scaleY(target).setDuration(70L).start()
             if (hasFocus && ::toolsInline.isInitialized) {
@@ -870,8 +913,75 @@ class MainActivity : Activity() {
         startActivity(i)
     }
 
+    private fun readDockGlowIntensity(prefs: android.content.SharedPreferences): Float {
+        return try {
+            when (val raw = prefs.all[SettingsStore.KEY_DOCKGLOW]) {
+                is Float -> raw.coerceIn(0f, 1.5f)
+                is Double -> raw.toFloat().coerceIn(0f, 1.5f)
+                is Int -> raw.toFloat().coerceIn(0f, 1.5f)
+                is Boolean -> if (raw) 0.75f else 0f
+                is String -> raw.toFloatOrNull()?.coerceIn(0f, 1.5f) ?: 0.45f
+                else -> 0.45f
+            }
+        } catch (_: Throwable) {
+            0.45f
+        }
+    }
+
+    private fun resolveDockGlowColor(prefs: android.content.SharedPreferences, domColor: Int): Int {
+        val mode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKGLOWCOLORMODE, "adaptive")
+        return when (mode) {
+            "app" -> domColor
+            "custom" -> {
+                val hex = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#38bdf8").trim()
+                try { Color.parseColor(hex) } catch (_: Throwable) { accentColor }
+            }
+            else -> accentColor
+        }
+    }
+
+    private fun applyDockContainerStyle(prefs: android.content.SharedPreferences) {
+        if (!::dock.isInitialized) return
+        val bgAlpha = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKBGALPHA, 0.0f).coerceIn(0f, 1f)
+        if (bgAlpha <= 0.01f) {
+            dock.background = null
+            dock.setPadding(dp(24), dp(2), dp(24), 0)
+        } else {
+            val shape = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKSHAPE, "rounded")
+            val roundness = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
+            val radiusDp = when (shape) {
+                "sharp" -> 2f
+                "pill", "circle" -> 34f
+                "chamfer" -> 6f
+                "hexagon" -> 12f
+                "leaf" -> 22f
+                "custom" -> (roundness / 100f) * 34f
+                else -> 18f
+            }
+            dock.setPadding(dp(20), dp(6), dp(20), dp(4))
+            val ar = Color.red(accentColor)
+            val ag = Color.green(accentColor)
+            val ab = Color.blue(accentColor)
+            val a = (bgAlpha * 225f).toInt().coerceIn(0, 235)
+            dock.background = GradientDrawable().apply {
+                if (shape == "leaf") {
+                    val rBig = dpF(26f)
+                    val rSmall = dpF(6f)
+                    cornerRadii = floatArrayOf(rBig, rBig, rSmall, rSmall, rBig, rBig, rSmall, rSmall)
+                } else {
+                    cornerRadius = dpF(radiusDp)
+                }
+                setColor(Color.argb(a, 14, 20, 34))
+                setStroke(dp(1), Color.argb((bgAlpha * 95f).toInt().coerceIn(18, 120), ar, ag, ab))
+            }
+        }
+    }
+
     private fun buildDock() {
-        val focusedTag = (currentFocus?.tag as? String)
+        val currentDockTag = (currentFocus?.tag as? String)
+        val desiredFocusPkg = pendingDockFocusPkg ?: currentDockTag
+        val desiredFocusIdx = pendingDockFocusIdx
+
         dock.removeAllViews()
         dockApps.clear()
 
@@ -879,6 +989,8 @@ class MainActivity : Activity() {
         val showDock = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWAPPDOCK, true)
         dock.visibility = if (showDock) View.VISIBLE else View.GONE
         if (!showDock) {
+            pendingDockFocusPkg = null
+            pendingDockFocusIdx = -1
             updateFocusChains()
             return
         }
@@ -889,11 +1001,10 @@ class MainActivity : Activity() {
         val filteredList = list.filter { it.activityInfo?.packageName != self }
 
         val orderStr = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKORDER, "")
-        val order = orderStr.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        val order = orderStr.split(",").map { it.trim().removePrefix("device:") }.filter { it.isNotBlank() }
         val chosen = mutableListOf<ResolveInfo>()
         if (order.isNotEmpty()) {
-            for (raw in order) {
-                val pkg = raw.removePrefix("device:")
+            for (pkg in order) {
                 val ri = filteredList.firstOrNull { it.activityInfo.packageName == pkg }
                 if (ri != null && chosen.none { it.activityInfo.packageName == pkg }) chosen.add(ri)
             }
@@ -903,10 +1014,28 @@ class MainActivity : Activity() {
             val pkg = ri.activityInfo.packageName
             if (chosen.none { it.activityInfo.packageName == pkg }) chosen.add(ri)
         }
+
+        val sortByUsage = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_DOCKSORTBYUSAGE, true)
+        if (sortByUsage && movingDockPkg == null) {
+            val countsJson = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_APPLAUNCHCOUNTS, "{}").trim()
+            val countsObj = try {
+                if (countsJson.startsWith("{")) JSONObject(countsJson) else null
+            } catch (_: Throwable) { null }
+            if (countsObj != null && countsObj.length() > 0) {
+                chosen.sortWith(compareByDescending<ResolveInfo> {
+                    countsObj.optInt(it.activityInfo.packageName, 0)
+                })
+            }
+        }
+
         dockApps.addAll(chosen.take(8))
+        applyDockContainerStyle(prefs)
 
         val dockScale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKSCALE, 1.0f).coerceIn(0.8f, 1.25f)
-        val dockGlow = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_DOCKGLOW, true)
+        val focusScale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f).coerceIn(1.0f, 1.18f)
+        val dockGlowIntensity = readDockGlowIntensity(prefs)
+        val dockShape = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKSHAPE, "rounded")
+        val dockRoundness = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
         val tileW = dp((DOCK_TILE_W_DP * dockScale).toInt())
         val tileH = dp((DOCK_TILE_H_DP * dockScale).toInt())
         val gap = dp(10)
@@ -983,17 +1112,23 @@ class MainActivity : Activity() {
             tileRoot.addView(nameView)
 
             val domColor = dominantColorCached(pkg, displayDrawable)
-            styleDockTile(cardBox, nameView, domColor, focused = false, isMoving = (movingDockPkg == pkg), dockGlow = dockGlow)
+            cardBox.tag = DockTileStyleMeta(cardBox, nameView, domColor, pkg)
+            styleDockTile(cardBox, nameView, domColor, focused = false, isMoving = (movingDockPkg == pkg), glowIntensity = dockGlowIntensity, dockShape = dockShape, dockRoundness = dockRoundness)
 
             tileRoot.setOnFocusChangeListener { v, hasFocus ->
+                val sp = SettingsStore.prefs(this@MainActivity)
+                val liveGlow = readDockGlowIntensity(sp)
+                val liveFocusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f).coerceIn(1.0f, 1.18f)
+                val liveShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
+                val liveRound = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
                 if (hasFocus) {
                     collapseToolsIfUnpinned()
                     scrollDockToTile(v)
                 }
-                styleDockTile(cardBox, nameView, domColor, hasFocus, isMoving = (movingDockPkg == pkg), dockGlow = dockGlow)
+                styleDockTile(cardBox, nameView, domColor, hasFocus, isMoving = (movingDockPkg == pkg), glowIntensity = liveGlow, dockShape = liveShape, dockRoundness = liveRound)
                 v.animate()
-                    .scaleX(if (hasFocus) 1.06f else 1f)
-                    .scaleY(if (hasFocus) 1.06f else 1f)
+                    .scaleX(if (hasFocus) liveFocusScale else 1f)
+                    .scaleY(if (hasFocus) liveFocusScale else 1f)
                     .translationY(if (hasFocus) -dp(3).toFloat() else 0f)
                     .setDuration(100L)
                     .start()
@@ -1002,11 +1137,13 @@ class MainActivity : Activity() {
             tileRoot.setOnClickListener {
                 if (movingDockPkg == pkg) {
                     movingDockPkg = null
-                    styleDockTile(cardBox, nameView, domColor, tileRoot.hasFocus(), isMoving = false, dockGlow = dockGlow)
+                    val sp = SettingsStore.prefs(this@MainActivity)
+                    styleDockTile(cardBox, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowIntensity = readDockGlowIntensity(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25))
                     return@setOnClickListener
                 }
                 movingDockPkg = null
                 try {
+                    SettingsStore.recordAppLaunch(this@MainActivity, pkg)
                     val launch = pm.getLaunchIntentForPackage(pkg) ?: pm.getLeanbackLaunchIntentForPackage(pkg)
                     if (launch != null) startActivity(launch)
                 } catch (_: Throwable) {
@@ -1033,7 +1170,8 @@ class MainActivity : Activity() {
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK -> {
                             movingDockPkg = null
-                            styleDockTile(cardBox, nameView, domColor, tileRoot.hasFocus(), isMoving = false, dockGlow = dockGlow)
+                            val sp = SettingsStore.prefs(this@MainActivity)
+                            styleDockTile(cardBox, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowIntensity = readDockGlowIntensity(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25))
                             return@setOnKeyListener true
                         }
                     }
@@ -1079,8 +1217,39 @@ class MainActivity : Activity() {
         }
         updateFocusChains()
         dockScroll?.post { pushHomeBottomReserve() }
-        if (!focusedTag.isNullOrBlank()) {
-            dock.findViewWithTag<View>(focusedTag)?.requestFocus()
+
+        val targetView = if (!desiredFocusPkg.isNullOrBlank()) {
+            dock.findViewWithTag<View>(desiredFocusPkg)
+                ?: if (desiredFocusIdx in 0 until dock.childCount) dock.getChildAt(desiredFocusIdx) else null
+        } else if (desiredFocusIdx in 0 until dock.childCount) {
+            dock.getChildAt(desiredFocusIdx)
+        } else {
+            null
+        }
+        pendingDockFocusPkg = null
+        pendingDockFocusIdx = -1
+        targetView?.let { tv ->
+            tv.requestFocus()
+            dock.post {
+                if (tv.isAttachedToWindow && !CompactAppMenu.isShowing(this@MainActivity)) {
+                    tv.requestFocus()
+                }
+            }
+        }
+    }
+
+    private fun refreshDockLiveStyles() {
+        if (!::dock.isInitialized) return
+        val sp = SettingsStore.prefs(this)
+        applyDockContainerStyle(sp)
+        val glow = readDockGlowIntensity(sp)
+        val shape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
+        val round = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
+        for (i in 0 until dock.childCount) {
+            val tile = dock.getChildAt(i) as? ViewGroup ?: continue
+            val box = tile.getChildAt(0) as? FrameLayout ?: continue
+            val meta = box.tag as? DockTileStyleMeta ?: continue
+            styleDockTile(meta.cardBox, meta.nameView, meta.domColor, tile.hasFocus(), isMoving = (movingDockPkg == meta.pkg), glowIntensity = glow, dockShape = shape, dockRoundness = round)
         }
     }
 
@@ -1090,27 +1259,51 @@ class MainActivity : Activity() {
         domColor: Int,
         focused: Boolean,
         isMoving: Boolean,
-        dockGlow: Boolean
+        glowIntensity: Float,
+        dockShape: String = "rounded",
+        dockRoundness: Int = 25
     ) {
+        val sp = SettingsStore.prefs(this)
+        val glowColor = resolveDockGlowColor(sp, domColor)
+        val cornerDp = when (dockShape) {
+            "sharp" -> 3f
+            "pill", "circle" -> 26f
+            "chamfer" -> 7f
+            "hexagon" -> 11f
+            "custom" -> (dockRoundness / 100f) * 28f
+            else -> DOCK_TILE_RADIUS_DP
+        }
         val d = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpF(DOCK_TILE_RADIUS_DP)
-            if (focused && dockGlow) {
-                setColor(Color.argb(185, Color.red(domColor), Color.green(domColor), Color.blue(domColor)))
+            if (dockShape == "leaf") {
+                val r1 = dpF(20f)
+                val r2 = dpF(5f)
+                cornerRadii = floatArrayOf(r1, r1, r2, r2, r1, r1, r2, r2)
+            } else {
+                cornerRadius = dpF(cornerDp)
+            }
+            if (focused && glowIntensity > 0.02f) {
+                val fillAlpha = (95 + glowIntensity.coerceIn(0f, 1.2f) * 95f).toInt().coerceIn(75, 215)
+                setColor(Color.argb(fillAlpha, Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor)))
             } else {
                 setColor(Color.argb(205, 28, 34, 48))
             }
             val strokeW = dpF(if (focused || isMoving) DOCK_RING_DP else 1f).toInt().coerceAtLeast(1)
             val strokeColor = when {
                 isMoving -> accentColor
+                focused && glowIntensity > 0.02f -> Color.rgb(
+                    ((Color.red(glowColor) * 0.55f) + 115f).toInt().coerceIn(0, 255),
+                    ((Color.green(glowColor) * 0.55f) + 115f).toInt().coerceIn(0, 255),
+                    ((Color.blue(glowColor) * 0.55f) + 115f).toInt().coerceIn(0, 255)
+                )
                 focused -> Color.rgb(220, 229, 245)
                 else -> Color.argb(90, 255, 255, 255)
             }
             setStroke(strokeW, strokeColor)
         }
         cardBox.background = d
-        cardBox.elevation = if (focused) dp(8).toFloat() else dp(2).toFloat()
-        nameView.setTextColor(if (focused) Color.rgb(220, 229, 245) else Color.WHITE)
+        cardBox.elevation = if (focused && glowIntensity > 0.02f) dpF(4f + glowIntensity * 8f) else dp(2).toFloat()
+        nameView.setTextColor(if (focused) Color.WHITE else Color.argb(232, 236, 242, 250))
     }
 
     private fun queryLaunchableApps(pm: PackageManager): List<ResolveInfo> {
@@ -1155,6 +1348,7 @@ class MainActivity : Activity() {
     private fun showDockMenu(ri: ResolveInfo, anchor: View) {
         val pm = packageManager
         val pkg = ri.activityInfo.packageName
+        val anchorIdx = dock.indexOfChild(anchor).coerceAtLeast(0)
         val prefs = SettingsStore.prefs(this)
         val label = try { ri.loadLabel(pm).toString() } catch (_: Throwable) { pkg }
         val favorites = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKFAVORITES, "")
@@ -1170,50 +1364,98 @@ class MainActivity : Activity() {
             "إلغاء التثبيت",
             "إزالة من الشريط"
         )
+        suppressDockDismissRefocus = false
+        pendingDockFocusPkg = pkg
+        pendingDockFocusIdx = anchorIdx
         CompactAppMenu.show(this, anchor, label, items, { which ->
             when (which) {
                 0 -> {
+                    suppressDockDismissRefocus = true
                     movingDockPkg = pkg
+                    pendingDockFocusPkg = pkg
                     buildDock()
-                    dock.findViewWithTag<View>(pkg)?.requestFocus()
                     Toast.makeText(this, "استخدم ◄ ► لنقل التطبيق ثم اضغط موافق", Toast.LENGTH_SHORT).show()
                 }
-                1 -> moveDockItem(pkg, -1)
-                2 -> moveDockItem(pkg, 1)
-                3 -> renameDockItem(pkg, label)
+                1 -> {
+                    suppressDockDismissRefocus = true
+                    moveDockItem(pkg, -1)
+                }
+                2 -> {
+                    suppressDockDismissRefocus = true
+                    moveDockItem(pkg, 1)
+                }
+                3 -> {
+                    suppressDockDismissRefocus = true
+                    renameDockItem(pkg, label, anchorIdx)
+                }
                 4 -> {
+                    suppressDockDismissRefocus = true
                     if (isFav) favorites.remove(pkg) else favorites.add(pkg)
                     prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favorites.joinToString(",")).commit()
                     SettingsStore.savePersistentState(this)
                     Toast.makeText(this, if (isFav) "أُزيل من المفضلة" else "أُضيف للمفضلة", Toast.LENGTH_SHORT).show()
+                    dock.post {
+                        val target = dock.findViewWithTag<View>(pkg)
+                            ?: dock.getChildAt(anchorIdx.coerceIn(0, (dock.childCount - 1).coerceAtLeast(0)))
+                        target?.requestFocus()
+                    }
                 }
                 5 -> {
+                    suppressDockDismissRefocus = true
+                    pendingDockFocusPkg = pkg
+                    pendingDockFocusIdx = anchorIdx
                     try {
                         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
                     } catch (_: Throwable) {
                     }
                 }
                 6 -> {
+                    suppressDockDismissRefocus = true
+                    pendingDockFocusPkg = pkg
+                    pendingDockFocusIdx = anchorIdx
                     try {
                         startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
                     } catch (_: Throwable) {
                     }
                 }
                 7 -> {
+                    suppressDockDismissRefocus = true
+                    var removedIdx = anchorIdx
                     for (i in 0 until dock.childCount) {
                         val v = dock.getChildAt(i)
                         if (v.tag == pkg) {
+                            removedIdx = i
                             dock.removeViewAt(i)
                             break
                         }
                     }
                     dockApps.removeAll { it.activityInfo.packageName == pkg }
+                    if (movingDockPkg == pkg) movingDockPkg = null
                     saveDockOrder()
                     updateFocusChains()
+                    dock.post {
+                        if (dock.childCount > 0) {
+                            val nextIdx = removedIdx.coerceIn(0, dock.childCount - 1)
+                            pendingDockFocusPkg = null
+                            pendingDockFocusIdx = nextIdx
+                            dock.getChildAt(nextIdx)?.requestFocus()
+                        } else {
+                            pendingDockFocusPkg = null
+                            pendingDockFocusIdx = -1
+                            firstTopPill()?.requestFocus()
+                        }
+                    }
                 }
             }
         }, {
-            try { anchor.post { if (anchor.isAttachedToWindow) anchor.requestFocus() } } catch (_: Throwable) { }
+            if (!suppressDockDismissRefocus) {
+                dock.post {
+                    val target = dock.findViewWithTag<View>(pkg)
+                        ?: if (dock.childCount > 0) dock.getChildAt(anchorIdx.coerceIn(0, dock.childCount - 1)) else firstTopPill()
+                    target?.requestFocus()
+                }
+            }
+            suppressDockDismissRefocus = false
         })
     }
 
@@ -1221,12 +1463,16 @@ class MainActivity : Activity() {
         val idx = dockApps.indexOfFirst { it.activityInfo.packageName == pkg }
         if (idx < 0) return
         val target = (idx + delta).coerceIn(0, dockApps.lastIndex)
-        if (target == idx) return
+        if (target == idx) {
+            dock.findViewWithTag<View>(pkg)?.requestFocus()
+            return
+        }
         val item = dockApps.removeAt(idx)
         dockApps.add(target, item)
+        pendingDockFocusPkg = pkg
+        pendingDockFocusIdx = target
         saveDockOrder()
         buildDock()
-        dock.findViewWithTag<View>(pkg)?.requestFocus()
     }
 
     private fun saveDockOrder() {
@@ -1235,21 +1481,34 @@ class MainActivity : Activity() {
         SettingsStore.savePersistentState(this)
     }
 
-    private fun renameDockItem(pkg: String, defaultLabel: String) {
+    private fun renameDockItem(pkg: String, defaultLabel: String, fallbackIdx: Int = 0) {
         val prefs = SettingsStore.prefs(this)
         val input = EditText(this)
         input.setText(prefs.getString("dockName_$pkg", defaultLabel) ?: defaultLabel)
+        var saved = false
         AlertDialog.Builder(this)
             .setTitle("تعديل الاسم")
             .setView(input)
             .setPositiveButton("حفظ") { _, _ ->
+                saved = true
                 val name = input.text.toString().trim()
                 if (name.isBlank() || name == defaultLabel) prefs.edit().remove("dockName_$pkg").commit()
                 else prefs.edit().putString("dockName_$pkg", name).commit()
                 SettingsStore.savePersistentState(this)
+                pendingDockFocusPkg = pkg
+                pendingDockFocusIdx = fallbackIdx
                 buildDock()
             }
             .setNegativeButton("إلغاء", null)
+            .setOnDismissListener {
+                if (!saved) {
+                    dock.post {
+                        val target = dock.findViewWithTag<View>(pkg)
+                            ?: if (dock.childCount > 0) dock.getChildAt(fallbackIdx.coerceIn(0, dock.childCount - 1)) else firstTopPill()
+                        target?.requestFocus()
+                    }
+                }
+            }
             .show()
     }
 
@@ -1406,12 +1665,14 @@ class MainActivity : Activity() {
                     parts[1].trim().toInt().coerceIn(0, 255),
                     parts[2].trim().toInt().coerceIn(0, 255)
                 )
+                SettingsStore.persistResolvedAccentRgb(this, rgb, accentColor)
             }
         } catch (_: Throwable) {
         }
         if (::topBar.isInitialized) {
             ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor)
         }
+        refreshDockLiveStyles()
     }
 
     private fun flipCard(dir: String) {
@@ -1468,6 +1729,7 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (CompactAppMenu.handleKeyEvent(this, event)) return true
         if (!homeInitialized) return super.dispatchKeyEvent(event)
 
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -1495,7 +1757,8 @@ class MainActivity : Activity() {
                 KeyEvent.KEYCODE_ENTER -> {
                     val cur = currentFocus
                     if (cur == null || !cur.isAttachedToWindow || cur === webView || cur === root) {
-                        firstTopPill()?.requestFocus()
+                        val fallback = resolvePendingDockView() ?: firstTopPill()
+                        fallback?.requestFocus()
                         return true
                     }
                 }

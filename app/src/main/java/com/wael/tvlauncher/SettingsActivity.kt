@@ -4,9 +4,11 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.role.RoleManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -72,14 +74,14 @@ class SettingsActivity : Activity() {
             SectionDef("location", "📍", "الموقع والمدينة", "الدولة والمدينة، GPS والبحث المباشر وحساب المواقيت"),
             SectionDef("radioWorship", "🕌", "الإذاعة والأذان", "كتالوج 1286 محطة، المفضلة، المؤذن، التعديلات والاختبار"),
             SectionDef("screensaver", "📺", "شاشة التوقف", "المعاينة الحية، ساعة التوقف، الحماية، الشريط والتبويبات"),
-            SectionDef("card", "🃏", "البطاقة والرياضة", "الحجم، الإطار، التبويبات، المصادر، الصور والرياضة"),
+            SectionDef("card", "🃏", "البطاقة والتبويبات", "الإضاءة، التبويبات، الرياضة، إمساكية رمضان والأخبار"),
             SectionDef("dock", "📱", "شريط التطبيقات", "التكبير، الشكل (8 أشكال)، التوهج، المفضلة وترتيب التطبيقات"),
             SectionDef("topbar", "🧭", "الشريط العلوي", "الشفافية، الحجم، الإخفاء والترتيب والشريط الدائري"),
             SectionDef("infobar", "📊", "شريط المعلومات", "تخصيص الخانات الثلاث والشفافية والتصميم الزجاجي"),
             SectionDef("ticker", "📰", "شريط الأخبار والعملات", "السرعة، الأقسام، أزواج العملات والسلع والمعادن"),
             SectionDef("fonts", "🔤", "الخطوط والأحجام", "خط الواجهة، القرآن، الساعة، الوزن ومقياس الخط"),
-            SectionDef("modes", "⚡", "الأداء والحركة", "أوضاع السلاسة، الحزم، الأصوات، المختبر والتجريبي"),
-            SectionDef("modals", "🪟", "النوافذ المنبثقة", "التعتيم، التدوير، التلميحات، الإخفاء وترتيب النوافذ"),
+            SectionDef("modes", "⚡", "الأداء والحركة", "أوضاع السلاسة، الحزم المخصصة وحركة الأيقونات"),
+            SectionDef("modals", "🪟", "الشاشات السريعة", "فتح مباشر للشاشات الفرعية الأصلية في التطبيق"),
             SectionDef("notifications", "🔔", "الإشعارات", "المهام، الأعياد، المناسبات، التكرار وساعات الهدوء"),
             SectionDef("device", "⚙️", "إعدادات الجهاز", "النظام، الواي فاي، العرض، الصوت، الشاشة وعنوان الشبكة"),
             SectionDef("setup", "🛠️", "الإعداد المتقدم", "معالج التثبيت، اللانشر الافتراضي، شاشة التوقف والأذونات"),
@@ -144,23 +146,6 @@ class SettingsActivity : Activity() {
             "nationalEvents" to "المناسبات الوطنية",
             "globalEvents" to "المناسبات العالمية",
             "weather" to "الطقس"
-        )
-
-        private val MODAL_DEFS = listOf(
-            "quran" to "المصحف الشريف",
-            "hadith" to "الأحاديث النبوية",
-            "adhkar" to "حصن المسلم والأذكار",
-            "radio" to "الإذاعات المباشرة",
-            "apps" to "تطبيقات التلفاز",
-            "search" to "البحث الشامل",
-            "prayer" to "مواقيت الصلاة",
-            "weather" to "تفاصيل الطقس",
-            "news" to "الأخبار",
-            "standings" to "ترتيب الدوري",
-            "matches" to "المباريات",
-            "sacred" to "آية وحديث",
-            "notes" to "المذكرة والمهام",
-            "settings" to "الإعدادات"
         )
 
         private val PRAYER_KEYS = listOf(
@@ -236,6 +221,7 @@ class SettingsActivity : Activity() {
     private var radioTab: String = "general"
     private var teamSearchQuery: String = ""
     private var radioSubTab: String = "radio" // "radio" or "adhan"
+    private var cardSubTab: String = "card" // "card", "sports", "imsakiyyah", "news"
     private var wpFetchStatus: String = ""
     private var locSearchStatus: String = ""
     private var onlineCities: List<JSONObject> = emptyList()
@@ -248,7 +234,9 @@ class SettingsActivity : Activity() {
     private var pendingRestoreTag: String? = null
     private var pendingRestoreScrollY: Int = -1
     private var suppressFocusGuard: Boolean = false
+    private var isRebuildingAccent: Boolean = false
     private var lastDetailFocus: View? = null
+    private var accentReceiver: BroadcastReceiver? = null
 
     @Volatile private var countriesCache: JSONArray? = null
     @Volatile private var citiesCache: JSONArray? = null
@@ -429,6 +417,27 @@ class SettingsActivity : Activity() {
         navButtons[activeSectionId]?.post { navButtons[activeSectionId]?.requestFocus() }
         startClockTicker()
         preloadCatalogsAsync()
+
+        val rx = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (!isFinishing && !isDestroyed) {
+                    updateLivePreview()
+                }
+            }
+        }
+        accentReceiver = rx
+        val filter = IntentFilter().apply {
+            addAction("com.wael.tvlauncher.ACCENT_CHANGED")
+            addAction("com.wael.tvlauncher.SETTINGS_CHANGED")
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(rx, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(rx, filter)
+            }
+        } catch (_: Throwable) { }
     }
 
     private fun preloadCatalogsAsync() {
@@ -538,20 +547,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun refreshAccentFromPrefs() {
-        val sp = SettingsStore.prefs(this)
-        val mode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")
-        if (mode == "custom") {
-            val hex = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CUSTOMCOLORHEX, "#38bdf8")
-            try { accentColor = Color.parseColor(hex) } catch (_: Throwable) { }
-        } else {
-            val wIdx = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERIDX, 0)
-            accentColor = when (wIdx.mod(4)) {
-                0 -> Color.rgb(224, 158, 72)
-                1 -> Color.rgb(110, 186, 134)
-                2 -> Color.rgb(88, 168, 228)
-                else -> Color.rgb(212, 128, 146)
-            }
-        }
+        accentColor = SettingsStore.resolveAccentColor(this)
     }
 
     private fun rebuildChipDrawables() {
@@ -692,6 +688,7 @@ class SettingsActivity : Activity() {
 
     private fun updateLivePreview() {
         val sp = SettingsStore.prefs(this)
+        val prevAccent = accentColor
         refreshAccentFromPrefs()
         pageBgColor = SettingsStore.resolvePageBgColor(this, accentColor)
         window.decorView.setBackgroundColor(pageBgColor)
@@ -707,18 +704,25 @@ class SettingsActivity : Activity() {
         val tz = PrayerTimeCalculator.resolveTimeZone(tzId)
 
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
-        val clockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
+        val rawClockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
+        val clockStyle = if (rawClockStyle == "accent") "classic" else rawClockStyle
+        val clockAdaptive = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CLOCKADAPTIVECOLOR, rawClockStyle == "accent")
         val clockNum = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "en")
         val dateFmtMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DATEFORMAT, "both")
         val adhkarAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHKARALPHA, 0.78f).coerceIn(0f, 1f)
-        val clockTf = loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTCLOCK, "tajawal"), bold = true)
+        val clockTf = when (clockStyle) {
+            "ruqaa" -> try { Typeface.createFromAsset(assets, "fonts/ArefRuqaa-Bold.ttf") } catch (_: Throwable) { loadTypefaceSafe("amiri", bold = true) }
+            "amiri-royal" -> loadTypefaceSafe("amiri", bold = true)
+            "kufi-arch" -> loadTypefaceSafe("notokufi", bold = true)
+            else -> loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTCLOCK, "tajawal"), bold = true)
+        }
         val uiTf = loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = false)
 
         val sdf = SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", Locale.US).apply { timeZone = tz }
         val rawTime = sdf.format(Date())
         previewClockView.typeface = clockTf
-        previewClockView.text = if (clockNum in setOf("ar", "arab")) toArabicDigits(rawTime) else rawTime
-        previewClockView.setTextColor(if (clockStyle == "accent") accentColor else Color.WHITE)
+        previewClockView.text = if (clockNum in setOf("ar", "arab") || clockStyle == "ruqaa") toArabicDigits(rawTime) else rawTime
+        previewClockView.setTextColor(if (clockAdaptive || clockStyle == "gradient") accentColor else Color.WHITE)
 
         val gregSdf = SimpleDateFormat("EEEE d MMMM yyyy", Locale("ar")).apply { timeZone = tz }
         val hijriStr = PrayerTimeCalculator.hijriArabicToday(tzId)
@@ -803,6 +807,14 @@ class SettingsActivity : Activity() {
         if (::closeHeaderBtn.isInitialized) {
             styleChip(closeHeaderBtn, closeHeaderBtn.hasFocus(), false)
         }
+        if (prevAccent != accentColor && openedSectionId != null && !isRebuildingAccent) {
+            isRebuildingAccent = true
+            try {
+                rerenderKeepFocus()
+            } finally {
+                isRebuildingAccent = false
+            }
+        }
     }
 
     /** Lightweight per-second update: updates ONLY clock text (never allocates drawables or recalculates layouts). */
@@ -811,11 +823,12 @@ class SettingsActivity : Activity() {
         val locObj = readLocationJson()
         val tzId = locObj.optString("timeZone", "Asia/Hebron")
         val tz = PrayerTimeCalculator.resolveTimeZone(tzId)
+        val rawClockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
         val clockNum = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "en")
         val sdf = SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", Locale.US).apply { timeZone = tz }
         val raw = sdf.format(Date())
-        val formatted = if (clockNum in setOf("ar", "arab")) toArabicDigits(raw) else raw
+        val formatted = if (clockNum in setOf("ar", "arab") || rawClockStyle == "ruqaa") toArabicDigits(raw) else raw
         if (previewClockView.text != formatted) previewClockView.text = formatted
         val minKey = System.currentTimeMillis() / 60_000L
         if (minKey != lastMinuteKey) {
@@ -1118,14 +1131,25 @@ class SettingsActivity : Activity() {
         }
 
         addSectionTitle("ساعة وتاريخ الشاشة الرئيسية")
+        val rawClockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
+        val normClockStyle = if (rawClockStyle == "accent") "classic" else rawClockStyle
         addChoiceChips(
             "نمط ساعة الرئيسية",
-            listOf("classic" to "كلاسيكية", "digital" to "رقمية عريضة", "glass" to "زجاجية", "accent" to "بلون السمة"),
-            SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
+            listOf(
+                "classic" to "كلاسيكية أنيقة",
+                "digital" to "رقمية LED",
+                "glass" to "زجاجية شفافة",
+                "ruqaa" to "خط الرقعة المزخرف",
+                "amiri-royal" to "أميري ملكي بإطار",
+                "kufi-arch" to "كوفي هندسي مُؤطّر",
+                "gradient" to "تدرج لوني حديث"
+            ),
+            normClockStyle
         ) {
             savePref(SettingsStore.KEY_CLOCKSTYLE, it)
             rerenderKeepFocus("chip:نمط ساعة الرئيسية:$it")
         }
+        addToggleRow("تلوين الساعة باللون التكيفي للخلفية", SettingsStore.KEY_CLOCKADAPTIVECOLOR, rawClockStyle == "accent")
         addChoiceChips(
             "أرقام الساعة",
             listOf("en" to "12:34 إنجليزية", "ar" to "١٢:٣٤ عربية"),
@@ -1145,7 +1169,6 @@ class SettingsActivity : Activity() {
         addToggleRow("نظام 24 ساعة", SettingsStore.KEY_USE24HOURCLOCK, false)
 
         addSectionTitle("الإضاءة والأذكار وخلفية الصفحات")
-        addToggleRow("إضاءة وتوهج البطاقة عند التمرير", SettingsStore.KEY_CARDFOCUSGLOW, true)
         addIntSliderRow("خفت إضاءة الشاشة (Screen Dim)", SettingsStore.KEY_SCREENDIM, SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENDIM, 0), 0, 70)
         addFloatSliderRow("شفافية كبسولة الأذكار", SettingsStore.KEY_ADHKARALPHA, 0.78f, 0.08f, 1.0f)
 
@@ -1260,7 +1283,11 @@ class SettingsActivity : Activity() {
             val name = o.optString("cityName")
             val cc = o.optString("countryCode")
             detailContainer.addView(makeRowAction("🌐 $name (${o.optString("countryName", cc)})", "اختيار") {
+                val prevCc = readLocationJson().optString("countryCode", "PS")
                 SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_CITYID to cid, SettingsStore.KEY_LOCATION to o), broadcast = true)
+                if (cc.isNotBlank() && !prevCc.equals(cc, ignoreCase = true)) {
+                    SettingsStore.syncLocalCurrenciesForCountry(this, cc, seedCommoditiesIfReset = false, broadcast = true)
+                }
                 AthanScheduler.scheduleAll(this)
                 updateLivePreview()
                 rerenderKeepFocus("loc:gps")
@@ -1293,6 +1320,7 @@ class SettingsActivity : Activity() {
             val cMeta = countryMetaMap[cc]
             val cName = cMeta?.optString("name", cc) ?: cc
             detailContainer.addView(makeRowAction("$name ($cName)", if (isCur) "✓ محددة" else "اختيار", focusTag = "city:$cid") {
+                val prevCc = readLocationJson().optString("countryCode", "PS")
                 val obj = JSONObject().apply {
                     put("cityId", cid)
                     put("cityName", name)
@@ -1307,6 +1335,9 @@ class SettingsActivity : Activity() {
                     put("source", "catalog")
                 }
                 SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_CITYID to cid, SettingsStore.KEY_LOCATION to obj), broadcast = true)
+                if (!prevCc.equals(cc, ignoreCase = true)) {
+                    SettingsStore.syncLocalCurrenciesForCountry(this, cc, seedCommoditiesIfReset = false, broadcast = true)
+                }
                 AthanScheduler.scheduleAll(this)
                 updateLivePreview()
                 rerenderKeepFocus("city:$cid")
@@ -1655,29 +1686,6 @@ class SettingsActivity : Activity() {
                 rerenderKeepFocus("adh:test")
             })
         }
-
-        addSectionTitle("إمساكية رمضان")
-        addChoiceChips(
-            "إظهار تبويب إمساكية رمضان",
-            listOf("always" to "ظاهر دائماً", "auto" to "تلقائي (شعبان ورمضان)"),
-            SettingsStore.getStringSafely(sp, SettingsStore.KEY_IMSAKIYYAHMODE, "always")
-        ) { savePref(SettingsStore.KEY_IMSAKIYYAHMODE, it); rerenderKeepFocus("chip:إظهار تبويب إمساكية رمضان:$it") }
-        addChoiceChips(
-            "تعديل بداية الشهر الهجري (أيام)",
-            listOf("-2" to "-2", "-1" to "-1", "0" to "0", "1" to "+1", "2" to "+2"),
-            SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0).toString()
-        ) { savePref(SettingsStore.KEY_HIJRIOFFSETDAYS, it.toIntOrNull() ?: 0); rerenderKeepFocus("chip:تعديل بداية الشهر الهجري (أيام):$it") }
-        addChoiceChips(
-            "مدة الإمساك قبل الفجر (دقائق)",
-            listOf("5" to "5", "10" to "10", "15" to "15", "20" to "20"),
-            SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKOFFSETMINUTES, 10).toString()
-        ) { savePref(SettingsStore.KEY_IMSAKOFFSETMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:مدة الإمساك قبل الفجر (دقائق):$it") }
-        addToggleRow("تنبيه صوتي/بصري عند الإمساك", SettingsStore.KEY_IMSAKALERTENABLED, false)
-        addChoiceChips(
-            "وقت التنبيه قبل الإمساك (دقائق)",
-            listOf("5" to "5", "10" to "10", "15" to "15", "30" to "30"),
-            SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKALERTMINUTES, 10).toString()
-        ) { savePref(SettingsStore.KEY_IMSAKALERTMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:وقت التنبيه قبل الإمساك (دقائق):$it") }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1700,18 +1708,6 @@ class SettingsActivity : Activity() {
         detailContainer.addView(previewRow)
 
         addToggleRow("تفعيل شاشة التوقف", SettingsStore.KEY_SCREENSAVERENABLED, true)
-        addChoiceChips(
-            "بدء التوقف بعد الخمول (دقائق)",
-            listOf("0" to "معطّل", "1" to "1 د", "2" to "2 د", "5" to "5 د", "10" to "10 د", "15" to "15 د", "30" to "30 د"),
-            SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTIMEOUT, 5).toString()
-        ) { savePref(SettingsStore.KEY_SCREENSAVERTIMEOUT, it.toIntOrNull() ?: 5); rerenderKeepFocus("chip:بدء التوقف بعد الخمول (دقائق):$it") }
-
-        addChoiceChips(
-            "تعتيم السكون الليلي (دقائق)",
-            listOf("0" to "معطّل", "10" to "10 د", "15" to "15 د", "30" to "30 د", "60" to "60 د"),
-            SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERSLEEPTIMEOUT, 0).toString()
-        ) { savePref(SettingsStore.KEY_SCREENSAVERSLEEPTIMEOUT, it.toIntOrNull() ?: 0); rerenderKeepFocus("chip:تعتيم السكون الليلي (دقائق):$it") }
-
         addToggleRow("حماية OLED بتحريك العناصر", SettingsStore.KEY_SCREENSAVEROLEDPROTECTION, true)
         addChoiceChips(
             "سرعة تبديل البطاقة (ثوانٍ)",
@@ -1778,215 +1774,241 @@ class SettingsActivity : Activity() {
             renderSlotsEditor(sp, SettingsStore.KEY_SCREENSAVERSLOTS, "ssslot")
         }
 
-        addSectionTitle("تبويبات شاشة التوقف الدوارة (14 تبويباً)")
+        addSectionTitle("تبويبات شاشة التوقف الدوارة (15 تبويباً)")
         renderTabToggleChips(sp, SettingsStore.KEY_SCREENSAVERTABS)
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 5. CARD & SPORTS
+    // 5. CARD & TABS (4 Sub-tabs)
     // ---------------------------------------------------------------------------------------------
     private fun renderCardSection(sp: SharedPreferences) {
-        addSectionTitle("إعدادات البطاقة الرئيسية")
-        addToggleRow("إظهار البطاقة الرئيسية", SettingsStore.KEY_SHOWMAINCARD, true)
-        addToggleRow("إضاءة وتوهج البطاقة عند التمرير", SettingsStore.KEY_CARDFOCUSGLOW, true)
-        addToggleRow("عكس موضع البطاقة والساعة", SettingsStore.KEY_SWAPCENTERSTAGE, false)
-        addFloatSliderRow("حجم البطاقة", SettingsStore.KEY_CARDSCALE, 1.0f, 0.75f, 1.25f)
-        addFloatSliderRow("شفافية البطاقة", SettingsStore.KEY_CARDALPHA, 0.78f, 0.20f, 1.0f)
-        addFloatSliderRow("توهج إطار البطاقة", SettingsStore.KEY_CARDGLOW, readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f), 0.0f, 1.5f)
-        addFloatSliderRow("إضاءة زجاج البطاقة", SettingsStore.KEY_CARDLIGHT, readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f), 0.5f, 1.5f)
-        addFloatSliderRow("سُمك إطار البطاقة", SettingsStore.KEY_CARDFRAME, readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f), 0.5f, 3.0f)
-        addToggleRow("إلغاء الضبابية للبطاقة (NoBlur)", SettingsStore.KEY_CARDNOBLUR, false)
-        addToggleRow("تبديل تلقائي للتبويبات", SettingsStore.KEY_AUTOROTATE, true)
-
-        addSectionTitle("📅 إعدادات إمساكية رمضان والعبادة")
         addChoiceChips(
-            "ظهور إمساكية رمضان في البطاقة",
-            listOf("always" to "دائم طوال العام (افتراضي)", "auto" to "تلقائي في شعبان ورمضان"),
-            SettingsStore.getStringSafely(sp, SettingsStore.KEY_IMSAKIYYAHMODE, "always")
-        ) { savePref(SettingsStore.KEY_IMSAKIYYAHMODE, it); rerenderKeepFocus("chip:ظهور إمساكية رمضان في البطاقة:$it") }
-
-        addChoiceChips(
-            "تعديل بداية الشهر الهجري (أيام)",
-            listOf("-2" to "-2 يوم", "-1" to "-1 يوم", "0" to "الرؤية الأصلية", "1" to "+1 يوم", "2" to "+2 يوم"),
-            SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0).toString()
-        ) { savePref(SettingsStore.KEY_HIJRIOFFSETDAYS, it.toIntOrNull() ?: 0); rerenderKeepFocus("chip:تعديل بداية الشهر الهجري (أيام):$it") }
-
-        addChoiceChips(
-            "موعد الإمساك قبل الفجر (دقائق)",
-            listOf("5" to "5 د", "10" to "10 د", "15" to "15 د", "20" to "20 د"),
-            SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKOFFSETMINUTES, 10).toString()
-        ) { savePref(SettingsStore.KEY_IMSAKOFFSETMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:موعد الإمساك قبل الفجر (دقائق):$it") }
-
-        addToggleRow("تنبيه السحور والإمساك", SettingsStore.KEY_SUHOORREMINDERENABLED, false)
-        addToggleRow("تنبيه أذان الفجر والإمساك الصباحي", SettingsStore.KEY_IMSAKALERTENABLED, false)
-
-        detailContainer.addView(makeRowAction("📅 فتح جدول إمساكية رمضان (30 يوماً)", "فتح الجدول", focusTag = "imsak:open") {
-            startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "imsakiyyah").putExtra("accentColor", accentColor))
-        })
-        addChoiceChips(
-            "سرعة تبديل التبويبات (ثانية)",
-            listOf("5" to "5 ث", "8" to "8 ث", "10" to "10 ث", "15" to "15 ث", "20" to "20 ث", "30" to "30 ث"),
-            SettingsStore.getIntSafely(sp, SettingsStore.KEY_CARDROTATESECONDS, 10).toString()
-        ) { savePref(SettingsStore.KEY_CARDROTATESECONDS, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:سرعة تبديل التبويبات (ثانية):$it") }
-
-        addSectionTitle("التبويبات المفعّلة وترتيبها (14 تبويباً)")
-        renderTabToggleChips(sp, SettingsStore.KEY_ENABLEDTABS)
-        renderOrderListEditor(
-            title = "إعادة ترتيب التبويبات",
-            items = ALL_TABS,
-            currentOrder = parseStringListPref(sp, SettingsStore.KEY_TABORDER, ALL_TABS.map { it.first }),
-            prefKey = SettingsStore.KEY_TABORDER,
-            tagPrefix = "tabord"
-        )
-
-        addSectionTitle("مصادر الأخبار")
-        val newsRoot = newsCache ?: try { JSONObject(readAssetText("data/main/news.json")).also { newsCache = it } } catch (_: Throwable) { JSONObject() }
-        val cat = newsRoot.optJSONObject("NEWS_SOURCES_CATALOG")
-        val selSrc = parseJsonObjectPref(sp, SettingsStore.KEY_SELECTEDNEWSSOURCES)
-        val groupTitles = listOf("worldNews" to "🌍 العالمية", "localNews" to "📍 المحلية", "techNews" to "💻 التقنية")
-        for ((gKey, gLabel) in groupTitles) {
-            val arr = cat?.optJSONArray(gKey) ?: continue
-            val opts = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
-            val activeArr = selSrc.optJSONArray(gKey)
-            val activeSet = LinkedHashSet<String>()
-            if (activeArr != null) {
-                for (j in 0 until activeArr.length()) activeArr.optString(j).takeIf { it.isNotBlank() }?.let { activeSet.add(it) }
-            } else {
-                opts.forEach { activeSet.add(it.first) }
-            }
-            addSectionSubtitle(gLabel)
-            addMultiToggleChips(opts, activeSet, "ns:$gKey") { next ->
-                if (next.isNotEmpty()) {
-                    val ja = JSONArray(); next.forEach { ja.put(it) }
-                    selSrc.put(gKey, ja)
-                    savePref(SettingsStore.KEY_SELECTEDNEWSSOURCES, selSrc)
-                    rerenderKeepFocus("ns:$gKey")
-                }
-            }
+            "أقسام البطاقة والتبويبات",
+            listOf(
+                "card" to "🃏 البطاقة والتبويبات",
+                "sports" to "⚽ الرياضة",
+                "imsakiyyah" to "🌙 إمساكية رمضان",
+                "news" to "📰 الأخبار"
+            ),
+            cardSubTab
+        ) {
+            cardSubTab = it
+            rerenderKeepFocus("chip:أقسام البطاقة والتبويبات:$it")
         }
 
-        addSectionTitle("بطاقة الصور (Photo Card)")
-        addChoiceChips(
-            "عرض الصور في الشاشة الرئيسية",
-            listOf("off" to "مغلق", "replace" to "استبدال البطاقة بالصور"),
-            SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODEHOME, "off")
-        ) { savePref(SettingsStore.KEY_PHOTOCARDMODEHOME, it); rerenderKeepFocus("chip:عرض الصور في الشاشة الرئيسية:$it") }
-        addChoiceChips(
-            "عرض الصور في شاشة التوقف",
-            listOf("off" to "مغلق", "replace" to "استبدال البطاقة بالصور"),
-            SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODESS, "off")
-        ) { savePref(SettingsStore.KEY_PHOTOCARDMODESS, it); rerenderKeepFocus("chip:عرض الصور في شاشة التوقف:$it") }
-        addChoiceChips(
-            "مدة عرض كل صورة (ثوانٍ)",
-            listOf("3" to "3 ث", "5" to "5 ث", "10" to "10 ث", "15" to "15 ث", "30" to "30 ث"),
-            SettingsStore.getIntSafely(sp, SettingsStore.KEY_PHOTOCARDINTERVALSEC, 5).toString()
-        ) { savePref(SettingsStore.KEY_PHOTOCARDINTERVALSEC, it.toIntOrNull() ?: 5); rerenderKeepFocus("chip:مدة عرض كل صورة (ثوانٍ):$it") }
-        addChoiceChips(
-            "ملاءمة وتأثير انتقال الصور",
-            listOf("cover" to "ملء (Cover)", "contain" to "احتواء كامل"),
-            SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDFIT, "cover")
-        ) { savePref(SettingsStore.KEY_PHOTOCARDFIT, it); rerenderKeepFocus("chip:ملاءمة وتأثير انتقال الصور:$it") }
-        addChoiceChips(
-            "انتقال الصور",
-            listOf("fade" to "تلاشي", "slide" to "انزلاق", "zoom" to "تكبير", "none" to "فوري"),
-            SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDTRANSITION, "fade")
-        ) { savePref(SettingsStore.KEY_PHOTOCARDTRANSITION, it); rerenderKeepFocus("chip:انتقال الصور:$it") }
-        addToggleRow("نقاط التقدم أسفل الصورة", SettingsStore.KEY_PHOTOCARDSHOWDOTS, true)
-        addToggleRow("شريط التقدم المتحرك للصور", SettingsStore.KEY_PHOTOCARDSHOWPROGRESS, true)
-        val photoImgs = parseJsonArrayPref(sp, SettingsStore.KEY_PHOTOCARDIMAGES)
-        detailContainer.addView(makeRowAction("➕ إضافة رابط صورة لبطاقة الصور (الحالية: ${photoImgs.length()})", "إضافة", focusTag = "pc:add") {
-            promptOneInput("رابط صورة لبطاقة الصور", "https://...", "https://") { url ->
-                if (url.startsWith("http", ignoreCase = true)) {
-                    photoImgs.put(url.trim())
-                    savePref(SettingsStore.KEY_PHOTOCARDIMAGES, photoImgs)
-                    rerenderKeepFocus("pc:add")
+        when (cardSubTab) {
+            "sports" -> {
+                addSectionTitle("الدوري والفريق المفضل")
+                val sports = sportsCache ?: try { JSONObject(readAssetText("data/main/sports.json")).also { sportsCache = it } } catch (_: Throwable) { null }
+                val leaguesArr = sports?.optJSONArray("FAMOUS_LEAGUES_CATALOG") ?: JSONArray()
+                val lPairs = (0 until leaguesArr.length()).mapNotNull { i -> leaguesArr.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
+                if (lPairs.isNotEmpty()) {
+                    addChoiceChips("الدوري المعروض", lPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_LEAGUEID, "laliga")) {
+                        savePref(SettingsStore.KEY_LEAGUEID, it)
+                        rerenderKeepFocus("chip:الدوري المعروض:$it")
+                    }
                 }
-            }
-        })
+                val locCc = readLocationJson().optString("countryCode", "PS")
+                val teamsSet = LinkedHashSet<String>()
+                val localObj = sports?.optJSONObject("LOCAL_SPORTS_TEAMS_BY_COUNTRY")?.optJSONObject(locCc)
+                localObj?.optJSONObject("national")?.optString("name")?.takeIf { it.isNotBlank() }?.let { teamsSet.add(it) }
+                localObj?.optJSONArray("clubs")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { teamsSet.add(it) } }
+                sports?.optJSONArray("INTERNATIONAL_CLUBS")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { teamsSet.add(it) } }
+                sports?.optJSONArray("WORLD_CUP_TEAMS")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { teamsSet.add(it) } }
 
-        addSectionTitle("المذكرة وأعياد الميلاد")
-        val notesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
-        notesRow.addView(makeActionBtn("➕ إضافة مهمة/ملاحظة", focusTag = "note:add") {
-            promptOneInput("إضافة مهمة أو ملاحظة سريعة", "اكتب النص...", "") { text ->
-                if (text.isNotBlank()) {
-                    val arr = parseJsonArrayPref(sp, SettingsStore.KEY_NOTESTASKS)
-                    arr.put(JSONObject().apply {
-                        put("id", "n-${System.currentTimeMillis()}")
-                        put("text", text.trim())
-                        put("kind", "task")
-                        put("done", false)
+                val teamSearch = EditText(this).apply {
+                    tag = "team:search"
+                    hint = "تصفية الفرق والمنتخبات..."
+                    setText(teamSearchQuery)
+                    setHintTextColor(Color.rgb(138, 152, 176))
+                    setTextColor(Color.WHITE)
+                    textSize = 14f
+                    isSingleLine = true
+                    isSoundEffectsEnabled = false
+                    setPadding(dp(12), dp(5), dp(12), dp(5))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(Color.argb(220, 22, 29, 44))
+                        setStroke(dp(1), Color.rgb(52, 63, 84))
+                    }
+                    addTextChangedListener(object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                        override fun afterTextChanged(s: Editable?) {
+                            val q = s?.toString()?.trim() ?: ""
+                            if (q != teamSearchQuery) { teamSearchQuery = q; rerenderKeepFocus("team:search") }
+                        }
                     })
-                    savePref(SettingsStore.KEY_NOTESTASKS, arr)
-                    rerenderKeepFocus("note:add")
+                }
+                detailContainer.addView(teamSearch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+                val tPairs = teamsSet.filter { teamSearchQuery.isBlank() || it.contains(teamSearchQuery, true) }.map { it to it }
+                if (tPairs.isNotEmpty()) {
+                    addChoiceChips("الفريق المفضل", tPairs.take(30), SettingsStore.getStringSafely(sp, SettingsStore.KEY_FAVORITETEAM, "برشلونة")) {
+                        savePref(SettingsStore.KEY_FAVORITETEAM, it)
+                        rerenderKeepFocus("chip:الفريق المفضل:$it")
+                    }
                 }
             }
-        })
-        notesRow.addView(makeActionBtn("🎂 إضافة عيد ميلاد", focusTag = "bd:add") {
-            promptTwoInputs("إضافة تاريخ ميلاد", "الاسم", "أحمد", "اليوم/الشهر (مثال: 15/4)", "15/4") { name, dm ->
-                val p = dm.split("/", "-", " ").mapNotNull { it.trim().toIntOrNull() }
-                if (name.isNotBlank() && p.size >= 2) {
-                    val arr = parseJsonArrayPref(sp, SettingsStore.KEY_BIRTHDAYS)
-                    arr.put(JSONObject().apply {
-                        put("id", "bd-${System.currentTimeMillis()}")
-                        put("name", name.trim())
-                        put("day", p[0].coerceIn(1, 31))
-                        put("month", p[1].coerceIn(1, 12))
-                    })
-                    savePref(SettingsStore.KEY_BIRTHDAYS, arr)
-                    rerenderKeepFocus("bd:add")
-                }
-            }
-        })
-        detailContainer.addView(notesRow)
+            "imsakiyyah" -> {
+                addSectionTitle("إعدادات إمساكية رمضان والصيام")
+                addChoiceChips(
+                    "ظهور إمساكية رمضان في البطاقة",
+                    listOf("always" to "دائم طوال العام (افتراضي)", "auto" to "تلقائي في شعبان ورمضان"),
+                    SettingsStore.getStringSafely(sp, SettingsStore.KEY_IMSAKIYYAHMODE, "always")
+                ) { savePref(SettingsStore.KEY_IMSAKIYYAHMODE, it); rerenderKeepFocus("chip:ظهور إمساكية رمضان في البطاقة:$it") }
 
-        addSectionTitle("الدوري والفريق المفضل")
-        val sports = sportsCache ?: try { JSONObject(readAssetText("data/main/sports.json")).also { sportsCache = it } } catch (_: Throwable) { null }
-        val leaguesArr = sports?.optJSONArray("FAMOUS_LEAGUES_CATALOG") ?: JSONArray()
-        val lPairs = (0 until leaguesArr.length()).mapNotNull { i -> leaguesArr.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
-        if (lPairs.isNotEmpty()) {
-            addChoiceChips("الدوري المعروض", lPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_LEAGUEID, "laliga")) {
-                savePref(SettingsStore.KEY_LEAGUEID, it)
-                rerenderKeepFocus("chip:الدوري المعروض:$it")
-            }
-        }
-        val locCc = readLocationJson().optString("countryCode", "PS")
-        val teamsSet = LinkedHashSet<String>()
-        val localObj = sports?.optJSONObject("LOCAL_SPORTS_TEAMS_BY_COUNTRY")?.optJSONObject(locCc)
-        localObj?.optJSONObject("national")?.optString("name")?.takeIf { it.isNotBlank() }?.let { teamsSet.add(it) }
-        localObj?.optJSONArray("clubs")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { teamsSet.add(it) } }
-        sports?.optJSONArray("INTERNATIONAL_CLUBS")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { teamsSet.add(it) } }
-        sports?.optJSONArray("WORLD_CUP_TEAMS")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { teamsSet.add(it) } }
+                addChoiceChips(
+                    "تعديل بداية الشهر الهجري (أيام)",
+                    listOf("-2" to "-2 يوم", "-1" to "-1 يوم", "0" to "الرؤية الأصلية", "1" to "+1 يوم", "2" to "+2 يوم"),
+                    SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0).toString()
+                ) { savePref(SettingsStore.KEY_HIJRIOFFSETDAYS, it.toIntOrNull() ?: 0); rerenderKeepFocus("chip:تعديل بداية الشهر الهجري (أيام):$it") }
 
-        val teamSearch = EditText(this).apply {
-            tag = "team:search"
-            hint = "تصفية الفرق والمنتخبات..."
-            setText(teamSearchQuery)
-            setHintTextColor(Color.rgb(138, 152, 176))
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            isSingleLine = true
-            isSoundEffectsEnabled = false
-            setPadding(dp(12), dp(5), dp(12), dp(5))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.argb(220, 22, 29, 44))
-                setStroke(dp(1), Color.rgb(52, 63, 84))
+                addChoiceChips(
+                    "موعد الإمساك قبل الفجر (دقائق)",
+                    listOf("5" to "5 د", "10" to "10 د", "15" to "15 د", "20" to "20 د"),
+                    SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKOFFSETMINUTES, 10).toString()
+                ) { savePref(SettingsStore.KEY_IMSAKOFFSETMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:موعد الإمساك قبل الفجر (دقائق):$it") }
+
+                addToggleRow("تنبيه السحور والإمساك", SettingsStore.KEY_SUHOORREMINDERENABLED, false)
+                addToggleRow("تنبيه صوتي/بصري عند الإمساك", SettingsStore.KEY_IMSAKALERTENABLED, false)
+                addChoiceChips(
+                    "وقت التنبيه قبل الإمساك (دقائق)",
+                    listOf("5" to "5 د", "10" to "10 د", "15" to "15 د", "30" to "30 د"),
+                    SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKALERTMINUTES, 10).toString()
+                ) { savePref(SettingsStore.KEY_IMSAKALERTMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:وقت التنبيه قبل الإمساك (دقائق):$it") }
+
+                detailContainer.addView(makeRowAction("📅 فتح جدول إمساكية رمضان (30 يوماً)", "فتح الجدول", focusTag = "imsak:open") {
+                    startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "imsakiyyah").putExtra("accentColor", accentColor))
+                })
             }
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    val q = s?.toString()?.trim() ?: ""
-                    if (q != teamSearchQuery) { teamSearchQuery = q; rerenderKeepFocus("team:search") }
+            "news" -> {
+                addSectionTitle("مصادر الأخبار المعروضة")
+                val newsRoot = newsCache ?: try { JSONObject(readAssetText("data/main/news.json")).also { newsCache = it } } catch (_: Throwable) { JSONObject() }
+                val cat = newsRoot.optJSONObject("NEWS_SOURCES_CATALOG")
+                val selSrc = parseJsonObjectPref(sp, SettingsStore.KEY_SELECTEDNEWSSOURCES)
+                val groupTitles = listOf("worldNews" to "🌍 العالمية", "localNews" to "📍 المحلية", "techNews" to "💻 التقنية")
+                for ((gKey, gLabel) in groupTitles) {
+                    val arr = cat?.optJSONArray(gKey) ?: continue
+                    val opts = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
+                    val activeArr = selSrc.optJSONArray(gKey)
+                    val activeSet = LinkedHashSet<String>()
+                    if (activeArr != null) {
+                        for (j in 0 until activeArr.length()) activeArr.optString(j).takeIf { it.isNotBlank() }?.let { activeSet.add(it) }
+                    } else {
+                        opts.forEach { activeSet.add(it.first) }
+                    }
+                    addSectionSubtitle(gLabel)
+                    addMultiToggleChips(opts, activeSet, "ns:$gKey") { next ->
+                        if (next.isNotEmpty()) {
+                            val ja = JSONArray(); next.forEach { ja.put(it) }
+                            selSrc.put(gKey, ja)
+                            savePref(SettingsStore.KEY_SELECTEDNEWSSOURCES, selSrc)
+                            rerenderKeepFocus("ns:$gKey")
+                        }
+                    }
                 }
-            })
-        }
-        detailContainer.addView(teamSearch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
-        val tPairs = teamsSet.filter { teamSearchQuery.isBlank() || it.contains(teamSearchQuery, true) }.map { it to it }
-        if (tPairs.isNotEmpty()) {
-            addChoiceChips("الفريق المفضل", tPairs.take(30), SettingsStore.getStringSafely(sp, SettingsStore.KEY_FAVORITETEAM, "برشلونة")) {
-                savePref(SettingsStore.KEY_FAVORITETEAM, it)
-                rerenderKeepFocus("chip:الفريق المفضل:$it")
+            }
+            else -> {
+                addSectionTitle("إعدادات البطاقة وإضاءتها")
+                addToggleRow("إظهار البطاقة الرئيسية", SettingsStore.KEY_SHOWMAINCARD, true)
+                addToggleRow("عكس موضع البطاقة والساعة", SettingsStore.KEY_SWAPCENTERSTAGE, false)
+                addFloatSliderRow("حجم البطاقة", SettingsStore.KEY_CARDSCALE, 1.0f, 0.75f, 1.25f)
+                addFloatSliderRow("شفافية البطاقة", SettingsStore.KEY_CARDALPHA, 0.78f, 0.20f, 1.0f)
+                addToggleRow("إضاءة وتوهج البطاقة عند التمرير", SettingsStore.KEY_CARDFOCUSGLOW, true)
+                addFloatSliderRow("توهج إطار البطاقة", SettingsStore.KEY_CARDGLOW, readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f), 0.0f, 1.5f)
+                addFloatSliderRow("إضاءة زجاج البطاقة", SettingsStore.KEY_CARDLIGHT, readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f), 0.5f, 1.5f)
+                addFloatSliderRow("سُمك إطار البطاقة", SettingsStore.KEY_CARDFRAME, readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f), 0.5f, 3.0f)
+                addToggleRow("إلغاء الضبابية للبطاقة (NoBlur)", SettingsStore.KEY_CARDNOBLUR, false)
+                addToggleRow("تبديل تلقائي للتبويبات", SettingsStore.KEY_AUTOROTATE, true)
+                addChoiceChips(
+                    "سرعة تبديل التبويبات (ثانية)",
+                    listOf("5" to "5 ث", "8" to "8 ث", "10" to "10 ث", "15" to "15 ث", "20" to "20 ث", "30" to "30 ث"),
+                    SettingsStore.getIntSafely(sp, SettingsStore.KEY_CARDROTATESECONDS, 10).toString()
+                ) { savePref(SettingsStore.KEY_CARDROTATESECONDS, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:سرعة تبديل التبويبات (ثانية):$it") }
+
+                addSectionTitle("التبويبات المفعّلة وترتيبها (15 تبويباً)")
+                renderTabToggleChips(sp, SettingsStore.KEY_ENABLEDTABS)
+                renderOrderListEditor(
+                    title = "إعادة ترتيب التبويبات",
+                    items = ALL_TABS,
+                    currentOrder = parseStringListPref(sp, SettingsStore.KEY_TABORDER, ALL_TABS.map { it.first }),
+                    prefKey = SettingsStore.KEY_TABORDER,
+                    tagPrefix = "tabord"
+                )
+
+                addSectionTitle("بطاقة الصور (Photo Card)")
+                addChoiceChips(
+                    "عرض الصور في الشاشة الرئيسية",
+                    listOf("off" to "مغلق", "replace" to "استبدال البطاقة بالصور"),
+                    SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODEHOME, "off")
+                ) { savePref(SettingsStore.KEY_PHOTOCARDMODEHOME, it); rerenderKeepFocus("chip:عرض الصور في الشاشة الرئيسية:$it") }
+                addChoiceChips(
+                    "عرض الصور في شاشة التوقف",
+                    listOf("off" to "مغلق", "replace" to "استبدال البطاقة بالصور"),
+                    SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODESS, "off")
+                ) { savePref(SettingsStore.KEY_PHOTOCARDMODESS, it); rerenderKeepFocus("chip:عرض الصور في شاشة التوقف:$it") }
+                addChoiceChips(
+                    "مدة عرض كل صورة (ثوانٍ)",
+                    listOf("3" to "3 ث", "5" to "5 ث", "10" to "10 ث", "15" to "15 ث", "30" to "30 ث"),
+                    SettingsStore.getIntSafely(sp, SettingsStore.KEY_PHOTOCARDINTERVALSEC, 5).toString()
+                ) { savePref(SettingsStore.KEY_PHOTOCARDINTERVALSEC, it.toIntOrNull() ?: 5); rerenderKeepFocus("chip:مدة عرض كل صورة (ثوانٍ):$it") }
+                addChoiceChips(
+                    "ملاءمة وتأثير انتقال الصور",
+                    listOf("cover" to "ملء (Cover)", "contain" to "احتواء كامل"),
+                    SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDFIT, "cover")
+                ) { savePref(SettingsStore.KEY_PHOTOCARDFIT, it); rerenderKeepFocus("chip:ملاءمة وتأثير انتقال الصور:$it") }
+                addChoiceChips(
+                    "انتقال الصور",
+                    listOf("fade" to "تلاشي", "slide" to "انزلاق", "zoom" to "تكبير", "none" to "فوري"),
+                    SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDTRANSITION, "fade")
+                ) { savePref(SettingsStore.KEY_PHOTOCARDTRANSITION, it); rerenderKeepFocus("chip:انتقال الصور:$it") }
+                addToggleRow("نقاط التقدم أسفل الصورة", SettingsStore.KEY_PHOTOCARDSHOWDOTS, true)
+                addToggleRow("شريط التقدم المتحرك للصور", SettingsStore.KEY_PHOTOCARDSHOWPROGRESS, true)
+                val photoImgs = parseJsonArrayPref(sp, SettingsStore.KEY_PHOTOCARDIMAGES)
+                detailContainer.addView(makeRowAction("➕ إضافة رابط صورة لبطاقة الصور (الحالية: ${photoImgs.length()})", "إضافة", focusTag = "pc:add") {
+                    promptOneInput("رابط صورة لبطاقة الصور", "https://...", "https://") { url ->
+                        if (url.startsWith("http", ignoreCase = true)) {
+                            photoImgs.put(url.trim())
+                            savePref(SettingsStore.KEY_PHOTOCARDIMAGES, photoImgs)
+                            rerenderKeepFocus("pc:add")
+                        }
+                    }
+                })
+
+                addSectionTitle("المذكرة وأعياد الميلاد")
+                val notesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
+                notesRow.addView(makeActionBtn("➕ إضافة مهمة/ملاحظة", focusTag = "note:add") {
+                    promptOneInput("إضافة مهمة أو ملاحظة سريعة", "اكتب النص...", "") { text ->
+                        if (text.isNotBlank()) {
+                            val arr = parseJsonArrayPref(sp, SettingsStore.KEY_NOTESTASKS)
+                            arr.put(JSONObject().apply {
+                                put("id", "n-${System.currentTimeMillis()}")
+                                put("text", text.trim())
+                                put("kind", "task")
+                                put("done", false)
+                            })
+                            savePref(SettingsStore.KEY_NOTESTASKS, arr)
+                            rerenderKeepFocus("note:add")
+                        }
+                    }
+                })
+                notesRow.addView(makeActionBtn("🎂 إضافة عيد ميلاد", focusTag = "bd:add") {
+                    promptTwoInputs("إضافة تاريخ ميلاد", "الاسم", "أحمد", "اليوم/الشهر (مثال: 15/4)", "15/4") { name, dm ->
+                        val p = dm.split("/", "-", " ").mapNotNull { it.trim().toIntOrNull() }
+                        if (name.isNotBlank() && p.size >= 2) {
+                            val arr = parseJsonArrayPref(sp, SettingsStore.KEY_BIRTHDAYS)
+                            arr.put(JSONObject().apply {
+                                put("id", "bd-${System.currentTimeMillis()}")
+                                put("name", name.trim())
+                                put("day", p[0].coerceIn(1, 31))
+                                put("month", p[1].coerceIn(1, 12))
+                            })
+                            savePref(SettingsStore.KEY_BIRTHDAYS, arr)
+                            rerenderKeepFocus("bd:add")
+                        }
+                    }
+                })
+                detailContainer.addView(notesRow)
             }
         }
     }
@@ -2220,8 +2242,15 @@ class SettingsActivity : Activity() {
 
         addSectionTitle("أسعار العملات والسلع والمعادن")
         val misc = miscCache ?: try { JSONObject(readAssetText("data/main/misc.json")).also { miscCache = it } } catch (_: Throwable) { JSONObject() }
-        val defaultForex = misc.optJSONArray("TICKER_MARKETS") ?: JSONArray()
-        val curForex = parseJsonArrayPref(sp, SettingsStore.KEY_FOREXITEMS).let { if (it.length() > 0) it else defaultForex }
+        val curCountry = readLocationJson().optString("countryCode", "PS").ifBlank { "PS" }
+        val curForex = parseJsonArrayPref(sp, SettingsStore.KEY_FOREXITEMS).let { arr ->
+            if (arr.length() > 0) arr
+            else {
+                val seeded = SettingsStore.buildLocalCurrencyForexArray(this, curCountry)
+                for (c in SettingsStore.buildDefaultCommodities(this)) seeded.put(c)
+                seeded
+            }
+        }
 
         val addRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
         addRow.addView(makeActionBtn("➕ إضافة زوج عملات (مثل USD/SAR)", focusTag = "fx:addpair") {
@@ -2239,6 +2268,7 @@ class SettingsActivity : Activity() {
                         if (base != quote) {
                             val qObj = currencies.optJSONObject(qIdx)
                             val qName = qObj?.optString("shortName", quote) ?: quote
+                            val qSym = qObj?.optString("symbol", quote) ?: quote
                             val nextArr = cloneJsonArray(curForex)
                             nextArr.put(JSONObject().apply {
                                 put("id", "fx-$base-$quote")
@@ -2246,6 +2276,7 @@ class SettingsActivity : Activity() {
                                 put("base", base)
                                 put("quote", quote)
                                 put("label", "$bName / $qName")
+                                put("symbol", qSym)
                                 put("value", "تحديث...")
                                 put("delta", "مباشر")
                                 put("trend", "up")
@@ -2274,8 +2305,9 @@ class SettingsActivity : Activity() {
                 }.show()
             }
         })
-        addRow.addView(makeActionBtn("↺ استعادة الافتراضي", focusTag = "fx:reset") {
-            savePref(SettingsStore.KEY_FOREXITEMS, defaultForex)
+        addRow.addView(makeActionBtn("↺ أزواج البلد والافتراضي", focusTag = "fx:reset") {
+            SettingsStore.syncLocalCurrenciesForCountry(this, curCountry, seedCommoditiesIfReset = true, broadcast = true)
+            updateLivePreview()
             rerenderKeepFocus("fx:addpair")
         })
         detailContainer.addView(addRow)
@@ -2285,7 +2317,9 @@ class SettingsActivity : Activity() {
             val fid = item.optString("id")
             val lbl = item.optString("label", fid)
             val valStr = item.optString("value", "")
-            detailContainer.addView(makeRowAction("$lbl  ($valStr)", "حذف ✕", focusTag = "fxrm:$fid") {
+            val autoTag = if (item.optBoolean("isAutoLocal", false)) " • تلقائي" else ""
+            val infoText = if (valStr.isNotBlank()) "$lbl  ($valStr$autoTag)" else "$lbl$autoTag"
+            detailContainer.addView(makeRowAction(infoText, "حذف ✕", focusTag = "fxrm:$fid") {
                 val nextArr = JSONArray()
                 for (j in 0 until curForex.length()) {
                     val o = curForex.optJSONObject(j) ?: continue
@@ -2374,7 +2408,7 @@ class SettingsActivity : Activity() {
     // 11. MODES & PERFORMANCE
     // ---------------------------------------------------------------------------------------------
     private fun renderModesSection(sp: SharedPreferences) {
-        addSectionTitle("أوضاع الأداء وتخطيط القوائم")
+        addSectionTitle("أوضاع السلاسة وحزم الأداء")
         addToggleRow("الوضع فائق السلاسة (Ultra Smooth)", SettingsStore.KEY_ULTRASMOOTHMODE, true)
         addToggleRow("وضع السلاسة المتوازنة", SettingsStore.KEY_BALANCEDSMOOTHMODE, false)
         addToggleRow("وضع التلفاز السلس (TV Smooth)", SettingsStore.KEY_TVSMOOTHMODE, true)
@@ -2382,9 +2416,6 @@ class SettingsActivity : Activity() {
         addToggleRow("الحزمة الآمنة (Safe Pack)", SettingsStore.KEY_SAFEPACKMODE, false)
         addToggleRow("الحزمة المتوازنة (Balanced Pack)", SettingsStore.KEY_BALANCEDPACKMODE, false)
         addToggleRow("حزمة الأداء الأقصى (Perf Pack)", SettingsStore.KEY_PERFPACKMODE, false)
-        addToggleRow("القائمة المبسطة", SettingsStore.KEY_SIMPLELISTMODE, true)
-        addToggleRow("وضع الشبكة للقوائم", SettingsStore.KEY_GRIDLISTMODE, false)
-        addToggleRow("القائمة الاحترافية المتقدمة", SettingsStore.KEY_PROLISTMODE, false)
 
         addSectionTitle("الوضع المخصص للأداء (Custom Mode)")
         val customOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMODE, false)
@@ -2398,101 +2429,52 @@ class SettingsActivity : Activity() {
             addToggleRow("تحسين الرسوميات (Perf)", SettingsStore.KEY_CUSTOMPERF, true)
         }
 
-        addSectionTitle("حركة الأيقونات وأصوات الواجهة")
+        addSectionTitle("حركة الأيقونات والتفاعل")
         addToggleRow("حركة الأيقونات في الرئيسية", SettingsStore.KEY_ICONMOTIONHOME, true)
         addToggleRow("حركة الأيقونات في البطاقة", SettingsStore.KEY_ICONMOTIONCARD, true)
         addToggleRow("حركة الأيقونات في شاشة التوقف", SettingsStore.KEY_ICONMOTIONSS, true)
-        addToggleRow("أصوات التفاعل داخل اللانشر", SettingsStore.KEY_UISOUNDSENABLED, false)
-        addToggleRow("صوت تنقل القوائم", SettingsStore.KEY_UISOUNDSMENU, false)
-        addToggleRow("صوت أزرار الشريط العلوي", SettingsStore.KEY_UISOUNDSTOPBAR, false)
-        addToggleRow("صوت تنقل التطبيقات", SettingsStore.KEY_UISOUNDSAPPS, false)
-
-        addSectionTitle("مختبر الأداء (Performance Lab)")
-        val labOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_PERFLABMODE, false)
-        addToggleRow("تفعيل مختبر الأداء", SettingsStore.KEY_PERFLABMODE, false)
-        if (labOn) {
-            addToggleRow("إظهار شريط FPS / Frame HUD", SettingsStore.KEY_PERFLABHUD, true)
-            addToggleRow("تعطيل الضبابية في المختبر", SettingsStore.KEY_LABNOBLUR, false)
-            addToggleRow("تعطيل الظلال في المختبر", SettingsStore.KEY_LABNOSHADOW, false)
-            addToggleRow("تعطيل أنيميشن ظل التركيز", SettingsStore.KEY_LABNOFOCUSSHADOWANIM, false)
-            addToggleRow("تعطيل الفلاتر البصرية", SettingsStore.KEY_LABNOFILTER, false)
-            addToggleRow("تعطيل انتقالات CSS", SettingsStore.KEY_LABNOMOTION, false)
-            addToggleRow("تعطيل كل الرسوم المتحركة", SettingsStore.KEY_LABNOANIM, false)
-        }
-
-        addSectionTitle("البطاقات التجريبية للتطبيقات (Experimental)")
-        val expOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_EXPERIMENTALMODE, false)
-        addToggleRow("تفعيل بطاقات التطبيقات التجريبية", SettingsStore.KEY_EXPERIMENTALMODE, false)
-        if (expOn) {
-            addToggleRow("إظهار أسماء التطبيقات", SettingsStore.KEY_EXPSHOWAPPNAMES, true)
-            addFloatSliderRow("مقياس تكبير البطاقة عند التركيز", SettingsStore.KEY_EXPCARDSCALE, 1.08f, 0.8f, 1.4f)
-            addStepperRow("المسافة بين البطاقات (px)", SettingsStore.KEY_EXPCARDGAP, 12, 4, 36, 2)
-            addStepperRow("استدارة حواف البطاقة (px)", SettingsStore.KEY_EXPCARDRADIUS, 16, 4, 36, 2)
-            addFloatSliderRow("شفافية البطاقة التجريبية", SettingsStore.KEY_EXPCARDALPHA, 0.78f, 0.2f, 1.0f)
-            addChoiceChips(
-                "تأثير التركيز",
-                listOf("glow" to "وهج مضيء", "shadow" to "ظل ساقط", "none" to "بدون"),
-                SettingsStore.getStringSafely(sp, SettingsStore.KEY_EXPFOCUSEFFECT, "glow")
-            ) { savePref(SettingsStore.KEY_EXPFOCUSEFFECT, it); rerenderKeepFocus("chip:تأثير التركيز:$it") }
-            addChoiceChips(
-                "شكل الوهج",
-                listOf("breathe" to "تنفس هادئ", "pulse-fast" to "نبض سريع", "border" to "إطار متحرك", "static" to "ثابت"),
-                SettingsStore.getStringSafely(sp, SettingsStore.KEY_EXPGLOWSHAPE, "breathe")
-            ) { savePref(SettingsStore.KEY_EXPGLOWSHAPE, it); rerenderKeepFocus("chip:شكل الوهج:$it") }
-            addStepperRow("انتشار الوهج (px)", SettingsStore.KEY_EXPGLOWSPREAD, 18, 0, 48, 2)
-            addChoiceChips(
-                "لون الوهج التجريبي",
-                listOf("dynamic" to "ديناميكي حسب التطبيق", "unified" to "موحد مع السمة"),
-                SettingsStore.getStringSafely(sp, SettingsStore.KEY_EXPGLOWCOLORMODE, "dynamic")
-            ) { savePref(SettingsStore.KEY_EXPGLOWCOLORMODE, it); rerenderKeepFocus("chip:لون الوهج التجريبي:$it") }
-            addFloatSliderRow("قوة شفافية الوهج", SettingsStore.KEY_EXPGLOWOPACITY, 0.85f, 0.1f, 1.0f)
-        }
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 12. MODALS
+    // 12. QUICK NATIVE SCREENS
     // ---------------------------------------------------------------------------------------------
     private fun renderModalsSection(sp: SharedPreferences) {
-        addSectionTitle("مظهر وسلوك النوافذ الفرعية")
-        val curVeil = SettingsStore.getStringSafely(sp, SettingsStore.KEY_MODALVEILMODE, "balanced")
-            .let { if (it in listOf("light", "balanced", "deep")) it else "balanced" }
-        addChoiceChips(
-            "تعتيم الخلفية خلف النوافذ (Veil)",
-            listOf("light" to "خفيف", "balanced" to "متوازن", "deep" to "عميق معتم"),
-            curVeil
-        ) { savePref(SettingsStore.KEY_MODALVEILMODE, it); rerenderKeepFocus("chip:تعتيم الخلفية خلف النوافذ (Veil):$it") }
+        addSectionTitle("فتح سريع للشاشات الأصلية (100% Native)")
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
+        row1.addView(makeActionBtn("📖 المصحف الشريف", focusTag = "qm:quran") {
+            startActivity(Intent(this, QuranActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        row1.addView(makeActionBtn("📜 الحديث الشريف", focusTag = "qm:hadith") {
+            startActivity(Intent(this, HadithActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        row1.addView(makeActionBtn("🤲 حصن المسلم", focusTag = "qm:adhkar") {
+            startActivity(Intent(this, AdhkarActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        detailContainer.addView(row1)
 
-        addToggleRow("تدوير النوافذ الفرعية تلقائياً", SettingsStore.KEY_MODALAUTOROTATE, true)
-        addChoiceChips(
-            "مدة تبديل النوافذ (ثانية)",
-            listOf("5" to "5 ث", "8" to "8 ث", "10" to "10 ث", "12" to "12 ث", "15" to "15 ث", "20" to "20 ث", "30" to "30 ث"),
-            SettingsStore.getIntSafely(sp, SettingsStore.KEY_MODALROTATESECONDS, 12).toString()
-        ) { savePref(SettingsStore.KEY_MODALROTATESECONDS, it.toIntOrNull() ?: 12); rerenderKeepFocus("chip:مدة تبديل النوافذ (ثانية):$it") }
-        addToggleRow("إظهار تلميحات أزرار الريموت", SettingsStore.KEY_SHOWNAVHINTS, true)
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
+        row2.addView(makeActionBtn("🌙 إمساكية رمضان", focusTag = "qm:imsakiyyah") {
+            startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "imsakiyyah").putExtra("accentColor", accentColor))
+        })
+        row2.addView(makeActionBtn("☁️ الطقس التفصيلي", focusTag = "qm:weather") {
+            startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "weather").putExtra("accentColor", accentColor))
+        })
+        row2.addView(makeActionBtn("🕌 مواقيت الصلاة", focusTag = "qm:prayer") {
+            startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "prayer").putExtra("accentColor", accentColor))
+        })
+        detailContainer.addView(row2)
 
-        addSectionTitle("فتح سريع للشاشات الأصلية")
-        val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
-        quickRow.addView(makeActionBtn("📖 المصحف", focusTag = "qm:quran") { startActivity(Intent(this, QuranActivity::class.java).putExtra("accentColor", accentColor)) })
-        quickRow.addView(makeActionBtn("📜 الحديث", focusTag = "qm:hadith") { startActivity(Intent(this, HadithActivity::class.java).putExtra("accentColor", accentColor)) })
-        quickRow.addView(makeActionBtn("🤲 الأذكار", focusTag = "qm:adhkar") { startActivity(Intent(this, AdhkarActivity::class.java).putExtra("accentColor", accentColor)) })
-        detailContainer.addView(quickRow)
-
-        addSectionTitle("النوافذ الظاهرة وترتيب التدوير")
-        val hiddenModals = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_HIDDENMODALIDS, "[]"))
-        val visibleModals = LinkedHashSet(MODAL_DEFS.map { it.first }.filter { !hiddenModals.contains(it) })
-        addMultiToggleChips(MODAL_DEFS, visibleModals, "mvis") { nextVisible ->
-            val nextHidden = MODAL_DEFS.map { it.first }.filter { !nextVisible.contains(it) }
-            val arr = JSONArray(); nextHidden.forEach { arr.put(it) }
-            savePref(SettingsStore.KEY_HIDDENMODALIDS, arr)
-            rerenderKeepFocus("mvis")
-        }
-        renderOrderListEditor(
-            title = "ترتيب النوافذ عند التدوير",
-            items = MODAL_DEFS,
-            currentOrder = parseStringListPref(sp, SettingsStore.KEY_MODALORDER, MODAL_DEFS.map { it.first }),
-            prefKey = SettingsStore.KEY_MODALORDER,
-            tagPrefix = "mord"
-        )
+        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
+        row3.addView(makeActionBtn("📻 الإذاعات المباشرة", focusTag = "qm:radio") {
+            startActivity(Intent(this, RadioActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        row3.addView(makeActionBtn("📱 كل التطبيقات", focusTag = "qm:apps") {
+            startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        row3.addView(makeActionBtn("🔍 البحث الشامل", focusTag = "qm:search") {
+            startActivity(Intent(this, SearchActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        detailContainer.addView(row3)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -2974,6 +2956,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun applyCustomCoordinates(cityName: String, lat: Double, lon: Double) {
+        val prevCc = readLocationJson().optString("countryCode", "PS")
         val obj = JSONObject().apply {
             put("cityId", "custom-${System.currentTimeMillis()}")
             put("cityName", cityName)
@@ -2986,6 +2969,9 @@ class SettingsActivity : Activity() {
             put("source", "manual")
         }
         SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_CITYID to obj.optString("cityId"), SettingsStore.KEY_LOCATION to obj), broadcast = true)
+        if (!prevCc.equals(selectedCountryCode, ignoreCase = true)) {
+            SettingsStore.syncLocalCurrenciesForCountry(this, selectedCountryCode, seedCommoditiesIfReset = false, broadcast = true)
+        }
         AthanScheduler.scheduleAll(this)
         updateLivePreview()
         locSearchStatus = "✓ تم حفظ الإحداثيات: $cityName"
@@ -3430,7 +3416,15 @@ class SettingsActivity : Activity() {
     }
 
     private fun savePref(key: String, value: Any?) {
-        SettingsStore.updatePrefs(this, mapOf(key to value), broadcast = true)
+        val updates = LinkedHashMap<String, Any?>()
+        updates[key] = value
+        if (key == SettingsStore.KEY_WALLPAPERIDX ||
+            key == SettingsStore.KEY_THEMECOLORMODE ||
+            key == SettingsStore.KEY_COLORPULLDEGREE
+        ) {
+            updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
+        }
+        SettingsStore.updatePrefs(this, updates, broadcast = true)
         updateLivePreview()
     }
 
@@ -3785,6 +3779,10 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
+        accentReceiver?.let { rx ->
+            try { unregisterReceiver(rx) } catch (_: Throwable) { }
+        }
+        accentReceiver = null
         clockRunnable?.let { handler.removeCallbacks(it) }
         clockRunnable = null
         globalFocusListener?.let { l ->

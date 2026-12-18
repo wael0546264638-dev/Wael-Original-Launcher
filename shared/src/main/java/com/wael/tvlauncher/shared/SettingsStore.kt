@@ -31,6 +31,7 @@ object SettingsStore {
     const val KEY_CUSTOMCOLORHEX = "customColorHex"
     const val KEY_CLOCKNUMERALS = "clockNumerals"
     const val KEY_CLOCKSTYLE = "clockStyle"
+    const val KEY_CLOCKADAPTIVECOLOR = "clockAdaptiveColor"
     const val KEY_ACTIVETABIDX = "activeTabIdx"
     const val KEY_TABORDER = "tabOrder"
     const val KEY_ENABLEDTABS = "enabledTabs"
@@ -484,6 +485,7 @@ object SettingsStore {
         if (!sp.contains(KEY_SCREENSAVERCLOCKSTYLE)) e.putString(KEY_SCREENSAVERCLOCKSTYLE, "analog-simple")
         if (!sp.contains(KEY_SCREENSAVERFONTSIZE)) e.putFloat(KEY_SCREENSAVERFONTSIZE, 1.0f)
         if (!sp.contains(KEY_FONTCLOCK)) e.putString(KEY_FONTCLOCK, "tajawal")
+        if (!sp.contains(KEY_CLOCKADAPTIVECOLOR)) e.putBoolean(KEY_CLOCKADAPTIVECOLOR, false)
         if (!sp.contains(KEY_FONTUI)) e.putString(KEY_FONTUI, "tajawal")
         if (!sp.contains(KEY_FONTSACRED)) e.putString(KEY_FONTSACRED, "amiri")
         if (!sp.contains(KEY_DATEFORMAT)) e.putString(KEY_DATEFORMAT, "both")
@@ -621,6 +623,195 @@ object SettingsStore {
             1 -> android.graphics.Color.rgb(74, 222, 128)
             2 -> android.graphics.Color.rgb(56, 189, 248)
             else -> android.graphics.Color.rgb(167, 139, 250)
+        }
+    }
+
+    /** Persist extracted accent RGB cleanly without bumping __last_updated_ms or triggering WebView reload loops. */
+    fun persistResolvedAccentRgb(context: Context, rgb: String, resolvedColor: Int) {
+        try {
+            val clean = rgb.trim()
+            if (clean.isBlank()) return
+            val sp = prefs(context)
+            val prev = getStringSafely(sp, KEY_RESOLVEDACCENTRGB, "").trim()
+            if (prev == clean) return
+            sp.edit().putString(KEY_RESOLVEDACCENTRGB, clean).apply()
+            context.sendBroadcast(
+                android.content.Intent("com.wael.tvlauncher.ACCENT_CHANGED")
+                    .setPackage(context.packageName)
+                    .putExtra("accentColor", resolvedColor)
+                    .putExtra("rgb", clean)
+            )
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Increment launch count for an app package to support usage-based dock sorting. */
+    fun recordAppLaunch(context: Context, pkg: String) {
+        try {
+            if (pkg.isBlank()) return
+            val sp = prefs(context)
+            val raw = getStringSafely(sp, KEY_APPLAUNCHCOUNTS, "{}").trim()
+            val obj = try {
+                if (raw.startsWith("{")) org.json.JSONObject(raw) else org.json.JSONObject()
+            } catch (_: Throwable) {
+                org.json.JSONObject()
+            }
+            val next = obj.optInt(pkg, 0) + 1
+            obj.put(pkg, next)
+            updatePrefs(context, mapOf(KEY_APPLAUNCHCOUNTS to obj), broadcast = false)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Build smart local currency pairs (USD, JOD, EUR, SAR, EGP, AED, KWD, QAR, TRY -> quote)
+     * plus Gold / Silver / Oil commodities when resetting or seeding from scratch.
+     */
+    fun buildLocalCurrencyForexArray(
+        context: Context,
+        countryCode: String
+    ): org.json.JSONArray {
+        val out = org.json.JSONArray()
+        try {
+            val countriesJson = context.assets.open("data/cities/countries.json").bufferedReader(Charsets.UTF_8).use {
+                org.json.JSONObject(it.readText())
+            }
+            val miscJson = context.assets.open("data/main/misc.json").bufferedReader(Charsets.UTF_8).use {
+                org.json.JSONObject(it.readText())
+            }
+            val countriesArr = countriesJson.optJSONArray("countries") ?: org.json.JSONArray()
+            var qCode = "ILS"
+            var qShort = "شيكل"
+            var qSymbol = "₪"
+            val cc = countryCode.trim().uppercase(java.util.Locale.US).ifBlank { "PS" }
+            for (i in 0 until countriesArr.length()) {
+                val cObj = countriesArr.optJSONObject(i) ?: continue
+                if (cObj.optString("code", "").equals(cc, ignoreCase = true)) {
+                    val curObj = cObj.optJSONObject("currency")
+                    if (curObj != null) {
+                        qCode = curObj.optString("code", qCode).ifBlank { qCode }
+                        qSymbol = curObj.optString("symbol", qCode).ifBlank { qCode }
+                        qShort = curObj.optString("name", qCode).ifBlank { qCode }
+                    }
+                    break
+                }
+            }
+            val currenciesArr = miscJson.optJSONArray("FOREX_CURRENCIES_AR") ?: org.json.JSONArray()
+            val curMap = LinkedHashMap<String, org.json.JSONObject>()
+            for (i in 0 until currenciesArr.length()) {
+                val c = currenciesArr.optJSONObject(i) ?: continue
+                val code = c.optString("code", "")
+                if (code.isNotBlank()) curMap[code] = c
+            }
+            curMap[qCode]?.let { meta ->
+                qShort = meta.optString("shortName", qShort).ifBlank { qShort }
+                qSymbol = meta.optString("symbol", qSymbol).ifBlank { qSymbol }
+            }
+            val baseCodes = listOf("USD", "JOD", "EUR", "SAR", "EGP", "AED", "KWD", "QAR", "TRY")
+            for (bCode in baseCodes) {
+                if (bCode.equals(qCode, ignoreCase = true)) continue
+                val bMeta = curMap[bCode]
+                val bName = bMeta?.optString("shortName", bCode)?.ifBlank { bCode } ?: bCode
+                out.put(org.json.JSONObject().apply {
+                    put("id", "fx-$bCode-$qCode")
+                    put("kind", "forex")
+                    put("base", bCode)
+                    put("quote", qCode)
+                    put("label", "$bName / $qShort")
+                    put("symbol", qSymbol)
+                    put("value", "تحديث...")
+                    put("delta", "مباشر")
+                    put("trend", "up")
+                    put("isAutoLocal", true)
+                })
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    /** Return Gold, Silver, and Brent Oil commodity items from misc.json catalog (with fallback). */
+    fun buildDefaultCommodities(context: Context): List<org.json.JSONObject> {
+        val out = ArrayList<org.json.JSONObject>()
+        try {
+            val miscJson = context.assets.open("data/main/misc.json").bufferedReader(Charsets.UTF_8).use {
+                org.json.JSONObject(it.readText())
+            }
+            val cmds = miscJson.optJSONArray("FOREX_COMMODITIES_CATALOG") ?: org.json.JSONArray()
+            val wanted = setOf("cmd-gold", "cmd-silver", "cmd-brent")
+            for (i in 0 until cmds.length()) {
+                val o = cmds.optJSONObject(i) ?: continue
+                if (o.optString("id") in wanted) out.add(org.json.JSONObject(o.toString()))
+            }
+        } catch (_: Throwable) {
+        }
+        if (out.none { it.optString("id") == "cmd-gold" }) {
+            out.add(org.json.JSONObject().apply {
+                put("id", "cmd-gold"); put("kind", "commodity"); put("symbolKey", "gold")
+                put("label", "الذهب (أونصة)"); put("value", "$2,648"); put("delta", "+0.62%"); put("trend", "up")
+            })
+        }
+        if (out.none { it.optString("id") == "cmd-silver" }) {
+            out.add(org.json.JSONObject().apply {
+                put("id", "cmd-silver"); put("kind", "commodity"); put("symbolKey", "silver")
+                put("label", "الفضة (أونصة)"); put("value", "$31.40"); put("delta", "+0.48%"); put("trend", "up")
+            })
+        }
+        if (out.none { it.optString("id") == "cmd-brent" }) {
+            out.add(org.json.JSONObject().apply {
+                put("id", "cmd-brent"); put("kind", "commodity"); put("symbolKey", "brent")
+                put("label", "نفط برنت"); put("value", "$72.40"); put("delta", "-0.45%"); put("trend", "down")
+            })
+        }
+        return out
+    }
+
+    /**
+     * Sync smart local currency pairs whenever country changes or user restores defaults.
+     * Preserves custom user-added pairs (items without isAutoLocal) and adds default commodities if resetting/empty.
+     */
+    fun syncLocalCurrenciesForCountry(
+        context: Context,
+        countryCode: String,
+        seedCommoditiesIfReset: Boolean = false,
+        broadcast: Boolean = true
+    ) {
+        try {
+            val sp = prefs(context)
+            val localPairs = buildLocalCurrencyForexArray(context, countryCode)
+            val merged = org.json.JSONArray()
+            val seenIds = HashSet<String>()
+            for (i in 0 until localPairs.length()) {
+                val o = localPairs.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (seenIds.add(id)) merged.put(o)
+            }
+            if (seedCommoditiesIfReset) {
+                for (c in buildDefaultCommodities(context)) {
+                    val id = c.optString("id")
+                    if (seenIds.add(id)) merged.put(c)
+                }
+            } else {
+                val raw = getStringSafely(sp, KEY_FOREXITEMS, "[]")
+                val existing = try { if (raw.trim().startsWith("[")) org.json.JSONArray(raw) else org.json.JSONArray() } catch (_: Throwable) { org.json.JSONArray() }
+                if (existing.length() == 0) {
+                    for (c in buildDefaultCommodities(context)) {
+                        val id = c.optString("id")
+                        if (seenIds.add(id)) merged.put(c)
+                    }
+                } else {
+                    for (i in 0 until existing.length()) {
+                        val item = existing.optJSONObject(i) ?: continue
+                        val isAuto = item.optBoolean("isAutoLocal", false)
+                        val id = item.optString("id")
+                        if (!isAuto && seenIds.add(id)) {
+                            merged.put(item)
+                        }
+                    }
+                }
+            }
+            updatePrefs(context, mapOf(KEY_FOREXITEMS to merged), broadcast = broadcast)
+        } catch (_: Throwable) {
         }
     }
 }

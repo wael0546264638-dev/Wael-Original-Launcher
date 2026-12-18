@@ -153,6 +153,7 @@ class OnboardingActivity : Activity() {
 
     // Step 6 (Home Clock & Date)
     private var clockStyle = "classic"
+    private var clockAdaptiveColor = false
     private var dateFormat = "both"
 
     // Step 8 (Screensaver customization)
@@ -253,7 +254,9 @@ class OnboardingActivity : Activity() {
         showTopWeather = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWTOPWEATHER, true)
         showWifiBadge = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWWIFIBADGE, true)
 
-        clockStyle = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_CLOCKSTYLE, "classic").ifBlank { "classic" }
+        val rawClockStyle = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_CLOCKSTYLE, "classic").ifBlank { "classic" }
+        clockStyle = if (rawClockStyle == "accent") "classic" else rawClockStyle
+        clockAdaptiveColor = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_CLOCKADAPTIVECOLOR, rawClockStyle == "accent")
         dateFormat = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DATEFORMAT, "both").ifBlank { "both" }
 
         ssEnabled = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERENABLED, true)
@@ -352,6 +355,7 @@ class OnboardingActivity : Activity() {
             SettingsStore.KEY_SHOWTOPWEATHER to showTopWeather,
             SettingsStore.KEY_SHOWWIFIBADGE to showWifiBadge,
             SettingsStore.KEY_CLOCKSTYLE to clockStyle,
+            SettingsStore.KEY_CLOCKADAPTIVECOLOR to clockAdaptiveColor,
             SettingsStore.KEY_DATEFORMAT to dateFormat,
             SettingsStore.KEY_SCREENSAVERENABLED to ssEnabled,
             SettingsStore.KEY_SCREENSAVERCLOCKSTYLE to ssClockStyle,
@@ -374,7 +378,7 @@ class OnboardingActivity : Activity() {
         for ((k, v) in initialSources) selectedSources[k] = v.toMutableList()
         showMainCard = true; showAppDock = true; showCompactBar = true
         showTickerBar = true; showTopWeather = true; showWifiBadge = true
-        clockStyle = "classic"; dateFormat = "both"
+        clockStyle = "classic"; clockAdaptiveColor = false; dateFormat = "both"
         ssEnabled = true; ssClockStyle = "analog-simple"; ssDateFormat = "both"
         ssShowInfobar = true; ssShowPrayerLine = true; ssTickerMode = "all"
         ssTabs = DEFAULT_TABS.toMutableList()
@@ -1177,6 +1181,7 @@ class OnboardingActivity : Activity() {
                     val list = citiesFor(country.code)
                     displayedCities = list
                     val keep = list.firstOrNull { it.id == loc.cityId && country.code == loc.countryCode } ?: list.firstOrNull()
+                    val prevCc = loc.countryCode
                     loc = if (keep != null) {
                         val cityTz = if (keep.timeZone.isNotBlank()) keep.timeZone else country.timeZone
                         LocData(country.code, country.name, keep.id, keep.name, keep.lat, keep.lon, cityTz, country.method, country.gl, country.ceid)
@@ -1184,6 +1189,9 @@ class OnboardingActivity : Activity() {
                     countryBtn.text = country.name
                     cityBtn.text = loc.cityName.ifBlank { "اختر المدينة" }
                     updateStatus(); persistAll(false)
+                    if (!prevCc.equals(country.code, ignoreCase = true)) {
+                        SettingsStore.syncLocalCurrenciesForCountry(this, country.code, seedCommoditiesIfReset = false, broadcast = true)
+                    }
                     dialog.dismiss()
                     cityBtn.requestFocus()
                 }
@@ -1353,16 +1361,26 @@ class OnboardingActivity : Activity() {
         val (sv, content) = scrollBody()
         content.addView(buildSectionTitle("🕒  شكل الساعة في الشاشة الرئيسية", 0))
         val clockOptions = listOf(
-            Triple("classic", "✨", "كلاسيكي فخم") to "خط واضح وأنيق يناسب التلفاز",
-            Triple("digital", "🔢", "رقمي عريض") to "أرقام بارزة بوضوح عالٍ",
-            Triple("glass", "🪟", "زجاجي شفاف") to "خلفية زجاجية متناغمة",
-            Triple("accent", "🎨", "بلون الخلفية المتكيف") to "يتلوّن تلقائياً حسب خلفية الشاشة"
+            Triple("classic", "✨", "كلاسيكية أنيقة") to "خط واضح وأنيق يناسب التلفاز",
+            Triple("digital", "🔢", "رقمية LED") to "إطار رقمي بوضوح عالٍ",
+            Triple("glass", "🪟", "زجاجية شفافة") to "خلفية زجاجية متناغمة",
+            Triple("ruqaa", "🖋️", "خط الرقعة المزخرف") to "أرقام عربية بخط الرقعة الأصيل",
+            Triple("amiri-royal", "🕌", "أميري ملكي بإطار") to "تراث عربي بإطار زخرفي راقٍ",
+            Triple("gradient", "🌈", "تدرج لوني حديث") to "تدرج متناسق مع لون السمة"
         )
         addChoiceGrid(content, clockOptions.map { (k, sub) ->
             IconOption(k.second, k.third, sub, clockStyle == k.first, "hc:${k.first}")
         }, 2) { idx ->
             clockStyle = clockOptions[idx].first.first
-            pendingFocusTag = "hf:$dateFormat"
+            pendingFocusTag = "hc:${clockStyle}"
+            persistAll(false)
+            renderStep()
+        }
+        addChoiceGrid(content, listOf(
+            IconOption("🎨", "تلوين الساعة باللون التكيفي للخلفية", "يعمل مع جميع أشكال الساعة", clockAdaptiveColor, "hc:adaptive")
+        ), 1) {
+            clockAdaptiveColor = !clockAdaptiveColor
+            pendingFocusTag = "hc:adaptive"
             persistAll(false)
             renderStep()
         }

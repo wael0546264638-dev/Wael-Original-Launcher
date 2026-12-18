@@ -390,6 +390,7 @@ function loadPreferences() {
     customColorHex: '#38bdf8',
     clockNumerals: 'en',
     clockStyle: 'classic',
+    clockAdaptiveColor: false,
     dateFormat: 'both',
     adhkarAlpha: 0.78,
     screensaverDateFormat: 'both',
@@ -818,10 +819,10 @@ function loadPreferences() {
                 restoredCountryMeta.currencyCode || 'USD',
                 restoredShortName,
                 restoredCountryMeta.currencySymbol,
-                ['USD', 'EUR', 'GBP', 'SAR']
+                ['USD', 'JOD', 'EUR', 'SAR', 'EGP', 'AED', 'KWD', 'QAR', 'TRY']
               ),
               ...FOREX_COMMODITIES_CATALOG.filter((c) =>
-                ['cmd-gold', 'cmd-brent', 'cmd-btc', 'cmd-sp500', 'cmd-nasdaq'].includes(c.id)
+                ['cmd-gold', 'cmd-silver', 'cmd-brent'].includes(c.id)
               ),
             ];
 
@@ -839,7 +840,12 @@ function loadPreferences() {
       colorPullDegree: typeof saved.colorPullDegree === 'number' ? Math.max(0, Math.min(2, saved.colorPullDegree)) : 1,
       customColorHex: typeof saved.customColorHex === 'string' ? saved.customColorHex : '#38bdf8',
       clockNumerals: saved.clockNumerals === 'ar' ? 'ar' : 'en',
-      clockStyle: ['classic', 'digital', 'glass', 'accent'].includes(saved.clockStyle) ? saved.clockStyle : 'classic',
+      clockStyle: ['classic', 'digital', 'glass', 'ruqaa', 'amiri-royal', 'kufi-arch', 'gradient'].includes(saved.clockStyle)
+        ? saved.clockStyle
+        : 'classic',
+      clockAdaptiveColor: typeof saved.clockAdaptiveColor === 'boolean'
+        ? saved.clockAdaptiveColor
+        : saved.clockStyle === 'accent',
       dateFormat: ['both', 'hijri', 'gregorian'].includes(saved.dateFormat) ? saved.dateFormat : 'both',
       adhkarAlpha: typeof saved.adhkarAlpha === 'number' ? Math.max(0.08, Math.min(1, saved.adhkarAlpha)) : 0.78,
       screensaverDateFormat: ['both', 'hijri', 'gregorian'].includes(saved.screensaverDateFormat) ? saved.screensaverDateFormat : 'both',
@@ -1230,6 +1236,7 @@ function savePreferences() {
         customColorHex: state.customColorHex,
         clockNumerals: state.clockNumerals,
         clockStyle: state.clockStyle,
+        clockAdaptiveColor: Boolean(state.clockAdaptiveColor),
         tabOrder: state.tabOrder,
         enabledTabs: state.enabledTabs,
         cardRotateSeconds: state.cardRotateSeconds,
@@ -2430,7 +2437,7 @@ function applySelectedLocation(nextLoc, showNotice = true) {
         cMeta.currencyCode || 'USD',
         nextShort,
         cMeta.currencySymbol,
-        ['USD', 'EUR', 'GBP', 'SAR']
+        ['USD', 'JOD', 'EUR', 'SAR', 'EGP', 'AED', 'KWD', 'QAR', 'TRY']
       );
       state.forexItems = [...nextAutoPairs, ...customOnly];
       liveStore.markets = structuredClone(state.forexItems);
@@ -2893,6 +2900,7 @@ function updateClockAndDates() {
   const formattedClock = formatClockDigits(`${displayHours}:${minutes}`);
 
   const clockWrap = document.getElementById('digital-clock');
+  const clockAdaptiveCls = state.clockAdaptiveColor ? ' is-clock-adaptive' : '';
   const activeClockStyle = state.screensaver
     ? state.screensaverClockStyle || 'analog-simple'
     : state.clockStyle || 'classic';
@@ -2913,27 +2921,30 @@ function updateClockAndDates() {
           alpha
         )
       );
-      setClassIfChanged(clockWrap, 'digital-clock is-analog-mode');
+      setClassIfChanged(clockWrap, `digital-clock is-analog-mode${clockAdaptiveCls}`);
     }
   } else {
     if (clockWrap) {
       const scale = state.screensaver ? Number(state.screensaverClockScale ?? 1.1) : 1;
       const alpha = state.screensaver ? Number(state.screensaverClockAlpha ?? 0) : 0;
+      const clockTextVal = activeClockStyle === 'ruqaa'
+        ? toArabicDigits(`${displayHours}:${minutes}`)
+        : formattedClock;
       setHtmlIfChanged(
         clockWrap,
-        `<span class="clock-time" id="clock-time">${formattedClock}</span><span class="clock-period" id="clock-period" ${state.use24HourClock ? 'hidden' : ''}>${period}</span>`
+        `<span class="clock-time" id="clock-time">${clockTextVal}</span><span class="clock-period" id="clock-period" ${state.use24HourClock ? 'hidden' : ''}>${period}</span>`
       );
       const nextTransform = scale !== 1 ? `scale(${scale})` : '';
       if (clockWrap.style.transform !== nextTransform) clockWrap.style.transform = nextTransform;
       const nextOpacity = alpha > 0 ? String(1 - alpha) : '';
       if (clockWrap.style.opacity !== nextOpacity) clockWrap.style.opacity = nextOpacity;
-      setClassIfChanged(clockWrap, `digital-clock clock-style-${activeClockStyle || 'classic'}`);
-      if (lastClockMinuteKey && lastClockMinuteKey !== formattedClock && clockWrap) {
+      setClassIfChanged(clockWrap, `digital-clock clock-style-${activeClockStyle || 'classic'}${clockAdaptiveCls}`);
+      if (lastClockMinuteKey && lastClockMinuteKey !== clockTextVal && clockWrap) {
         clockWrap.classList.remove('is-minute-pulse');
         void clockWrap.offsetWidth;
         clockWrap.classList.add('is-minute-pulse');
       }
-      lastClockMinuteKey = formattedClock;
+      lastClockMinuteKey = clockTextVal;
     }
   }
 
@@ -6520,6 +6531,11 @@ function handleActionElement(el) {
     openModal('settings');
   } else if (modalAction === 'set-clock-style' && el.dataset.style) {
     state.clockStyle = el.dataset.style;
+    updateClockAndDates();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-clock-adaptive-color') {
+    state.clockAdaptiveColor = !state.clockAdaptiveColor;
     updateClockAndDates();
     savePreferences();
     openModal('settings');
@@ -11355,6 +11371,7 @@ window.addEventListener('storage', (e) => {
         if (raw) localStorage.setItem(STORAGE_KEY, raw);
         const prevWpIdx = state.wallpaperIdx;
         const prevCityId = state.cityId;
+        const prevForexStr = JSON.stringify(state.forexItems || []);
         const nextPrefs = loadPreferences();
         Object.assign(state, nextPrefs);
         if (window.AndroidHome && state.screensaver) {
@@ -11368,6 +11385,10 @@ window.addEventListener('storage', (e) => {
         resetWallpaperTimer();
         if (state.cityId !== prevCityId) {
           refreshCityLiveFeeds(getActiveLocation());
+        }
+        if (JSON.stringify(state.forexItems || []) !== prevForexStr) {
+          liveStore.markets = structuredClone(state.forexItems || TICKER_MARKETS);
+          refreshMarketsLive();
         }
         updateTopWeatherBadge();
         updateClockAndDates();

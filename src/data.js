@@ -1361,6 +1361,7 @@ export const FOREX_CURRENCIES_AR = [
 
 export const FOREX_COMMODITIES_CATALOG = [
   { id: 'cmd-gold', kind: 'commodity', symbolKey: 'gold', label: 'الذهب (أونصة)', value: '$2,648', delta: '+0.62%', trend: 'up' },
+  { id: 'cmd-silver', kind: 'commodity', symbolKey: 'silver', label: 'الفضة (أونصة)', value: '$31.40', delta: '+0.48%', trend: 'up' },
   { id: 'cmd-brent', kind: 'commodity', symbolKey: 'brent', label: 'نفط برنت', value: '$72.40', delta: '-0.45%', trend: 'down' },
   { id: 'cmd-btc', kind: 'commodity', symbolKey: 'bitcoin', label: 'بيتكوين', value: '$98,420', delta: '+1.85%', trend: 'up' },
   { id: 'cmd-eth', kind: 'commodity', symbolKey: 'ethereum', label: 'إيثيريوم', value: '$3,840', delta: '+1.20%', trend: 'up' },
@@ -1379,7 +1380,7 @@ export function buildLocalCurrencyForexPairs(
   localCode,
   localShortName,
   localSymbol,
-  baseCodes = ['USD', 'EUR', 'GBP', 'JOD', 'SAR', 'AED', 'KWD', 'EGP', 'TRY', 'CHF']
+  baseCodes = ['USD', 'JOD', 'EUR', 'SAR', 'EGP', 'AED', 'KWD', 'QAR', 'TRY']
 ) {
   const quoteMeta = FOREX_CURRENCIES_AR.find((c) => c.code === localCode);
   const qName = localShortName || quoteMeta?.shortName || localCode;
@@ -1404,15 +1405,18 @@ export function buildLocalCurrencyForexPairs(
 }
 
 export const TICKER_MARKETS = [
-  { id: 'fx-USD-ILS', kind: 'forex', base: 'USD', quote: 'ILS', label: 'دولار / شيكل', value: '3.64 ₪', delta: 'مباشر', trend: 'up' },
-  { id: 'fx-EUR-ILS', kind: 'forex', base: 'EUR', quote: 'ILS', label: 'يورو / شيكل', value: '3.86 ₪', delta: 'مباشر', trend: 'down' },
-  { id: 'fx-JOD-ILS', kind: 'forex', base: 'JOD', quote: 'ILS', label: 'دينار أردني / شيكل', value: '5.13 ₪', delta: 'مباشر', trend: 'up' },
-  { id: 'fx-SAR-ILS', kind: 'forex', base: 'SAR', quote: 'ILS', label: 'ريال سعودي / شيكل', value: '0.97 ₪', delta: 'مباشر', trend: 'up' },
+  { id: 'fx-USD-ILS', kind: 'forex', base: 'USD', quote: 'ILS', label: 'دولار / شيكل', symbol: '₪', value: '3.64 ₪', delta: 'مباشر', trend: 'up' },
+  { id: 'fx-JOD-ILS', kind: 'forex', base: 'JOD', quote: 'ILS', label: 'دينار أردني / شيكل', symbol: '₪', value: '5.13 ₪', delta: 'مباشر', trend: 'up' },
+  { id: 'fx-EUR-ILS', kind: 'forex', base: 'EUR', quote: 'ILS', label: 'يورو / شيكل', symbol: '₪', value: '3.86 ₪', delta: 'مباشر', trend: 'down' },
+  { id: 'fx-SAR-ILS', kind: 'forex', base: 'SAR', quote: 'ILS', label: 'ريال سعودي / شيكل', symbol: '₪', value: '0.97 ₪', delta: 'مباشر', trend: 'up' },
+  { id: 'fx-EGP-ILS', kind: 'forex', base: 'EGP', quote: 'ILS', label: 'جنيه مصري / شيكل', symbol: '₪', value: '0.07 ₪', delta: 'مباشر', trend: 'up' },
+  { id: 'fx-AED-ILS', kind: 'forex', base: 'AED', quote: 'ILS', label: 'درهم إماراتي / شيكل', symbol: '₪', value: '0.99 ₪', delta: 'مباشر', trend: 'up' },
+  { id: 'fx-KWD-ILS', kind: 'forex', base: 'KWD', quote: 'ILS', label: 'دينار كويتي / شيكل', symbol: '₪', value: '11.84 ₪', delta: 'مباشر', trend: 'up' },
+  { id: 'fx-QAR-ILS', kind: 'forex', base: 'QAR', quote: 'ILS', label: 'ريال قطري / شيكل', symbol: '₪', value: '1.00 ₪', delta: 'مباشر', trend: 'up' },
+  { id: 'fx-TRY-ILS', kind: 'forex', base: 'TRY', quote: 'ILS', label: 'ليرة تركية / شيكل', symbol: '₪', value: '0.10 ₪', delta: 'مباشر', trend: 'down' },
   { id: 'cmd-gold', kind: 'commodity', symbolKey: 'gold', label: 'الذهب (أونصة)', value: '$2,648', delta: '+0.62%', trend: 'up' },
+  { id: 'cmd-silver', kind: 'commodity', symbolKey: 'silver', label: 'الفضة (أونصة)', value: '$31.40', delta: '+0.48%', trend: 'up' },
   { id: 'cmd-brent', kind: 'commodity', symbolKey: 'brent', label: 'نفط برنت', value: '$72.40', delta: '-0.45%', trend: 'down' },
-  { id: 'cmd-btc', kind: 'commodity', symbolKey: 'bitcoin', label: 'بيتكوين', value: '$98,420', delta: '+1.85%', trend: 'up' },
-  { id: 'cmd-sp500', kind: 'commodity', symbolKey: 'sp500', label: 'مؤشر إس آند بي 500', value: '6,075', delta: '+0.32%', trend: 'up' },
-  { id: 'cmd-nasdaq', kind: 'commodity', symbolKey: 'nasdaq', label: 'مؤشر ناسداك 100', value: '19,704', delta: '+0.54%', trend: 'up' },
 ];
 
 export const TICKER_HEADLINES = [
