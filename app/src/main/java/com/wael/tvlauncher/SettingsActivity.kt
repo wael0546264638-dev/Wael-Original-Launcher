@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -88,6 +90,13 @@ class SettingsActivity : Activity() {
             "1" to "وادي الزيتون الضبابي",
             "2" to "شفق الساحل الأزرق",
             "3" to "غسق البحيرة الجبلية"
+        )
+
+        private val DEFAULT_WALLPAPER_THUMBS = listOf(
+            "images/wallpapers/wallpaper_desert_sunrise_1796509235907.jpg",
+            "images/wallpapers/wallpaper_emerald_valley_1796509235868.jpg",
+            "images/wallpapers/wallpaper_twilight_coast_1796509236364.jpg",
+            "images/wallpapers/wallpaper_alpine_dusk_1796509236632.jpg"
         )
 
         private val ACCENT_SWATCHES = listOf(
@@ -211,7 +220,9 @@ class SettingsActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var clockRunnable: Runnable? = null
-    private var pendingSectionRunnable: Runnable? = null
+    private var openedSectionId: String? = null
+    private var locationShownLimit: Int = 24
+    private var radioShownLimit: Int = 24
 
     private var selectedCountryCode: String = "PS"
     private var citySearchQuery: String = ""
@@ -265,7 +276,7 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(pageBgColor)
-            setPadding(dp(24), dp(18), dp(24), dp(18))
+            setPadding(dp(18), dp(12), dp(18), dp(12))
             isSoundEffectsEnabled = false
         }
 
@@ -277,13 +288,13 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(236, 17, 23, 36))
                 setStroke(dp(1), Color.argb(105, 255, 255, 255))
             }
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
         }
 
         val drawerHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(6))
         }
         val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         detailTitleView = TextView(this).apply {
@@ -329,19 +340,16 @@ class SettingsActivity : Activity() {
                 isFocusableInTouchMode = true
                 isClickable = true
                 isSoundEffectsEnabled = false
-                setPadding(dp(12), dp(9), dp(12), dp(9))
+                setPadding(dp(12), dp(8), dp(12), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(5) }
+                ).apply { bottomMargin = dp(4) }
                 setOnFocusChangeListener { _, f ->
+                    // Only light the focused section in the right column; never load its content here.
                     styleNavBtn(this, f, sec.id == activeSectionId)
-                    if (f && activeSectionId != sec.id) {
-                        scheduleSectionSelect(sec.id)
-                    }
                 }
                 setOnClickListener {
-                    pendingSectionRunnable?.let { handler.removeCallbacks(it) }
-                    selectSection(sec.id, focusControl = true)
+                    openSectionFromNav(sec.id)
                 }
             }
             navButtons[sec.id] = navBtn
@@ -350,7 +358,7 @@ class SettingsActivity : Activity() {
         navScroll.addView(navList)
         splitDrawer.addView(
             navScroll,
-            LinearLayout.LayoutParams(dp(205), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(14) }
+            LinearLayout.LayoutParams(dp(188), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(10) }
         )
 
         detailScroll = ScrollView(this).apply {
@@ -363,10 +371,13 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(215, 13, 18, 30))
                 setStroke(dp(1), Color.rgb(44, 54, 75))
             }
-            setPadding(dp(16), dp(12), dp(16), dp(16))
+            setPadding(dp(14), dp(9), dp(14), dp(11))
         }
         detailContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isSoundEffectsEnabled = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         detailScroll.addView(detailContainer)
@@ -377,7 +388,7 @@ class SettingsActivity : Activity() {
 
         rootLayout.addView(
             drawerShell,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.62f).apply { marginEnd = dp(16) }
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.62f).apply { marginEnd = dp(10) }
         )
         rootLayout.addView(
             previewCard,
@@ -386,7 +397,8 @@ class SettingsActivity : Activity() {
 
         setContentView(rootLayout)
         updateLivePreview()
-        selectSection(activeSectionId, focusControl = false)
+        updateSectionHeader(activeSectionId)
+        showSectionPlaceholder()
         navButtons[activeSectionId]?.post { navButtons[activeSectionId]?.requestFocus() }
         startClockTicker()
         preloadCatalogsAsync()
@@ -424,10 +436,15 @@ class SettingsActivity : Activity() {
                     miscCache = try { JSONObject(readAssetText("data/main/misc.json")) } catch (_: Throwable) { JSONObject() }
                 }
                 catalogsPreloaded = true
-                if (!isFinishing && activeSectionId in setOf("location", "radioWorship", "card", "ticker", "fonts", "appearance")) {
+                if (!isFinishing && openedSectionId != null && openedSectionId == activeSectionId && activeSectionId in setOf("location", "radioWorship", "card", "ticker", "fonts", "appearance")) {
                     runOnUiThread {
-                        if (!isFinishing && !detailContainer.hasFocus()) {
-                            renderSectionContent(activeSectionId, resetScroll = false)
+                        if (!isFinishing && openedSectionId == activeSectionId) {
+                            if (activeSectionId == "location" || activeSectionId == "radioWorship") {
+                                // These lists were waiting for the catalog; rebuild and keep the focused control.
+                                rerenderKeepFocus()
+                            } else if (!isInsideDetail(currentFocus)) {
+                                renderSectionContent(activeSectionId, resetScroll = false)
+                            }
                         }
                     }
                 }
@@ -436,15 +453,58 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun scheduleSectionSelect(secId: String) {
-        pendingSectionRunnable?.let { handler.removeCallbacks(it) }
-        val r = Runnable {
-            if (!isFinishing && activeSectionId != secId) {
-                selectSection(secId, focusControl = false)
+    private fun updateSectionHeader(secId: String) {
+        val def = SECTIONS.firstOrNull { it.id == secId } ?: SECTIONS.first()
+        detailTitleView.text = "${def.icon}  ${def.title}"
+        detailSubView.text = def.subtitle
+    }
+
+    private fun showSectionPlaceholder() {
+        detailContainer.removeAllViews()
+        detailContainer.addView(TextView(this).apply {
+            text = "تنقّل بين الأقسام في القائمة اليمنى، ثم اضغط OK لفتح إعدادات القسم."
+            setTextColor(Color.rgb(168, 184, 208))
+            textSize = 14.5f
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(28), dp(18), dp(18))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        })
+    }
+
+    /** OK on a right-column section: load its content in the left column and move focus there. */
+    private fun openSectionFromNav(secId: String) {
+        activeSectionId = secId
+        openedSectionId = secId
+        pendingRestoreTag = null
+        pendingRestoreScrollY = -1
+        updateSectionHeader(secId)
+        for (sec in SECTIONS) {
+            navButtons[sec.id]?.let { btn -> styleNavBtn(btn, btn.hasFocus(), sec.id == activeSectionId) }
+        }
+        renderSectionContent(secId, resetScroll = true)
+        detailScroll.scrollTo(0, 0)
+        val first = firstFocusableIn(detailContainer)
+        if (first != null) {
+            detailContainer.post {
+                if (!isFinishing && openedSectionId == secId) {
+                    try { first.requestFocus() } catch (_: Throwable) { }
+                }
             }
         }
-        pendingSectionRunnable = r
-        handler.postDelayed(r, 65L)
+    }
+
+    @Deprecated("Back from the left column returns to the active section in the right column.")
+    override fun onBackPressed() {
+        if (openedSectionId != null && isInsideDetail(currentFocus)) {
+            val btn = navButtons[activeSectionId]
+            if (btn != null) {
+                btn.requestFocus()
+                return
+            }
+        }
+        super.onBackPressed()
     }
 
     private fun refreshAccentFromPrefs() {
@@ -713,22 +773,6 @@ class SettingsActivity : Activity() {
         return "☀️  24°" to "معتدل"
     }
 
-    private fun selectSection(secId: String, focusControl: Boolean) {
-        activeSectionId = secId
-        val def = SECTIONS.firstOrNull { it.id == secId } ?: SECTIONS.first()
-        detailTitleView.text = "${def.icon}  ${def.title}"
-        detailSubView.text = def.subtitle
-
-        for (sec in SECTIONS) {
-            navButtons[sec.id]?.let { btn -> styleNavBtn(btn, btn.hasFocus(), sec.id == activeSectionId) }
-        }
-
-        renderSectionContent(secId, resetScroll = true)
-        if (focusControl && detailContainer.childCount > 0) {
-            detailContainer.post { detailContainer.requestFocus() }
-        }
-    }
-
     private fun rerenderKeepFocus(focusTag: String? = null) {
         pendingRestoreTag = focusTag ?: findFocusedTag(detailContainer)
         pendingRestoreScrollY = detailScroll.scrollY
@@ -754,6 +798,12 @@ class SettingsActivity : Activity() {
         pendingRestoreTag = null
         pendingRestoreScrollY = -1
 
+        // Block descendants and park focus on the container while rebuilding so
+        // removeAllViews() can never hand focus to the header close button.
+        detailContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        if (focusWasInDetail || !restoreTag.isNullOrBlank()) {
+            try { detailContainer.requestFocus() } catch (_: Throwable) { }
+        }
         detailContainer.removeAllViews()
         val sp = SettingsStore.prefs(this)
 
@@ -775,6 +825,7 @@ class SettingsActivity : Activity() {
             "setup" -> renderSetupSection()
             "backup" -> renderBackupSection(sp)
         }
+        detailContainer.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
 
         // Restore focus immediately after rebuild so the remote cursor stays on the same control
         // and never jumps to the header close button.
@@ -868,26 +919,28 @@ class SettingsActivity : Activity() {
                         conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
                         conn.setRequestProperty("Accept", "image/*,*/*;q=0.8")
                         conn.inputStream.use { ins ->
-                            val bmp = android.graphics.BitmapFactory.decodeStream(ins)
-                            if (bmp != null) runOnUiThread { if (!isFinishing) thumb.setImageBitmap(bmp) }
+                            val bmp = decodeSampledBitmap(ins.readBytes(), dp(80), dp(52))
+                            if (bmp != null) runOnUiThread {
+                                if (!isFinishing && !isDestroyed && thumb.parent != null) thumb.setImageBitmap(bmp)
+                            }
                         }
                     } catch (_: Throwable) { }
                 }
             } else {
-                // Built-in default wallpapers: show their local asset thumbnail instead of a black box.
-                try {
-                    val localThumbs = listOf(
-                        "images/wallpapers/wallpaper_desert_sunrise_1796509235907.jpg",
-                        "images/wallpapers/wallpaper_emerald_valley_1796509235868.jpg",
-                        "images/wallpapers/wallpaper_twilight_coast_1796509236364.jpg",
-                        "images/wallpapers/wallpaper_alpine_dusk_1796509236632.jpg"
-                    )
-                    val pick = localThumbs.getOrElse(id.toIntOrNull() ?: 0) { localThumbs[0] }
-                    assets.open(pick).use { ins ->
-                        val bmp = android.graphics.BitmapFactory.decodeStream(ins)
-                        if (bmp != null) thumb.setImageBitmap(bmp)
-                    }
-                } catch (_: Throwable) { }
+                // Built-in default wallpapers: decode a small sampled thumbnail off the main thread.
+                val pick = DEFAULT_WALLPAPER_THUMBS.getOrElse(id.toIntOrNull() ?: 0) { DEFAULT_WALLPAPER_THUMBS[0] }
+                val reqW = dp(80)
+                val reqH = dp(52)
+                ioExecutor.execute {
+                    try {
+                        assets.open(pick).use { ins ->
+                            val bmp = decodeSampledBitmap(ins.readBytes(), reqW, reqH)
+                            if (bmp != null) runOnUiThread {
+                                if (!isFinishing && !isDestroyed && thumb.parent != null) thumb.setImageBitmap(bmp)
+                            }
+                        }
+                    } catch (_: Throwable) { }
+                }
             }
             card.addView(thumb)
             val lbl = TextView(this).apply {
@@ -1100,6 +1153,7 @@ class SettingsActivity : Activity() {
         addChoiceChips("اختيار الدولة (${countryPairs.size} دولة)", countryPairs, selectedCountryCode) { cc ->
             selectedCountryCode = cc
             onlineCities = emptyList()
+            locationShownLimit = 24
             rerenderKeepFocus("chip:اختيار الدولة (${countryPairs.size} دولة):$cc")
         }
 
@@ -1125,6 +1179,7 @@ class SettingsActivity : Activity() {
                     val q = s?.toString()?.trim() ?: ""
                     if (q != citySearchQuery) {
                         citySearchQuery = q
+                        locationShownLimit = 24
                         rerenderKeepFocus("loc:searchbox")
                     }
                 }
@@ -1147,7 +1202,7 @@ class SettingsActivity : Activity() {
         }
 
         val cities = citiesCache ?: JSONArray()
-        var shown = 0
+        val matchedCities = ArrayList<JSONObject>()
         for (i in 0 until cities.length()) {
             val c = cities.optJSONObject(i) ?: continue
             val cc = c.optString("countryCode")
@@ -1158,8 +1213,15 @@ class SettingsActivity : Activity() {
             } else {
                 cc == selectedCountryCode
             }
-            if (!match) continue
-            shown++
+            if (match) matchedCities.add(c)
+        }
+        val totalCities = matchedCities.size
+        var builtCities = 0
+        for (c in matchedCities) {
+            if (builtCities >= locationShownLimit) break
+            builtCities++
+            val cc = c.optString("countryCode")
+            val name = c.optString("name")
             val cid = c.optString("cityId")
             val isCur = cid == SettingsStore.getStringSafely(sp, SettingsStore.KEY_CITYID, "")
             val cMeta = countryMetaMap[cc]
@@ -1183,7 +1245,16 @@ class SettingsActivity : Activity() {
                 updateLivePreview()
                 rerenderKeepFocus("city:$cid")
             })
-            if (shown >= 80) break
+        }
+        if (totalCities > locationShownLimit) {
+            detailContainer.addView(makeRowAction(
+                "عرض المزيد (المتبقي ${totalCities - locationShownLimit} من $totalCities مدينة)",
+                "عرض",
+                focusTag = "loc:more"
+            ) {
+                locationShownLimit += 24
+                rerenderKeepFocus("loc:more")
+            })
         }
     }
 
@@ -1197,6 +1268,7 @@ class SettingsActivity : Activity() {
             radioSubTab
         ) {
             radioSubTab = it
+            radioShownLimit = 24
             rerenderKeepFocus("chip:القسم الفرعي:$it")
         }
 
@@ -1242,6 +1314,7 @@ class SettingsActivity : Activity() {
                 radioTab
             ) {
                 radioTab = it
+                radioShownLimit = 24
                 savePref(SettingsStore.KEY_RADIOCATALOGTAB, it)
                 rerenderKeepFocus("chip:تصنيف الإذاعات (1,286+ محطة):$it")
             }
@@ -1268,6 +1341,7 @@ class SettingsActivity : Activity() {
                         val q = s?.toString()?.trim() ?: ""
                         if (q != radioSearchQuery) {
                             radioSearchQuery = q
+                            radioShownLimit = 24
                             rerenderKeepFocus("rad:search")
                         }
                     }
@@ -1306,12 +1380,19 @@ class SettingsActivity : Activity() {
             }
 
             val dedup = LinkedHashSet<String>()
-            var count = 0
+            val matchingStations = ArrayList<JSONObject>()
             for (st in pool) {
                 val id = st.optString("id")
                 if (id.isBlank() || !dedup.add(id)) continue
                 val name = st.optString("name", id)
                 if (radioSearchQuery.isNotBlank() && !name.contains(radioSearchQuery, true)) continue
+                matchingStations.add(st)
+            }
+            var count = 0
+            for (st in matchingStations) {
+                if (count >= radioShownLimit) break
+                val id = st.optString("id")
+                val name = st.optString("name", id)
                 val isCur = id == curStation
                 val isFav = favSet.contains(id)
                 val rowItem = LinearLayout(this).apply {
@@ -1345,9 +1426,19 @@ class SettingsActivity : Activity() {
                 }
                 detailContainer.addView(rowItem)
                 count++
-                if (count >= 45) break
             }
-            if (count == 0) addInfoCard("الإذاعات", "لا توجد محطات مطابقة للبحث/التصنيف الحالي")
+            if (matchingStations.isEmpty()) {
+                addInfoCard("الإذاعات", "لا توجد محطات مطابقة للبحث/التصنيف الحالي")
+            } else if (matchingStations.size > radioShownLimit) {
+                detailContainer.addView(makeRowAction(
+                    "عرض المزيد (المتبقي ${matchingStations.size - radioShownLimit} من ${matchingStations.size} محطة)",
+                    "عرض",
+                    focusTag = "rst:more"
+                ) {
+                    radioShownLimit += 24
+                    rerenderKeepFocus("rst:more")
+                })
+            }
             return
         }
 
@@ -2650,10 +2741,19 @@ class SettingsActivity : Activity() {
     private fun fetchOnlineWallpapers() {
         wpFetchStatus = "جاري جلب خلفيات جديدة (Picsum, Wikimedia, Unsplash)..."
         rerenderKeepFocus("wp:fetch")
+        val prefsNow = SettingsStore.prefs(this)
+        val existing = parseJsonArrayPref(prefsNow, SettingsStore.KEY_CUSTOMWALLPAPERS)
+        val seenUrls = HashSet<String>()
+        for (i in 0 until existing.length()) {
+            existing.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() }?.let { seenUrls.add(it) }
+        }
+        val seedOffset = existing.length()
         ioExecutor.execute {
             val found = ArrayList<JSONObject>()
             fun add(name: String, url: String) {
-                if (url.startsWith("http")) found.add(JSONObject().apply {
+                if (!url.startsWith("http")) return
+                if (!seenUrls.add(url)) return // skip wallpapers the user already has
+                found.add(JSONObject().apply {
                     put("id", "wp-${System.currentTimeMillis()}-${found.size}")
                     put("name", name.take(36))
                     put("url", url)
@@ -2662,7 +2762,7 @@ class SettingsActivity : Activity() {
             val ua = "Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
             // Picsum Photos: deterministic, reliable, colorful thumbnails (no API key)
             for (i in 0 until 18) {
-                add("Picsum: منظر ${i + 1}", "https://picsum.photos/seed/mihwar$i/1280/720")
+                add("Picsum: منظر ${i + 1}", "https://picsum.photos/seed/mihwar${seedOffset + i}/1280/720")
             }
             // Wikimedia Commons (nature & mosques, scaled thumbnails)
             try {
@@ -2693,16 +2793,28 @@ class SettingsActivity : Activity() {
 
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
+                var added = 0
                 if (found.isNotEmpty()) {
                     val sp = SettingsStore.prefs(this)
                     val cur = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
-                    found.forEach { cur.put(it) }
-                    savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, cur)
-                    wpFetchStatus = "✓ تمت إضافة ${found.size} خلفية عالية الدقة بنجاح!"
+                    val curUrls = HashSet<String>()
+                    for (i in 0 until cur.length()) {
+                        cur.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() }?.let { curUrls.add(it) }
+                    }
+                    found.forEach { o ->
+                        val u = o.optString("url")
+                        if (u.isNotBlank() && curUrls.add(u)) {
+                            cur.put(o)
+                            added++
+                        }
+                    }
+                    if (added > 0) savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, cur)
+                    wpFetchStatus = if (added > 0) "✓ تمت إضافة $added خلفية عالية الدقة بنجاح!"
+                    else "كل الخلفيات المتاحة مضافة مسبقاً — جرّب مجدداً لاحقاً"
                 } else {
                     wpFetchStatus = "تعذر الاتصال بخوادم الخلفيات حالياً — تحقق من الإنترنت"
                 }
-                if (activeSectionId == "appearance") rerenderKeepFocus("wp:fetch")
+                if (activeSectionId == "appearance" && openedSectionId == "appearance") rerenderKeepFocus("wp:fetch")
             }
         }
     }
@@ -2830,9 +2942,9 @@ class SettingsActivity : Activity() {
         detailContainer.addView(TextView(this).apply {
             text = label
             setTextColor(accentColor)
-            textSize = 15f
+            textSize = 14.5f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(12), 0, dp(6))
+            setPadding(0, dp(8), 0, dp(4))
         })
     }
 
@@ -2840,9 +2952,9 @@ class SettingsActivity : Activity() {
         detailContainer.addView(TextView(this).apply {
             text = label
             setTextColor(Color.rgb(206, 218, 236))
-            textSize = 13.5f
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(6), 0, dp(5))
+            setPadding(0, dp(4), 0, dp(3))
         })
     }
 
@@ -2854,10 +2966,10 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(190, 22, 31, 48))
                 setStroke(dp(1), Color.rgb(48, 60, 84))
             }
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(5) }
         }
         card.addView(TextView(this).apply {
             text = title
@@ -2903,10 +3015,10 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(180, 22, 30, 46))
                 setStroke(dp(1), Color.rgb(46, 56, 77))
             }
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(5) }
         }
         val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
         val minusBtn = makeActionBtn("−", focusTag = "$tagBase:-") { onChanged((cur - step).coerceAtLeast(minVal)) }
@@ -2935,10 +3047,10 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(180, 22, 30, 46))
                 setStroke(dp(1), Color.rgb(46, 56, 77))
             }
-            setPadding(dp(14), dp(9), dp(14), dp(9))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(5) }
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
@@ -2952,15 +3064,25 @@ class SettingsActivity : Activity() {
             max = 100
             progress = (((cur - minVal) / (maxVal - minVal).coerceAtLeast(0.01f)) * 100f).roundToInt().coerceIn(0, 100)
             isSoundEffectsEnabled = false
+            var latestVal = cur
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                private val commit = Runnable { savePref(key, latestVal) }
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
                     val v = minVal + (p / 100f) * (maxVal - minVal)
                     pctTv.text = "${(v * 100).roundToInt()}%"
-                    savePref(key, v)
+                    latestVal = v
+                    // Update the label now; write the pref once the slide settles.
+                    handler.removeCallbacks(commit)
+                    handler.postDelayed(commit, 220L)
                 }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                    savePref(key, latestVal)
+                }
             })
         }
         wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
@@ -2975,10 +3097,10 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(180, 22, 30, 46))
                 setStroke(dp(1), Color.rgb(46, 56, 77))
             }
-            setPadding(dp(14), dp(9), dp(14), dp(9))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(5) }
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
@@ -2992,15 +3114,25 @@ class SettingsActivity : Activity() {
             max = (maxVal - minVal).coerceAtLeast(1)
             progress = (curVal - minVal).coerceIn(0, max)
             isSoundEffectsEnabled = false
+            var latestVal = curVal
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                private val commit = Runnable { savePref(key, latestVal) }
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
                     val v = minVal + p
                     valTv.text = "$v%"
-                    savePref(key, v)
+                    latestVal = v
+                    // Update the label now; write the pref once the slide settles.
+                    handler.removeCallbacks(commit)
+                    handler.postDelayed(commit, 220L)
                 }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                    savePref(key, latestVal)
+                }
             })
         }
         wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
@@ -3015,7 +3147,8 @@ class SettingsActivity : Activity() {
         onSelect: (String) -> Unit
     ) {
         addSectionSubtitle(label)
-        val rowPadBottom = if (compact) dp(2) else dp(6)
+        val rowPadBottom = if (compact) dp(1) else dp(4)
+        val perRow = if (compact) 2 else 3
         var currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, rowPadBottom) }
         var countInRow = 0
         for ((id, textLabel) in options) {
@@ -3023,7 +3156,7 @@ class SettingsActivity : Activity() {
             val chip = TextView(this).apply {
                 tag = "chip:$label:$id"
                 text = textLabel
-                textSize = if (compact) 11.5f else 12.5f
+                textSize = if (compact) 11f else 12.5f
                 typeface = Typeface.DEFAULT_BOLD
                 isFocusable = true
                 isFocusableInTouchMode = true
@@ -3032,21 +3165,21 @@ class SettingsActivity : Activity() {
                 minHeight = 0
                 minimumHeight = 0
                 setPadding(
-                    if (compact) dp(9) else dp(11),
-                    if (compact) dp(4) else dp(7),
-                    if (compact) dp(9) else dp(11),
-                    if (compact) dp(4) else dp(7)
+                    if (compact) dp(8) else dp(10),
+                    if (compact) dp(3) else dp(5),
+                    if (compact) dp(8) else dp(10),
+                    if (compact) dp(3) else dp(5)
                 )
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = if (compact) dp(5) else dp(7) }
+                ).apply { marginEnd = if (compact) dp(4) else dp(5) }
                 styleChip(this, focused = false, selected = isSel)
                 setOnFocusChangeListener { _, f -> styleChip(this, f, isSel) }
                 setOnClickListener { onSelect(id) }
             }
             currentRow.addView(chip)
             countInRow++
-            if (countInRow >= 3) {
+            if (countInRow >= perRow) {
                 detailContainer.addView(currentRow)
                 currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, rowPadBottom) }
                 countInRow = 0
@@ -3100,17 +3233,17 @@ class SettingsActivity : Activity() {
 
     private fun makeRowAction(label: String, badgeText: String, focusTag: String? = null, onClick: () -> Unit): LinearLayout {
         val row = LinearLayout(this).apply {
-            tag = focusTag
+            tag = focusTag ?: "row:$label"
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
             isSoundEffectsEnabled = false
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(12), dp(7), dp(12), dp(7))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(7) }
+            ).apply { bottomMargin = dp(4) }
         }
         val left = TextView(this).apply { text = label; textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
         val right = TextView(this).apply { text = badgeText; textSize = 13f; typeface = Typeface.DEFAULT_BOLD }
@@ -3134,7 +3267,7 @@ class SettingsActivity : Activity() {
 
     private fun makeActionBtn(label: String, focusTag: String? = null, onClick: () -> Unit): TextView {
         return TextView(this).apply {
-            tag = focusTag
+            tag = focusTag ?: "btn:$label"
             text = label
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
@@ -3142,10 +3275,10 @@ class SettingsActivity : Activity() {
             isFocusableInTouchMode = true
             isClickable = true
             isSoundEffectsEnabled = false
-            setPadding(dp(13), dp(8), dp(13), dp(8))
+            setPadding(dp(11), dp(6), dp(11), dp(6))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(7) }
+            ).apply { marginEnd = dp(5) }
             styleChip(this, focused = false, selected = false)
             setOnFocusChangeListener { _, f -> styleChip(this, f, false) }
             setOnClickListener { onClick() }
@@ -3207,6 +3340,24 @@ class SettingsActivity : Activity() {
     private fun savePref(key: String, value: Any?) {
         SettingsStore.updatePrefs(this, mapOf(key to value), broadcast = true)
         updateLivePreview()
+    }
+
+    /** Decode an image scaled down to roughly reqW x reqH (inSampleSize) to avoid full-size bitmaps. */
+    private fun decodeSampledBitmap(bytes: ByteArray, reqW: Int, reqH: Int): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val w = bounds.outWidth.coerceAtLeast(1)
+            val h = bounds.outHeight.coerceAtLeast(1)
+            var sample = 1
+            while (w / (sample * 2) >= reqW.coerceAtLeast(1) && h / (sample * 2) >= reqH.coerceAtLeast(1)) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun readCompatFloat(sp: SharedPreferences, key: String, def: Float): Float {
@@ -3384,7 +3535,8 @@ class SettingsActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (detailContainer.hasFocus()) {
+            if (openedSectionId != null && isInsideDetail(currentFocus)) {
+                // Back from the left column returns to the active section in the right column.
                 navButtons[activeSectionId]?.requestFocus()
                 return true
             }
@@ -3393,9 +3545,7 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
-        pendingSectionRunnable?.let { handler.removeCallbacks(it) }
         clockRunnable?.let { handler.removeCallbacks(it) }
-        pendingSectionRunnable = null
         clockRunnable = null
         SettingsStore.savePersistentState(this)
         super.onDestroy()

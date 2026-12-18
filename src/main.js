@@ -2663,29 +2663,58 @@ function loadWallpaper(index, instant = false) {
     incoming.removeAttribute('crossorigin');
   }
 
+  // Hide any stale third layer left over from an interrupted fade.
+  for (const el of [imgA, imgB]) {
+    if (el !== incoming && el !== outgoing && (el.classList.contains('is-active') || el.classList.contains('is-fading-in'))) {
+      el.classList.add('is-loading');
+      el.classList.remove('is-active', 'is-fading-in');
+      void el.offsetWidth;
+      el.classList.remove('is-loading');
+    }
+  }
+
   const commitSwap = () => {
     if (token !== wallpaperLoadToken) return;
     applyFromImage(incoming);
-    if (instant) {
-      incoming.style.transition = 'none';
-      outgoing.style.transition = 'none';
-    } else {
-      incoming.style.transition = '';
-      outgoing.style.transition = '';
-    }
-    incoming.classList.add('is-active');
     const nextLayer = activeWallpaperLayer === 'a' ? 'b' : 'a';
     activeWallpaperLayer = nextLayer;
     if (instant) {
-      outgoing.classList.remove('is-active');
+      incoming.classList.add('is-loading');
+      outgoing.classList.add('is-loading');
+      incoming.classList.remove('is-fading-in');
+      incoming.classList.add('is-active');
+      outgoing.classList.remove('is-active', 'is-fading-in');
       void incoming.offsetWidth;
-      incoming.style.transition = '';
-      outgoing.style.transition = '';
-    } else {
-      window.setTimeout(() => {
-        if (token === wallpaperLoadToken) outgoing.classList.remove('is-active');
-      }, 740);
+      incoming.classList.remove('is-loading');
+      outgoing.classList.remove('is-loading');
+      return;
     }
+    // Crossfade without a black frame: the old wallpaper stays fully opaque
+    // underneath (z-index 2) while the new one fades in above it (z-index 3).
+    // The old layer is hidden only after the fade completes.
+    incoming.classList.add('is-loading');
+    incoming.classList.remove('is-active');
+    incoming.classList.add('is-fading-in');
+    void incoming.offsetWidth;
+    incoming.classList.remove('is-loading');
+    incoming.classList.add('is-active');
+    let finished = false;
+    const onEnd = (e) => {
+      if (e.target === incoming && e.propertyName === 'opacity') finishSwap();
+    };
+    const finishSwap = () => {
+      if (finished) return;
+      finished = true;
+      incoming.removeEventListener('transitionend', onEnd);
+      if (token !== wallpaperLoadToken) return;
+      outgoing.classList.add('is-loading');
+      outgoing.classList.remove('is-active', 'is-fading-in');
+      void outgoing.offsetWidth;
+      outgoing.classList.remove('is-loading');
+      incoming.classList.remove('is-fading-in');
+    };
+    incoming.addEventListener('transitionend', onEnd);
+    window.setTimeout(finishSwap, 780);
   };
 
   incoming.onload = () => {

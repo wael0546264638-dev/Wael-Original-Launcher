@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Build
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -26,11 +27,13 @@ object HomeModule {
         onOpenDetail: (String) -> Unit = {},
         onPanelChanged: (String) -> Unit = {},
         onBottomChromeHeight: (Int, Int) -> Unit = { _, _ -> },
+        onRenderGone: (WebView?) -> Unit = {},
         extraInterfaces: Map<String, Any> = emptyMap()
     ): WebView {
         val webView = WebView(context)
         webView.setBackgroundColor(Color.rgb(11, 15, 23))
-        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        // Keep the default layer type: forcing LAYER_TYPE_HARDWARE on the whole
+        // display WebView caused a black frame while the layer was re-created.
 
         // Never steal focus from the native Android UI.
         webView.isFocusable = false
@@ -62,6 +65,16 @@ object HomeModule {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 assetLoader.shouldInterceptRequest(request.url)
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                // Do not let the launcher crash when the WebView renderer dies;
+                // the host recreates a fresh WebView instead.
+                try {
+                    onRenderGone.invoke(view)
+                } catch (_: Throwable) {
+                }
+                return true
+            }
         }
 
         webView.addJavascriptInterface(

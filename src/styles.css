@@ -44,6 +44,20 @@
   font-style: normal;
   font-display: swap;
 }
+@font-face {
+  font-family: 'Amiri';
+  src: url('./fonts/Amiri-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Amiri';
+  src: url('./fonts/Amiri-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
 
 :root {
   --accent-rgb: 224, 158, 72;
@@ -86,7 +100,7 @@
   --text-muted: rgba(226, 232, 240, 0.62);
 
   --font-ui: 'Tajawal', system-ui, -apple-system, sans-serif;
-  --font-display: 'ArefRuqaa', 'Amiri', serif;
+  --font-display: 'Amiri', 'ArefRuqaa', serif;
   --font-sacred: 'AmiriQuran', 'Amiri', serif;
   --font-clock: 'Tajawal', system-ui, -apple-system, sans-serif;
   --font-scale: 1;
@@ -153,7 +167,7 @@ button {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: #0b0f17;
+  background: radial-gradient(ellipse at 30% 35%, #16213a 0%, #0d1322 55%, #080b13 100%);
   transition: none;
 }
 
@@ -171,6 +185,16 @@ button {
 .wallpaper-img.is-active {
   opacity: 1;
   z-index: 2;
+}
+
+/* The outgoing wallpaper stays fully opaque below the incoming layer until the
+   fade-in finishes, so the dark stage never shows through mid-transition. */
+.wallpaper-img.is-fading-in {
+  z-index: 3;
+}
+
+.wallpaper-img.is-loading {
+  transition: none !important;
 }
 
 .wallpaper-scrim {
@@ -692,8 +716,10 @@ body,
       rgba(var(--card-light-rgb, 255, 255, 255), var(--card-light-alpha, 0))
     ),
     var(--card-glass-bg);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  /* No backdrop blur on the card: it resizes on focus and a blurred layer
+     re-composites every frame on TV WebView, which can flash black. */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border: var(--card-border-px, 1px) solid rgba(var(--accent-rgb), var(--card-border-alpha, 0.37));
   box-shadow:
     0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16));
@@ -1829,10 +1855,16 @@ html.no-card-focus-glow html.home-lit .main-info-card {
   color: var(--text-secondary);
 }
 
+/* Tab titles use the Amiri display font with the adaptive accent color. */
+.modal-tabs-strip .modal-tab-btn {
+  font-family: var(--font-display);
+  font-size: 15px;
+}
+
 .modal-tab-btn.is-active {
   background: rgba(var(--accent-rgb), 0.24);
   border-color: var(--accent-color);
-  color: var(--text-primary);
+  color: var(--accent-color);
   font-weight: 700;
 }
 
@@ -4577,8 +4609,9 @@ html.is-tv-smooth .main-info-card {
 }
 
 html.is-tv-smooth .main-info-card.is-focused,
+html.is-tv-smooth .main-info-card.is-hovered,
 html.is-tv-smooth .main-info-card.is-tabs-active {
-  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.5) !important;
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.62) !important;
 }
 
 html.is-tv-smooth .ticker-bar {
@@ -4621,6 +4654,20 @@ html.is-ultra-smooth *::after {
 html.is-ultra-smooth * {
   transition-duration: 60ms !important;
   transition-delay: 0ms !important;
+}
+
+/* The universal ultra-smooth box-shadow reset above must not erase the main
+   card focus ring: keep a visible accent border/ring so the remote highlight
+   always lights the card when it gains focus. */
+html.is-ultra-smooth .main-info-card.is-focused,
+html.is-ultra-smooth .main-info-card.is-hovered,
+html.is-ultra-smooth .main-info-card.is-tabs-active,
+html.is-ultra-smooth.home-lit .main-info-card,
+html.is-ultra-smooth .main-info-card.is-no-blur.is-focused {
+  border-color: var(--accent-color) !important;
+  box-shadow:
+    0 0 0 2.5px rgba(var(--accent-rgb), 0.82),
+    0 0 16px rgba(var(--accent-rgb), 0.36) !important;
 }
 
 /* Disable transitions while navigating to keep focus movement instant. */

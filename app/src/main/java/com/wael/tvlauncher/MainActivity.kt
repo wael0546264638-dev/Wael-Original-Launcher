@@ -24,6 +24,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.Button
 import android.widget.EditText
@@ -138,6 +139,8 @@ class MainActivity : Activity() {
         SettingsStore.ensureDefaults(this)
         onboardingDoneInMemory = true
         applyImmersiveFullscreen()
+        // Keep the launcher screen awake so the TV does not blank it (black flash on idle).
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.setBackgroundColor(Color.rgb(11, 15, 23))
         window.decorView.isSoundEffectsEnabled = false
         initHomeUi()
@@ -184,25 +187,7 @@ class MainActivity : Activity() {
         root = rootLayout
 
         // Passive home WebView + full unified JS bridges (strictly unfocusable).
-        val wv = HomeModule.createWebView(
-            context = this,
-            onCardRect = { json -> runOnUiThread { applyRect(json, isCard = true) } },
-            onAdhkarRect = { json -> runOnUiThread { applyRect(json, isCard = false) } },
-            onAccentColor = { rgb -> runOnUiThread { applyAccentColor(rgb) } },
-            onOpenDetail = { panel -> runOnUiThread { openDetail(panel) } },
-            onPanelChanged = { panel -> if (panel.isNotBlank()) currentPanel = panel },
-            onBottomChromeHeight = { chromeH, viewH -> runOnUiThread { updateDockBottomMargin(chromeH, viewH) } },
-            extraInterfaces = mapOf(
-                "AndroidSettings" to SettingsBridge(this),
-                "AndroidTV" to SystemBridge(this),
-                "AdhanTV" to AdhanBridge(this)
-            )
-        ).apply {
-            isSoundEffectsEnabled = false
-            isFocusable = false
-            isFocusableInTouchMode = false
-            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        }
+        val wv = buildHomeWebView()
         webView = wv
         rootLayout.addView(
             wv,
@@ -436,6 +421,58 @@ class MainActivity : Activity() {
 
         // Initial focus on first visible top-bar pill.
         topBar.post { firstTopPill()?.requestFocus() }
+    }
+
+    private fun buildHomeWebView(): WebView = HomeModule.createWebView(
+        context = this,
+        onCardRect = { json -> runOnUiThread { applyRect(json, isCard = true) } },
+        onAdhkarRect = { json -> runOnUiThread { applyRect(json, isCard = false) } },
+        onAccentColor = { rgb -> runOnUiThread { applyAccentColor(rgb) } },
+        onOpenDetail = { panel -> runOnUiThread { openDetail(panel) } },
+        onPanelChanged = { panel -> if (panel.isNotBlank()) currentPanel = panel },
+        onBottomChromeHeight = { chromeH, viewH -> runOnUiThread { updateDockBottomMargin(chromeH, viewH) } },
+        onRenderGone = { dead -> runOnUiThread { if (dead == webView) recreateHomeWebView() } },
+        extraInterfaces = mapOf(
+            "AndroidSettings" to SettingsBridge(this),
+            "AndroidTV" to SystemBridge(this),
+            "AdhanTV" to AdhanBridge(this)
+        )
+    ).apply {
+        isSoundEffectsEnabled = false
+        isFocusable = false
+        isFocusableInTouchMode = false
+        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+    }
+
+    /** Rebuild the passive display WebView after a renderer crash instead of exiting the launcher. */
+    private fun recreateHomeWebView() {
+        if (isFinishing) return
+        val rootLayout = root ?: return
+        val old = webView ?: return
+        webView = null
+        try {
+            rootLayout.removeView(old)
+        } catch (_: Throwable) {
+        }
+        try {
+            old.removeJavascriptInterface("AndroidHome")
+            old.removeJavascriptInterface("AndroidSettings")
+            old.removeJavascriptInterface("AndroidTV")
+            old.removeJavascriptInterface("AdhanTV")
+            old.destroy()
+        } catch (_: Throwable) {
+        }
+        val wv = buildHomeWebView()
+        webView = wv
+        rootLayout.addView(
+            wv,
+            0,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        cardRectReady = false
+        wv.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+        updateFocusChains()
+        evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
     }
 
     override fun onNewIntent(intent: Intent?) {
