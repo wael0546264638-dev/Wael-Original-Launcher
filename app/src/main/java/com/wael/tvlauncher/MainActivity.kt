@@ -286,10 +286,6 @@ class MainActivity : Activity() {
             collapseToolsIfUnpinned()
             openWifiSettingsSafe()
         }.apply { tag = "device" })
-        toolsInline.addView(glassPill("شاشة التوقف", "\uD83D\uDCFA") {
-            collapseToolsIfUnpinned()
-            ScreensaverLauncher.launchLivePreview(this@MainActivity, accentColor)
-        }.apply { tag = "screensaver" })
         topBar.addView(toolsInline)
 
         rootLayout.addView(
@@ -921,7 +917,7 @@ class MainActivity : Activity() {
                 is Float -> raw.coerceIn(0f, 1.5f)
                 is Double -> raw.toFloat().coerceIn(0f, 1.5f)
                 is Int -> raw.toFloat().coerceIn(0f, 1.5f)
-                is Boolean -> if (raw) 0.75f else 0f
+                is Boolean -> if (raw) 0.45f else 0f
                 is String -> raw.toFloatOrNull()?.coerceIn(0f, 1.5f) ?: 0.45f
                 else -> 0.45f
             }
@@ -1036,7 +1032,7 @@ class MainActivity : Activity() {
         applyDockContainerStyle(prefs)
 
         val dockScale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKSCALE, 1.0f).coerceIn(0.8f, 1.25f)
-        val focusScale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f).coerceIn(1.0f, 1.18f)
+        val focusScale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f).coerceIn(1.0f, 1.18f)
         val dockGlowIntensity = readDockGlowIntensity(prefs)
         val dockShape = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKSHAPE, "rounded")
         val dockRoundness = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
@@ -1122,7 +1118,7 @@ class MainActivity : Activity() {
             tileRoot.setOnFocusChangeListener { v, hasFocus ->
                 val sp = SettingsStore.prefs(this@MainActivity)
                 val liveGlow = readDockGlowIntensity(sp)
-                val liveFocusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f).coerceIn(1.0f, 1.18f)
+                val liveFocusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f).coerceIn(1.0f, 1.18f)
                 val liveShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
                 val liveRound = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
                 if (hasFocus) {
@@ -1247,13 +1243,20 @@ class MainActivity : Activity() {
         val sp = SettingsStore.prefs(this)
         applyDockContainerStyle(sp)
         val glow = readDockGlowIntensity(sp)
+        val focusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f).coerceIn(1.0f, 1.18f)
         val shape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
         val round = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
         for (i in 0 until dock.childCount) {
             val tile = dock.getChildAt(i) as? ViewGroup ?: continue
             val box = tile.getChildAt(0) as? FrameLayout ?: continue
             val meta = box.tag as? DockTileStyleMeta ?: continue
-            styleDockTile(meta.cardBox, meta.nameView, meta.domColor, tile.hasFocus(), isMoving = (movingDockPkg == meta.pkg), glowIntensity = glow, dockShape = shape, dockRoundness = round)
+            val focused = tile.hasFocus()
+            styleDockTile(meta.cardBox, meta.nameView, meta.domColor, focused, isMoving = (movingDockPkg == meta.pkg), glowIntensity = glow, dockShape = shape, dockRoundness = round)
+            val targetScale = if (focused) focusScale else 1f
+            val targetTy = if (focused) -dp(3).toFloat() else 0f
+            if (tile.scaleX != targetScale) tile.scaleX = targetScale
+            if (tile.scaleY != targetScale) tile.scaleY = targetScale
+            if (tile.translationY != targetTy) tile.translationY = targetTy
         }
     }
 
@@ -1277,7 +1280,9 @@ class MainActivity : Activity() {
         val sp = SettingsStore.prefs(this)
         val glowColor = resolveDockGlowColor(sp, domColor)
         val glowStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "halo")
-        val intensity = glowIntensity.coerceIn(0f, 1.2f)
+        val intensity = glowIntensity.coerceIn(0f, 1.5f)
+        val active = focused || isMoving
+        val hasGlow = active && intensity > 0.02f
         val gr = Color.red(glowColor)
         val gg = Color.green(glowColor)
         val gb = Color.blue(glowColor)
@@ -1300,117 +1305,97 @@ class MainActivity : Activity() {
         }
 
         cancelDockPulse(cardBox)
-        val hasGlow = (focused || isMoving) && intensity > 0.02f
-        val brightStroke = Color.rgb(
-            ((gr * 0.55f) + 115f).toInt().coerceIn(0, 255),
-            ((gg * 0.55f) + 115f).toInt().coerceIn(0, 255),
-            ((gb * 0.55f) + 115f).toInt().coerceIn(0, 255)
-        )
-        val strokeW = dpF(if (focused || isMoving) DOCK_RING_DP else 1f).toInt().coerceAtLeast(1)
-
-        if (!hasGlow) {
-            cardBox.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                applyCorners(this)
-                setColor(Color.argb(205, 28, 34, 48))
-                setStroke(strokeW, if (focused) Color.rgb(220, 229, 245) else Color.argb(90, 255, 255, 255))
-            }
+        // Projectivy-style: icons stay full-color (alpha 1.0); only the focused tile gets a
+        // thin bright border plus a soft outer halo in the selected glow color.
+        if (!active) {
+            cardBox.background = null
             cardBox.foreground = null
-            cardBox.elevation = if (focused) dpF(4f) else dp(2).toFloat()
-            nameView.setTextColor(if (focused) Color.WHITE else Color.argb(232, 236, 242, 250))
+            cardBox.elevation = 0f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                cardBox.outlineSpotShadowColor = Color.TRANSPARENT
+                cardBox.outlineAmbientShadowColor = Color.TRANSPARENT
+            }
+            nameView.setTextColor(Color.argb(232, 236, 242, 250))
             return
         }
 
-        val fillAlpha = (85 + intensity * 105f).toInt().coerceIn(70, 220)
+        val brightStroke = Color.rgb(
+            ((gr * 0.45f) + 140f).toInt().coerceIn(0, 255),
+            ((gg * 0.45f) + 140f).toInt().coerceIn(0, 255),
+            ((gb * 0.45f) + 140f).toInt().coerceIn(0, 255)
+        )
+        val ringColor = if (isMoving) accentColor else brightStroke
+        val borderPx = dpF(if (hasGlow) (1.4f + intensity * 0.7f) else 1.2f).toInt().coerceAtLeast(1)
+        val baseBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            applyCorners(this)
+            setColor(Color.TRANSPARENT)
+            setStroke(borderPx, ringColor)
+        }
+        cardBox.alpha = 1f
+        cardBox.foreground = null
+
         when (glowStyle) {
             "double-ring" -> {
-                val outer = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    applyCorners(this)
-                    setColor(Color.argb((fillAlpha * 0.55f).toInt().coerceIn(40, 150), gr, gg, gb))
-                    setStroke(dpF(2.2f).toInt().coerceAtLeast(2), Color.argb((180 + intensity * 75f).toInt().coerceIn(140, 255), gr, gg, gb))
-                }
                 val inner = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     applyCorners(this, 3.5f)
                     setColor(Color.TRANSPARENT)
-                    setStroke(dpF(1.6f).toInt().coerceAtLeast(1), brightStroke)
+                    setStroke(
+                        dpF(1.2f).toInt().coerceAtLeast(1),
+                        Color.argb((120 + intensity * 90f).toInt().coerceIn(90, 220), gr, gg, gb)
+                    )
                 }
-                val ld = android.graphics.drawable.LayerDrawable(arrayOf(outer, inner)).apply {
+                cardBox.background = android.graphics.drawable.LayerDrawable(arrayOf(baseBg, inner)).apply {
                     val ins = dp(4)
                     setLayerInset(1, ins, ins, ins, ins)
                 }
-                cardBox.background = ld
-                cardBox.foreground = null
-                cardBox.elevation = dpF(5f + intensity * 10f)
             }
             "bottom-ray" -> {
-                val base = GradientDrawable(
-                    GradientDrawable.Orientation.BOTTOM_TOP,
-                    intArrayOf(
-                        Color.argb((150 + intensity * 100f).toInt().coerceIn(120, 255), gr, gg, gb),
-                        Color.argb((70 + intensity * 65f).toInt().coerceIn(45, 160), gr, gg, gb),
-                        Color.argb(200, 20, 28, 44)
-                    )
-                ).apply {
-                    shape = GradientDrawable.RECTANGLE
-                    applyCorners(this)
-                    setStroke(dp(1), Color.argb((125 + intensity * 90f).toInt().coerceIn(100, 240), gr, gg, gb))
-                }
-                val bar = GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(
-                        Color.TRANSPARENT,
-                        Color.argb((205 + intensity * 50f).toInt().coerceIn(160, 255), gr, gg, gb),
-                        Color.WHITE,
-                        Color.argb((205 + intensity * 50f).toInt().coerceIn(160, 255), gr, gg, gb),
-                        Color.TRANSPARENT
-                    )
-                ).apply { cornerRadius = dpF(3f) }
-                cardBox.background = base
+                cardBox.background = baseBg
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    val fg = android.graphics.drawable.LayerDrawable(arrayOf(bar)).apply {
+                    val bar = GradientDrawable(
+                        GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(
+                            Color.TRANSPARENT,
+                            Color.argb((190 + intensity * 60f).toInt().coerceIn(150, 255), gr, gg, gb),
+                            Color.WHITE,
+                            Color.argb((190 + intensity * 60f).toInt().coerceIn(150, 255), gr, gg, gb),
+                            Color.TRANSPARENT
+                        )
+                    ).apply { cornerRadius = dpF(3f) }
+                    cardBox.foreground = android.graphics.drawable.LayerDrawable(arrayOf(bar)).apply {
                         setLayerGravity(0, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
                         setLayerHeight(0, dp(4))
                         setLayerInset(0, dp(10), 0, dp(10), dp(1))
                     }
-                    cardBox.foreground = fg
                 }
-                cardBox.elevation = dpF(4f + intensity * 9f)
             }
-            "pulse" -> {
-                cardBox.background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    applyCorners(this)
-                    setColor(Color.argb(fillAlpha, gr, gg, gb))
-                    setStroke(strokeW + 1, if (isMoving) accentColor else brightStroke)
-                }
-                cardBox.foreground = null
-                cardBox.elevation = dpF(6f + intensity * 12f)
-                val pulseAnim = android.animation.ObjectAnimator.ofFloat(cardBox, "alpha", 0.80f, 1.0f).apply {
-                    duration = 820L
-                    repeatMode = android.animation.ValueAnimator.REVERSE
-                    repeatCount = android.animation.ValueAnimator.INFINITE
-                    start()
-                }
-                dockPulseAnimators[cardBox] = pulseAnim
+            else -> { // "halo" and "pulse"
+                cardBox.background = baseBg
             }
-            else -> { // "halo"
-                val halo = GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(
-                        Color.argb((fillAlpha * 0.92f).toInt().coerceIn(60, 220), gr, gg, gb),
-                        Color.argb((fillAlpha * 0.62f).toInt().coerceIn(45, 175), gr, gg, gb)
-                    )
-                ).apply {
-                    shape = GradientDrawable.RECTANGLE
-                    applyCorners(this)
-                    setStroke(strokeW + 1, if (isMoving) accentColor else brightStroke)
-                }
-                cardBox.background = halo
-                cardBox.foreground = null
-                cardBox.elevation = dpF(6f + intensity * 12f)
+        }
+
+        // Soft outer halo: colored elevation shadow (Android 9+) scaled by the glow slider.
+        val haloElevation = if (hasGlow) dpF(5f + intensity * 13f) else dpF(2f)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val haloAlpha = if (hasGlow) (85 + intensity * 135f).toInt().coerceIn(60, 235) else 0
+            cardBox.outlineSpotShadowColor = Color.argb(haloAlpha, gr, gg, gb)
+            cardBox.outlineAmbientShadowColor = Color.argb(haloAlpha, gr, gg, gb)
+        }
+        cardBox.elevation = haloElevation
+
+        if (hasGlow && glowStyle == "pulse") {
+            // Pulse animates the glow (outer halo) only; the icon stays fully opaque.
+            val pulseAnim = android.animation.ObjectAnimator.ofFloat(
+                cardBox, "elevation", haloElevation * 0.78f, haloElevation * 1.5f
+            ).apply {
+                duration = 820L
+                repeatMode = android.animation.ValueAnimator.REVERSE
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                start()
             }
+            dockPulseAnimators[cardBox] = pulseAnim
         }
         nameView.setTextColor(Color.WHITE)
     }

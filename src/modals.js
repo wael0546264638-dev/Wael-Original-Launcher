@@ -2588,6 +2588,15 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable ${clockStyle === 'ruqaa' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="ruqaa">
             خط الرقعة المزخرف
           </button>
+          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'kufi' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="kufi">
+            كوفي ريم الحديث
+          </button>
+          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'amiri' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="amiri">
+            أميري نسخي فاخر
+          </button>
+          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'diwani' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="diwani">
+            ثلث / ديواني مزخرف
+          </button>
           <button type="button" class="modal-tab-btn focusable ${state.clockAdaptiveColor ? 'is-active' : ''}" data-modal-action="toggle-clock-adaptive-color">
             🎨 تلوين الساعة باللون التكيفي
           </button>
@@ -3236,7 +3245,7 @@ export function renderModalContent(ctx) {
     `;
   } else if (activeSec.id === 'dock') {
     const dockScalePct = Math.round(Number(state.dockScale ?? 1) * 100);
-    const dockFocusPct = Math.round(Number(state.dockFocusScale ?? 1.06) * 100);
+    const dockFocusPct = Math.round(Number(state.dockFocusScale ?? 1.08) * 100);
     const dockGlowVal = Number(state.dockGlow ?? 0.45);
     const dockGlowPct = Math.round(dockGlowVal * 100);
     const dockGlowColorMode = ['app', 'custom'].includes(state.dockGlowColorMode)
@@ -4766,6 +4775,10 @@ export function renderModalContent(ctx) {
       { id: 'digital-modern', label: 'رقمية حديثة' },
       { id: 'digital-wide', label: 'رقمية عريضة' },
       { id: 'digital-arabic', label: 'ديجيتال عربية' },
+      { id: 'ruqaa', label: 'خط الرقعة المزخرف' },
+      { id: 'kufi', label: 'كوفي ريم الحديث' },
+      { id: 'amiri', label: 'أميري نسخي فاخر' },
+      { id: 'diwani', label: 'ثلث / ديواني مزخرف' },
     ];
 
     const tabOptions = [

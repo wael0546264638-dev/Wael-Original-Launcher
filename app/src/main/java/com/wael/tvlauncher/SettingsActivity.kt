@@ -742,15 +742,16 @@ class SettingsActivity : Activity() {
         val dateFmtMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DATEFORMAT, "both")
         val adhkarAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHKARALPHA, 0.78f).coerceIn(0f, 1f)
         val clockTf = when (clockStyle) {
-            "ruqaa" -> try { Typeface.createFromAsset(assets, "fonts/ArefRuqaa-Bold.ttf") } catch (_: Throwable) { loadTypefaceSafe("amiri", bold = true) }
+            "ruqaa" -> loadAssetTypeface("fonts/ArefRuqaa-Bold.ttf", "amiri")
+            "kufi" -> loadAssetTypeface("fonts/ReemKufi.ttf", "kufi")
+            "diwani" -> loadAssetTypeface("fonts/Rakkas-Regular.ttf", "scheherazade")
+            "amiri" -> loadTypefaceSafe("amiri", bold = true)
             else -> loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTCLOCK, "tajawal"), bold = true)
         }
         val uiTf = loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = false)
 
-        val sdf = SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", Locale.US).apply { timeZone = tz }
-        val rawTime = sdf.format(Date())
         previewClockView.typeface = clockTf
-        previewClockView.text = if (clockNum in setOf("ar", "arab") || clockStyle == "ruqaa") toArabicDigits(rawTime) else rawTime
+        previewClockView.text = formatNativeClockText(use24, clockNum, clockStyle, tz)
         previewClockView.setTextColor(if (clockAdaptive) accentColor else Color.WHITE)
 
         val gregSdf = SimpleDateFormat("EEEE d MMMM yyyy", Locale("ar")).apply { timeZone = tz }
@@ -853,11 +854,13 @@ class SettingsActivity : Activity() {
         val tzId = locObj.optString("timeZone", "Asia/Hebron")
         val tz = PrayerTimeCalculator.resolveTimeZone(tzId)
         val rawClockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
+        val clockStyle = when (rawClockStyle) {
+            "accent", "amiri-royal", "kufi-arch", "gradient" -> "classic"
+            else -> rawClockStyle
+        }
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
         val clockNum = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "en")
-        val sdf = SimpleDateFormat(if (use24) "HH:mm" else "h:mm a", Locale.US).apply { timeZone = tz }
-        val raw = sdf.format(Date())
-        val formatted = if (clockNum in setOf("ar", "arab") || rawClockStyle == "ruqaa") toArabicDigits(raw) else raw
+        val formatted = formatNativeClockText(use24, clockNum, clockStyle, tz)
         if (previewClockView.text != formatted) previewClockView.text = formatted
         val minKey = System.currentTimeMillis() / 60_000L
         if (minKey != lastMinuteKey) {
@@ -1182,7 +1185,10 @@ class SettingsActivity : Activity() {
                 "classic" to "كلاسيكية أنيقة",
                 "digital" to "رقمية LED",
                 "glass" to "زجاجية شفافة",
-                "ruqaa" to "خط الرقعة المزخرف"
+                "ruqaa" to "خط الرقعة المزخرف",
+                "kufi" to "كوفي ريم الحديث",
+                "amiri" to "أميري نسخي فاخر",
+                "diwani" to "ثلث / ديواني مزخرف"
             ),
             normClockStyle
         ) {
@@ -1772,16 +1778,20 @@ class SettingsActivity : Activity() {
         val curSsClock = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, "analog-simple")
             .let { if (it == "digital" || it == "digital-gradient") "digital-modern" else it }
         addChoiceChips(
-            "نمط ساعة شاشة التوقف (5 أشكال)",
+            "نمط ساعة شاشة التوقف (9 أشكال)",
             listOf(
                 "analog-simple" to "عقارب بسيطة",
                 "analog-classic" to "عقارب بأرقام عربية",
                 "digital-modern" to "رقمية حديثة",
                 "digital-wide" to "رقمية عريضة",
-                "digital-arabic" to "رقمية بأرقام عربية"
+                "digital-arabic" to "رقمية بأرقام عربية",
+                "ruqaa" to "خط الرقعة المزخرف",
+                "kufi" to "كوفي ريم الحديث",
+                "amiri" to "أميري نسخي فاخر",
+                "diwani" to "ثلث / ديواني مزخرف"
             ),
             curSsClock
-        ) { savePref(SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, it); rerenderKeepFocus("chip:نمط ساعة شاشة التوقف (5 أشكال):$it") }
+        ) { savePref(SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, it); rerenderKeepFocus("chip:نمط ساعة شاشة التوقف (9 أشكال):$it") }
 
         addFloatSliderRow("حجم ساعة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.1f, 0.7f, 1.4f)
         addFloatSliderRow("تعتيم ساعة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKALPHA, 0.0f, 0.0f, 0.85f)
@@ -2115,11 +2125,10 @@ class SettingsActivity : Activity() {
         addToggleRow("إظهار شريط التطبيقات (Dock)", SettingsStore.KEY_SHOWAPPDOCK, true)
         addToggleRow("فتح شبكة التطبيقات بالسهم لأسفل من Dock", SettingsStore.KEY_OPENAPPSGRIDONDOCKDOWN, true)
         addFloatSliderRow("مقياس شريط التطبيقات", SettingsStore.KEY_DOCKSCALE, 1.0f, 0.8f, 1.25f)
-        addFloatSliderRow("تكبير الأيقونة عند التركيز", SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f, 1.0f, 1.18f)
-        addFloatSliderRow("شفافية خلفية شريط Dock", SettingsStore.KEY_DOCKBGALPHA, 0.0f, 0.0f, 1.0f)
+        addFloatSliderRow("تكبير الأيقونة عند التركيز", SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f, 1.0f, 1.18f)
 
-        val curGlow = readCompatFloat(sp, SettingsStore.KEY_DOCKGLOW, 0.45f).coerceIn(0f, 1f)
-        addFloatSliderRow("توهج أيقونة التركيز في Dock", SettingsStore.KEY_DOCKGLOW, curGlow, 0.0f, 1.0f)
+        val curGlow = readCompatFloat(sp, SettingsStore.KEY_DOCKGLOW, 0.45f).coerceIn(0f, 1.5f)
+        addFloatSliderRow("حجم توهج أيقونة التركيز في Dock", SettingsStore.KEY_DOCKGLOW, curGlow, 0.0f, 1.5f)
 
         val glowColorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "adaptive")
         addChoiceChips(
@@ -4115,6 +4124,35 @@ class SettingsActivity : Activity() {
         } catch (_: Throwable) {
             if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
+    }
+
+    private fun loadAssetTypeface(assetPath: String, fallbackFontKey: String): Typeface {
+        return try {
+            Typeface.createFromAsset(assets, assetPath)
+        } catch (_: Throwable) {
+            loadTypefaceSafe(fallbackFontKey, bold = true)
+        }
+    }
+
+    private fun isCalligraphyClockStyle(style: String): Boolean =
+        style == "ruqaa" || style == "kufi" || style == "amiri" || style == "diwani"
+
+    /** Native preview clock string with Arabic period (ص/م) and no Latin AM/PM leakage. */
+    private fun formatNativeClockText(use24: Boolean, clockNum: String, clockStyle: String, tz: java.util.TimeZone): String {
+        val cal = Calendar.getInstance(tz).apply { time = Date() }
+        val h24 = cal.get(Calendar.HOUR_OF_DAY)
+        val mm = cal.get(Calendar.MINUTE)
+        val mmStr = if (mm < 10) "0$mm" else mm.toString()
+        val timePart = if (use24) {
+            val hh = if (h24 < 10) "0$h24" else h24.toString()
+            "$hh:$mmStr"
+        } else {
+            val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+            "$h12:$mmStr"
+        }
+        val period = if (use24) "" else if (h24 >= 12) " م" else " ص"
+        val raw = timePart + period
+        return if (clockNum in setOf("ar", "arab") || isCalligraphyClockStyle(clockStyle)) toArabicDigits(raw) else raw
     }
 
     private fun toArabicDigits(s: String): String {

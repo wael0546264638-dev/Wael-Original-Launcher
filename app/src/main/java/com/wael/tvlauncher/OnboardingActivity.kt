@@ -1368,7 +1368,10 @@ class OnboardingActivity : Activity() {
             Triple("classic", "✨", "كلاسيكية أنيقة") to "خط واضح وأنيق يناسب التلفاز",
             Triple("digital", "🔢", "رقمية LED") to "إطار رقمي بوضوح عالٍ",
             Triple("glass", "🪟", "زجاجية شفافة") to "خلفية زجاجية متناغمة",
-            Triple("ruqaa", "🖋️", "خط الرقعة المزخرف") to "أرقام عربية بخط الرقعة الأصيل"
+            Triple("ruqaa", "🖋️", "خط الرقعة المزخرف") to "أرقام عربية بخط الرقعة الأصيل",
+            Triple("kufi", "🕌", "كوفي ريم الحديث") to "أرقام عربية بخط كوفي عصري",
+            Triple("amiri", "📜", "أميري نسخي فاخر") to "أرقام عربية بخط الأميري الأنيق",
+            Triple("diwani", "✒️", "ثلث / ديواني مزخرف") to "أرقام عربية بخط ديواني فخم"
         )
         addChoiceGrid(content, clockOptions.map { (k, sub) ->
             IconOption(k.second, k.third, sub, clockStyle == k.first, "hc:${k.first}")
@@ -1440,7 +1443,11 @@ class OnboardingActivity : Activity() {
             "analog-classic" to "عقارب كلاسيكية (١٢-٣-٦-٩)",
             "digital-modern" to "رقمية حديثة",
             "digital-wide" to "رقمية عريضة",
-            "digital-arabic" to "رقمية بأرقام عربية"
+            "digital-arabic" to "رقمية بأرقام عربية",
+            "ruqaa" to "خط الرقعة المزخرف",
+            "kufi" to "كوفي ريم الحديث",
+            "amiri" to "أميري نسخي فاخر",
+            "diwani" to "ثلث / ديواني مزخرف"
         )
         addChoiceGrid(content, ssClockOpts.map { (id, lbl) ->
             IconOption("⏱️", lbl, "", ssClockStyle == id, "ssc:$id")

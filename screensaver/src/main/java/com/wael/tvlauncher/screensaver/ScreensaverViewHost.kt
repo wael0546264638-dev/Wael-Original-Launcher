@@ -1,6 +1,7 @@
 package com.wael.tvlauncher.screensaver
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.view.View
@@ -13,29 +14,27 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
 import com.wael.tvlauncher.shared.SettingsStore
+import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.floor
 
 /**
  * Unified WebView-based Screensaver host matching 100% of the Home experience (?dream=1).
  */
 class ScreensaverViewHost(
     private val context: Context,
-    private val onRequestExit: () -> Unit,
-    private val onSetScreenBright: ((Boolean) -> Unit)? = null
+    private val onRequestExit: () -> Unit
 ) {
     private var webView: WebView? = null
 
     fun createView(): View {
-        val prefs = SettingsStore.prefs(context)
-        val screenDim = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_SCREENSAVERSLEEPTIMEOUT, 0)
-        try { onSetScreenBright?.invoke(screenDim > 0) } catch (_: Throwable) { }
-
         val wv = WebView(context)
         webView = wv
         wv.setBackgroundColor(Color.rgb(11, 15, 23))
-        wv.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        wv.isFocusable = true
-        wv.isFocusableInTouchMode = true
+        // Keep the default layer type (same as HomeModule): forcing LAYER_TYPE_HARDWARE on
+        // the whole WebView caused black frames when the layer was re-created.
+        wv.isFocusable = false
+        wv.isFocusableInTouchMode = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             wv.setDefaultFocusHighlightEnabled(false)
         }
@@ -108,8 +107,10 @@ class ScreensaverSettingsBridge(private val context: Context) {
             } catch (_: Throwable) {
                 JSONObject()
             }
+            // Keep the web JSON authoritative (it preserves arrays/objects and exact types),
+            // and only fill keys that are missing from it (e.g. native-side updates).
             for ((k, v) in sp.all) {
-                if (v == null || k == "__web_prefs_json") continue
+                if (v == null || k.startsWith("__") || obj.has(k)) continue
                 when (v) {
                     is Boolean, is Int, is Long, is Float, is Double -> obj.put(k, v)
                     is String -> {
@@ -117,7 +118,7 @@ class ScreensaverSettingsBridge(private val context: Context) {
                         if (t.startsWith("{")) {
                             try { obj.put(k, JSONObject(t)) } catch (_: Throwable) { obj.put(k, v) }
                         } else if (t.startsWith("[")) {
-                            try { obj.put(k, org.json.JSONArray(t)) } catch (_: Throwable) { obj.put(k, v) }
+                            try { obj.put(k, JSONArray(t)) } catch (_: Throwable) { obj.put(k, v) }
                         } else {
                             obj.put(k, v)
                         }
@@ -127,6 +128,49 @@ class ScreensaverSettingsBridge(private val context: Context) {
             obj.toString()
         } catch (_: Throwable) {
             "{}"
+        }
+    }
+
+    @JavascriptInterface
+    fun setPrefs(json: String) {
+        try {
+            val obj = JSONObject(json)
+            val sp = SettingsStore.prefs(context)
+            val edit = sp.edit()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.get(k)
+                when (v) {
+                    is Boolean -> edit.putBoolean(k, v)
+                    is Int -> edit.putInt(k, v)
+                    is Long -> {
+                        if (v in Int.MIN_VALUE..Int.MAX_VALUE) edit.putInt(k, v.toInt())
+                        else edit.putLong(k, v)
+                    }
+                    is Double -> {
+                        if (v.isFinite() && v == floor(v) && v >= Int.MIN_VALUE && v <= Int.MAX_VALUE) {
+                            edit.putInt(k, v.toInt())
+                        } else {
+                            edit.putFloat(k, v.toFloat())
+                        }
+                    }
+                    is Float -> edit.putFloat(k, v)
+                    is Number -> edit.putFloat(k, v.toFloat())
+                    is JSONObject, is JSONArray -> edit.putString(k, v.toString())
+                    JSONObject.NULL -> edit.remove(k)
+                    is String -> edit.putString(k, v)
+                    else -> edit.putString(k, v.toString())
+                }
+            }
+            edit.putString("__web_prefs_json", json).commit()
+            try { SettingsStore.savePersistentState(context) } catch (_: Throwable) { }
+            try {
+                context.sendBroadcast(
+                    Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(context.packageName)
+                )
+            } catch (_: Throwable) { }
+        } catch (_: Throwable) {
         }
     }
 }

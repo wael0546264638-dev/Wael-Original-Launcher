@@ -463,7 +463,7 @@ object SettingsStore {
         if (!sp.contains(KEY_CARDALPHA)) e.putFloat(KEY_CARDALPHA, 0.66f)
         if (!sp.contains(KEY_CARDFOCUSGLOW)) e.putBoolean(KEY_CARDFOCUSGLOW, true)
         if (!sp.contains(KEY_DOCKSCALE)) e.putFloat(KEY_DOCKSCALE, 1.0f)
-        if (!sp.contains(KEY_DOCKGLOW)) e.putBoolean(KEY_DOCKGLOW, true)
+        if (!sp.contains(KEY_DOCKGLOW)) e.putFloat(KEY_DOCKGLOW, 0.45f)
         if (!sp.contains(KEY_DOCKGLOWSTYLE)) e.putString(KEY_DOCKGLOWSTYLE, "halo")
         if (!sp.contains(KEY_WEATHERADAPTIVEBORDER)) e.putBoolean(KEY_WEATHERADAPTIVEBORDER, true)
         if (!sp.contains(KEY_WEATHERBGALPHA)) e.putFloat(KEY_WEATHERBGALPHA, 0.62f)

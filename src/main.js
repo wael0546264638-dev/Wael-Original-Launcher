@@ -271,6 +271,7 @@ function normalizeOrderList(savedOrder, defaultOrder) {
 /** @type {any} */
 const __initSearchParams = new URLSearchParams(window.location.search || '');
 const IS_MODAL_ACTIVITY = Boolean(__initSearchParams.get('modal') || __initSearchParams.get('onboarding') === '1');
+const IS_DREAM = __initSearchParams.get('dream') === '1';
 if (IS_MODAL_ACTIVITY) {
   document.documentElement.classList.add('is-modal-only-activity');
 }
@@ -572,7 +573,7 @@ function loadPreferences() {
     enabledAppIds: [...DEFAULT_DOCK_APP_IDS],
     dockOrder: TV_APPS.map((a) => a.id),
     dockScale: 1,
-    dockFocusScale: 1.06,
+    dockFocusScale: 1.08,
     dockGlow: 0.45,
     dockGlowColorMode: 'adaptive',
     dockGlowColorHex: '#38bdf8',
@@ -843,7 +844,7 @@ function loadPreferences() {
       colorPullDegree: typeof saved.colorPullDegree === 'number' ? Math.max(0, Math.min(2, saved.colorPullDegree)) : 1,
       customColorHex: typeof saved.customColorHex === 'string' ? saved.customColorHex : '#38bdf8',
       clockNumerals: saved.clockNumerals === 'ar' ? 'ar' : 'en',
-      clockStyle: ['classic', 'digital', 'glass', 'ruqaa'].includes(saved.clockStyle)
+      clockStyle: ['classic', 'digital', 'glass', 'ruqaa', 'kufi', 'amiri', 'diwani'].includes(saved.clockStyle)
         ? saved.clockStyle
         : 'classic',
       clockAdaptiveColor: typeof saved.clockAdaptiveColor === 'boolean'
@@ -1012,7 +1013,7 @@ function loadPreferences() {
       dockFocusScale:
         typeof saved.dockFocusScale === 'number'
           ? Math.min(DOCK_MAX_FOCUS, Math.max(DOCK_MIN_FOCUS, saved.dockFocusScale))
-          : 1.06,
+          : 1.08,
       dockGlow:
         typeof saved.dockGlow === 'number'
           ? Math.min(DOCK_MAX_GLOW, Math.max(DOCK_MIN_GLOW, saved.dockGlow))
@@ -1192,7 +1193,13 @@ function loadPreferences() {
       screensaverRotateSeconds: typeof saved.screensaverRotateSeconds === 'number' ? saved.screensaverRotateSeconds : 10,
       screensaverFontSize: typeof saved.screensaverFontSize === 'number' ? saved.screensaverFontSize : 1,
       screensaverCardAlpha: typeof saved.screensaverCardAlpha === 'number' ? saved.screensaverCardAlpha : 0.8,
-      screensaverClockStyle: saved.screensaverClockStyle || 'analog-simple',
+      screensaverClockStyle: (() => {
+        const raw = saved.screensaverClockStyle;
+        if (raw === 'digital' || raw === 'digital-gradient') return 'digital-modern';
+        return ['analog-simple', 'analog-classic', 'digital-modern', 'digital-wide', 'digital-arabic', 'ruqaa', 'kufi', 'amiri', 'diwani'].includes(raw)
+          ? raw
+          : 'analog-simple';
+      })(),
       screensaverClockScale: typeof saved.screensaverClockScale === 'number' ? saved.screensaverClockScale : 1.1,
       screensaverClockAlpha: typeof saved.screensaverClockAlpha === 'number' ? saved.screensaverClockAlpha : 0,
       screensaverTickerMode: saved.screensaverTickerMode || 'all',
@@ -2146,7 +2153,7 @@ function applyLayoutVisibilityPrefs() {
   const dockScale = Math.min(DOCK_MAX_SCALE, Math.max(DOCK_MIN_SCALE, Number(state.dockScale ?? 1)));
   const dockFocusScale = Math.min(
     DOCK_MAX_FOCUS,
-    Math.max(DOCK_MIN_FOCUS, Number(state.dockFocusScale ?? 1.06))
+    Math.max(DOCK_MIN_FOCUS, Number(state.dockFocusScale ?? 1.08))
   );
   const dockGlow = Math.min(DOCK_MAX_GLOW, Math.max(DOCK_MIN_GLOW, Number(state.dockGlow ?? 0.45)));
   const dockShape = state.dockShape || 'rounded';
@@ -2975,6 +2982,7 @@ function updateClockAndDates() {
     : rawActiveClockStyle === 'digital-gradient'
       ? 'digital-modern'
       : rawActiveClockStyle;
+  const arabicDigitClockStyles = ['ruqaa', 'kufi', 'amiri', 'diwani', 'digital-arabic'];
 
   if (activeClockStyle === 'analog-simple' || activeClockStyle === 'analog-classic') {
     if (clockWrap) {
@@ -2998,7 +3006,7 @@ function updateClockAndDates() {
     if (clockWrap) {
       const scale = state.screensaver ? Number(state.screensaverClockScale ?? 1.1) : 1;
       const alpha = state.screensaver ? Number(state.screensaverClockAlpha ?? 0) : 0;
-      const clockTextVal = activeClockStyle === 'ruqaa'
+      const clockTextVal = arabicDigitClockStyles.includes(activeClockStyle)
         ? toArabicDigits(`${displayHours}:${minutes}`)
         : formattedClock;
       setHtmlIfChanged(
@@ -5852,7 +5860,7 @@ function closeModal() {
   // Restart the frozen home screen once, now that the settings panel is gone.
   updateClockAndDates();
   appMenuAnchor = null;
-  if (!window.AndroidHome || IS_MODAL_ACTIVITY) {
+  if ((!window.AndroidHome || IS_MODAL_ACTIVITY) && !state.screensaver) {
     const fallbackFocus = getDefaultHomeFocusElement();
     if (fallbackFocus) setFocusElement(fallbackFocus);
   }
@@ -5866,6 +5874,11 @@ function setScreensaver(enabled) {
     state.toolsOpen = false;
     renderToolsInlineBar(false);
     closeModal();
+    // Never let an element inside the card keep DOM focus in dream mode: focused-card
+    // detection pauses the auto-flip and freezes the screensaver card on one tab.
+    try {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    } catch (e) {}
     if (scope === 'screensaver' && !state.radioPlaying) {
       playRadioStation(state.radioStationId);
     } else if (scope === 'main' && state.radioPlaying && radioAudio && !radioAudio.paused) {
@@ -7726,13 +7739,13 @@ function handleActionElement(el) {
   } else if (modalAction === 'dock-focus-down') {
     state.dockFocusScale = Math.max(
       DOCK_MIN_FOCUS,
-      Number(((state.dockFocusScale ?? 1.06) - 0.02).toFixed(2))
+      Number(((state.dockFocusScale ?? 1.08) - 0.02).toFixed(2))
     );
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'dock-focus-up') {
-    const nextFocus = Number(((state.dockFocusScale ?? 1.06) + 0.02).toFixed(2));
+    const nextFocus = Number(((state.dockFocusScale ?? 1.08) + 0.02).toFixed(2));
     if (nextFocus > DOCK_MAX_FOCUS) {
       showToast('تم الوصول للحد الأقصى لتكبير التركيز (124%)');
       return;
@@ -7742,7 +7755,7 @@ function handleActionElement(el) {
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'dock-focus-reset') {
-    state.dockFocusScale = 1.06;
+    state.dockFocusScale = 1.08;
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
@@ -9861,6 +9874,7 @@ function getCardProgressFill() {
  * @returns {Animation | null}
  */
 function isCardFocusInside() {
+  if (state.screensaver) return false;
   const active = document.activeElement;
   if (!active) return false;
   const card = document.getElementById('main-info-card');
@@ -11187,12 +11201,12 @@ function init() {
   }
   startPerfHintWatch();
 
-  if (!window.AndroidHome || IS_MODAL_ACTIVITY) {
+  if ((!window.AndroidHome || IS_MODAL_ACTIVITY) && !state.screensaver) {
     const initialFocus = getDefaultHomeFocusElement();
     if (initialFocus) setFocusElement(initialFocus);
   }
 
-  if (!state.onboardingDone && !window.AndroidHome && !IS_MODAL_ACTIVITY) {
+  if (!state.onboardingDone && !window.AndroidHome && !IS_MODAL_ACTIVITY && !IS_DREAM) {
     openModal('onboarding');
   }
 
@@ -11230,8 +11244,14 @@ function init() {
   // Auto-start modal or screensaver synchronously when launched from a native wrapper.
   try {
     const __sp = new URLSearchParams(window.location.search || '');
-    if ((__sp.get('screensaver') === '1' || __sp.get('dream') === '1') && state.screensaverEnabled !== false && !window.AndroidHome) {
-      try { setScreensaver(true); } catch (e) {}
+    if (!window.AndroidHome) {
+      if (__sp.get('dream') === '1') {
+        // Explicit system DreamService / preview host entry: always enter the ambient layout.
+        document.documentElement.setAttribute('data-dream', '1');
+        try { setScreensaver(true); } catch (e) {}
+      } else if (__sp.get('screensaver') === '1' && state.screensaverEnabled !== false) {
+        try { setScreensaver(true); } catch (e) {}
+      }
     }
     const __modal = __sp.get('modal');
     if (__modal) {
