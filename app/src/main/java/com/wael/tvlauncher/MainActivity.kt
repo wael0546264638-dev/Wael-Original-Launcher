@@ -382,7 +382,7 @@ class MainActivity : Activity() {
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         exitCardTabs()
-                        (nearestTopPill(this) ?: firstTopPill())?.requestFocus()
+                        firstTopPill()?.requestFocus()
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -439,7 +439,7 @@ class MainActivity : Activity() {
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
-                        (nearestTopPill(this) ?: firstTopPill())?.requestFocus()
+                        firstTopPill()?.requestFocus()
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {

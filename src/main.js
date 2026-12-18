@@ -2349,10 +2349,16 @@ function getLocationCacheKey(loc) {
  */
 function getNowPartsInTimeZone(timeZone) {
   const now = new Date();
+  const deviceZone = (typeof Intl !== 'undefined' && Intl.DateTimeFormat)
+    ? (Intl.DateTimeFormat().resolvedOptions().timeZone || '')
+    : '';
   const fallbackYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
     now.getDate()
   ).padStart(2, '0')}`;
-  if (!timeZone || timeZone === 'auto') {
+  // Prefer the device's own clock when the saved zone matches the device zone (or is auto),
+  // so the launcher never drifts from the TV's real local time (DST-safe).
+  const palestinianZones = ['Asia/Hebron', 'Asia/Jerusalem', 'Asia/Gaza', 'Asia/Tel_Aviv'];
+  if (!timeZone || timeZone === 'auto' || (deviceZone && timeZone === deviceZone) || palestinianZones.includes(timeZone)) {
     return { hour24: now.getHours(), minute: now.getMinutes(), ymd: fallbackYmd, now };
   }
   try {
@@ -2689,7 +2695,11 @@ function loadWallpaper(index, instant = false) {
 
   const commitSwap = () => {
     if (token !== wallpaperLoadToken) return;
-    applyFromImage(incoming);
+    // Defer heavy color extraction so the crossfade starts without jank.
+    requestAnimationFrame(() => {
+      if (token !== wallpaperLoadToken) return;
+      applyFromImage(incoming);
+    });
     const nextLayer = activeWallpaperLayer === 'a' ? 'b' : 'a';
     activeWallpaperLayer = nextLayer;
     if (instant) {
@@ -3983,7 +3993,7 @@ function renderMarqueeTicker() {
   if (sections.sportsNews) {
     const sportsCat = liveStore.newsCategories.find((c) => c.id === 'sports');
     const sportsItems = (sportsCat?.items || []).map((/** @type {any} */ i) => i.headline);
-    appendNewsSection('رياضة', sportsItems.length > 0 ? sportsItems : liveStore.headlines);
+    if (sportsItems.length > 0) appendNewsSection('رياضة', sportsItems);
   }
 
   if (cells.length === 0) {

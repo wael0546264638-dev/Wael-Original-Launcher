@@ -879,10 +879,31 @@ class SettingsActivity : Activity() {
         return "☀️  24°" to "معتدل"
     }
 
+    private var pendingRestoreIndex: Int = -1
     private fun rerenderKeepFocus(focusTag: String? = null) {
         pendingRestoreTag = focusTag ?: findFocusedTag(detailContainer)
         pendingRestoreScrollY = detailScroll.scrollY
+        // Remember the position of the focused control so we can fall back to it
+        // when the original view tag is no longer present (avoids jumping to top).
+        val fc = currentFocus
+        pendingRestoreIndex = if (fc != null) {
+            var idx = 0
+            var found = -1
+            val stack = java.util.ArrayDeque<View>()
+            stack.add(detailContainer)
+            // simple depth-first count of focusable views before fc
+            val all = ArrayList<View>()
+            collectFocusables(detailContainer, all)
+            all.indexOf(fc)
+        } else -1
         renderSectionContent(activeSectionId, resetScroll = false)
+    }
+
+    private fun collectFocusables(v: View, out: ArrayList<View>) {
+        if (v.isFocusable && v !== detailContainer) out.add(v)
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) collectFocusables(v.getChildAt(i), out)
+        }
     }
 
     private fun findFocusedTag(group: ViewGroup): String? {
@@ -936,7 +957,13 @@ class SettingsActivity : Activity() {
 
         // Restore focus immediately after rebuild so the remote cursor stays on the same control
         // and never jumps to the header close button.
-        val target = if (!restoreTag.isNullOrBlank()) detailContainer.findViewWithTag<View>(restoreTag) else null
+        var target = if (!restoreTag.isNullOrBlank()) detailContainer.findViewWithTag<View>(restoreTag) else null
+        if (target == null && pendingRestoreIndex >= 0) {
+            val all = ArrayList<View>()
+            collectFocusables(detailContainer, all)
+            if (pendingRestoreIndex in all.indices) target = all[pendingRestoreIndex]
+        }
+        pendingRestoreIndex = -1
         if (target != null) {
             try { target.requestFocus() } catch (_: Throwable) { }
         } else if (focusWasInDetail) {
