@@ -893,16 +893,16 @@ class SettingsActivity : Activity() {
             stack.add(detailContainer)
             // simple depth-first count of focusable views before fc
             val all = ArrayList<View>()
-            collectFocusables(detailContainer, all)
+            collectAllFocusables(detailContainer, all)
             all.indexOf(fc)
         } else -1
         renderSectionContent(activeSectionId, resetScroll = false)
     }
 
-    private fun collectFocusables(v: View, out: ArrayList<View>) {
+    private fun collectAllFocusables(v: View, out: ArrayList<View>) {
         if (v.isFocusable && v !== detailContainer) out.add(v)
         if (v is ViewGroup) {
-            for (i in 0 until v.childCount) collectFocusables(v.getChildAt(i), out)
+            for (i in 0 until v.childCount) collectAllFocusables(v.getChildAt(i), out)
         }
     }
 
@@ -960,7 +960,7 @@ class SettingsActivity : Activity() {
         var target = if (!restoreTag.isNullOrBlank()) detailContainer.findViewWithTag<View>(restoreTag) else null
         if (target == null && pendingRestoreIndex >= 0) {
             val all = ArrayList<View>()
-            collectFocusables(detailContainer, all)
+            collectAllFocusables(detailContainer, all)
             if (pendingRestoreIndex in all.indices) target = all[pendingRestoreIndex]
         }
         pendingRestoreIndex = -1
@@ -4088,20 +4088,20 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun collectFocusables(group: ViewGroup, out: MutableList<View>) {
+    private fun collectAllFocusables(group: ViewGroup, out: MutableList<View>) {
         for (i in 0 until group.childCount) {
             val v = group.getChildAt(i)
             if (v.visibility != View.VISIBLE) continue
             if (v.isFocusable) out.add(v)
             if (v is ViewGroup && v.descendantFocusability != ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
-                collectFocusables(v, out)
+                collectAllFocusables(v, out)
             }
         }
     }
 
     private fun findVerticalRowFallback(cur: View, down: Boolean): View? {
         val list = ArrayList<View>()
-        collectFocusables(detailContainer, list)
+        collectAllFocusables(detailContainer, list)
         if (list.isEmpty()) return null
         val curRect = android.graphics.Rect(0, 0, cur.width, cur.height)
         try { detailContainer.offsetDescendantRectToMyCoords(cur, curRect) } catch (_: Throwable) { return null }
@@ -4231,7 +4231,7 @@ class SettingsActivity : Activity() {
      */
     private fun lockDetailRightFocus() {
         val list = ArrayList<View>()
-        collectFocusables(detailContainer, list)
+        collectAllFocusables(detailContainer, list)
         if (list.isEmpty()) return
         val items = ArrayList<Pair<View, android.graphics.Rect>>()
         for (v in list) {
