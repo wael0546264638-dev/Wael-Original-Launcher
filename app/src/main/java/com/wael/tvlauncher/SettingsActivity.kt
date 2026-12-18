@@ -2941,10 +2941,10 @@ class SettingsActivity : Activity() {
                             conn.disconnect()
                             if (bytes.size > 256) {
                                 bmp = decodeSampledBitmap(bytes, reqW, reqH)
-                                if (bmp != null) {
+                                bmp?.let { b ->
                                     try {
                                         FileOutputStream(disk).use { out ->
-                                            bmp.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                                            b.compress(Bitmap.CompressFormat.JPEG, 78, out)
                                         }
                                     } catch (_: Throwable) { }
                                 }
