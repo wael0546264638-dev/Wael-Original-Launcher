@@ -4088,20 +4088,20 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun collectAllFocusables(group: ViewGroup, out: MutableList<View>) {
+    private fun collectFocusables(group: ViewGroup, out: MutableList<View>) {
         for (i in 0 until group.childCount) {
             val v = group.getChildAt(i)
             if (v.visibility != View.VISIBLE) continue
             if (v.isFocusable) out.add(v)
             if (v is ViewGroup && v.descendantFocusability != ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
-                collectAllFocusables(v, out)
+                collectFocusables(v, out)
             }
         }
     }
 
     private fun findVerticalRowFallback(cur: View, down: Boolean): View? {
         val list = ArrayList<View>()
-        collectAllFocusables(detailContainer, list)
+        collectFocusables(detailContainer, list)
         if (list.isEmpty()) return null
         val curRect = android.graphics.Rect(0, 0, cur.width, cur.height)
         try { detailContainer.offsetDescendantRectToMyCoords(cur, curRect) } catch (_: Throwable) { return null }
@@ -4231,7 +4231,7 @@ class SettingsActivity : Activity() {
      */
     private fun lockDetailRightFocus() {
         val list = ArrayList<View>()
-        collectAllFocusables(detailContainer, list)
+        collectFocusables(detailContainer, list)
         if (list.isEmpty()) return
         val items = ArrayList<Pair<View, android.graphics.Rect>>()
         for (v in list) {
