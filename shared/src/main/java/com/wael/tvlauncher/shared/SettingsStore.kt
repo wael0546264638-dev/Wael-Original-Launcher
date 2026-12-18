@@ -195,6 +195,10 @@ object SettingsStore {
     const val KEY_DOCKGLOW = "dockGlow"
     const val KEY_DOCKGLOWCOLORMODE = "dockGlowColorMode"
     const val KEY_DOCKGLOWCOLORHEX = "dockGlowColorHex"
+    const val KEY_DOCKGLOWSTYLE = "dockGlowStyle"
+    const val KEY_WEATHERADAPTIVEBORDER = "weatherAdaptiveBorder"
+    const val KEY_WEATHERBGALPHA = "weatherBgAlpha"
+    const val KEY_WEATHERICONMOTION = "weatherIconMotion"
     const val KEY_DOCKBGALPHA = "dockBgAlpha"
     const val KEY_DOCKSHAPE = "dockShape"
     const val KEY_DOCKROUNDNESS = "dockRoundness"
@@ -460,6 +464,10 @@ object SettingsStore {
         if (!sp.contains(KEY_CARDFOCUSGLOW)) e.putBoolean(KEY_CARDFOCUSGLOW, true)
         if (!sp.contains(KEY_DOCKSCALE)) e.putFloat(KEY_DOCKSCALE, 1.0f)
         if (!sp.contains(KEY_DOCKGLOW)) e.putBoolean(KEY_DOCKGLOW, true)
+        if (!sp.contains(KEY_DOCKGLOWSTYLE)) e.putString(KEY_DOCKGLOWSTYLE, "halo")
+        if (!sp.contains(KEY_WEATHERADAPTIVEBORDER)) e.putBoolean(KEY_WEATHERADAPTIVEBORDER, true)
+        if (!sp.contains(KEY_WEATHERBGALPHA)) e.putFloat(KEY_WEATHERBGALPHA, 0.62f)
+        if (!sp.contains(KEY_WEATHERICONMOTION)) e.putString(KEY_WEATHERICONMOTION, "default")
         if (!sp.contains(KEY_OPENAPPSGRIDONDOCKDOWN)) e.putBoolean(KEY_OPENAPPSGRIDONDOCKDOWN, true)
         if (!sp.contains(KEY_ADHANENABLED)) e.putBoolean(KEY_ADHANENABLED, true)
         if (!sp.contains(KEY_ADHANSCOPE)) e.putString(KEY_ADHANSCOPE, "both")

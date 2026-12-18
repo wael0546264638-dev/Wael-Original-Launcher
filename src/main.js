@@ -646,6 +646,9 @@ function loadPreferences() {
     screensaverInfoSource: 'main',
     screensaverSlots: structuredClone(DEFAULT_COMPACT_SLOTS),
     screensaverShowPrayerLine: true,
+    weatherAdaptiveBorder: true,
+    weatherBgAlpha: 0.62,
+    weatherIconMotion: 'default',
     smartFavoritesEnabled: true,
     appLaunchCounts: {},
     searchOpen: false,
@@ -1200,6 +1203,9 @@ function loadPreferences() {
         ? saved.screensaverSlots
         : structuredClone(DEFAULT_COMPACT_SLOTS),
       screensaverShowPrayerLine: saved.screensaverShowPrayerLine !== false,
+      weatherAdaptiveBorder: saved.weatherAdaptiveBorder !== false,
+      weatherBgAlpha: typeof saved.weatherBgAlpha === 'number' ? Math.max(0, Math.min(1, saved.weatherBgAlpha)) : 0.62,
+      weatherIconMotion: ['default', 'static', 'pulse', 'float'].includes(saved.weatherIconMotion) ? saved.weatherIconMotion : 'default',
       smartFavoritesEnabled: saved.smartFavoritesEnabled !== false,
       appLaunchCounts: saved.appLaunchCounts && typeof saved.appLaunchCounts === 'object' ? saved.appLaunchCounts : {},
       perfHintShown: saved.perfHintShown === true,
@@ -1409,6 +1415,9 @@ function savePreferences() {
         screensaverInfoSource: state.screensaverInfoSource === 'custom' ? 'custom' : 'main',
         screensaverSlots: state.screensaverSlots,
         screensaverShowPrayerLine: state.screensaverShowPrayerLine !== false,
+        weatherAdaptiveBorder: state.weatherAdaptiveBorder !== false,
+        weatherBgAlpha: typeof state.weatherBgAlpha === 'number' ? state.weatherBgAlpha : 0.62,
+        weatherIconMotion: state.weatherIconMotion || 'default',
         smartFavoritesEnabled: state.smartFavoritesEnabled !== false,
         appLaunchCounts: state.appLaunchCounts,
         perfHintShown: state.perfHintShown === true,
@@ -1751,6 +1760,7 @@ function applyScreensaverLayout() {
   rootEl.setAttribute('data-ss-card-alpha', cardAlpha <= 0.01 ? '0' : 'on');
   rootEl.setAttribute('data-ss-ticker', state.screensaverTickerMode || 'all');
   rootEl.setAttribute('data-ss-infobar', state.screensaverShowInfobar === false ? 'false' : 'true');
+  rootEl.setAttribute('data-oled-protection', state.screensaverOledProtection !== false ? 'true' : 'false');
 }
 
 /**
@@ -1947,6 +1957,19 @@ function applyLayoutVisibilityPrefs() {
   document.documentElement.classList.toggle('no-icon-motion-home', state.iconMotionHome === false);
   document.documentElement.classList.toggle('no-icon-motion-card', state.iconMotionCard === false);
   document.documentElement.classList.toggle('no-icon-motion-ss', state.iconMotionSs === false);
+  const wMotion = ['default', 'static', 'pulse', 'float'].includes(state.weatherIconMotion) ? state.weatherIconMotion : 'default';
+  document.documentElement.setAttribute('data-weather-motion', wMotion);
+  const wAlpha = Math.max(0, Math.min(1, Number(state.weatherBgAlpha ?? 0.62)));
+  const wBorder = state.weatherAdaptiveBorder !== false;
+  document.documentElement.style.setProperty('--weather-bg-alpha', String(wAlpha));
+  const wEl = document.getElementById('btn-weather');
+  const ssWEl = document.querySelector('#screensaver-overlay .ss-weather');
+  for (const el of [wEl, ssWEl]) {
+    if (!el) continue;
+    el.classList.toggle('has-adaptive-border', wBorder);
+    el.classList.toggle('no-adaptive-border', !wBorder);
+    el.classList.toggle('is-weather-transparent', wAlpha <= 0.01);
+  }
   applyScreensaverLayout();
   const topBar = document.getElementById('top-bar');
   const topActions = document.getElementById('top-actions');
@@ -1958,9 +1981,9 @@ function applyLayoutVisibilityPrefs() {
 
   if (topBar) {
     topBar.style.setProperty('--topbar-bg-alpha', String(state.topbarAlpha ?? 0.62));
-    topBar.style.setProperty('--topbar-scale', String(state.topbarScale ?? 1));
+    topBar.style.setProperty('--topbar-scale', String(Math.min(1.08, Math.max(0.8, Number(state.topbarScale ?? 1)))));
     topBar.classList.toggle('is-circular-mode', Boolean(state.topbarCircularMode));
-    topBar.classList.toggle('is-swapped', Boolean(state.topbarSwappedSides));
+    topBar.classList.remove('is-swapped');
   }
 
   /** @type {Record<string, HTMLElement | null>} */
@@ -2617,11 +2640,25 @@ function getWallpaperList() {
   return [...WALLPAPERS, ...custom, ...session];
 }
 
+function setClockGradientVars(accentRgb) {
+  const r = accentRgb[0] ?? 56, g = accentRgb[1] ?? 189, b = accentRgb[2] ?? 248;
+  const lr = Math.min(255, Math.round(r + (255 - r) * 0.48));
+  const lg = Math.min(255, Math.round(g + (255 - g) * 0.48));
+  const lb = Math.min(255, Math.round(b + (255 - b) * 0.48));
+  const dr = Math.max(8, Math.round(r * 0.56));
+  const dg = Math.max(12, Math.round(g * 0.56));
+  const db = Math.max(24, Math.round(b * 0.56));
+  const ds = document.documentElement.style;
+  ds.setProperty('--accent-light', `rgb(${lr}, ${lg}, ${lb})`);
+  ds.setProperty('--accent-deep', `rgb(${dr}, ${dg}, ${db})`);
+}
+
 function applyActiveThemeColors() {
   if (state.themeColorMode === 'custom') {
     const rgb = hexToRgb(state.customColorHex || '#38bdf8');
     const accent = normalizeAccentForDarkGlass(rgb);
     applyAdaptiveTheme(rgb, accent, state.colorPullDegree);
+    setClockGradientVars(accent);
     try { window.AndroidHome && window.AndroidHome.onAccentColor && window.AndroidHome.onAccentColor(accent.join(',')); } catch (e) {}
     if (state.tickerAdaptiveColor === false) {
       document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
@@ -2629,6 +2666,7 @@ function applyActiveThemeColors() {
     return;
   }
   applyAdaptiveTheme(lastExtractedColors.dominantRgb, lastExtractedColors.accentRgb, state.colorPullDegree);
+  setClockGradientVars(lastExtractedColors.accentRgb);
   try { window.AndroidHome && window.AndroidHome.onAccentColor && window.AndroidHome.onAccentColor(lastExtractedColors.accentRgb.join(',')); } catch (e) {}
   if (state.tickerAdaptiveColor === false) {
     document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
@@ -2848,9 +2886,25 @@ function getAnalogClockSvg(hours, minutes, seconds, isClassic, scale = 1, alpha 
       .join('');
   }
 
+  const _gradBase = (typeof state !== 'undefined' && state.themeColorMode === 'custom')
+    ? normalizeAccentForDarkGlass(hexToRgb(state.customColorHex || '#38bdf8'))
+    : (lastExtractedColors?.accentRgb || [56, 189, 248]);
+  const _gr = _gradBase[0] ?? 56, _gg = _gradBase[1] ?? 189, _gb = _gradBase[2] ?? 248;
+  const _gLight = `rgb(${Math.min(255, Math.round(_gr + (255 - _gr) * 0.48))},${Math.min(255, Math.round(_gg + (255 - _gg) * 0.48))},${Math.min(255, Math.round(_gb + (255 - _gb) * 0.48))})`;
+  const _gMid = `rgb(${_gr},${_gg},${_gb})`;
+  const _gDeep = `rgb(${Math.max(8, Math.round(_gr * 0.56))},${Math.max(12, Math.round(_gg * 0.56))},${Math.max(24, Math.round(_gb * 0.56))})`;
+
   return `
     <div class="analog-clock-container" style="transform:scale(${scale}); opacity:${1 - alpha};">
       <svg class="analog-clock-svg" width="160" height="160" viewBox="0 0 200 200" aria-label="ساعة عقارب">
+        <defs>
+          <linearGradient id="adaptiveClockGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#ffffff" />
+            <stop offset="35%" stop-color="${_gLight}" />
+            <stop offset="70%" stop-color="${_gMid}" />
+            <stop offset="100%" stop-color="${_gDeep}" />
+          </linearGradient>
+        </defs>
         <circle cx="100" cy="100" r="92" class="analog-clock-dial" />
         ${ticksHtml}
         ${numbersHtml}
@@ -5831,11 +5885,14 @@ function setScreensaver(enabled) {
   updateScreensaverWorshipStatus();
   applyLayoutVisibilityPrefs();
   const ssEl = document.getElementById('screensaver-overlay');
+  const ssBotEl = document.getElementById('screensaver-bottom-ambient');
   const rootEl = document.getElementById('app');
-  if (ssEl) ssEl.hidden = !enabled;
+  // Always keep the legacy overlay hidden so the REAL home screen engine
+  // (wallpaper, top-left weather capsule, clock, Ramadan countdown, adhkar pill,
+  // auto-rotating center card, info bar & ticker) renders identically with OLED drift.
+  if (ssEl) ssEl.hidden = true;
+  if (ssBotEl) ssBotEl.hidden = true;
   if (rootEl) rootEl.setAttribute('data-screensaver', enabled ? 'true' : 'false');
-  // The compact bar renders as ambient info cards in screensaver mode, so rebuild its
-  // markup right away instead of waiting for the next clock/weather tick.
   applyScreensaverLayout();
   updateClockAndDates();
   renderCompactInfoBar();

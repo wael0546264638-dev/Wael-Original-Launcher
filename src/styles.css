@@ -1273,29 +1273,43 @@ html.home-lit .main-info-card .card-header-divider {
   font-size: clamp(1.25rem, min(2.4vw, 4.2vh), 2.3rem);
 }
 
-/* Independent Adaptive Clock Coloring across ALL remaining styles (Classic, Digital, Glass, Ruqaa, Analog) */
+/* Independent Adaptive Clock Coloring — Multi-Stop 135deg Luxury Gradient (Digital & Analog) */
 .digital-clock.is-clock-adaptive .clock-time {
-  background: linear-gradient(135deg, var(--accent-color) 0%, rgba(var(--accent-rgb), 0.65) 50%, #ffffff 100%);
+  background: linear-gradient(
+    135deg,
+    #ffffff 0%,
+    var(--accent-light, #a5e9ff) 32%,
+    var(--accent-color, #38bdf8) 66%,
+    var(--accent-deep, #0c4a6e) 100%
+  );
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent !important;
   text-shadow: none !important;
-  filter: drop-shadow(0 0 18px rgba(var(--accent-rgb), 0.4));
+  filter: drop-shadow(0 0 18px rgba(var(--accent-rgb), 0.44)) drop-shadow(0 3px 12px rgba(0, 0, 0, 0.42)) !important;
 }
 
 .digital-clock.is-clock-adaptive .clock-period {
-  color: var(--accent-color) !important;
-  font-weight: 700;
+  background: linear-gradient(135deg, #ffffff 0%, var(--accent-light, #a5e9ff) 45%, var(--accent-color, #38bdf8) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  font-weight: 800;
+  filter: drop-shadow(0 0 10px rgba(var(--accent-rgb), 0.35)) !important;
+}
+
+.digital-clock.is-clock-adaptive .analog-clock-svg {
+  filter: drop-shadow(0 0 14px rgba(var(--accent-rgb), 0.34)) !important;
 }
 
 .digital-clock.is-clock-adaptive .analog-clock-dial {
-  stroke: rgba(var(--accent-rgb), 0.65);
+  stroke: url(#adaptiveClockGrad);
 }
 
 .digital-clock.is-clock-adaptive .analog-tick-hour,
 .digital-clock.is-clock-adaptive .analog-hand-hour,
 .digital-clock.is-clock-adaptive .analog-hand-min {
-  stroke: var(--accent-color);
+  stroke: url(#adaptiveClockGrad);
 }
 
 .date-stack {
@@ -1576,10 +1590,21 @@ html.home-lit .main-info-card .card-header-divider {
 }
 
 .compact-info-bar.is-glass {
-  background: linear-gradient(to top, rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.78)), rgba(8, 12, 24, calc(var(--compact-bar-bg-alpha, 0.78) * 0.22))) !important;
-  backdrop-filter: blur(10px) !important;
-  -webkit-backdrop-filter: blur(10px) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.16) !important;
+  height: 32px;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.17) 0%,
+      rgba(22, 34, 56, calc(var(--compact-bar-bg-alpha, 0.78) * 0.72)) 30%,
+      rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.78)) 100%
+    ) !important;
+  backdrop-filter: blur(12px) saturate(1.22) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(1.22) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 -6px 20px rgba(0, 0, 0, 0.30) !important;
 }
 
 .compact-info-item {
@@ -3915,15 +3940,12 @@ html.home-lit .main-info-card .card-header-divider {
 /* ==========================================================================
    Screensaver Ambient TV Mode & OLED Protection
    ========================================================================== */
-/* The ambient composing hides every launcher control: the header carries the weather and
-   date, the compact bar becomes ambient info cards and the ticker is the only info strip. */
+/* Real-screen Screensaver: hide only TopBar & Dock controls while preserving the real
+   weather capsule (top-left), clock, Ramadan countdown, adhkar pill, center card, info bar & ticker. */
 .launcher-root[data-screensaver="true"] #app-dock,
 .launcher-root[data-screensaver="true"] #tools-inline-bar,
 .launcher-root[data-screensaver="true"] .top-actions,
-.launcher-root[data-screensaver="true"] .weather-badge,
-.launcher-root[data-screensaver="true"] .dock-wrapper,
-.launcher-root[data-screensaver="true"] .date-stack,
-.launcher-root[data-screensaver="true"] .adhkar-pill {
+.launcher-root[data-screensaver="true"] .dock-wrapper {
   display: none !important;
 }
 
@@ -3931,30 +3953,44 @@ html.home-lit .main-info-card .card-header-divider {
   cursor: none;
 }
 
-/* Photo-style composition: the analog clock sits on the visual left and the rotating card
-   on the visual right by default; the screensaver setting flips the two sides. */
 .launcher-root[data-screensaver="true"] .center-stage {
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
-  padding-top: clamp(2px, 1.4vh, 16px);
-  padding-bottom: clamp(2px, 1vh, 12px);
+  position: fixed;
+  top: 46px;
+  bottom: 92px;
+  left: 0;
+  right: 0;
+  margin-top: 0 !important;
+  padding: 4px clamp(16px, 3vw, 44px);
+  align-items: center;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+}
+
+.launcher-root[data-screensaver="true"][data-oled-protection="true"] .center-stage,
+.launcher-root[data-screensaver="true"][data-oled-protection="true"] .weather-badge {
+  animation: oled-gentle-drift 28s ease-in-out infinite;
+}
+
+@keyframes oled-gentle-drift {
+  0%, 100% { transform: translate(0px, 0px); }
+  25% { transform: translate(5px, 3px); }
+  50% { transform: translate(-4px, 5px); }
+  75% { transform: translate(-5px, -3px); }
 }
 
 .launcher-root[data-screensaver="true"] .card-column {
   order: 1;
-  align-self: flex-start;
-  /* Keep the card below the fixed weather/date overlay so the header divider
-     is not hidden behind the weather text. */
-  padding-top: clamp(84px, 13vh, 140px);
+  align-self: center;
+  padding-top: 0;
 }
 
 .launcher-root[data-screensaver="true"] .hero-clock-column {
   order: 2;
-  justify-content: flex-end;
+  justify-content: center;
 }
 
 .launcher-root[data-screensaver="true"] .clock-hero {
-  align-items: flex-end;
-  text-align: left;
+  align-items: center;
+  text-align: center;
 }
 
 .launcher-root[data-screensaver="true"][data-screensaver-swap="true"] .card-column {
@@ -4829,9 +4865,28 @@ html.custom-no-glow * { filter: none !important; }
 html.custom-no-blur * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 html.custom-no-motion * { transition-duration: 60ms !important; animation-duration: 60ms !important; }
 
-/* Ultra mode: solid backgrounds for info/forex bars, no heavy blending */
-html.is-ultra-smooth .compact-info-bar {
+/* Ultra mode: keep glass gradient when compact bar glass mode is enabled */
+html.is-ultra-smooth .compact-info-bar:not(.is-glass) {
   background: rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.92)) !important;
+}
+html.is-ultra-smooth .compact-info-bar.is-glass {
+  height: 32px;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(20, 30, 52, calc(var(--compact-bar-bg-alpha, 0.78) * 0.75)) 30%,
+      rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.78)) 100%
+    ) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 -6px 20px rgba(0, 0, 0, 0.28) !important;
+}
+html.is-ultra-smooth .digital-clock.is-clock-adaptive .clock-time,
+html.is-ultra-smooth .digital-clock.is-clock-adaptive .clock-period,
+html.is-ultra-smooth .digital-clock.is-clock-adaptive .analog-clock-svg {
+  filter: drop-shadow(0 0 16px rgba(var(--accent-rgb), 0.42)) !important;
 }
 
 html.is-ultra-smooth .ticker-bar {
@@ -5856,7 +5911,7 @@ html.no-icon-motion-ss .screensaver-overlay .weather-icon-slot *,
 html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot,
 html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot * { animation: none !important; }
 
-/* Weather icon slot hosts */
+/* Weather icon slot hosts — 3 selectable motion modes (static | pulse | float) */
 .weather-icon-slot, .ss-weather-icon-slot {
   display: inline-flex;
   align-items: center;
@@ -5866,15 +5921,37 @@ html.no-icon-motion-ss .screensaver-overlay .ss-weather-icon-slot * { animation:
   transform-origin: center;
 }
 
+html[data-weather-motion="static"] .weather-icon-slot,
+html[data-weather-motion="static"] .weather-icon-slot *,
+html[data-weather-motion="static"] .ss-weather-icon-slot,
+html[data-weather-motion="static"] .ss-weather-icon-slot * {
+  animation: none !important;
+}
+
+html[data-weather-motion="pulse"] .weather-icon-slot,
+html[data-weather-motion="pulse"] .ss-weather-icon-slot {
+  animation: weather-icon-gentle-pulse 2.6s ease-in-out infinite !important;
+}
+
+html[data-weather-motion="float"] .weather-icon-slot,
+html[data-weather-motion="float"] .ss-weather-icon-slot {
+  animation: weather-float 4s ease-in-out infinite !important;
+}
+
+@keyframes weather-icon-gentle-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.96; }
+  50% { transform: scale(1.13); opacity: 1; }
+}
+
 /* Weather icon float (applied to host slot so it works even before/without SVG injection) */
 .weather-badge-icon, .ss-weather-icon {
   transform-origin: center;
 }
 @keyframes weather-float {
   0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
-  25% { transform: translateY(-2px) rotate(-3deg) scale(1.015); }
+  25% { transform: translateY(-2.5px) rotate(-3deg) scale(1.02); }
   50% { transform: translateY(-1px) rotate(0deg) scale(1.005); }
-  75% { transform: translateY(-2px) rotate(3deg) scale(1.015); }
+  75% { transform: translateY(-2.5px) rotate(3deg) scale(1.02); }
 }
 
 /* Per-condition weather symbol animations */
@@ -6077,31 +6154,62 @@ html.is-modal-only-activity .wallpaper-stage {
    Native TV launcher fixes (native-architecture)
    ========================================================================== */
 
-/* --- Weather glass capsule (rounded rectangle with thin adaptive gradient line) --- */
+/* --- Weather glass capsule (far-left, unclipped, configurable alpha & adaptive border) --- */
 .weather-badge.weather-capsule {
+  position: fixed !important;
+  top: 10px !important;
+  left: 14px !important;
+  right: auto !important;
   display: inline-flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  width: fit-content;
+  width: max-content;
   min-width: 158px;
-  max-width: none;
+  max-width: calc(100vw - 320px);
   min-height: 0;
   padding: 9px 18px 8px 18px;
   border-radius: 16px;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(16, 22, 36, 0.62));
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.28)),
+    rgba(16, 22, 36, var(--weather-bg-alpha, 0.62))
+  );
   border: none;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(16px) saturate(1.25);
-  -webkit-backdrop-filter: blur(16px) saturate(1.25);
-  white-space: normal;
-  transition: transform 140ms var(--ease-tv), background-color 140ms ease;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, calc(var(--weather-bg-alpha, 0.62) * 0.45)),
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.30));
+  backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 18px)) saturate(1.22);
+  -webkit-backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 18px)) saturate(1.22);
+  white-space: nowrap;
+  overflow: visible;
+  transition: transform 140ms var(--ease-tv), background-color 140ms ease, border-color 140ms ease;
+}
+.weather-badge.weather-capsule.has-adaptive-border,
+.screensaver-overlay .ss-weather.has-adaptive-border {
+  border: 1.5px solid rgba(var(--accent-rgb), 0.72) !important;
+  box-shadow:
+    0 0 14px rgba(var(--accent-rgb), 0.26),
+    0 10px 26px rgba(0, 0, 0, calc(var(--weather-bg-alpha, 0.62) * 0.45)),
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.30)) !important;
+}
+.weather-badge.weather-capsule.no-adaptive-border,
+.screensaver-overlay .ss-weather.no-adaptive-border {
+  border: none !important;
+}
+.weather-badge.weather-capsule.is-weather-transparent,
+.screensaver-overlay .ss-weather.is-weather-transparent {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 .weather-badge.weather-capsule:hover,
 .weather-badge.weather-capsule.is-focused {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.23), rgba(16, 22, 36, 0.68));
-  border: none;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, calc(max(var(--weather-bg-alpha, 0.62), 0.25) * 0.36)),
+    rgba(16, 22, 36, max(var(--weather-bg-alpha, 0.62), 0.35))
+  );
   transform: scale(1.03);
   outline: none;
 }
@@ -6177,22 +6285,28 @@ html.is-modal-only-activity .wallpaper-stage {
 /* Web preview screensaver weather capsule: top-left */
 .screensaver-overlay .ss-weather {
   position: absolute;
-  top: clamp(14px, 2.4vh, 30px);
-  left: clamp(18px, 3vw, 44px);
+  top: clamp(12px, 2vh, 22px);
+  left: 14px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  width: fit-content;
+  width: max-content;
   min-width: 158px;
-  max-width: none;
+  max-width: calc(100vw - 320px);
   padding: 9px 18px 8px 18px;
   border-radius: 16px;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(16, 22, 36, 0.62));
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.28)),
+    rgba(16, 22, 36, var(--weather-bg-alpha, 0.62))
+  );
   border: none;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, calc(var(--weather-bg-alpha, 0.62) * 0.45));
+  backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 14px));
+  -webkit-backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 14px));
+  white-space: nowrap;
+  overflow: visible;
 }
 .screensaver-overlay .ss-weather-icon-slot {
   display: inline-flex;

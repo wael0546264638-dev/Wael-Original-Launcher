@@ -1859,6 +1859,27 @@ class SettingsActivity : Activity() {
                         savePref(SettingsStore.KEY_LEAGUEID, it)
                         rerenderKeepFocus("chip:الدوري المعروض:$it")
                     }
+                    val leagueRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+                    leagueRow.addView(makeActionBtn("☑ اختيار الدوريات المتابعة (قائمة متعددة)", focusTag = "sports:multileagues") {
+                        val curLeague = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LEAGUEID, "laliga")
+                        val names = lPairs.map { it.second }.toTypedArray()
+                        val checked = BooleanArray(lPairs.size) { i -> lPairs[i].first == curLeague }
+                        AlertDialog.Builder(this)
+                            .setTitle("اختيار الدوريات المتابعة")
+                            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                                checked[which] = isChecked
+                            }
+                            .setPositiveButton("تم / حفظ") { _, _ ->
+                                val picked = lPairs.indices.filter { checked[it] }.map { lPairs[it].first }
+                                if (picked.isNotEmpty()) {
+                                    savePref(SettingsStore.KEY_LEAGUEID, picked.first())
+                                    rerenderKeepFocus("sports:multileagues")
+                                }
+                            }
+                            .setNegativeButton("إلغاء", null)
+                            .show()
+                    })
+                    detailContainer.addView(leagueRow)
                 }
                 val locCc = readLocationJson().optString("countryCode", "PS")
                 val teamsSet = LinkedHashSet<String>()
@@ -1950,6 +1971,28 @@ class SettingsActivity : Activity() {
                         opts.forEach { activeSet.add(it.first) }
                     }
                     addSectionSubtitle(gLabel)
+                    val newsBtnRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+                    newsBtnRow.addView(makeActionBtn("☑ اختيار متعدد لمصادر $gLabel", focusTag = "nsbtn:$gKey") {
+                        val labels = opts.map { it.second }.toTypedArray()
+                        val checked = BooleanArray(opts.size) { i -> activeSet.contains(opts[i].first) }
+                        AlertDialog.Builder(this)
+                            .setTitle("اختيار مصادر $gLabel")
+                            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                                checked[which] = isChecked
+                            }
+                            .setPositiveButton("تم / حفظ") { _, _ ->
+                                val nextIds = opts.indices.filter { checked[it] }.map { opts[it].first }
+                                if (nextIds.isNotEmpty()) {
+                                    val ja = JSONArray(); nextIds.forEach { ja.put(it) }
+                                    selSrc.put(gKey, ja)
+                                    savePref(SettingsStore.KEY_SELECTEDNEWSSOURCES, selSrc)
+                                    rerenderKeepFocus("nsbtn:$gKey")
+                                }
+                            }
+                            .setNegativeButton("إلغاء", null)
+                            .show()
+                    })
+                    detailContainer.addView(newsBtnRow)
                     addMultiToggleChips(opts, activeSet, "ns:$gKey") { next ->
                         if (next.isNotEmpty()) {
                             val ja = JSONArray(); next.forEach { ja.put(it) }
@@ -2089,6 +2132,20 @@ class SettingsActivity : Activity() {
                 savePref(SettingsStore.KEY_DOCKGLOWCOLORHEX, it); rerenderKeepFocus("chip:لون توهج Dock المخصص:$it")
             }
         }
+        val glowStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "halo")
+        addChoiceChips(
+            "شكل وهج أيقونات Dock",
+            listOf(
+                "halo" to "1. هالة ضوئية ناعمة",
+                "pulse" to "2. نبض متوهج هادئ",
+                "double-ring" to "3. إطار مزدوج مضيء",
+                "bottom-ray" to "4. إشعاع سفلي متدرج"
+            ),
+            glowStyle
+        ) {
+            savePref(SettingsStore.KEY_DOCKGLOWSTYLE, it)
+            rerenderKeepFocus("chip:شكل وهج أيقونات Dock:$it")
+        }
 
         val curShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
         addChoiceChips(
@@ -2135,12 +2192,30 @@ class SettingsActivity : Activity() {
             } else {
                 val entries = candidates.entries.sortedBy { it.value }
                 val labels = entries.map { it.value }.toTypedArray()
-                AlertDialog.Builder(this).setTitle("إضافة تطبيق إلى شريط Dock").setItems(labels) { _, which ->
-                    val pkgToAdd = entries[which].key
-                    curSet.add(pkgToAdd)
-                    savePref(SettingsStore.KEY_DOCKORDER, curSet.joinToString(","))
-                    rerenderKeepFocus("dock:addapp")
-                }.show()
+                val checked = BooleanArray(entries.size) { false }
+                AlertDialog.Builder(this)
+                    .setTitle("إضافة تطبيقات إلى شريط Dock")
+                    .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                        checked[which] = isChecked
+                    }
+                    .setPositiveButton("تم / حفظ") { _, _ ->
+                        var added = false
+                        entries.indices.forEach { i ->
+                            if (checked[i]) {
+                                val pkgToAdd = entries[i].key
+                                if (!curSet.contains(pkgToAdd)) {
+                                    curSet.add(pkgToAdd)
+                                    added = true
+                                }
+                            }
+                        }
+                        if (added) {
+                            savePref(SettingsStore.KEY_DOCKORDER, curSet.joinToString(","))
+                            rerenderKeepFocus("dock:addapp")
+                        }
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
             }
         })
         dockActs.addView(makeActionBtn("🧹 تصفير عداد الاستخدام", focusTag = "dock:clearstats") {
@@ -2201,10 +2276,13 @@ class SettingsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     private fun renderTopbarSection(sp: SharedPreferences) {
         addFloatSliderRow("شفافية الشريط العلوي", SettingsStore.KEY_TOPBARALPHA, 0.78f, 0.20f, 1.0f)
-        addFloatSliderRow("حجم الشريط العلوي", SettingsStore.KEY_TOPBARSCALE, 1.0f, 0.80f, 1.25f)
+        addFloatSliderRow("حجم الشريط العلوي", SettingsStore.KEY_TOPBARSCALE, 1.0f, 0.80f, 1.08f)
         addToggleRow("النمط الدائري للأزرار", SettingsStore.KEY_TOPBARCIRCULARMODE, false)
-        addToggleRow("عكس اتجاه الطقس والأزرار", SettingsStore.KEY_TOPBARSWAPPEDSIDES, false)
         addToggleRow("إبقاء شريط الأدوات مفتوحاً", SettingsStore.KEY_TOOLSPINNEDOPEN, false)
+
+        addSectionTitle("كبسولة الطقس العلوية")
+        addToggleRow("الإطار المتكيف حول كبسولة الطقس", SettingsStore.KEY_WEATHERADAPTIVEBORDER, true)
+        addFloatSliderRow("شفافية خلفية كبسولة الطقس", SettingsStore.KEY_WEATHERBGALPHA, 0.62f, 0.0f, 1.0f)
 
         val hiddenSet = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_HIDDENTOPIDS, "[]"))
         addSectionTitle("إظهار أو إخفاء عناصر الشريط العلوي")
@@ -2315,46 +2393,87 @@ class SettingsActivity : Activity() {
                 AlertDialog.Builder(this).setTitle("اختر العملة الأولى (Base)").setItems(names) { _, bIdx ->
                     val base = cLabels[bIdx].second
                     val bName = currencies.optJSONObject(bIdx)?.optString("shortName", base) ?: base
-                    AlertDialog.Builder(this).setTitle("اختر العملة الثانية (Quote)").setItems(names) { _, qIdx ->
-                        val quote = cLabels[qIdx].second
-                        if (base != quote) {
-                            val qObj = currencies.optJSONObject(qIdx)
-                            val qName = qObj?.optString("shortName", quote) ?: quote
-                            val qSym = qObj?.optString("symbol", quote) ?: quote
-                            val nextArr = cloneJsonArray(curForex)
-                            nextArr.put(JSONObject().apply {
-                                put("id", "fx-$base-$quote")
-                                put("kind", "forex")
-                                put("base", base)
-                                put("quote", quote)
-                                put("label", "$bName / $qName")
-                                put("symbol", qSym)
-                                put("value", "تحديث...")
-                                put("delta", "مباشر")
-                                put("trend", "up")
-                            })
-                            savePref(SettingsStore.KEY_FOREXITEMS, nextArr)
-                            rerenderKeepFocus("fx:addpair")
+                    val existingIds = HashSet<String>()
+                    for (j in 0 until curForex.length()) {
+                        curForex.optJSONObject(j)?.optString("id")?.let { existingIds.add(it) }
+                    }
+                    val quoteChecked = BooleanArray(cLabels.size) { qIdx ->
+                        existingIds.contains("fx-$base-${cLabels[qIdx].second}")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("اختر العملات المقابلة لـ $bName (متعدد)")
+                        .setMultiChoiceItems(names, quoteChecked) { _, qIdx, isChecked ->
+                            quoteChecked[qIdx] = isChecked
                         }
-                    }.show()
+                        .setPositiveButton("تم / حفظ") { _, _ ->
+                            val nextArr = cloneJsonArray(curForex)
+                            var changed = false
+                            for (qIdx in cLabels.indices) {
+                                if (!quoteChecked[qIdx]) continue
+                                val quote = cLabels[qIdx].second
+                                val id = "fx-$base-$quote"
+                                if (base == quote || existingIds.contains(id)) continue
+                                val qObj = currencies.optJSONObject(qIdx)
+                                val qName = qObj?.optString("shortName", quote) ?: quote
+                                val qSym = qObj?.optString("symbol", quote) ?: quote
+                                nextArr.put(JSONObject().apply {
+                                    put("id", id)
+                                    put("kind", "forex")
+                                    put("base", base)
+                                    put("quote", quote)
+                                    put("label", "$bName / $qName")
+                                    put("symbol", qSym)
+                                    put("value", "تحديث...")
+                                    put("delta", "مباشر")
+                                    put("trend", "up")
+                                })
+                                existingIds.add(id)
+                                changed = true
+                            }
+                            if (changed) {
+                                savePref(SettingsStore.KEY_FOREXITEMS, nextArr)
+                                rerenderKeepFocus("fx:addpair")
+                            }
+                        }
+                        .setNegativeButton("إلغاء", null)
+                        .show()
                 }.show()
             }
         })
         addRow.addView(makeActionBtn("🪙 إضافة سلعة/مؤشر", focusTag = "fx:addcmd") {
             val cmds = misc.optJSONArray("FOREX_COMMODITIES_CATALOG") ?: JSONArray()
-            val cmdNames = (0 until cmds.length()).mapNotNull { i -> cmds.optJSONObject(i)?.optString("label") }.toTypedArray()
-            if (cmdNames.isNotEmpty()) {
-                AlertDialog.Builder(this).setTitle("اختر سلعة أو مؤشراً").setItems(cmdNames) { _, idx ->
-                    val c = cmds.optJSONObject(idx) ?: return@setItems
-                    val nextArr = cloneJsonArray(curForex)
-                    var exists = false
-                    for (j in 0 until nextArr.length()) if (nextArr.optJSONObject(j)?.optString("id") == c.optString("id")) exists = true
-                    if (!exists) {
-                        nextArr.put(c)
-                        savePref(SettingsStore.KEY_FOREXITEMS, nextArr)
-                        rerenderKeepFocus("fx:addcmd")
+            val cmdList = (0 until cmds.length()).mapNotNull { i -> cmds.optJSONObject(i) }
+            if (cmdList.isNotEmpty()) {
+                val cmdNames = cmdList.map { it.optString("label") }.toTypedArray()
+                val existingIds = HashSet<String>()
+                for (j in 0 until curForex.length()) {
+                    curForex.optJSONObject(j)?.optString("id")?.let { existingIds.add(it) }
+                }
+                val checked = BooleanArray(cmdList.size) { i -> existingIds.contains(cmdList[i].optString("id")) }
+                AlertDialog.Builder(this)
+                    .setTitle("اختيار السلع والمعادن والمؤشرات")
+                    .setMultiChoiceItems(cmdNames, checked) { _, idx, isChecked ->
+                        checked[idx] = isChecked
                     }
-                }.show()
+                    .setPositiveButton("تم / حفظ") { _, _ ->
+                        val nextArr = cloneJsonArray(curForex)
+                        var changed = false
+                        cmdList.indices.forEach { i ->
+                            val c = cmdList[i]
+                            val id = c.optString("id")
+                            if (checked[i] && !existingIds.contains(id)) {
+                                nextArr.put(c)
+                                existingIds.add(id)
+                                changed = true
+                            }
+                        }
+                        if (changed) {
+                            savePref(SettingsStore.KEY_FOREXITEMS, nextArr)
+                            rerenderKeepFocus("fx:addcmd")
+                        }
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
             }
         })
         addRow.addView(makeActionBtn("↺ أزواج البلد والافتراضي", focusTag = "fx:reset") {
@@ -2460,14 +2579,10 @@ class SettingsActivity : Activity() {
     // 11. MODES & PERFORMANCE
     // ---------------------------------------------------------------------------------------------
     private fun renderModesSection(sp: SharedPreferences) {
-        addSectionTitle("أوضاع السلاسة وحزم الأداء")
+        addSectionTitle("أوضاع السلاسة والأداء")
         addToggleRow("الوضع فائق السلاسة (Ultra Smooth)", SettingsStore.KEY_ULTRASMOOTHMODE, true)
         addToggleRow("وضع السلاسة المتوازنة", SettingsStore.KEY_BALANCEDSMOOTHMODE, false)
         addToggleRow("وضع التلفاز السلس (TV Smooth)", SettingsStore.KEY_TVSMOOTHMODE, true)
-        addToggleRow("الوضع الاحترافي (Pro Mode)", SettingsStore.KEY_PROMODE, false)
-        addToggleRow("الحزمة الآمنة (Safe Pack)", SettingsStore.KEY_SAFEPACKMODE, false)
-        addToggleRow("الحزمة المتوازنة (Balanced Pack)", SettingsStore.KEY_BALANCEDPACKMODE, false)
-        addToggleRow("حزمة الأداء الأقصى (Perf Pack)", SettingsStore.KEY_PERFPACKMODE, false)
 
         addSectionTitle("الوضع المخصص للأداء (Custom Mode)")
         val customOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMODE, false)
@@ -2477,11 +2592,24 @@ class SettingsActivity : Activity() {
             addToggleRow("تفعيل الوهج", SettingsStore.KEY_CUSTOMGLOW, true)
             addToggleRow("تفعيل الضبابية (Blur)", SettingsStore.KEY_CUSTOMBLUR, true)
             addToggleRow("تفعيل الانتقالات الحركية", SettingsStore.KEY_CUSTOMMOTION, true)
-            addToggleRow("تسريع الشريط المتحرك", SettingsStore.KEY_CUSTOMTICKERFAST, false)
-            addToggleRow("تحسين الرسوميات (Perf)", SettingsStore.KEY_CUSTOMPERF, true)
         }
 
-        addSectionTitle("حركة الأيقونات والتفاعل")
+        addSectionTitle("حركة أيقونة الطقس والأيقونات")
+        val curWeatherMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
+            .let { if (it in listOf("default", "static", "pulse", "float")) it else "default" }
+        addChoiceChips(
+            "حركة أيقونة الطقس",
+            listOf(
+                "default" to "افتراضي / بدون تأثير إضافي",
+                "static" to "ثابت",
+                "pulse" to "نبض هادئ",
+                "float" to "طفو عائم"
+            ),
+            curWeatherMotion
+        ) {
+            savePref(SettingsStore.KEY_WEATHERICONMOTION, it)
+            rerenderKeepFocus("chip:حركة أيقونة الطقس:$it")
+        }
         addToggleRow("حركة الأيقونات في الرئيسية", SettingsStore.KEY_ICONMOTIONHOME, true)
         addToggleRow("حركة الأيقونات في البطاقة", SettingsStore.KEY_ICONMOTIONCARD, true)
         addToggleRow("حركة الأيقونات في شاشة التوقف", SettingsStore.KEY_ICONMOTIONSS, true)
@@ -2744,6 +2872,28 @@ class SettingsActivity : Activity() {
 
     private fun renderTabToggleChips(sp: SharedPreferences, prefKey: String) {
         val curTabs = parseStringSet(SettingsStore.getStringSafely(sp, prefKey, "[\"prayer\",\"weather\",\"news\",\"standings\",\"matches\",\"sacred\",\"notes\"]"))
+        val btnRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        btnRow.addView(makeActionBtn("☑ اختيار التبويبات (قائمة متعددة)", focusTag = "tabsdlg:$prefKey") {
+            val labels = ALL_TABS.map { it.second }.toTypedArray()
+            val checked = BooleanArray(ALL_TABS.size) { i -> curTabs.contains(ALL_TABS[i].first) }
+            AlertDialog.Builder(this)
+                .setTitle("اختيار التبويبات المعروضة")
+                .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                    checked[which] = isChecked
+                }
+                .setPositiveButton("تم / حفظ") { _, _ ->
+                    val picked = ALL_TABS.indices.filter { checked[it] }.map { ALL_TABS[it].first }
+                    if (picked.isNotEmpty()) {
+                        val arr = JSONArray()
+                        picked.forEach { arr.put(it) }
+                        savePref(prefKey, arr)
+                        rerenderKeepFocus("tabsdlg:$prefKey")
+                    }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        })
+        detailContainer.addView(btnRow)
         addMultiToggleChips(ALL_TABS, curTabs, "tabs:$prefKey") { nextSet ->
             if (nextSet.isNotEmpty()) {
                 val arr = JSONArray()
@@ -3512,9 +3662,9 @@ class SettingsActivity : Activity() {
                     val v = minVal + (p / 100f) * (maxVal - minVal)
                     pctTv.text = "${(v * 100).roundToInt()}%"
                     latestVal = v
-                    // Update the label now; write the pref once the slide settles.
+                    // Update the label now; debounce pref write by 150ms so D-pad sliding never freezes.
                     handler.removeCallbacks(commit)
-                    handler.postDelayed(commit, 220L)
+                    handler.postDelayed(commit, 150L)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
@@ -3562,9 +3712,9 @@ class SettingsActivity : Activity() {
                     val v = minVal + p
                     valTv.text = "$v%"
                     latestVal = v
-                    // Update the label now; write the pref once the slide settles.
+                    // Update the label now; debounce pref write by 150ms so D-pad sliding never freezes.
                     handler.removeCallbacks(commit)
-                    handler.postDelayed(commit, 220L)
+                    handler.postDelayed(commit, 150L)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)

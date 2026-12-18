@@ -103,14 +103,28 @@ class ScreensaverSettingsBridge(private val context: Context) {
         return try {
             val sp = SettingsStore.prefs(context)
             val webJson = sp.getString("__web_prefs_json", "") ?: ""
-            if (webJson.isNotBlank()) webJson
-            else {
-                val obj = JSONObject()
-                for ((k, v) in sp.all) {
-                    if (v != null) obj.put(k, v)
-                }
-                obj.toString()
+            val obj = try {
+                if (webJson.trim().startsWith("{")) JSONObject(webJson) else JSONObject()
+            } catch (_: Throwable) {
+                JSONObject()
             }
+            for ((k, v) in sp.all) {
+                if (v == null || k == "__web_prefs_json") continue
+                when (v) {
+                    is Boolean, is Int, is Long, is Float, is Double -> obj.put(k, v)
+                    is String -> {
+                        val t = v.trim()
+                        if (t.startsWith("{")) {
+                            try { obj.put(k, JSONObject(t)) } catch (_: Throwable) { obj.put(k, v) }
+                        } else if (t.startsWith("[")) {
+                            try { obj.put(k, org.json.JSONArray(t)) } catch (_: Throwable) { obj.put(k, v) }
+                        } else {
+                            obj.put(k, v)
+                        }
+                    }
+                }
+            }
+            obj.toString()
         } catch (_: Throwable) {
             "{}"
         }

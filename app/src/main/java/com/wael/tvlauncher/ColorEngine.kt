@@ -19,7 +19,7 @@ object ColorEngine {
         circular: Boolean = false
     ): GradientDrawable {
         val a = (alpha.coerceIn(0.25f, 1f) * 255f).toInt().coerceIn(0, 255)
-        val radiusDp = if (circular) 26f else 12f
+        val radiusDp = if (circular) 999f else 12f
         val key = "${(density * 10f).toInt()}_${a}_${accentColor}_${focused}_${circular}"
         val cached = pillCache.get(key)
         if (cached != null) {
@@ -33,11 +33,15 @@ object ColorEngine {
                 val r = Color.red(accentColor)
                 val g = Color.green(accentColor)
                 val b = Color.blue(accentColor)
-                setColor(Color.argb(122, r, g, b))
-                setStroke((density * 1.2f).toInt().coerceAtLeast(1), Color.argb(215, r, g, b))
+                setColor(Color.argb(138, r, g, b))
+                setStroke((density * (if (circular) 1.6f else 1.2f)).toInt().coerceAtLeast(1), Color.argb(230, r, g, b))
             } else {
                 setColor(Color.argb(a, 16, 22, 36))
-                setStroke(0, Color.TRANSPARENT)
+                if (circular) {
+                    setStroke((density * 1f).toInt().coerceAtLeast(1), Color.argb(72, 255, 255, 255))
+                } else {
+                    setStroke(0, Color.TRANSPARENT)
+                }
             }
         }
         pillCache.put(key, created)
@@ -51,7 +55,7 @@ object ColorEngine {
     ) {
         val density = topBar.resources.displayMetrics.density
         val alpha = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARALPHA, 0.78f)
-        val scale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.25f)
+        val scale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
         val circular = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
 
         // Keep the bar container transparent so only individual glass pills appear (SaudiTV style).
@@ -69,8 +73,8 @@ object ColorEngine {
         accentColor: Int,
         circular: Boolean
     ) {
-        val pillH = (density * 26f * scale).toInt()
-        val hPad = (density * (if (circular) 11f else 7f)).toInt()
+        val pillH = (density * (if (circular) 30f else 26f) * scale).toInt()
+        val hPad = (density * (if (circular) 13f else 7f)).toInt()
         for (i in 0 until group.childCount) {
             val child = group.getChildAt(i)
             if (child is LinearLayout) {
@@ -82,7 +86,8 @@ object ColorEngine {
                 child.textSize = 10.5f * scale
                 child.setPadding(hPad, 0, hPad, 0)
                 child.setTextColor(Color.WHITE)
-                val targetScale = if (focused) 1.03f else 1f
+                child.minWidth = if (circular) pillH else 0
+                val targetScale = if (focused) 1.04f else 1f
                 if (child.scaleX != targetScale) {
                     child.animate().scaleX(targetScale).scaleY(targetScale).setDuration(70L).start()
                 } else {
