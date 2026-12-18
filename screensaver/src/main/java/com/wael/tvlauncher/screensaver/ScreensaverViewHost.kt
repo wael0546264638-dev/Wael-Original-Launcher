@@ -72,8 +72,12 @@ class ScreensaverViewHost(
 
     fun destroy() {
         try {
-            webView?.stopLoading()
-            webView?.destroy()
+            webView?.let { wv ->
+                wv.stopLoading()
+                wv.removeJavascriptInterface("AndroidSettings")
+                (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                wv.destroy()
+            }
         } catch (_: Throwable) { }
         webView = null
     }

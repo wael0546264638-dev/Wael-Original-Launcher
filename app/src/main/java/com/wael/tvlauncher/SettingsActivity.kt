@@ -194,16 +194,19 @@ class SettingsActivity : Activity() {
     private var activeSectionId: String = "appearance"
 
     private lateinit var rootLayout: LinearLayout
+    private lateinit var drawerShell: LinearLayout
     private lateinit var navScroll: ScrollView
     private lateinit var navList: LinearLayout
     private lateinit var detailTitleView: TextView
     private lateinit var detailSubView: TextView
     private lateinit var detailScroll: ScrollView
     private lateinit var detailContainer: LinearLayout
+    private lateinit var closeHeaderBtn: TextView
     private val navButtons = HashMap<String, TextView>()
 
     // Live Ambient Preview Widgets (Left Pane)
     private lateinit var previewCard: LinearLayout
+    private lateinit var previewPaneTitle: TextView
     private lateinit var previewClockView: TextView
     private lateinit var previewDateView: TextView
     private lateinit var previewLocationView: TextView
@@ -218,6 +221,8 @@ class SettingsActivity : Activity() {
     private lateinit var chipIdleBg: GradientDrawable
     private lateinit var chipSelectedBg: GradientDrawable
     private lateinit var chipFocusedBg: GradientDrawable
+    private lateinit var navSelectedIdleBg: GradientDrawable
+    private var globalFocusListener: android.view.ViewTreeObserver.OnGlobalFocusChangeListener? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var clockRunnable: Runnable? = null
@@ -284,12 +289,12 @@ class SettingsActivity : Activity() {
         }
 
         // Right in RTL: Drawer Shell (Nav + Section Controls)
-        val drawerShell = LinearLayout(this).apply {
+        drawerShell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = dp(20).toFloat()
                 setColor(Color.argb(236, 17, 23, 36))
-                setStroke(dp(1), Color.argb(105, 255, 255, 255))
+                setStroke(dp(1), Color.argb(105, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
             }
             setPadding(dp(12), dp(7), dp(12), dp(7))
         }
@@ -316,9 +321,9 @@ class SettingsActivity : Activity() {
         titleCol.addView(detailTitleView)
         titleCol.addView(detailSubView)
 
-        val closeBtn = makeActionBtn("✕ إغلاق", focusTag = "hdr:close") { finish() }
+        closeHeaderBtn = makeActionBtn("✕ إغلاق", focusTag = "hdr:close") { finish() }
         drawerHeader.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        drawerHeader.addView(closeBtn)
+        drawerHeader.addView(closeHeaderBtn)
         drawerShell.addView(drawerHeader)
 
         val splitDrawer = LinearLayout(this).apply {
@@ -327,11 +332,15 @@ class SettingsActivity : Activity() {
 
         navScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            isSmoothScrollingEnabled = false
+            isSmoothScrollingEnabled = true
+            clipToPadding = false
+            setPadding(0, dp(2), 0, dp(36))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         navList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(8))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         for (sec in SECTIONS) {
@@ -346,10 +355,10 @@ class SettingsActivity : Activity() {
                 setPadding(dp(10), dp(4), dp(10), dp(4))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(3) }
+                ).apply { bottomMargin = dp(2) }
                 setOnFocusChangeListener { _, f ->
-                    // Only light the focused section in the right column; never load its content here.
                     styleNavBtn(this, f, sec.id == activeSectionId)
+                    if (f) ensureChildVisibleInScroll(navScroll, navList, this)
                 }
                 setOnClickListener {
                     openSectionFromNav(sec.id)
@@ -366,21 +375,24 @@ class SettingsActivity : Activity() {
 
         detailScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            isSmoothScrollingEnabled = false
+            isSmoothScrollingEnabled = true
             isFocusable = false
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            clipToPadding = false
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
                 setColor(Color.argb(215, 13, 18, 30))
-                setStroke(dp(1), Color.rgb(44, 54, 75))
+                setStroke(dp(1), Color.argb(95, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
             }
-            setPadding(dp(12), dp(6), dp(12), dp(8))
+            setPadding(dp(12), dp(6), dp(12), dp(38))
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         detailContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            isFocusable = true
-            isFocusableInTouchMode = true
+            isFocusable = false
+            isFocusableInTouchMode = false
             isSoundEffectsEnabled = false
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(16))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         detailScroll.addView(detailContainer)
@@ -398,23 +410,18 @@ class SettingsActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.78f)
         )
 
-        rootLayout.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
-            if (suppressFocusGuard || openedSectionId == null || newFocus == null) return@addOnGlobalFocusChangeListener
+        val focusListener = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+            if (suppressFocusGuard || newFocus == null) return@OnGlobalFocusChangeListener
             if (isInsideDetail(newFocus)) {
                 lastDetailFocus = newFocus
-                return@addOnGlobalFocusChangeListener
+                ensureChildVisibleInScroll(detailScroll, detailContainer, newFocus)
+            } else if (navButtons.containsValue(newFocus)) {
+                ensureChildVisibleInScroll(navScroll, navList, newFocus)
             }
-            // Arrows and rebuilds must never hand focus to the right column (or the header)
-            // while the left column is open. Only Back returns to the section list.
-            val fallback = lastDetailFocus?.takeIf { it.isAttachedToWindow } ?: firstFocusableIn(detailContainer)
-            suppressFocusGuard = true
-            if (fallback != null && fallback.isAttachedToWindow) {
-                fallback.requestFocus()
-            } else {
-                detailContainer.requestFocus()
-            }
-            suppressFocusGuard = false
         }
+        globalFocusListener = focusListener
+        rootLayout.viewTreeObserver.addOnGlobalFocusChangeListener(focusListener)
+
         setContentView(rootLayout)
         updateLivePreview()
         updateSectionHeader(activeSectionId)
@@ -497,6 +504,7 @@ class SettingsActivity : Activity() {
     private fun openSectionFromNav(secId: String) {
         activeSectionId = secId
         openedSectionId = secId
+        lastDetailFocus = null
         pendingRestoreTag = null
         pendingRestoreScrollY = -1
         updateSectionHeader(secId)
@@ -547,6 +555,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun rebuildChipDrawables() {
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
         chipIdleBg = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
             setColor(Color.argb(175, 24, 31, 47))
@@ -562,6 +571,10 @@ class SettingsActivity : Activity() {
             setColor(accentColor)
             setStroke(dp(1), Color.WHITE)
         }
+        navSelectedIdleBg = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.argb(128, (ar * 0.25f + 22).toInt(), (ag * 0.25f + 30).toInt(), (ab * 0.25f + 48).toInt()))
+        }
     }
 
     private fun buildLivePreviewPane(): LinearLayout {
@@ -571,19 +584,20 @@ class SettingsActivity : Activity() {
             background = GradientDrawable().apply {
                 cornerRadius = dp(20).toFloat()
                 setColor(Color.argb(228, 14, 20, 32))
-                setStroke(dp(1), Color.argb(95, 255, 255, 255))
+                setStroke(dp(1), Color.argb(95, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
             }
             setPadding(dp(18), dp(18), dp(18), dp(18))
         }
 
-        pane.addView(TextView(this).apply {
+        previewPaneTitle = TextView(this).apply {
             text = "المعاينة الحية للواجهة"
             setTextColor(accentColor)
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(14))
-        })
+        }
+        pane.addView(previewPaneTitle)
 
         // Glass weather capsule with NO outer border stroke, matching Home & Screensaver
         previewWeatherCapsule = LinearLayout(this).apply {
@@ -761,6 +775,34 @@ class SettingsActivity : Activity() {
         }
         previewBgSwatchLabel.text = "خلفية الصفحات: $bgThemeName"
         detailTitleView.setTextColor(accentColor)
+        if (::previewPaneTitle.isInitialized) previewPaneTitle.setTextColor(accentColor)
+        if (::drawerShell.isInitialized) {
+            drawerShell.background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.argb(236, 17, 23, 36))
+                setStroke(dp(1), Color.argb(115, ar, ag, ab))
+            }
+        }
+        if (::detailScroll.isInitialized) {
+            detailScroll.background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.argb(215, 13, 18, 30))
+                setStroke(dp(1), Color.argb(95, ar, ag, ab))
+            }
+        }
+        if (::previewCard.isInitialized) {
+            previewCard.background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.argb(228, 14, 20, 32))
+                setStroke(dp(1), Color.argb(105, ar, ag, ab))
+            }
+        }
+        for (sec in SECTIONS) {
+            navButtons[sec.id]?.let { btn -> styleNavBtn(btn, btn.hasFocus(), sec.id == activeSectionId) }
+        }
+        if (::closeHeaderBtn.isInitialized) {
+            styleChip(closeHeaderBtn, closeHeaderBtn.hasFocus(), false)
+        }
     }
 
     /** Lightweight per-second update: updates ONLY clock text (never allocates drawables or recalculates layouts). */
@@ -820,13 +862,14 @@ class SettingsActivity : Activity() {
         pendingRestoreTag = null
         pendingRestoreScrollY = -1
 
-        // Block descendants and park focus on the container while rebuilding so
-        // removeAllViews() can never hand focus to the header close button.
+        // Guard focus so removeAllViews() cannot jump focus onto the header close button.
         detailContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        suppressFocusGuard = true
         if (focusWasInDetail || !restoreTag.isNullOrBlank()) {
-            try { detailContainer.requestFocus() } catch (_: Throwable) { }
+            try { closeHeaderBtn.clearFocus() } catch (_: Throwable) { }
         }
         detailContainer.removeAllViews()
+        suppressFocusGuard = false
         val sp = SettingsStore.prefs(this)
 
         when (secId) {
@@ -1102,6 +1145,7 @@ class SettingsActivity : Activity() {
         addToggleRow("نظام 24 ساعة", SettingsStore.KEY_USE24HOURCLOCK, false)
 
         addSectionTitle("الإضاءة والأذكار وخلفية الصفحات")
+        addToggleRow("إضاءة وتوهج البطاقة عند التمرير", SettingsStore.KEY_CARDFOCUSGLOW, true)
         addIntSliderRow("خفت إضاءة الشاشة (Screen Dim)", SettingsStore.KEY_SCREENDIM, SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENDIM, 0), 0, 70)
         addFloatSliderRow("شفافية كبسولة الأذكار", SettingsStore.KEY_ADHKARALPHA, 0.78f, 0.08f, 1.0f)
 
@@ -1744,15 +1788,41 @@ class SettingsActivity : Activity() {
     private fun renderCardSection(sp: SharedPreferences) {
         addSectionTitle("إعدادات البطاقة الرئيسية")
         addToggleRow("إظهار البطاقة الرئيسية", SettingsStore.KEY_SHOWMAINCARD, true)
+        addToggleRow("إضاءة وتوهج البطاقة عند التمرير", SettingsStore.KEY_CARDFOCUSGLOW, true)
         addToggleRow("عكس موضع البطاقة والساعة", SettingsStore.KEY_SWAPCENTERSTAGE, false)
         addFloatSliderRow("حجم البطاقة", SettingsStore.KEY_CARDSCALE, 1.0f, 0.75f, 1.25f)
         addFloatSliderRow("شفافية البطاقة", SettingsStore.KEY_CARDALPHA, 0.78f, 0.20f, 1.0f)
         addFloatSliderRow("توهج إطار البطاقة", SettingsStore.KEY_CARDGLOW, readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f), 0.0f, 1.5f)
-        addToggleRow("إضاءة البطاقة عند التمرير (Focus Glow)", SettingsStore.KEY_CARDFOCUSGLOW, true)
         addFloatSliderRow("إضاءة زجاج البطاقة", SettingsStore.KEY_CARDLIGHT, readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f), 0.5f, 1.5f)
         addFloatSliderRow("سُمك إطار البطاقة", SettingsStore.KEY_CARDFRAME, readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f), 0.5f, 3.0f)
         addToggleRow("إلغاء الضبابية للبطاقة (NoBlur)", SettingsStore.KEY_CARDNOBLUR, false)
         addToggleRow("تبديل تلقائي للتبويبات", SettingsStore.KEY_AUTOROTATE, true)
+
+        addSectionTitle("📅 إعدادات إمساكية رمضان والعبادة")
+        addChoiceChips(
+            "ظهور إمساكية رمضان في البطاقة",
+            listOf("always" to "دائم طوال العام (افتراضي)", "auto" to "تلقائي في شعبان ورمضان"),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_IMSAKIYYAHMODE, "always")
+        ) { savePref(SettingsStore.KEY_IMSAKIYYAHMODE, it); rerenderKeepFocus("chip:ظهور إمساكية رمضان في البطاقة:$it") }
+
+        addChoiceChips(
+            "تعديل بداية الشهر الهجري (أيام)",
+            listOf("-2" to "-2 يوم", "-1" to "-1 يوم", "0" to "الرؤية الأصلية", "1" to "+1 يوم", "2" to "+2 يوم"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0).toString()
+        ) { savePref(SettingsStore.KEY_HIJRIOFFSETDAYS, it.toIntOrNull() ?: 0); rerenderKeepFocus("chip:تعديل بداية الشهر الهجري (أيام):$it") }
+
+        addChoiceChips(
+            "موعد الإمساك قبل الفجر (دقائق)",
+            listOf("5" to "5 د", "10" to "10 د", "15" to "15 د", "20" to "20 د"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKOFFSETMINUTES, 10).toString()
+        ) { savePref(SettingsStore.KEY_IMSAKOFFSETMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:موعد الإمساك قبل الفجر (دقائق):$it") }
+
+        addToggleRow("تنبيه السحور والإمساك", SettingsStore.KEY_SUHOORREMINDERENABLED, false)
+        addToggleRow("تنبيه أذان الفجر والإمساك الصباحي", SettingsStore.KEY_IMSAKALERTENABLED, false)
+
+        detailContainer.addView(makeRowAction("📅 فتح جدول إمساكية رمضان (30 يوماً)", "فتح الجدول", focusTag = "imsak:open") {
+            startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "imsakiyyah").putExtra("accentColor", accentColor))
+        })
         addChoiceChips(
             "سرعة تبديل التبويبات (ثانية)",
             listOf("5" to "5 ث", "8" to "8 ث", "10" to "10 ث", "15" to "15 ث", "20" to "20 ث", "30" to "30 ث"),
@@ -3069,10 +3139,10 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(180, 22, 30, 46))
                 setStroke(dp(1), Color.rgb(46, 56, 77))
             }
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(3) }
+            ).apply { bottomMargin = dp(2) }
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
@@ -3119,10 +3189,10 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(180, 22, 30, 46))
                 setStroke(dp(1), Color.rgb(46, 56, 77))
             }
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(3) }
+            ).apply { bottomMargin = dp(2) }
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
@@ -3262,10 +3332,10 @@ class SettingsActivity : Activity() {
             isFocusableInTouchMode = true
             isClickable = true
             isSoundEffectsEnabled = false
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(3) }
+            ).apply { bottomMargin = dp(2) }
         }
         val left = TextView(this).apply { text = label; textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
         val right = TextView(this).apply { text = badgeText; textSize = 13f; typeface = Typeface.DEFAULT_BOLD }
@@ -3310,7 +3380,7 @@ class SettingsActivity : Activity() {
     private fun styleNavBtn(tv: TextView, focused: Boolean, selected: Boolean) {
         val bg = when {
             focused -> chipFocusedBg
-            selected -> chipSelectedBg
+            selected -> navSelectedIdleBg
             else -> chipIdleBg
         }
         tv.background = bg.constantState?.newDrawable()?.mutate() ?: bg
@@ -3555,12 +3625,70 @@ class SettingsActivity : Activity() {
         handler.postDelayed(r, 1000L)
     }
 
+    private fun ensureChildVisibleInScroll(sv: ScrollView, container: ViewGroup, target: View) {
+        sv.post {
+            if (isFinishing || !target.isAttachedToWindow) return@post
+            val r = android.graphics.Rect(0, 0, target.width, target.height)
+            try { container.offsetDescendantRectToMyCoords(target, r) } catch (_: Throwable) { return@post }
+            val viewH = sv.height
+            if (viewH <= 0) return@post
+            val padTop = dp(24)
+            val padBot = dp(38)
+            val curY = sv.scrollY
+            if (r.top - padTop < curY) {
+                sv.smoothScrollTo(0, (r.top - padTop).coerceAtLeast(0))
+            } else if (r.bottom + padBot > curY + viewH) {
+                sv.smoothScrollTo(0, (r.bottom + padBot - viewH).coerceAtLeast(0))
+            }
+        }
+    }
+
+    private fun collectFocusables(group: ViewGroup, out: MutableList<View>) {
+        for (i in 0 until group.childCount) {
+            val v = group.getChildAt(i)
+            if (v.visibility != View.VISIBLE) continue
+            if (v.isFocusable) out.add(v)
+            if (v is ViewGroup && v.descendantFocusability != ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
+                collectFocusables(v, out)
+            }
+        }
+    }
+
+    private fun findVerticalRowFallback(cur: View, down: Boolean): View? {
+        val list = ArrayList<View>()
+        collectFocusables(detailContainer, list)
+        if (list.isEmpty()) return null
+        val curRect = android.graphics.Rect(0, 0, cur.width, cur.height)
+        try { detailContainer.offsetDescendantRectToMyCoords(cur, curRect) } catch (_: Throwable) { return null }
+        val curCx = curRect.centerX()
+
+        var bestBandY: Int? = null
+        val candidates = ArrayList<Pair<View, android.graphics.Rect>>()
+        for (v in list) {
+            if (v === cur) continue
+            val r = android.graphics.Rect(0, 0, v.width, v.height)
+            try { detailContainer.offsetDescendantRectToMyCoords(v, r) } catch (_: Throwable) { continue }
+            if (down && r.top > curRect.bottom - dp(4)) {
+                candidates.add(v to r)
+                if (bestBandY == null || r.top < bestBandY) bestBandY = r.top
+            } else if (!down && r.bottom < curRect.top + dp(4)) {
+                candidates.add(v to r)
+                if (bestBandY == null || r.bottom > bestBandY) bestBandY = r.bottom
+            }
+        }
+        val bandY = bestBandY ?: return null
+        val tolerance = dp(18)
+        val band = candidates.filter { (_, r) ->
+            if (down) kotlin.math.abs(r.top - bandY) <= tolerance else kotlin.math.abs(r.bottom - bandY) <= tolerance
+        }
+        return band.minByOrNull { (_, r) -> kotlin.math.abs(r.centerX() - curCx) }?.first
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             val cur = currentFocus
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (openedSectionId != null && isInsideDetail(cur)) {
-                    // Back is the only way from the left column to the section list on the right.
                     val btn = navButtons[activeSectionId]
                     if (btn != null) {
                         suppressFocusGuard = true
@@ -3579,23 +3707,75 @@ class SettingsActivity : Activity() {
                 else -> 0
             }
             if (dir != 0 && cur != null) {
+                if (cur === closeHeaderBtn) {
+                    if (dir == View.FOCUS_DOWN) {
+                        val target = if (openedSectionId != null) {
+                            lastDetailFocus?.takeIf { it.isAttachedToWindow && isInsideDetail(it) }
+                                ?: firstFocusableIn(detailContainer)
+                                ?: navButtons[activeSectionId]
+                        } else {
+                            navButtons[activeSectionId] ?: navButtons[SECTIONS.first().id]
+                        }
+                        target?.requestFocus()
+                    }
+                    return true
+                }
                 if (openedSectionId != null && isInsideDetail(cur)) {
-                    // Let sliders and text fields keep LEFT/RIGHT for value/caret changes.
                     val horizontal = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
                     if (horizontal && (cur is SeekBar || cur is EditText)) {
                         return super.dispatchKeyEvent(event)
                     }
-                    val next = FocusFinder.getInstance().findNextFocus(detailContainer, cur, dir)
+                    var next = FocusFinder.getInstance().findNextFocus(detailContainer, cur, dir)
+                    if (next == null || next === detailContainer || !isInsideDetail(next)) {
+                        if (dir == View.FOCUS_DOWN || dir == View.FOCUS_UP) {
+                            next = findVerticalRowFallback(cur, down = (dir == View.FOCUS_DOWN))
+                        }
+                    }
                     if (next != null && next !== detailContainer && isInsideDetail(next)) {
                         next.requestFocus(dir)
                         lastDetailFocus = next
+                        return true
+                    }
+                    if (dir == View.FOCUS_DOWN && detailScroll.canScrollVertically(1)) {
+                        detailScroll.smoothScrollBy(0, dp(140))
+                        return true
+                    }
+                    if (dir == View.FOCUS_UP) {
+                        if (detailScroll.canScrollVertically(-1)) {
+                            detailScroll.smoothScrollBy(0, -dp(140))
+                        } else {
+                            closeHeaderBtn.requestFocus()
+                        }
+                        return true
+                    }
+                    if (dir == View.FOCUS_RIGHT) {
+                        // Pressing RIGHT from rightmost edge returns smoothly to the section list.
+                        navButtons[activeSectionId]?.requestFocus()
+                        return true
                     }
                     return true
                 }
                 if (navButtons.containsValue(cur)) {
-                    val next = FocusFinder.getInstance().findNextFocus(navList, cur, dir)
-                    if (next != null && next !== navList && navButtons.containsValue(next)) {
-                        next.requestFocus(dir)
+                    if (dir == View.FOCUS_LEFT && openedSectionId == activeSectionId) {
+                        val target = lastDetailFocus?.takeIf { it.isAttachedToWindow && isInsideDetail(it) } ?: firstFocusableIn(detailContainer)
+                        if (target != null) {
+                            target.requestFocus()
+                            return true
+                        }
+                    }
+                    if (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN) {
+                        val idx = SECTIONS.indexOfFirst { navButtons[it.id] === cur }
+                        if (idx >= 0) {
+                            if (dir == View.FOCUS_UP && idx == 0) {
+                                closeHeaderBtn.requestFocus()
+                                return true
+                            }
+                            val nextIdx = (idx + if (dir == View.FOCUS_DOWN) 1 else -1)
+                            if (nextIdx in SECTIONS.indices) {
+                                navButtons[SECTIONS[nextIdx].id]?.requestFocus()
+                            }
+                        }
+                        return true
                     }
                     return true
                 }
@@ -3607,6 +3787,10 @@ class SettingsActivity : Activity() {
     override fun onDestroy() {
         clockRunnable?.let { handler.removeCallbacks(it) }
         clockRunnable = null
+        globalFocusListener?.let { l ->
+            try { rootLayout.viewTreeObserver.removeOnGlobalFocusChangeListener(l) } catch (_: Throwable) { }
+        }
+        globalFocusListener = null
         SettingsStore.savePersistentState(this)
         super.onDestroy()
     }

@@ -80,24 +80,37 @@ class MainActivity : Activity() {
 
     private val dockApps = mutableListOf<ResolveInfo>()
     private var cardRectReady = false
+    private var adhkarRectReady = false
     private var receiverRegistered = false
+    private var isActivityResumed = false
     private var prefsDirtyForResume = false
     private var lastPrefsStamp = 0L
+    private var lastWeatherSyncMs = 0L
+    private var lastCardRectKey = ""
+    private var lastAdhkarRectKey = ""
     private var dockBottomMarginPx = 0
     private var lastChromeHeightPx = 0
     private var lastViewHeightCss = 0
+    private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (!homeInitialized) return
             if (intent?.hasExtra("radioPlaying") == true) {
-                runOnUiThread { try { updateRadioButton() } catch (_: Throwable) { } }
+                if (isActivityResumed) {
+                    runOnUiThread { try { updateRadioButton() } catch (_: Throwable) { } }
+                }
                 return
             }
             prefsDirtyForResume = true
-            runOnUiThread {
-                applyFreshPrefsToHome()
-                prefsDirtyForResume = false
+            // Defer heavy WebView + Dock + Weather sync until Home resumes so sub-screens never stutter.
+            if (isActivityResumed) {
+                runOnUiThread {
+                    if (isActivityResumed && !isFinishing) {
+                        applyFreshPrefsToHome()
+                        prefsDirtyForResume = false
+                    }
+                }
             }
         }
     }
@@ -109,14 +122,19 @@ class MainActivity : Activity() {
         // Push updated prefs to passive WebView without a full page reload (eliminates flash/clicks).
         evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
         try { applyTopBarPrefs() } catch (_: Throwable) { }
+        try { applyCenterCardVisibilityFromPrefs() } catch (_: Throwable) { }
         try { buildDock() } catch (_: Throwable) { }
         try { ColorEngine.applyTopBar(topBar, sp, accentColor) } catch (_: Throwable) { }
         try { updateRadioButton() } catch (_: Throwable) { }
         try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
         try { LiveDataSyncService.schedule(this) } catch (_: Throwable) { }
-        Thread {
-            try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
-        }.start()
+        val now = System.currentTimeMillis()
+        if (now - lastWeatherSyncMs > 15_000L) {
+            lastWeatherSyncMs = now
+            ioExecutor.execute {
+                try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -174,9 +192,10 @@ class MainActivity : Activity() {
 
         try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
         try { LiveDataSyncService.schedule(this) } catch (_: Throwable) { }
-        Thread {
+        lastWeatherSyncMs = System.currentTimeMillis()
+        ioExecutor.execute {
             try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
-        }.start()
+        }
 
         val rootLayout = FrameLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -317,15 +336,32 @@ class MainActivity : Activity() {
             }
             setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                val swapped = SettingsStore.getBooleanSafely(
+                    SettingsStore.prefs(this@MainActivity), SettingsStore.KEY_SWAPCENTERSTAGE, false
+                )
+                val adhkarAvail = adhkarGhost?.takeIf { it.visibility == View.VISIBLE && adhkarRectReady }
                 when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
                         if (cardTabsEntered) {
-                            flipCard(if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) "next" else "prev")
+                            flipCard("next")
                             true
                         } else {
-                            val target = adhkarGhost?.takeIf { it.visibility == View.VISIBLE } ?: firstTopPill()
-                            target?.requestFocus()
-                            target != null
+                            // Normal RTL: card is RIGHT, adhkar is LEFT. Swapped: card is LEFT.
+                            if (!swapped && adhkarAvail != null) {
+                                adhkarAvail.requestFocus()
+                            }
+                            true
+                        }
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (cardTabsEntered) {
+                            flipCard("prev")
+                            true
+                        } else {
+                            if (swapped && adhkarAvail != null) {
+                                adhkarAvail.requestFocus()
+                            }
+                            true
                         }
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -334,7 +370,7 @@ class MainActivity : Activity() {
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         exitCardTabs()
-                        firstTopPill()?.requestFocus()
+                        (nearestTopPill(this) ?: firstTopPill())?.requestFocus()
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -369,9 +405,21 @@ class MainActivity : Activity() {
             }
             setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                val swapped = SettingsStore.getBooleanSafely(
+                    SettingsStore.prefs(this@MainActivity), SettingsStore.KEY_SWAPCENTERSTAGE, false
+                )
+                val cardAvail = cardGhost?.takeIf { it.visibility == View.VISIBLE && cardRectReady }
                 when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        (cardGhost?.takeIf { cardRectReady } ?: firstTopPill())?.requestFocus()
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (swapped && cardAvail != null) {
+                            cardAvail.requestFocus()
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (!swapped && cardAvail != null) {
+                            cardAvail.requestFocus()
+                        }
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -379,7 +427,7 @@ class MainActivity : Activity() {
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
-                        (cardGhost?.takeIf { cardRectReady } ?: firstTopPill())?.requestFocus()
+                        (nearestTopPill(this) ?: firstTopPill())?.requestFocus()
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -488,6 +536,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
         applyImmersiveFullscreen()
         if (homeInitialized) {
             val stamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
@@ -498,6 +547,11 @@ class MainActivity : Activity() {
             updateRadioButton()
             ensureNativeFocus()
         }
+    }
+
+    override fun onPause() {
+        isActivityResumed = false
+        super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -628,16 +682,84 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun firstVisibleToolPill(): View? {
+        if (!::toolsInline.isInitialized) return null
+        for (i in 0 until toolsInline.childCount) {
+            val v = toolsInline.getChildAt(i)
+            if (v.visibility == View.VISIBLE && v.isFocusable) return v
+        }
+        return null
+    }
+
+    private fun nearestTopPill(from: View?): View? {
+        if (!::topBar.isInitialized) return null
+        val visible = mutableListOf<View>()
+        for (i in 0 until topBar.childCount) {
+            val c = topBar.getChildAt(i)
+            if (c.visibility != View.VISIBLE) continue
+            if (c === toolsInline) {
+                for (j in 0 until toolsInline.childCount) {
+                    val tool = toolsInline.getChildAt(j)
+                    if (tool.visibility == View.VISIBLE && tool.isFocusable) visible.add(tool)
+                }
+            } else if (c.isFocusable) {
+                visible.add(c)
+            }
+        }
+        if (visible.isEmpty()) return null
+        if (from == null || !from.isAttachedToWindow) return visible.first()
+        val loc = IntArray(2)
+        from.getLocationOnScreen(loc)
+        val cx = loc[0] + from.width / 2
+        return visible.minByOrNull { v ->
+            val p = IntArray(2)
+            v.getLocationOnScreen(p)
+            kotlin.math.abs((p[0] + v.width / 2) - cx)
+        } ?: visible.first()
+    }
+
+    private fun nearestCenterStageTarget(from: View?): View? {
+        val candidates = mutableListOf<View>()
+        cardGhost?.takeIf { it.visibility == View.VISIBLE && cardRectReady }?.let { candidates.add(it) }
+        adhkarGhost?.takeIf { it.visibility == View.VISIBLE && adhkarRectReady }?.let { candidates.add(it) }
+        if (candidates.isEmpty()) return null
+        if (candidates.size == 1 || from == null || !from.isAttachedToWindow) return candidates.first()
+        val loc = IntArray(2)
+        from.getLocationOnScreen(loc)
+        val cx = loc[0] + from.width / 2
+        return candidates.minByOrNull { v ->
+            val p = IntArray(2)
+            v.getLocationOnScreen(p)
+            kotlin.math.abs((p[0] + v.width / 2) - cx)
+        } ?: candidates.first()
+    }
+
+    private fun applyCenterCardVisibilityFromPrefs() {
+        val sp = SettingsStore.prefs(this)
+        val showCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)
+        if (!showCard) {
+            exitCardTabs()
+            cardRectReady = false
+            cardGhost?.visibility = View.GONE
+            if (currentFocus === cardGhost) {
+                (adhkarGhost?.takeIf { it.visibility == View.VISIBLE && adhkarRectReady } ?: firstTopPill())?.requestFocus()
+            }
+            updateFocusChains()
+        }
+    }
+
     private fun toggleTools() {
         if (toolsInline.visibility == View.VISIBLE) {
             toolsInline.visibility = View.GONE
+            ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor)
+            updateFocusChains()
             toolsBtn?.requestFocus()
         } else {
             toolsInline.visibility = View.VISIBLE
-            toolsInline.getChildAt(0)?.requestFocus()
+            ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor)
+            updateFocusChains()
+            (firstVisibleToolPill() ?: toolsBtn)?.requestFocus()
         }
-        ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor)
-        updateFocusChains()
     }
 
     private fun openDeviceSettingsSafe() {
@@ -934,7 +1056,7 @@ class MainActivity : Activity() {
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
-                        val target = (cardGhost?.takeIf { cardRectReady } ?: firstTopPill())
+                        val target = nearestCenterStageTarget(v) ?: firstTopPill()
                         target?.requestFocus()
                         true
                     }
@@ -1143,14 +1265,36 @@ class MainActivity : Activity() {
             val sx = if (viewW > 1.0) rootW / viewW else density
             val sy = if (viewH > 1.0) rootH / viewH else density
 
+            val rawW = if (o.has("width")) o.optDouble("width", 0.0) else o.optDouble("w", 0.0)
+            val rawH = if (o.has("height")) o.optDouble("height", 0.0) else o.optDouble("h", 0.0)
+            val target = if (isCard) cardGhost else adhkarGhost
+            if (rawW <= 2.0 || rawH <= 2.0) {
+                var changed = false
+                if (target != null && target.visibility != View.GONE) {
+                    target.visibility = View.GONE
+                    changed = true
+                }
+                if (isCard) {
+                    if (cardRectReady) { cardRectReady = false; changed = true }
+                    exitCardTabs()
+                    lastCardRectKey = ""
+                } else {
+                    if (adhkarRectReady) { adhkarRectReady = false; changed = true }
+                    lastAdhkarRectKey = ""
+                }
+                if (changed) updateFocusChains()
+                return
+            }
+
+            if (target != null && target.visibility != View.VISIBLE) {
+                target.visibility = View.VISIBLE
+            }
+
             val x = (o.optDouble("x", 0.0) * sx).toInt()
             val y = (o.optDouble("y", 0.0) * sy).toInt()
-            val rawW = if (o.has("width")) o.optDouble("width", 1.0) else o.optDouble("w", 1.0)
-            val rawH = if (o.has("height")) o.optDouble("height", 1.0) else o.optDouble("h", 1.0)
             val w = (rawW * sx).coerceAtLeast(dp(40).toDouble()).toInt()
-            val h = (rawH * sy).coerceAtLeast(dp(40).toDouble()).toInt()
+            val h = (rawH * sy).coerceAtLeast(dp(36).toDouble()).toInt()
 
-            val target = if (isCard) cardGhost else adhkarGhost
             var clampedY = y
             var clampedH = h
             if (isCard) {
@@ -1168,28 +1312,47 @@ class MainActivity : Activity() {
                 clampedY = y.coerceIn(topBound, bottomBound)
             }
 
-            val lp = FrameLayout.LayoutParams(w, clampedH).apply {
-                gravity = Gravity.TOP or Gravity.LEFT
-                leftMargin = x.coerceIn(0, (rootW.toInt() - w).coerceAtLeast(0))
-                topMargin = clampedY
-            }
-            target?.layoutParams = lp
-            target?.requestLayout()
-
-            if (isCard) {
-                if (!cardRectReady && w > dp(40) && h > dp(40)) {
-                    cardRectReady = true
-                    updateFocusChains()
+            val leftPx = x.coerceIn(0, (rootW.toInt() - w).coerceAtLeast(0))
+            val key = "$leftPx,$clampedY,$w,$clampedH"
+            val prevKey = if (isCard) lastCardRectKey else lastAdhkarRectKey
+            if (key != prevKey) {
+                if (isCard) lastCardRectKey = key else lastAdhkarRectKey = key
+                val lp = FrameLayout.LayoutParams(w, clampedH).apply {
+                    gravity = Gravity.TOP or Gravity.LEFT
+                    leftMargin = leftPx
+                    topMargin = clampedY
                 }
+                target?.layoutParams = lp
+                target?.requestLayout()
             }
+
+            var readyChanged = false
+            if (isCard && !cardRectReady) {
+                cardRectReady = true
+                readyChanged = true
+            } else if (!isCard && !adhkarRectReady) {
+                adhkarRectReady = true
+                readyChanged = true
+            }
+            if (readyChanged) updateFocusChains()
         } catch (_: Throwable) {
         }
     }
 
     private fun updateFocusChains() {
-        val cardId = cardGhost?.id ?: View.NO_ID
-        val dockId = firstDockChild()?.id ?: View.NO_ID
-        val downTarget = if (cardRectReady && cardId != View.NO_ID) cardId else dockId
+        val sp = SettingsStore.prefs(this)
+        val swapped = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SWAPCENTERSTAGE, false)
+        val showCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)
+        val cardVisible = showCard && cardRectReady && cardGhost?.visibility == View.VISIBLE
+        val adhkarVisible = adhkarRectReady && adhkarGhost?.visibility == View.VISIBLE
+        val cardId = if (cardVisible) (cardGhost?.id ?: View.NO_ID) else View.NO_ID
+        val adhkarId = if (adhkarVisible) (adhkarGhost?.id ?: View.NO_ID) else View.NO_ID
+        val dockId = if (::dock.isInitialized && dock.visibility == View.VISIBLE) (firstDockChild()?.id ?: View.NO_ID) else View.NO_ID
+        val downTarget = when {
+            cardId != View.NO_ID -> cardId
+            adhkarId != View.NO_ID -> adhkarId
+            else -> dockId
+        }
         val rtl = isRtlLayout()
 
         val topList = mutableListOf<View>()
@@ -1199,7 +1362,7 @@ class MainActivity : Activity() {
             if (c === toolsInline) {
                 for (j in 0 until toolsInline.childCount) {
                     val tool = toolsInline.getChildAt(j)
-                    if (tool.visibility == View.VISIBLE) topList.add(tool)
+                    if (tool.visibility == View.VISIBLE && tool.isFocusable) topList.add(tool)
                 }
             } else if (c.isFocusable) {
                 topList.add(c)
@@ -1208,22 +1371,29 @@ class MainActivity : Activity() {
         FocusEngine.wireRow(topList, isRtl = rtl, upId = View.NO_ID, downId = downTarget, wrap = false)
 
         val anchorTop = firstTopPill()?.id ?: View.NO_ID
-        val adhkarId = adhkarGhost?.id ?: View.NO_ID
         cardGhost?.let { cg ->
             cg.nextFocusUpId = anchorTop
             cg.nextFocusDownId = dockId
-            cg.nextFocusLeftId = adhkarId
-            cg.nextFocusRightId = adhkarId
+            cg.nextFocusLeftId = if (!swapped) adhkarId else View.NO_ID
+            cg.nextFocusRightId = if (swapped) adhkarId else View.NO_ID
         }
         adhkarGhost?.let { ag ->
             ag.nextFocusUpId = anchorTop
             ag.nextFocusDownId = dockId
-            ag.nextFocusLeftId = cardId
-            ag.nextFocusRightId = cardId
+            ag.nextFocusLeftId = if (swapped) cardId else View.NO_ID
+            ag.nextFocusRightId = if (!swapped) cardId else View.NO_ID
         }
 
-        val dockList = (0 until dock.childCount).map { dock.getChildAt(it) }
-        val upFromDock = if (cardRectReady && cardId != View.NO_ID) cardId else anchorTop
+        val dockList = if (::dock.isInitialized && dock.visibility == View.VISIBLE) {
+            (0 until dock.childCount).map { dock.getChildAt(it) }
+        } else {
+            emptyList()
+        }
+        val upFromDock = when {
+            cardId != View.NO_ID -> cardId
+            adhkarId != View.NO_ID -> adhkarId
+            else -> anchorTop
+        }
         FocusEngine.wireRow(dockList, isRtl = rtl, upId = upFromDock, downId = View.NO_ID, wrap = false)
     }
 
@@ -1416,14 +1586,20 @@ class MainActivity : Activity() {
             try { unregisterReceiver(settingsReceiver) } catch (_: Throwable) { }
             receiverRegistered = false
         }
+        try { ioExecutor.shutdownNow() } catch (_: Throwable) { }
+        try { cardGhost?.animate()?.cancel() } catch (_: Throwable) { }
+        try { adhkarGhost?.animate()?.cancel() } catch (_: Throwable) { }
         try {
             webView?.let { wv ->
+                wv.stopLoading()
                 wv.removeJavascriptInterface("AndroidHome")
                 wv.removeJavascriptInterface("AndroidSettings")
                 wv.removeJavascriptInterface("AndroidTV")
                 wv.removeJavascriptInterface("AdhanTV")
+                (wv.parent as? ViewGroup)?.removeView(wv)
                 wv.destroy()
             }
+            webView = null
         } catch (_: Throwable) {
         }
         super.onDestroy()

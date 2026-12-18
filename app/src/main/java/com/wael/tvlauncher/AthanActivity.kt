@@ -25,7 +25,8 @@ class AthanActivity : Activity() {
         val accentColor = intent.getIntExtra("accentColor", Color.rgb(56, 189, 248))
 
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(145, 7, 10, 18))
+            setBackgroundColor(Color.argb(148, 7, 10, 18))
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
@@ -33,34 +34,66 @@ class AthanActivity : Activity() {
             setOnClickListener { close() }
         }
 
+        val gold = Color.rgb(212, 175, 55)
+        val blendedStroke = Color.argb(
+            230,
+            ((Color.red(gold) * 2 + Color.red(accentColor)) / 3),
+            ((Color.green(gold) * 2 + Color.green(accentColor)) / 3),
+            ((Color.blue(gold) * 2 + Color.blue(accentColor)) / 3)
+        )
+
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(34), dp(24), dp(34), dp(24))
+            minimumWidth = dp(380)
+            setPadding(dp(40), dp(24), dp(40), dp(22))
             isSoundEffectsEnabled = false
-            background = GradientDrawable().apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.argb(238, 19, 28, 48), Color.argb(244, 8, 14, 27))
+            ).apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.argb(238, 15, 22, 36))
-                setStroke(dp(2), Color.argb(215, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                cornerRadius = dp(26).toFloat()
+                setStroke(dp(2), blendedStroke)
             }
-            elevation = dp(12).toFloat()
+            elevation = dp(14).toFloat()
         }
 
-        val badge = TextView(this).apply {
-            text = "حان الآن موعد الأذان"
-            textSize = 13f
-            setTextColor(accentColor)
-            typeface = Typeface.DEFAULT_BOLD
+        val ornament = TextView(this).apply {
+            text = "۞"
+            textSize = 24f
+            setTextColor(gold)
             gravity = Gravity.CENTER
+        }
+        card.addView(ornament)
+
+        val badge = TextView(this).apply {
+            text = "حان الآن وقت الصلاة"
+            textSize = 14f
+            setTextColor(Color.rgb(229, 193, 88))
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.05f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, 0)
         }
         card.addView(badge)
 
+        val divider = android.view.View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(76), dp(2)).apply { topMargin = dp(8) }
+            setBackgroundColor(Color.argb(115, 212, 175, 55))
+        }
+        card.addView(divider)
+
+        val amiriQuran = try {
+            Typeface.createFromAsset(assets, "fonts/AmiriQuran-Regular.ttf")
+        } catch (_: Throwable) {
+            null
+        }
         val name = TextView(this).apply {
             text = "صلاة ${prayerName(prayer)}"
-            textSize = 30f
+            textSize = 32f
             setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = amiriQuran ?: Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, dp(4))
         }
@@ -76,6 +109,15 @@ class AthanActivity : Activity() {
             }
             card.addView(tv)
         }
+
+        val hint = TextView(this).apply {
+            text = "اضغط OK أو BACK للإغلاق"
+            textSize = 12f
+            setTextColor(Color.argb(185, 203, 213, 225))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, 0)
+        }
+        card.addView(hint)
 
         val lp = FrameLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.WRAP_CONTENT,

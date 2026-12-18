@@ -3414,7 +3414,7 @@ function renderCardTabMarkup(tabKey) {
   }
 
   if (tabKey === 'matches') {
-    const rows = liveStore.matches.slice(0, 5)
+    const rows = liveStore.matches.slice(0, 4)
       .map(
         (m) => `
         <div class="card-row">
@@ -5482,6 +5482,7 @@ function openModal(modalType) {
   const overlay = document.getElementById('modal-overlay');
   const container = document.getElementById('modal-container');
   if (!overlay || !container) return;
+  if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
   // Lab readout: how many times the settings window is rebuilt from scratch.
   if (modalType === 'settings' && state.perfLabMode === true) perfLabRecordSettingsRebuild();
   delete container._settingsNavItems;
@@ -5750,6 +5751,7 @@ function closeModal() {
     appsGridViewCache = kept;
   }
   state.modalType = null;
+  if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
   if (container) {
     container.classList.remove('is-mushaf-fullscreen', 'is-apps-modal', 'is-settings-modal', 'is-settings-detail');
     container.style.position = '';
@@ -5829,6 +5831,7 @@ function setCardTabsActive(active) {
   const card = document.getElementById('main-info-card');
   cardTabsActive = Boolean(active) && Boolean(card);
   if (card) card.classList.toggle('is-tabs-active', cardTabsActive);
+  if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
 }
 
 /** @param {HTMLElement | null} el */
@@ -9835,17 +9838,33 @@ function resetCardProgress() {
   if (cardProgressAnim.playState !== 'running') cardProgressAnim.play();
 }
 
+let _animFrameRequested = false;
+function scheduleAnimationTick() {
+  if (_animFrameRequested || document.hidden) return;
+  _animFrameRequested = true;
+  requestAnimationFrame((ts) => {
+    _animFrameRequested = false;
+    animationTick(ts);
+  });
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) scheduleAnimationTick();
+});
+
 /** @param {number} nowTs */
 function animationTick(nowTs) {
-  const delta = Math.min(100, nowTs - lastFrameTs);
+  const delta = Math.min(100, Math.max(0, nowTs - lastFrameTs));
   lastFrameTs = nowTs;
 
   const rotateMs = getCardRotateMs();
-  // Pause the auto-flip while the user is inside the card, then resume on exit.
+  // Pause the auto-flip while the user enters tabs or opens a modal or hides the page.
   const cardRotating =
+    !document.hidden &&
     state.showMainCard !== false &&
     state.autoRotate &&
     !state.modalType &&
+    !cardTabsActive &&
     !isCardFocusInside() &&
     (!state.toolsOpen || state.toolsPinnedOpen);
 
@@ -9870,10 +9889,8 @@ function animationTick(nowTs) {
   }
 
   // Expanded Modals Auto-Rotation (enabled by default, paused while typing).
-  // The speed packages skip this whole scan while no modal is on screen: it is the
-  // only per-frame DOM lookup left on an idle home screen.
   modalNeedsFrames = false;
-  if (state.modalType) {
+  if (state.modalType && !document.hidden) {
     const modalTrack = document.getElementById('modal-progress-track');
     const modalFill = document.getElementById('modal-progress-fill');
     const visibleModalOrder = getVisibleExpandedModals();
@@ -9898,7 +9915,6 @@ function animationTick(nowTs) {
       if (modalElapsedMs >= modalRotateMs) {
         modalElapsedMs = 0;
         const nextModalId = visibleModalOrder[(modalIdx + 1) % visibleModalOrder.length];
-        // Independent from the card: only the expanded window advances.
         openModal(nextModalId);
       } else if (modalFill) {
         const mPct = Math.min(1, Math.max(0, modalElapsedMs / modalRotateMs));
@@ -9911,13 +9927,9 @@ function animationTick(nowTs) {
     }
   }
 
-  // The rotation bar is a Web Animation and reports its own finish, so the idle home
-  // screen needs no per-frame callback at all. Frames are only required while a modal
-  // bar really runs (painted here) or on WebViews without WAAPI.
-  if (modalNeedsFrames || !cardProgressAnim) {
-    requestAnimationFrame(animationTick);
-  } else {
-    window.setTimeout(() => requestAnimationFrame(animationTick), 300);
+  // Zero idle polling when WAAPI handles card progress and no modal animation is running.
+  if (!document.hidden && (modalNeedsFrames || !cardProgressAnim)) {
+    scheduleAnimationTick();
   }
 }
 
@@ -11178,22 +11190,45 @@ window.addEventListener('storage', (e) => {
 (function setupHomeBridge() {
   try {
     const bridge = window.AndroidHome;
-    const sendRect = (id, fn) => {
+    const lastRectSig = {};
+    const pendingRectRaf = {};
+    let lastChromeSig = '';
+    let pendingChromeRaf = 0;
+
+    const sendRectNow = (id, fn) => {
       if (!bridge || typeof bridge[fn] !== 'function') return;
       const el = document.getElementById(id);
       if (!el) return;
       const r = el.getBoundingClientRect();
+      const vw = window.innerWidth || 0;
+      const vh = window.innerHeight || 0;
+      const rx = Math.round(r.left);
+      const ry = Math.round(r.top);
+      const rw = Math.round(r.width);
+      const rh = Math.round(r.height);
+      const sig = `${rx},${ry},${rw},${rh},${vw},${vh}`;
+      if (lastRectSig[fn] === sig) return;
+      lastRectSig[fn] = sig;
       try {
         bridge[fn](JSON.stringify({
           x: r.left,
           y: r.top,
           width: r.width,
           height: r.height,
-          viewW: window.innerWidth || 0,
-          viewH: window.innerHeight || 0
+          viewW: vw,
+          viewH: vh
         }));
       } catch (e) {}
     };
+
+    const sendRect = (id, fn) => {
+      if (pendingRectRaf[fn]) return;
+      pendingRectRaf[fn] = requestAnimationFrame(() => {
+        pendingRectRaf[fn] = 0;
+        sendRectNow(id, fn);
+      });
+    };
+
     const observe = (id, fn) => {
       const el = document.getElementById(id);
       if (!el) return;
@@ -11201,21 +11236,34 @@ window.addEventListener('storage', (e) => {
         const ro = new ResizeObserver(() => sendRect(id, fn));
         ro.observe(el);
       }
-      sendRect(id, fn);
+      sendRectNow(id, fn);
     };
     observe('main-info-card', 'onCardRect');
     observe('btn-adhkar', 'onAdhkarRect');
-    const reportBottomChrome = () => {
+
+    const reportBottomChromeNow = () => {
       if (!bridge || typeof bridge.onBottomChromeHeight !== 'function') return;
       const bc = document.querySelector('.bottom-chrome');
       const h = bc ? Math.round(bc.getBoundingClientRect().height) : 0;
-      try { bridge.onBottomChromeHeight(h, window.innerHeight || 0); } catch (e) {}
+      const vh = window.innerHeight || 0;
+      const sig = `${h},${vh}`;
+      if (lastChromeSig === sig) return;
+      lastChromeSig = sig;
+      try { bridge.onBottomChromeHeight(h, vh); } catch (e) {}
     };
+    const reportBottomChrome = () => {
+      if (pendingChromeRaf) return;
+      pendingChromeRaf = requestAnimationFrame(() => {
+        pendingChromeRaf = 0;
+        reportBottomChromeNow();
+      });
+    };
+
     const bcEl = document.querySelector('.bottom-chrome');
     if (bcEl && typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(reportBottomChrome).observe(bcEl);
     }
-    reportBottomChrome();
+    reportBottomChromeNow();
     window.addEventListener('resize', () => {
       sendRect('main-info-card', 'onCardRect');
       sendRect('btn-adhkar', 'onAdhkarRect');
@@ -11247,9 +11295,11 @@ window.addEventListener('storage', (e) => {
     /** @type {any} */ (window).sauditvStep = stepCard;
     /** @type {any} */ (window).sauditvSetFocused = (on) => {
       const focused = on === true || on === 'on' || on === 1;
-      document.documentElement.classList.toggle('home-lit', focused);
+      const glowOn = state.cardFocusGlow !== false;
+      document.documentElement.classList.toggle('home-lit', focused && glowOn);
       const card = document.getElementById('main-info-card');
       if (card) card.classList.toggle('is-focused', focused);
+      if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
     };
     /** @type {any} */ (window).setCardHovered = (on) => {
       const hovered = on === true || on === 'on' || on === 1;
@@ -11324,6 +11374,7 @@ window.addEventListener('storage', (e) => {
         renderCompactInfoBar();
         renderMarqueeTicker();
         switchCardTab(state.activeTabIdx, true);
+        if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
         window.setTimeout(() => {
           reportBottomChrome();
           sendRect('main-info-card', 'onCardRect');

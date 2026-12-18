@@ -516,9 +516,9 @@ class OnboardingActivity : Activity() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun panelBackground(): GradientDrawable = GradientDrawable().apply {
-        cornerRadius = dp(20).toFloat()
-        setColor(Color.argb(214, 14, 21, 38))
-        setStroke(dp(1), Color.argb(85, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+        cornerRadius = dp(24).toFloat()
+        setColor(Color.argb(218, 13, 20, 36))
+        setStroke(dp(1), Color.argb(102, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
     }
 
     private fun pillBackground(selected: Boolean, focused: Boolean, primary: Boolean = false): GradientDrawable {
@@ -531,8 +531,8 @@ class OnboardingActivity : Activity() {
                         setColor(Color.argb(255, ar, ag, ab))
                         setStroke(dp(2), Color.WHITE)
                     } else {
-                        setColor(Color.argb(95, ar, ag, ab))
-                        setStroke(dp(1), Color.argb(150, ar, ag, ab))
+                        setColor(Color.argb(135, 22, 31, 50))
+                        setStroke(dp(1), Color.argb(72, 148, 163, 184))
                     }
                 }
                 focused -> {
@@ -553,7 +553,7 @@ class OnboardingActivity : Activity() {
 
     private fun textColorFor(primary: Boolean, selected: Boolean, focused: Boolean): Int {
         return when {
-            primary -> if (focused) Color.WHITE else Color.rgb(226, 232, 240)
+            primary -> if (focused) Color.WHITE else Color.rgb(218, 226, 238)
             selected || focused -> Color.WHITE
             else -> Color.rgb(210, 222, 238)
         }

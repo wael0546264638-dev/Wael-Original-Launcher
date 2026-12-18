@@ -72,6 +72,7 @@ class DetailActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var prayerTickRunnable: Runnable? = null
+    private var focusScrollListener: android.view.ViewTreeObserver.OnGlobalFocusChangeListener? = null
 
     private var cachedNewsRoot: JSONObject? = null
     private var cachedSportsRoot: JSONObject? = null
@@ -215,20 +216,31 @@ class DetailActivity : Activity() {
         // Scrollable detail content surface
         contentScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            isSmoothScrollingEnabled = false
+            isSmoothScrollingEnabled = true
             isFocusable = false
+            clipToPadding = false
             background = GradientDrawable().apply {
                 cornerRadius = dp(18).toFloat()
                 setColor(Color.argb(230, 18, 24, 38))
                 setStroke(dp(1), Color.argb(95, 255, 255, 255))
             }
-            setPadding(dp(24), dp(20), dp(24), dp(20))
+            setPadding(dp(24), dp(18), dp(24), dp(42))
         }
         contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(14))
         }
         contentScroll.addView(contentContainer)
         root.addView(contentScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val listener = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+            if (newFocus != null && isInsideContent(newFocus)) {
+                ensureContentChildVisible(newFocus)
+            }
+        }
+        focusScrollListener = listener
+        root.viewTreeObserver.addOnGlobalFocusChangeListener(listener)
 
         setContentView(root)
         switchTab(activeTabId, focusTab = true)
@@ -312,6 +324,7 @@ class DetailActivity : Activity() {
         updateCountdown()
         heroCard.addView(locTitle)
         heroCard.addView(countdownView)
+        makeCardFocusable(heroCard, titleViews = listOf(countdownView), subViews = listOf(locTitle))
         contentContainer.addView(heroCard)
 
         // Schedule prayer countdown tick
@@ -458,6 +471,7 @@ class DetailActivity : Activity() {
             setTextColor(Color.rgb(184, 198, 220))
             textSize = 15f
         })
+        makeCardFocusable(hero)
         contentContainer.addView(hero)
 
         val daily = root.optJSONObject("daily")
@@ -494,6 +508,7 @@ class DetailActivity : Activity() {
                 row.addView(dayTv, LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT))
                 row.addView(descTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(rangeTv)
+                makeCardFocusable(row, titleViews = listOf(dayTv), accentViews = listOf(rangeTv), subViews = listOf(descTv))
                 contentContainer.addView(row)
             }
         }
@@ -579,6 +594,7 @@ class DetailActivity : Activity() {
         readerCard.addView(readerTitle)
         readerCard.addView(readerMeta)
         readerCard.addView(readerBody)
+        makeCardFocusable(readerCard, titleViews = listOf(readerTitle, readerBody), accentViews = listOf(readerCat), subViews = listOf(readerMeta))
 
         fun bindArticle(idx: Int) {
             selectedNewsIdx = idx
@@ -766,37 +782,43 @@ class DetailActivity : Activity() {
 
     private fun renderSacredPanel() {
         val card = makeGlassCard()
-        card.addView(TextView(this).apply {
+        val verseTv = TextView(this).apply {
             text = "﴿ وَمَن يَتَّقِ اللَّهَ يَجْعَل لَّهُ مَخْرَجًا ۝ وَيَرْزُقْهُ مِنْ حَيْثُ لَا يَحْتَسِبُ ﴾"
             setTextColor(Color.WHITE)
             textSize = 23f
             typeface = Typeface.SERIF
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(14), dp(12), dp(10))
-        })
-        card.addView(TextView(this).apply {
+        }
+        val tafsirTv = TextView(this).apply {
             text = "التفسير الميسّر: ومن يخش الله فيأخذ بأوامره ويجتنب نواهيه يجعل له مخرجاً من كل ضيق ويسرّ له رزقه من حيث لا يحتسب ولا يخطر بباله. [سورة الطلاق: ٢-٣]"
             setTextColor(Color.rgb(184, 198, 220))
             textSize = 15.5f
             setLineSpacing(0f, 1.4f)
             gravity = Gravity.CENTER
-        })
+        }
+        card.addView(verseTv)
+        card.addView(tafsirTv)
+        makeCardFocusable(card, titleViews = listOf(verseTv), subViews = listOf(tafsirTv))
         contentContainer.addView(card)
 
         val hadithCard = makeGlassCard(marginTopDp = 12)
-        hadithCard.addView(TextView(this).apply {
+        val hadithTitle = TextView(this).apply {
             text = "الحديث المختار"
             setTextColor(accentColor)
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-        })
-        hadithCard.addView(TextView(this).apply {
+        }
+        val hadithBody = TextView(this).apply {
             text = "عن أبي هريرة رضي الله عنه قال: قال رسول الله ﷺ: «كَلِمَتانِ خَفِيفَتانِ على اللِّسانِ، ثَقِيلَتانِ في المِيزانِ، حَبِيبَتانِ إلى الرَّحْمَنِ: سُبْحانَ اللَّهِ وبِحَمْدِهِ، سُبْحانَ اللَّهِ العَظِيمِ». [متفق عليه]"
             setTextColor(Color.WHITE)
             textSize = 18f
             setLineSpacing(0f, 1.45f)
             setPadding(0, dp(6), 0, dp(6))
-        })
+        }
+        hadithCard.addView(hadithTitle)
+        hadithCard.addView(hadithBody)
+        makeCardFocusable(hadithCard, titleViews = listOf(hadithBody), accentViews = listOf(hadithTitle))
         contentContainer.addView(hadithCard)
 
         val quick = LinearLayout(this).apply {
@@ -995,18 +1017,21 @@ class DetailActivity : Activity() {
                     val card = makeGlassCard(marginTopDp = if (i == 0) 0 else 8)
                     card.orientation = LinearLayout.HORIZONTAL
                     card.gravity = Gravity.CENTER_VERTICAL
-                    card.addView(TextView(this).apply {
+                    val tTv = TextView(this).apply {
                         text = "🌙  ${o.optString("name")}"
                         setTextColor(Color.WHITE)
                         textSize = 17f
                         typeface = Typeface.DEFAULT_BOLD
-                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    card.addView(TextView(this).apply {
+                    }
+                    val dTv = TextView(this).apply {
                         text = "${o.optInt("hDay")} / شهر ${o.optInt("hMonth")} هـ"
                         setTextColor(accentColor)
                         textSize = 15.5f
                         typeface = Typeface.DEFAULT_BOLD
-                    })
+                    }
+                    card.addView(tTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    card.addView(dTv)
+                    makeCardFocusable(card, titleViews = listOf(tTv), accentViews = listOf(dTv))
                     contentContainer.addView(card)
                 }
             }
@@ -1025,18 +1050,21 @@ class DetailActivity : Activity() {
                     val card = makeGlassCard(marginTopDp = 8)
                     card.orientation = LinearLayout.HORIZONTAL
                     card.gravity = Gravity.CENTER_VERTICAL
-                    card.addView(TextView(this).apply {
+                    val tTv = TextView(this).apply {
                         text = "🏛️  $name"
                         setTextColor(Color.WHITE)
                         textSize = 17f
                         typeface = Typeface.DEFAULT_BOLD
-                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    card.addView(TextView(this).apply {
+                    }
+                    val dTv = TextView(this).apply {
                         text = dt
                         setTextColor(accentColor)
                         textSize = 15.5f
                         typeface = Typeface.DEFAULT_BOLD
-                    })
+                    }
+                    card.addView(tTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    card.addView(dTv)
+                    makeCardFocusable(card, titleViews = listOf(tTv), accentViews = listOf(dTv))
                     contentContainer.addView(card)
                 }
             }
@@ -1047,18 +1075,21 @@ class DetailActivity : Activity() {
                     val card = makeGlassCard(marginTopDp = if (i == 0) 0 else 8)
                     card.orientation = LinearLayout.HORIZONTAL
                     card.gravity = Gravity.CENTER_VERTICAL
-                    card.addView(TextView(this).apply {
+                    val tTv = TextView(this).apply {
                         text = "🌍  ${o.optString("name")}"
                         setTextColor(Color.WHITE)
                         textSize = 17f
                         typeface = Typeface.DEFAULT_BOLD
-                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    card.addView(TextView(this).apply {
+                    }
+                    val dTv = TextView(this).apply {
                         text = "${o.optInt("gDay")} / ${o.optInt("gMonth")} م"
                         setTextColor(accentColor)
                         textSize = 15.5f
                         typeface = Typeface.DEFAULT_BOLD
-                    })
+                    }
+                    card.addView(tTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    card.addView(dTv)
+                    makeCardFocusable(card, titleViews = listOf(tTv), accentViews = listOf(dTv))
                     contentContainer.addView(card)
                 }
             }
@@ -1313,6 +1344,62 @@ class DetailActivity : Activity() {
         }
     }
 
+    private fun isInsideContent(v: View?): Boolean {
+        var p: Any? = v
+        while (p is View) {
+            if (p === contentContainer) return true
+            p = p.parent
+        }
+        return false
+    }
+
+    private fun ensureContentChildVisible(child: View) {
+        contentScroll.post {
+            if (isFinishing || !child.isAttachedToWindow) return@post
+            val r = android.graphics.Rect(0, 0, child.width, child.height)
+            try { contentContainer.offsetDescendantRectToMyCoords(child, r) } catch (_: Throwable) { return@post }
+            val padTop = dp(24)
+            val padBot = dp(36)
+            val viewH = contentScroll.height
+            if (viewH <= 0) return@post
+            val curY = contentScroll.scrollY
+            if (r.top - padTop < curY) {
+                contentScroll.smoothScrollTo(0, (r.top - padTop).coerceAtLeast(0))
+            } else if (r.bottom + padBot > curY + viewH) {
+                val targetY = if (child.height > viewH - padTop - padBot) {
+                    (r.top - padTop).coerceAtLeast(0)
+                } else {
+                    (r.bottom + padBot - viewH).coerceAtLeast(0)
+                }
+                contentScroll.smoothScrollTo(0, targetY)
+            }
+        }
+    }
+
+    private fun makeCardFocusable(
+        card: LinearLayout,
+        titleViews: List<TextView> = emptyList(),
+        accentViews: List<TextView> = emptyList(),
+        subViews: List<TextView> = emptyList()
+    ) {
+        card.isFocusable = true
+        card.isFocusableInTouchMode = true
+        card.isSoundEffectsEnabled = false
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+        fun style(f: Boolean) {
+            card.background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(if (f) Color.argb(228, (ar * 0.24f + 22).toInt(), (ag * 0.24f + 34).toInt(), (ab * 0.24f + 56).toInt()) else Color.argb(205, 25, 34, 52))
+                setStroke(dp(if (f) 2 else 1), if (f) accentColor else Color.rgb(48, 58, 79))
+            }
+            for (tv in titleViews) tv.setTextColor(Color.WHITE)
+            for (tv in accentViews) tv.setTextColor(accentColor)
+            for (tv in subViews) tv.setTextColor(if (f) Color.rgb(220, 232, 246) else Color.rgb(184, 198, 220))
+        }
+        style(false)
+        card.setOnFocusChangeListener { _, f -> style(f) }
+    }
+
     private fun stopPrayerTicker() {
         prayerTickRunnable?.let { handler.removeCallbacks(it) }
         prayerTickRunnable = null
@@ -1332,12 +1419,49 @@ class DetailActivity : Activity() {
                 switchTab(TABS[prev].id, focusTab = true)
                 return true
             }
+            val cur = currentFocus
+            if (cur != null && isInsideContent(cur)) {
+                if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    val r = android.graphics.Rect(0, 0, cur.width, cur.height)
+                    try { contentContainer.offsetDescendantRectToMyCoords(cur, r) } catch (_: Throwable) { }
+                    val viewH = contentScroll.height
+                    if (viewH > 0 && r.bottom + dp(24) > contentScroll.scrollY + viewH && contentScroll.canScrollVertically(1)) {
+                        contentScroll.smoothScrollBy(0, dp(180))
+                        return true
+                    }
+                    val next = android.view.FocusFinder.getInstance().findNextFocus(contentContainer, cur, View.FOCUS_DOWN)
+                    if (next == null && contentScroll.canScrollVertically(1)) {
+                        contentScroll.smoothScrollBy(0, dp(180))
+                        return true
+                    }
+                } else if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    val r = android.graphics.Rect(0, 0, cur.width, cur.height)
+                    try { contentContainer.offsetDescendantRectToMyCoords(cur, r) } catch (_: Throwable) { }
+                    if (r.top - dp(16) < contentScroll.scrollY && contentScroll.canScrollVertically(-1)) {
+                        contentScroll.smoothScrollBy(0, -dp(180))
+                        return true
+                    }
+                    val next = android.view.FocusFinder.getInstance().findNextFocus(contentContainer, cur, View.FOCUS_UP)
+                    if (next == null) {
+                        if (contentScroll.canScrollVertically(-1)) {
+                            contentScroll.smoothScrollBy(0, -dp(180))
+                            return true
+                        }
+                        tabButtons[activeTabId]?.requestFocus()
+                        return true
+                    }
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }
 
     override fun onDestroy() {
         stopPrayerTicker()
+        focusScrollListener?.let { l ->
+            try { contentScroll.viewTreeObserver.removeOnGlobalFocusChangeListener(l) } catch (_: Throwable) { }
+        }
+        focusScrollListener = null
         super.onDestroy()
     }
 
