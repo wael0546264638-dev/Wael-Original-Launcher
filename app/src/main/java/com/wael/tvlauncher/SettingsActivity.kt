@@ -27,6 +27,7 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.view.FocusFinder
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -241,6 +242,8 @@ class SettingsActivity : Activity() {
     private var cachedNextPrayerLine: String = ""
     private var pendingRestoreTag: String? = null
     private var pendingRestoreScrollY: Int = -1
+    private var suppressFocusGuard: Boolean = false
+    private var lastDetailFocus: View? = null
 
     @Volatile private var countriesCache: JSONArray? = null
     @Volatile private var citiesCache: JSONArray? = null
@@ -276,7 +279,7 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(pageBgColor)
-            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setPadding(dp(16), dp(8), dp(16), dp(8))
             isSoundEffectsEnabled = false
         }
 
@@ -288,13 +291,13 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(236, 17, 23, 36))
                 setStroke(dp(1), Color.argb(105, 255, 255, 255))
             }
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(12), dp(7), dp(12), dp(7))
         }
 
         val drawerHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, 0, 0, dp(3))
         }
         val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         detailTitleView = TextView(this).apply {
@@ -340,10 +343,10 @@ class SettingsActivity : Activity() {
                 isFocusableInTouchMode = true
                 isClickable = true
                 isSoundEffectsEnabled = false
-                setPadding(dp(12), dp(8), dp(12), dp(8))
+                setPadding(dp(10), dp(4), dp(10), dp(4))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(4) }
+                ).apply { bottomMargin = dp(3) }
                 setOnFocusChangeListener { _, f ->
                     // Only light the focused section in the right column; never load its content here.
                     styleNavBtn(this, f, sec.id == activeSectionId)
@@ -371,7 +374,7 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(215, 13, 18, 30))
                 setStroke(dp(1), Color.rgb(44, 54, 75))
             }
-            setPadding(dp(14), dp(9), dp(14), dp(11))
+            setPadding(dp(12), dp(6), dp(12), dp(8))
         }
         detailContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -395,6 +398,23 @@ class SettingsActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.78f)
         )
 
+        rootLayout.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
+            if (suppressFocusGuard || openedSectionId == null || newFocus == null) return@addOnGlobalFocusChangeListener
+            if (isInsideDetail(newFocus)) {
+                lastDetailFocus = newFocus
+                return@addOnGlobalFocusChangeListener
+            }
+            // Arrows and rebuilds must never hand focus to the right column (or the header)
+            // while the left column is open. Only Back returns to the section list.
+            val fallback = lastDetailFocus?.takeIf { it.isAttachedToWindow } ?: firstFocusableIn(detailContainer)
+            suppressFocusGuard = true
+            if (fallback != null && fallback.isAttachedToWindow) {
+                fallback.requestFocus()
+            } else {
+                detailContainer.requestFocus()
+            }
+            suppressFocusGuard = false
+        }
         setContentView(rootLayout)
         updateLivePreview()
         updateSectionHeader(activeSectionId)
@@ -466,7 +486,7 @@ class SettingsActivity : Activity() {
             setTextColor(Color.rgb(168, 184, 208))
             textSize = 14.5f
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(28), dp(18), dp(18))
+            setPadding(dp(16), dp(18), dp(16), dp(12))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
@@ -500,7 +520,9 @@ class SettingsActivity : Activity() {
         if (openedSectionId != null && isInsideDetail(currentFocus)) {
             val btn = navButtons[activeSectionId]
             if (btn != null) {
+                suppressFocusGuard = true
                 btn.requestFocus()
+                suppressFocusGuard = false
                 return
             }
         }
@@ -887,7 +909,7 @@ class SettingsActivity : Activity() {
         }
         val curWp = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERIDX, 0).toString()
         addSectionSubtitle("الخلفية الحالية")
-        var wpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(6)) }
+        var wpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(3)) }
         var wpCount = 0
         for ((id, name) in wpOptions) {
             val isSel = id == curWp
@@ -896,8 +918,8 @@ class SettingsActivity : Activity() {
                 gravity = Gravity.CENTER_HORIZONTAL
                 isFocusable = true; isFocusableInTouchMode = true; isClickable = true
                 isSoundEffectsEnabled = false
-                setPadding(dp(6), dp(6), dp(6), dp(6))
-                layoutParams = LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8); bottomMargin = dp(8) }
+                setPadding(dp(6), dp(4), dp(6), dp(4))
+                layoutParams = LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8); bottomMargin = dp(4) }
                 background = GradientDrawable().apply {
                     cornerRadius = dp(12).toFloat()
                     setColor(if (isSel) Color.argb(180, 30, 70, 112) else Color.argb(115, 28, 39, 60))
@@ -970,13 +992,13 @@ class SettingsActivity : Activity() {
             wpCount++
             if (wpCount >= 4) {
                 detailContainer.addView(wpRow)
-                wpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(6)) }
+                wpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(3)) }
                 wpCount = 0
             }
         }
         if (wpCount > 0) detailContainer.addView(wpRow)
 
-        val wpActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(8)) }
+        val wpActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
         wpActions.addView(makeActionBtn("🌐 جلب خلفيات", focusTag = "wp:fetch") {
             fetchOnlineWallpapers()
         })
@@ -1112,7 +1134,7 @@ class SettingsActivity : Activity() {
                 "الإحداثيات: ${String.format(Locale.US, "%.3f, %.3f", loc.optDouble("lat", 31.8667), loc.optDouble("lon", 35.45))}  •  المنطقة: ${loc.optString("timeZone", "Asia/Hebron")}"
         )
 
-        val gpsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(8)) }
+        val gpsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
         gpsRow.addView(makeActionBtn("📡 تحديد الموقع تلقائياً (GPS / الشبكة)", focusTag = "loc:gps") { detectDeviceLocation() })
         gpsRow.addView(makeActionBtn("🌐 بحث عالمي أونلاين", focusTag = "loc:online") {
             if (citySearchQuery.isBlank()) {
@@ -1166,7 +1188,7 @@ class SettingsActivity : Activity() {
             textSize = 14.5f
             isSingleLine = true
             isSoundEffectsEnabled = false
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
                 setColor(Color.argb(220, 22, 29, 44))
@@ -1186,7 +1208,7 @@ class SettingsActivity : Activity() {
             })
         }
         detailContainer.addView(searchBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(10)
+            bottomMargin = dp(4)
         })
 
         for (o in onlineCities) {
@@ -1274,7 +1296,7 @@ class SettingsActivity : Activity() {
 
         if (radioSubTab == "radio") {
             val isRadioPlaying = RadioService.isPlaying
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(8)) }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
             row.addView(makeActionBtn(if (isRadioPlaying) "⏹ إيقاف الإذاعة" else "▶ تشغيل الإذاعة الآن", focusTag = "rad:play") {
                 val intent = Intent(this, RadioService::class.java).apply { action = if (RadioService.isPlaying) "STOP" else "PLAY" }
                 if (!RadioService.isPlaying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
@@ -1328,7 +1350,7 @@ class SettingsActivity : Activity() {
                 textSize = 14f
                 isSingleLine = true
                 isSoundEffectsEnabled = false
-                setPadding(dp(12), dp(8), dp(12), dp(8))
+                setPadding(dp(12), dp(5), dp(12), dp(5))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(10).toFloat()
                     setColor(Color.argb(220, 22, 29, 44))
@@ -1347,7 +1369,7 @@ class SettingsActivity : Activity() {
                     }
                 })
             }
-            detailContainer.addView(searchBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            detailContainer.addView(searchBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
 
             val curStation = SettingsStore.getStringSafely(sp, SettingsStore.KEY_RADIOSTATIONID, "quran-cairo")
             val favSet = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FAVORITERADIOIDS, "[]"))
@@ -1398,7 +1420,7 @@ class SettingsActivity : Activity() {
                 val rowItem = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(3) }
                 }
                 rowItem.addView(makeRowAction(name, if (isCur) "🔊 قيد الاختيار" else "تشغيل", focusTag = "rst:$id") {
                     savePref(SettingsStore.KEY_RADIOSTATIONID, id)
@@ -1548,7 +1570,7 @@ class SettingsActivity : Activity() {
         ) { savePref(SettingsStore.KEY_ADHANREMINDERMINUTES, it.toIntOrNull() ?: 10); AthanScheduler.scheduleAll(this); rerenderKeepFocus("chip:التنبيه قبل الصلاة بـ:$it") }
         addToggleRow("صوت تنبيه ما قبل الأذان", SettingsStore.KEY_ADHANREMINDERSOUND, false)
 
-        val testRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, dp(8)) }
+        val testRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(4)) }
         testRow.addView(makeActionBtn("🔔 اختبار الأذان الآن", focusTag = "adh:test") {
             val svc = Intent(this, AthanService::class.java).apply {
                 action = AthanService.ACTION_START
@@ -1624,7 +1646,7 @@ class SettingsActivity : Activity() {
             if (dreamActive) "✓ مِحور TV مفعّل كشاشة توقف النظام — ستعمل المعاينة الحية عبر النظام مباشرة"
             else "لم يُعيّن مِحور TV كشاشة توقف افتراضية بعد — المعاينة ستعمل بمحرك شاشة التوقف المباشر المشترك"
         )
-        val previewRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(10)) }
+        val previewRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(5)) }
         previewRow.addView(makeActionBtn("👁️ معاينة شاشة التوقف الحية الآن", focusTag = "ss:preview") {
             ScreensaverLauncher.launchLivePreview(this, accentColor)
         })
@@ -1813,7 +1835,7 @@ class SettingsActivity : Activity() {
         })
 
         addSectionTitle("المذكرة وأعياد الميلاد")
-        val notesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(8)) }
+        val notesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
         notesRow.addView(makeActionBtn("➕ إضافة مهمة/ملاحظة", focusTag = "note:add") {
             promptOneInput("إضافة مهمة أو ملاحظة سريعة", "اكتب النص...", "") { text ->
                 if (text.isNotBlank()) {
@@ -1874,7 +1896,7 @@ class SettingsActivity : Activity() {
             textSize = 14f
             isSingleLine = true
             isSoundEffectsEnabled = false
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
                 setColor(Color.argb(220, 22, 29, 44))
@@ -1889,7 +1911,7 @@ class SettingsActivity : Activity() {
                 }
             })
         }
-        detailContainer.addView(teamSearch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        detailContainer.addView(teamSearch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
         val tPairs = teamsSet.filter { teamSearchQuery.isBlank() || it.contains(teamSearchQuery, true) }.map { it to it }
         if (tPairs.isNotEmpty()) {
             addChoiceChips("الفريق المفضل", tPairs.take(30), SettingsStore.getStringSafely(sp, SettingsStore.KEY_FAVORITETEAM, "برشلونة")) {
@@ -1947,7 +1969,7 @@ class SettingsActivity : Activity() {
         addToggleRow("المفضلة الذكية حسب الاستخدام", SettingsStore.KEY_SMARTFAVORITESENABLED, true)
         addToggleRow("ترتيب Dock تلقائياً حسب الأكثر استخداماً", SettingsStore.KEY_DOCKSORTBYUSAGE, true)
 
-        val dockActs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(8)) }
+        val dockActs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(2), 0, dp(4)) }
         dockActs.addView(makeActionBtn("📱 فتح شبكة التطبيقات وإدارة المفضلة", focusTag = "dock:grid") {
             startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
         })
@@ -1993,7 +2015,7 @@ class SettingsActivity : Activity() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(3) }
                 }
                 row.addView(TextView(this).apply {
                     text = "${idx + 1}. $appLabel"
@@ -2131,7 +2153,7 @@ class SettingsActivity : Activity() {
         val defaultForex = misc.optJSONArray("TICKER_MARKETS") ?: JSONArray()
         val curForex = parseJsonArrayPref(sp, SettingsStore.KEY_FOREXITEMS).let { if (it.length() > 0) it else defaultForex }
 
-        val addRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(8)) }
+        val addRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
         addRow.addView(makeActionBtn("➕ إضافة زوج عملات (مثل USD/SAR)", focusTag = "fx:addpair") {
             val currencies = misc.optJSONArray("FOREX_CURRENCIES_AR") ?: JSONArray()
             val cLabels = (0 until currencies.length()).mapNotNull { i ->
@@ -2242,13 +2264,13 @@ class SettingsActivity : Activity() {
 
         val sampleBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             background = GradientDrawable().apply {
                 cornerRadius = dp(12).toFloat()
                 setColor(Color.argb(180, 22, 31, 48))
                 setStroke(dp(1), accentColor)
             }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) }
         }
         sampleBox.addView(TextView(this).apply {
             text = "نموذج النص القرآني: ﴿ بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ﴾"
@@ -2261,7 +2283,7 @@ class SettingsActivity : Activity() {
             typeface = loadTypefaceSafe(curUi, bold = false)
             textSize = 14.5f
             setTextColor(Color.WHITE)
-            setPadding(0, dp(4), 0, 0)
+            setPadding(0, dp(2), 0, 0)
         })
         detailContainer.addView(sampleBox)
 
@@ -2379,7 +2401,7 @@ class SettingsActivity : Activity() {
         addToggleRow("إظهار تلميحات أزرار الريموت", SettingsStore.KEY_SHOWNAVHINTS, true)
 
         addSectionTitle("فتح سريع للشاشات الأصلية")
-        val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(8)) }
+        val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(4)) }
         quickRow.addView(makeActionBtn("📖 المصحف", focusTag = "qm:quran") { startActivity(Intent(this, QuranActivity::class.java).putExtra("accentColor", accentColor)) })
         quickRow.addView(makeActionBtn("📜 الحديث", focusTag = "qm:hadith") { startActivity(Intent(this, HadithActivity::class.java).putExtra("accentColor", accentColor)) })
         quickRow.addView(makeActionBtn("🤲 الأذكار", focusTag = "qm:adhkar") { startActivity(Intent(this, AdhkarActivity::class.java).putExtra("accentColor", accentColor)) })
@@ -2660,7 +2682,7 @@ class SettingsActivity : Activity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
             }
             row.addView(makeActionBtn("خانة ${i + 1}: $typeLabel", focusTag = "$tagPrefix:type:$i") {
                 val labels = SLOT_TYPE_OPTIONS.map { it.second }.toTypedArray()
@@ -2706,7 +2728,7 @@ class SettingsActivity : Activity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(3) }
             }
             row.addView(TextView(this).apply {
                 text = "${idx + 1}. $label"
@@ -2944,7 +2966,7 @@ class SettingsActivity : Activity() {
             setTextColor(accentColor)
             textSize = 14.5f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(8), 0, dp(4))
+            setPadding(0, dp(5), 0, dp(2))
         })
     }
 
@@ -2954,7 +2976,7 @@ class SettingsActivity : Activity() {
             setTextColor(Color.rgb(206, 218, 236))
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(4), 0, dp(3))
+            setPadding(0, dp(2), 0, dp(2))
         })
     }
 
@@ -2966,10 +2988,10 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(190, 22, 31, 48))
                 setStroke(dp(1), Color.rgb(48, 60, 84))
             }
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(5) }
+            ).apply { bottomMargin = dp(3) }
         }
         card.addView(TextView(this).apply {
             text = title
@@ -2981,7 +3003,7 @@ class SettingsActivity : Activity() {
             text = body
             setTextColor(Color.WHITE)
             textSize = 14f
-            setPadding(0, dp(2), 0, 0)
+            setPadding(0, dp(1), 0, 0)
         })
         detailContainer.addView(card)
     }
@@ -3015,10 +3037,10 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(180, 22, 30, 46))
                 setStroke(dp(1), Color.rgb(46, 56, 77))
             }
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(5) }
+            ).apply { bottomMargin = dp(3) }
         }
         val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
         val minusBtn = makeActionBtn("−", focusTag = "$tagBase:-") { onChanged((cur - step).coerceAtLeast(minVal)) }
@@ -3047,10 +3069,10 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(180, 22, 30, 46))
                 setStroke(dp(1), Color.rgb(46, 56, 77))
             }
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(5) }
+            ).apply { bottomMargin = dp(3) }
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
@@ -3085,7 +3107,7 @@ class SettingsActivity : Activity() {
                 }
             })
         }
-        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
         detailContainer.addView(wrap)
     }
 
@@ -3097,10 +3119,10 @@ class SettingsActivity : Activity() {
                 setColor(Color.argb(180, 22, 30, 46))
                 setStroke(dp(1), Color.rgb(46, 56, 77))
             }
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(5) }
+            ).apply { bottomMargin = dp(3) }
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
@@ -3135,7 +3157,7 @@ class SettingsActivity : Activity() {
                 }
             })
         }
-        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
         detailContainer.addView(wrap)
     }
 
@@ -3147,7 +3169,7 @@ class SettingsActivity : Activity() {
         onSelect: (String) -> Unit
     ) {
         addSectionSubtitle(label)
-        val rowPadBottom = if (compact) dp(1) else dp(4)
+        val rowPadBottom = if (compact) dp(1) else dp(2)
         val perRow = if (compact) 2 else 3
         var currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, rowPadBottom) }
         var countInRow = 0
@@ -3165,10 +3187,10 @@ class SettingsActivity : Activity() {
                 minHeight = 0
                 minimumHeight = 0
                 setPadding(
-                    if (compact) dp(8) else dp(10),
-                    if (compact) dp(3) else dp(5),
-                    if (compact) dp(8) else dp(10),
-                    if (compact) dp(3) else dp(5)
+                    if (compact) dp(7) else dp(9),
+                    if (compact) dp(2) else dp(4),
+                    if (compact) dp(7) else dp(9),
+                    if (compact) dp(2) else dp(4)
                 )
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -3194,7 +3216,7 @@ class SettingsActivity : Activity() {
         tagPrefix: String,
         onChange: (LinkedHashSet<String>) -> Unit
     ) {
-        var currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(6)) }
+        var currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(3)) }
         var countInRow = 0
         for ((id, textLabel) in options) {
             val isSel = activeSet.contains(id)
@@ -3207,7 +3229,7 @@ class SettingsActivity : Activity() {
                 isFocusableInTouchMode = true
                 isClickable = true
                 isSoundEffectsEnabled = false
-                setPadding(dp(11), dp(7), dp(11), dp(7))
+                setPadding(dp(10), dp(5), dp(10), dp(5))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = dp(7) }
@@ -3224,7 +3246,7 @@ class SettingsActivity : Activity() {
             countInRow++
             if (countInRow >= 3) {
                 detailContainer.addView(currentRow)
-                currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(6)) }
+                currentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(3)) }
                 countInRow = 0
             }
         }
@@ -3240,10 +3262,10 @@ class SettingsActivity : Activity() {
             isFocusableInTouchMode = true
             isClickable = true
             isSoundEffectsEnabled = false
-            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(4) }
+            ).apply { bottomMargin = dp(3) }
         }
         val left = TextView(this).apply { text = label; textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
         val right = TextView(this).apply { text = badgeText; textSize = 13f; typeface = Typeface.DEFAULT_BOLD }
@@ -3275,7 +3297,7 @@ class SettingsActivity : Activity() {
             isFocusableInTouchMode = true
             isClickable = true
             isSoundEffectsEnabled = false
-            setPadding(dp(11), dp(6), dp(11), dp(6))
+            setPadding(dp(10), dp(4), dp(10), dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = dp(5) }
@@ -3324,7 +3346,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun promptTwoInputs(title: String, hint1: String, init1: String, hint2: String, init2: String, onDone: (String, String) -> Unit) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(4)) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(6), dp(18), dp(2)) }
         val e1 = EditText(this).apply { hint = hint1; setText(init1); isSingleLine = true }
         val e2 = EditText(this).apply { hint = hint2; setText(init2); isSingleLine = true }
         box.addView(e1)
@@ -3534,11 +3556,49 @@ class SettingsActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (openedSectionId != null && isInsideDetail(currentFocus)) {
-                // Back from the left column returns to the active section in the right column.
-                navButtons[activeSectionId]?.requestFocus()
-                return true
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val cur = currentFocus
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (openedSectionId != null && isInsideDetail(cur)) {
+                    // Back is the only way from the left column to the section list on the right.
+                    val btn = navButtons[activeSectionId]
+                    if (btn != null) {
+                        suppressFocusGuard = true
+                        btn.requestFocus()
+                        suppressFocusGuard = false
+                        return true
+                    }
+                }
+                return super.dispatchKeyEvent(event)
+            }
+            val dir = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP
+                KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
+                KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+                KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
+                else -> 0
+            }
+            if (dir != 0 && cur != null) {
+                if (openedSectionId != null && isInsideDetail(cur)) {
+                    // Let sliders and text fields keep LEFT/RIGHT for value/caret changes.
+                    val horizontal = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                    if (horizontal && (cur is SeekBar || cur is EditText)) {
+                        return super.dispatchKeyEvent(event)
+                    }
+                    val next = FocusFinder.getInstance().findNextFocus(detailContainer, cur, dir)
+                    if (next != null && next !== detailContainer && isInsideDetail(next)) {
+                        next.requestFocus(dir)
+                        lastDetailFocus = next
+                    }
+                    return true
+                }
+                if (navButtons.containsValue(cur)) {
+                    val next = FocusFinder.getInstance().findNextFocus(navList, cur, dir)
+                    if (next != null && next !== navList && navButtons.containsValue(next)) {
+                        next.requestFocus(dir)
+                    }
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)

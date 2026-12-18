@@ -705,6 +705,8 @@ body,
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  position: relative;
+  isolation: isolate;
   contain: layout style;
   padding: calc(clamp(10px, 1.8vh, 18px) * var(--card-scale, 1))
     calc(clamp(14px, 1.8vw, 22px) * var(--card-scale, 1))
@@ -732,6 +734,56 @@ body,
     transform 0.22s var(--ease-tv);
 }
 
+/* Glass sheen + centered vertical divider: both light up with the adaptive accent
+   when the card is focused or hovered (Saudi TV reference glass lighting). */
+.main-info-card > * {
+  position: relative;
+  z-index: 1;
+}
+.main-info-card::before,
+.main-info-card::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  z-index: 0;
+}
+.main-info-card::before {
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.12),
+    rgba(var(--accent-rgb), 0.10) 45%,
+    transparent
+  );
+}
+.main-info-card::after {
+  top: 7%;
+  bottom: 7%;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgba(var(--accent-rgb), 0.85),
+    transparent
+  );
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5);
+}
+.main-info-card.is-focused::before,
+.main-info-card.is-hovered::before,
+.main-info-card.is-tabs-active::before,
+html.home-lit .main-info-card::before,
+.main-info-card.is-focused::after,
+.main-info-card.is-hovered::after,
+.main-info-card.is-tabs-active::after,
+html.home-lit .main-info-card::after {
+  opacity: 1;
+}
+
 /* Full Transparent Card Mode (zero backdrop blur, only border frame, dividers & text visible) */
 .main-info-card.is-no-blur {
   background: transparent !important;
@@ -746,19 +798,23 @@ body,
 
 .main-info-card.is-no-blur.is-focused,
 html.home-lit .main-info-card.is-no-blur {
-  border-color: var(--accent-color);
+  border: 1px solid rgba(var(--accent-rgb), 0.75) !important;
   box-shadow:
-    0 0 0 2.5px rgba(var(--accent-rgb), 0.55) !important;
+    0 0 32px rgba(var(--accent-rgb), 0.42),
+    inset 0 0 26px rgba(var(--accent-rgb), 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35) !important;
 }
 
 .main-info-card.is-focused,
 .main-info-card.is-hovered,
 html.home-lit .main-info-card {
   transform: scale(1.014) translateY(-2px);
-  border-color: rgba(var(--accent-rgb), 0.85);
+  border-width: 1px;
+  border-color: rgba(var(--accent-rgb), 0.75);
   box-shadow:
-    0 0 0 2.5px rgba(var(--accent-rgb), 0.42),
-    0 0 calc(var(--card-glow-spread, 12px) + 10px) rgba(var(--accent-rgb), 0.28);
+    0 0 32px rgba(var(--accent-rgb), 0.42),
+    inset 0 0 26px rgba(var(--accent-rgb), 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35);
 }
 
 html.adhkar-lit .adhkar-pill {
@@ -771,10 +827,12 @@ html.adhkar-lit .adhkar-pill {
 
 /* Entered with OK: ◄ ► now switch the card tabs instead of moving across the home screen */
 .main-info-card.is-tabs-active {
-  border-color: rgba(var(--accent-rgb), 0.62);
+  border-width: 1px;
+  border-color: rgba(var(--accent-rgb), 0.75);
   box-shadow:
-    0 0 0 2px rgba(var(--accent-rgb), 0.38),
-    0 0 var(--card-glow-spread, 12px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.16));
+    0 0 32px rgba(var(--accent-rgb), 0.42),
+    inset 0 0 26px rgba(var(--accent-rgb), 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35);
 }
 
 .main-info-card.is-tabs-active .card-subtitle {
@@ -803,6 +861,16 @@ html.no-card-focus-glow html.home-lit .main-info-card {
   transform: none !important;
   box-shadow: 0 0 10px rgba(0,0,0,0.3) !important;
   border-color: rgba(var(--accent-rgb), 0.35) !important;
+}
+html.no-card-focus-glow .main-info-card.is-focused::before,
+html.no-card-focus-glow .main-info-card.is-hovered::before,
+html.no-card-focus-glow .main-info-card.is-tabs-active::before,
+html.no-card-focus-glow html.home-lit .main-info-card::before,
+html.no-card-focus-glow .main-info-card.is-focused::after,
+html.no-card-focus-glow .main-info-card.is-hovered::after,
+html.no-card-focus-glow .main-info-card.is-tabs-active::after,
+html.no-card-focus-glow html.home-lit .main-info-card::after {
+  opacity: 0 !important;
 }
 
 .card-subtitle {
@@ -4608,10 +4676,15 @@ html.is-tv-smooth .main-info-card {
     inset 0 0 0 1px rgba(255, 255, 255, 0.04) !important;
 }
 
-html.is-tv-smooth .main-info-card.is-focused,
-html.is-tv-smooth .main-info-card.is-hovered,
-html.is-tv-smooth .main-info-card.is-tabs-active {
-  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.62) !important;
+html.is-tv-smooth:not(.no-card-focus-glow) .main-info-card.is-focused,
+html.is-tv-smooth:not(.no-card-focus-glow) .main-info-card.is-hovered,
+html.is-tv-smooth:not(.no-card-focus-glow) .main-info-card.is-tabs-active {
+  border-width: 1px !important;
+  border-color: rgba(var(--accent-rgb), 0.75) !important;
+  box-shadow:
+    0 0 32px rgba(var(--accent-rgb), 0.42),
+    inset 0 0 26px rgba(var(--accent-rgb), 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35) !important;
 }
 
 html.is-tv-smooth .ticker-bar {
@@ -4659,15 +4732,33 @@ html.is-ultra-smooth * {
 /* The universal ultra-smooth box-shadow reset above must not erase the main
    card focus ring: keep a visible accent border/ring so the remote highlight
    always lights the card when it gains focus. */
-html.is-ultra-smooth .main-info-card.is-focused,
-html.is-ultra-smooth .main-info-card.is-hovered,
-html.is-ultra-smooth .main-info-card.is-tabs-active,
-html.is-ultra-smooth.home-lit .main-info-card,
-html.is-ultra-smooth .main-info-card.is-no-blur.is-focused {
-  border-color: var(--accent-color) !important;
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-focused,
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-hovered,
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-tabs-active,
+html.is-ultra-smooth:not(.no-card-focus-glow).home-lit .main-info-card,
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-no-blur.is-focused {
+  border-width: 1px !important;
+  border-color: rgba(var(--accent-rgb), 0.75) !important;
   box-shadow:
-    0 0 0 2.5px rgba(var(--accent-rgb), 0.82),
-    0 0 16px rgba(var(--accent-rgb), 0.36) !important;
+    0 0 32px rgba(var(--accent-rgb), 0.42),
+    inset 0 0 26px rgba(var(--accent-rgb), 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35) !important;
+}
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-focused::before,
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-hovered::before,
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-tabs-active::before,
+html.is-ultra-smooth:not(.no-card-focus-glow).home-lit .main-info-card::before,
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-focused::after,
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-hovered::after,
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-tabs-active::after,
+html.is-ultra-smooth:not(.no-card-focus-glow).home-lit .main-info-card::after {
+  opacity: 1 !important;
+}
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-focused::after,
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-hovered::after,
+html.is-ultra-smooth:not(.no-card-focus-glow) .main-info-card.is-tabs-active::after,
+html.is-ultra-smooth:not(.no-card-focus-glow).home-lit .main-info-card::after {
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5) !important;
 }
 
 /* Disable transitions while navigating to keep focus movement instant. */
@@ -4760,8 +4851,12 @@ html.is-balanced-pack:not(.is-ultra-smooth) .focusable:focus-visible {
 }
 
 html.is-balanced-pack:not(.is-ultra-smooth) .main-info-card.is-focused,
+html.is-balanced-pack:not(.is-ultra-smooth) .main-info-card.is-hovered,
 html.is-balanced-pack:not(.is-ultra-smooth) .main-info-card.is-tabs-active {
-  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.42) !important;
+  box-shadow:
+    0 0 32px rgba(var(--accent-rgb), 0.42),
+    inset 0 0 26px rgba(var(--accent-rgb), 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35) !important;
 }
 
 /* Snappier focus movement — only when neither TV smooth nor ultra already forces
@@ -4799,11 +4894,17 @@ html.is-perf-pack * {
   will-change: auto !important;
 }
 html.is-perf-pack .focusable.is-focused,
-html.is-perf-pack .focusable:focus-visible,
-html.is-perf-pack .main-info-card.is-focused,
-html.is-perf-pack .main-info-card.is-tabs-active {
+html.is-perf-pack .focusable:focus-visible {
   box-shadow: 0 0 0 2px rgba(var(--accent-rgb, 120 160 255), 0.5) !important;
   text-shadow: none !important;
+}
+html.is-perf-pack .main-info-card.is-focused,
+html.is-perf-pack .main-info-card.is-hovered,
+html.is-perf-pack .main-info-card.is-tabs-active {
+  box-shadow:
+    0 0 32px rgba(var(--accent-rgb), 0.42),
+    inset 0 0 26px rgba(var(--accent-rgb), 0.24),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35) !important;
 }
 html.is-perf-pack .apps-drawer-item,
 html.is-perf-pack .app-card {

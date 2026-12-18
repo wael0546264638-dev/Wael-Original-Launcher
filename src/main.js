@@ -541,6 +541,8 @@ function loadPreferences() {
     adhanSubPanel: 'main',
     screenDim: 0,
     use24HourClock: false,
+    imsakOffsetMinutes: 10,
+    hijriOffsetDays: 0,
     showWifiBadge: true,
     showTopWeather: true,
     topbarAlpha: 0.62,
@@ -934,6 +936,8 @@ function loadPreferences() {
           : restoredCountryMeta.currencyCode || 'ILS',
       screenDim: typeof saved.screenDim === 'number' ? saved.screenDim : 0,
       use24HourClock: Boolean(saved.use24HourClock),
+      imsakOffsetMinutes: Math.min(30, Math.max(5, typeof saved.imsakOffsetMinutes === 'number' ? saved.imsakOffsetMinutes : 10)),
+      hijriOffsetDays: Math.min(3, Math.max(-3, typeof saved.hijriOffsetDays === 'number' ? saved.hijriOffsetDays : 0)),
       showWifiBadge: !hiddenTopIds.includes('wifi'),
       showTopWeather: !hiddenTopIds.includes('weather'),
       topbarAlpha: Math.min(TOPBAR_MAX_ALPHA, Math.max(TOPBAR_MIN_ALPHA, rawAlpha)),
@@ -1310,6 +1314,8 @@ function savePreferences() {
         draftForexQuote: state.draftForexQuote,
         screenDim: state.screenDim,
         use24HourClock: state.use24HourClock,
+        imsakOffsetMinutes: state.imsakOffsetMinutes,
+        hijriOffsetDays: state.hijriOffsetDays,
         showWifiBadge: state.showWifiBadge,
         showTopWeather: state.showTopWeather,
         topbarAlpha: state.topbarAlpha,
@@ -2870,6 +2876,7 @@ function setTextIfChanged(el, value) {
 }
 
 let lastClockMinuteKey = '';
+let lastCardCountdownKey = '';
 function updateClockAndDates() {
   // The clock and the Ramadan countdown stay visible behind the settings panel, so they
   // keep ticking. The hidden parts of the home screen are skipped below instead.
@@ -3010,6 +3017,14 @@ function updateClockAndDates() {
       fill.style.transform = `scaleX(${Math.max(0, Math.min(1, ct / tickerDurationMs))})`;
     }
   } catch {}
+  // Keep the Ramadan tab countdown fresh once per minute while it is the active card tab.
+  const countdownKey = `${rawHours}:${rawMinutes}`;
+  if (countdownKey !== lastCardCountdownKey) {
+    lastCardCountdownKey = countdownKey;
+    if (!settingsOpen && !state.screensaver && getActiveTabOrder()[state.activeTabIdx] === 'imsakiyyah') {
+      switchCardTab(state.activeTabIdx, false);
+    }
+  }
   // Everything below writes to home elements that are hidden behind the panel.
   if (settingsOpen) return;
   renderCompactInfoBar();
@@ -3170,6 +3185,70 @@ function updateTopWeatherBadge() {
    Adaptive Main Info Card (6 Auto-Rotating Tabs + Smooth Height Transition)
    ========================================================================== */
 
+/**
+ * Read today's Hijri date (Umm al-Qura) in the active location's time zone, applying
+ * the user's Hijri day offset. Also returns the days left until Ramadan 1 when outside Ramadan.
+ * @param {string} [timeZone]
+ */
+function getRamadanHijriInfo(timeZone) {
+  const loc = getActiveLocation();
+  const tz = timeZone || loc.timeZone;
+  const offset = Math.max(-3, Math.min(3, Number(state.hijriOffsetDays || 0)));
+  /** @param {Date} d */
+  const readDate = (d) => {
+    try {
+      const parts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
+        timeZone: tz && tz !== 'auto' ? tz : undefined,
+        day: 'numeric',
+        month: 'numeric',
+        year: 'numeric',
+      }).formatToParts(d);
+      const day = Number(parts.find((p) => p.type === 'day')?.value || 0);
+      const month = Number(parts.find((p) => p.type === 'month')?.value || 0);
+      const year = Number(parts.find((p) => p.type === 'year')?.value || 0);
+      return { day, month, year };
+    } catch {
+      return { day: 0, month: 0, year: 0 };
+    }
+  };
+  const nowTs = Date.now();
+  const today = readDate(new Date(nowTs + offset * 86400000));
+  const inRamadan = today.month === 9;
+  let daysToRamadan = null;
+  if (!inRamadan) {
+    for (let i = 1; i <= 420; i += 1) {
+      const probe = readDate(new Date(nowTs + (i + offset) * 86400000));
+      if (probe.month === 9 && probe.day === 1) {
+        daysToRamadan = i;
+        break;
+      }
+    }
+  }
+  return { day: today.day, month: today.month, year: today.year, inRamadan, daysToRamadan };
+}
+
+/** @param {number} diffMinutes */
+function formatImsakCountdown(diffMinutes) {
+  const total = Math.max(0, Math.round(diffMinutes));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h <= 0) return `${m} د`;
+  return `${h} س ${m} د`;
+}
+
+/** @param {number} totalMins */
+function formatImsakTime(totalMins) {
+  const norm = ((Math.round(totalMins) % 1440) + 1440) % 1440;
+  const h = Math.floor(norm / 60);
+  const m = norm % 60;
+  if (state.use24HourClock) {
+    return formatClockDigits(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+  }
+  const period = h >= 12 ? 'م' : 'ص';
+  const h12 = h % 12 || 12;
+  return `${formatClockDigits(`${h12}:${String(m).padStart(2, '0')}`)} ${period}`;
+}
+
 /** @param {string} tabKey */
 function renderCardTabMarkup(tabKey) {
   const city = getCityData();
@@ -3195,10 +3274,75 @@ function renderCardTabMarkup(tabKey) {
   }
 
   if (tabKey === 'imsakiyyah') {
+    const loc = getActiveLocation();
+    const tz = loc.timeZone;
+    const hijri = getRamadanHijriInfo(tz);
+    const fajr = city.prayers.find((/** @type {any} */ p) => p.id === 'fajr');
+    const maghrib = city.prayers.find((/** @type {any} */ p) => p.id === 'maghrib');
+    const fajrMin = Number(fajr?.minutes ?? 300);
+    const imsakOffset = Math.max(5, Math.min(30, Number(state.imsakOffsetMinutes ?? 10)));
+    const imsakMin = ((fajrMin - imsakOffset) % 1440 + 1440) % 1440;
+    const maghribMin = Number(maghrib?.minutes ?? 1080);
+    const nowParts = getNowPartsInTimeZone(tz);
+    const nowMinutes = nowParts.hour24 * 60 + nowParts.minute;
+
+    let countLabel = 'العد التنازلي لرمضان';
+    let countValue = 'قريباً';
+    if (hijri.inRamadan) {
+      if (nowMinutes < imsakMin) {
+        countLabel = 'العد التنازلي للإمساك';
+        countValue = formatImsakCountdown(imsakMin - nowMinutes);
+      } else if (nowMinutes < maghribMin) {
+        countLabel = 'العد التنازلي للإفطار';
+        countValue = formatImsakCountdown(maghribMin - nowMinutes);
+      } else {
+        const tomorrowFajr = Number(
+          city.prayerDays?.[1]?.prayers?.find((/** @type {any} */ p) => p.id === 'fajr')?.minutes ?? fajrMin
+        );
+        const nextImsak = ((tomorrowFajr - imsakOffset) % 1440 + 1440) % 1440;
+        countLabel = 'العد التنازلي لإمساك الغد';
+        countValue = formatImsakCountdown(1440 - nowMinutes + nextImsak);
+      }
+    } else if (hijri.daysToRamadan !== null) {
+      countValue =
+        hijri.daysToRamadan === 0 ? 'اليوم' : `${hijri.daysToRamadan} يوم`;
+    }
+
+    const dayLabel = hijri.inRamadan
+      ? `رمضان ${hijri.day}`
+      : hijri.daysToRamadan === null
+        ? '—'
+        : hijri.daysToRamadan === 0
+          ? 'رمضان كريم'
+          : `بعد ${hijri.daysToRamadan} يوم`;
+    const rows = `
+      <div class="card-row is-accented">
+        <span class="card-row-label">اليوم الرمضاني</span>
+        <span class="card-row-value">${escapePlain(dayLabel)}</span>
+      </div>
+      <div class="card-row">
+        <span class="card-row-label">وقت الإمساك</span>
+        <span class="card-row-value">${escapePlain(formatImsakTime(imsakMin))}</span>
+      </div>
+      <div class="card-row">
+        <span class="card-row-label">وقت الفجر</span>
+        <span class="card-row-value">${escapePlain(fajr?.adhan || formatImsakTime(fajrMin))}</span>
+      </div>
+      <div class="card-row">
+        <span class="card-row-label">وقت الإفطار (المغرب)</span>
+        <span class="card-row-value">${escapePlain(maghrib?.adhan || formatImsakTime(maghribMin))}</span>
+      </div>
+      <div class="card-row is-accented">
+        <span class="card-row-label">${escapePlain(countLabel)}</span>
+        <span class="card-row-value">${escapePlain(countValue)}</span>
+      </div>
+    `;
     return {
       title: TAB_TITLES.imsakiyyah,
-      subtitle: 'جدول 30 يوماً · الإمساك · السحور · الإفطار',
-      html: `<div class="card-rows"><div class="card-row"><span class="card-row-label">إمساكية رمضان</span><span class="card-row-value">عرض التفاصيل في شاشة التفاصيل</span></div></div>`,
+      subtitle: hijri.inRamadan
+        ? `رمضان ${hijri.day} · اضغط OK لجدول 30 يوماً`
+        : 'اضغط OK لجدول 30 يوماً كاملاً',
+      html: `<div class="card-rows">${rows}</div>`,
     };
   }
 
