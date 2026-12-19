@@ -200,6 +200,9 @@ object SettingsStore {
     const val KEY_WEATHERADAPTIVEBORDER = "weatherAdaptiveBorder"
     const val KEY_WEATHERBORDERTHICKNESS = "weatherBorderThickness"
     const val KEY_WEATHERBGALPHA = "weatherBgAlpha"
+    const val KEY_SSWEATHERBORDERWIDTH = "ssWeatherBorderWidth"
+    const val KEY_SSWEATHERBGALPHA = "ssWeatherBgAlpha"
+    const val KEY_SSCLOCKGRADIENTDIRECTION = "ssClockGradientDirection"
     const val KEY_WEATHERICONMOTION = "weatherIconMotion"
     const val KEY_DOCKBGALPHA = "dockBgAlpha"
     const val KEY_DOCKSHAPE = "dockShape"
@@ -470,6 +473,9 @@ object SettingsStore {
         if (!sp.contains(KEY_WEATHERADAPTIVEBORDER)) e.putBoolean(KEY_WEATHERADAPTIVEBORDER, true)
         if (!sp.contains(KEY_WEATHERBORDERTHICKNESS)) e.putFloat(KEY_WEATHERBORDERTHICKNESS, 1.5f)
         if (!sp.contains(KEY_WEATHERBGALPHA)) e.putFloat(KEY_WEATHERBGALPHA, 0.62f)
+        if (!sp.contains(KEY_SSWEATHERBORDERWIDTH)) e.putFloat(KEY_SSWEATHERBORDERWIDTH, 1.5f)
+        if (!sp.contains(KEY_SSWEATHERBGALPHA)) e.putFloat(KEY_SSWEATHERBGALPHA, 0.62f)
+        if (!sp.contains(KEY_SSCLOCKGRADIENTDIRECTION)) e.putString(KEY_SSCLOCKGRADIENTDIRECTION, "to-bottom")
         if (!sp.contains(KEY_WEATHERICONMOTION)) e.putString(KEY_WEATHERICONMOTION, "default")
         if (!sp.contains(KEY_OPENAPPSGRIDONDOCKDOWN)) e.putBoolean(KEY_OPENAPPSGRIDONDOCKDOWN, true)
         if (!sp.contains(KEY_ADHANENABLED)) e.putBoolean(KEY_ADHANENABLED, true)

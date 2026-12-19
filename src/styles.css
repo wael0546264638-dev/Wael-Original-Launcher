@@ -439,6 +439,7 @@ body,
 .top-bar.is-circular-mode .pill-btn,
 .top-bar.is-circular-mode .wifi-badge {
   gap: 0;
+  border-radius: 50%;
   padding: 0 calc((var(--pill-h) - var(--pill-icon-size)) / 2);
 }
 
@@ -742,10 +743,10 @@ body,
   text-shadow: var(--text-shadow);
   cursor: pointer;
   transition:
-    background-color 0.45s ease,
-    border-color 0.25s ease,
-    box-shadow 0.22s var(--ease-tv),
-    transform 0.22s var(--ease-tv);
+    background-color 0.12s ease,
+    border-color 0.1s ease,
+    box-shadow 0.1s var(--ease-tv),
+    transform 0.1s var(--ease-tv);
 }
 
 /* Saudi TV 2-stage glass lighting without any center vertical divider */
@@ -760,7 +761,7 @@ body,
   border-radius: inherit;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.26s ease;
+  transition: opacity 0.1s ease;
   z-index: 0;
   background: linear-gradient(
     135deg,

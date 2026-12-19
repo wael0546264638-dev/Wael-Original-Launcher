@@ -641,6 +641,7 @@ function loadPreferences() {
     screensaverClockStyle: 'analog-simple',
     screensaverClockScale: 1.1,
     screensaverClockAlpha: 0,
+    screensaverClockGradientDirection: 'to-bottom',
     screensaverTickerMode: 'all',
     screensaverShowInfobar: true,
     screensaverSwapLayout: false,
@@ -651,6 +652,8 @@ function loadPreferences() {
     weatherAdaptiveBorder: true,
     weatherBorderThickness: 1.5,
     weatherBgAlpha: 0.62,
+    ssWeatherBorderWidth: 1.5,
+    ssWeatherBgAlpha: 0.62,
     weatherIconMotion: 'default',
     smartFavoritesEnabled: true,
     appLaunchCounts: {},
@@ -1207,6 +1210,9 @@ function loadPreferences() {
       })(),
       screensaverClockScale: typeof saved.screensaverClockScale === 'number' ? saved.screensaverClockScale : 1.1,
       screensaverClockAlpha: typeof saved.screensaverClockAlpha === 'number' ? saved.screensaverClockAlpha : 0,
+      screensaverClockGradientDirection: ['to-left', 'to-right', 'to-top', 'to-bottom'].includes(saved.screensaverClockGradientDirection)
+        ? saved.screensaverClockGradientDirection
+        : 'to-bottom',
       screensaverTickerMode: saved.screensaverTickerMode || 'all',
       screensaverShowInfobar: typeof saved.screensaverShowInfobar === 'boolean' ? saved.screensaverShowInfobar : true,
       screensaverSwapLayout: Boolean(saved.screensaverSwapLayout),
@@ -1220,6 +1226,8 @@ function loadPreferences() {
         ? Math.max(0, Math.min(3, saved.weatherBorderThickness))
         : (saved.weatherAdaptiveBorder !== false ? 1.5 : 0),
       weatherBgAlpha: typeof saved.weatherBgAlpha === 'number' ? Math.max(0, Math.min(1, saved.weatherBgAlpha)) : 0.62,
+      ssWeatherBorderWidth: typeof saved.ssWeatherBorderWidth === 'number' ? Math.max(0, Math.min(3, saved.ssWeatherBorderWidth)) : 1.5,
+      ssWeatherBgAlpha: typeof saved.ssWeatherBgAlpha === 'number' ? Math.max(0, Math.min(1, saved.ssWeatherBgAlpha)) : 0.62,
       weatherIconMotion: ['default', 'static', 'pulse', 'float'].includes(saved.weatherIconMotion) ? saved.weatherIconMotion : 'default',
       smartFavoritesEnabled: saved.smartFavoritesEnabled !== false,
       appLaunchCounts: saved.appLaunchCounts && typeof saved.appLaunchCounts === 'object' ? saved.appLaunchCounts : {},
@@ -1425,6 +1433,7 @@ function savePreferences() {
         screensaverClockStyle: state.screensaverClockStyle,
         screensaverClockScale: state.screensaverClockScale,
         screensaverClockAlpha: state.screensaverClockAlpha,
+        screensaverClockGradientDirection: state.screensaverClockGradientDirection || 'to-bottom',
         screensaverTickerMode: state.screensaverTickerMode,
         screensaverShowInfobar: state.screensaverShowInfobar,
         screensaverSwapLayout: state.screensaverSwapLayout,
@@ -1434,6 +1443,8 @@ function savePreferences() {
         weatherAdaptiveBorder: state.weatherBorderThickness > 0,
         weatherBorderThickness: typeof state.weatherBorderThickness === 'number' ? state.weatherBorderThickness : 1.5,
         weatherBgAlpha: typeof state.weatherBgAlpha === 'number' ? state.weatherBgAlpha : 0.62,
+        ssWeatherBorderWidth: typeof state.ssWeatherBorderWidth === 'number' ? state.ssWeatherBorderWidth : 1.5,
+        ssWeatherBgAlpha: typeof state.ssWeatherBgAlpha === 'number' ? state.ssWeatherBgAlpha : 0.62,
         weatherIconMotion: state.weatherIconMotion || 'default',
         smartFavoritesEnabled: state.smartFavoritesEnabled !== false,
         appLaunchCounts: state.appLaunchCounts,
@@ -2004,13 +2015,17 @@ function applyLayoutVisibilityPrefs() {
   document.documentElement.classList.toggle('no-icon-motion-ss', state.iconMotionSs === false);
   const wMotion = ['default', 'static', 'pulse', 'float'].includes(state.weatherIconMotion) ? state.weatherIconMotion : 'default';
   document.documentElement.setAttribute('data-weather-motion', wMotion);
-  const wAlpha = Math.max(0, Math.min(1, Number(state.weatherBgAlpha ?? 0.62)));
-  const wThickness = Math.max(0, Math.min(3, Number(state.weatherBorderThickness ?? 1.5)));
+  const isSs = Boolean(state.screensaver);
+  const wAlpha = Math.max(0, Math.min(1, Number((isSs ? state.ssWeatherBgAlpha : state.weatherBgAlpha) ?? 0.62)));
+  const wThickness = Math.max(0, Math.min(3, Number((isSs ? state.ssWeatherBorderWidth : state.weatherBorderThickness) ?? 1.5)));
   const wBorder = wThickness > 0;
-  const clockGradDirMap = { 'to-left': '270deg', 'to-right': '90deg', 'to-top': '0deg', 'to-bottom': '180deg' };
+  const clockGradDirMap = { 'to-left': 'to left', 'to-right': 'to right', 'to-top': 'to top', 'to-bottom': 'to bottom' };
+  const activeClockGradDir = isSs
+    ? (state.screensaverClockGradientDirection || 'to-bottom')
+    : (state.clockGradientDirection || 'to-bottom');
   document.documentElement.style.setProperty(
     '--clock-gradient-dir',
-    clockGradDirMap[state.clockGradientDirection] || '180deg'
+    clockGradDirMap[activeClockGradDir] || 'to bottom'
   );
   document.documentElement.style.setProperty('--weather-bg-alpha', String(wAlpha));
   document.documentElement.style.setProperty('--weather-border-thickness', wThickness + 'px');
@@ -9973,6 +9988,7 @@ function syncCardProgress(rotateMs, running) {
         state.showMainCard !== false &&
         state.autoRotate &&
         !state.modalType &&
+        !cardTabsActive &&
         !isCardFocusInside() &&
         (!state.toolsOpen || state.toolsPinnedOpen);
       if (rotating) switchCardTab(state.activeTabIdx + 1, true);

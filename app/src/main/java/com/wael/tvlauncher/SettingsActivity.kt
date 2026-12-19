@@ -1826,6 +1826,21 @@ class SettingsActivity : Activity() {
         addFloatSliderRow("حجم ساعة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.1f, 0.7f, 1.4f)
         addFloatSliderRow("تعتيم ساعة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKALPHA, 0.0f, 0.0f, 0.85f)
 
+        addSectionTitle("اتجاه تدرج لون ساعة شاشة التوقف")
+        addChoiceChips(
+            "اتجاه التدرج",
+            listOf(
+                "to-left" to "من اليمين لليسار",
+                "to-right" to "من اليسار لليمين",
+                "to-top" to "من الأسفل للأعلى",
+                "to-bottom" to "من الأعلى للأسفل"
+            ),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_SSCLOCKGRADIENTDIRECTION, "to-bottom")
+        ) {
+            savePref(SettingsStore.KEY_SSCLOCKGRADIENTDIRECTION, it)
+            rerenderKeepFocus("chip:اتجاه تدرج شاشة التوقف:$it")
+        }
+
         val curFontSz = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERFONTSIZE, 1.0f)
         val closestFontKey = listOf("0.85" to 0.85f, "1" to 1.0f, "1.15" to 1.15f, "1.3" to 1.3f)
             .minByOrNull { kotlin.math.abs(it.second - curFontSz) }?.first ?: "1"
@@ -1845,8 +1860,8 @@ class SettingsActivity : Activity() {
         addFloatSliderRow("شفافية بطاقة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f, 0.0f, 1.0f)
 
         addSectionTitle("كبسولة الطقس في شاشة التوقف")
-        addFloatPxSliderRow("سمك إطار كبسولة الطقس", SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f, 0.0f, 3.0f)
-        addFloatSliderRow("شفافية خلفية كبسولة الطقس", SettingsStore.KEY_WEATHERBGALPHA, 0.62f, 0.0f, 1.0f)
+        addFloatPxSliderRow("سمك إطار كبسولة الطقس", SettingsStore.KEY_SSWEATHERBORDERWIDTH, 1.5f, 0.0f, 3.0f)
+        addFloatSliderRow("شفافية خلفية كبسولة الطقس", SettingsStore.KEY_SSWEATHERBGALPHA, 0.62f, 0.0f, 1.0f)
 
         addSectionTitle("العناصر والشريط السفلي")
         addChoiceChips(
@@ -4119,8 +4134,8 @@ class SettingsActivity : Activity() {
         ) {
             updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
         }
-        SettingsStore.updatePrefs(this, updates, broadcast = true, useApply = useApply, persist = !useApply)
-        updateLivePreview()
+        SettingsStore.updatePrefs(this, updates, broadcast = !useApply, useApply = useApply, persist = !useApply)
+        if (!useApply) updateLivePreview()
     }
 
     /** Decode an image scaled down to roughly reqW x reqH (inSampleSize) to avoid full-size bitmaps. */

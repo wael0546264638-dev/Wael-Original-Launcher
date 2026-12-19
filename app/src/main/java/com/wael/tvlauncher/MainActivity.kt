@@ -1038,7 +1038,7 @@ class MainActivity : Activity() {
         val dockGlowIntensity = readDockGlowIntensity(prefs)
         val dockShape = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKSHAPE, "rounded")
         val dockRoundness = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
-        val tileW = dp((DOCK_TILE_W_DP * dockScale).toInt())
+        val tileW = if (dockShape == "circle") dp((DOCK_TILE_H_DP * dockScale).toInt()) else dp((DOCK_TILE_W_DP * dockScale).toInt())
         val tileH = dp((DOCK_TILE_H_DP * dockScale).toInt())
         val gap = dp(10)
 
@@ -1312,7 +1312,8 @@ class MainActivity : Activity() {
         val gb = Color.blue(glowColor)
         val cornerDp = when (dockShape) {
             "sharp" -> 3f
-            "pill", "circle" -> 26f
+            "pill" -> 26f
+            "circle" -> 999f
             "chamfer" -> 7f
             "hexagon" -> 11f
             "custom" -> (dockRoundness / 100f) * 28f
@@ -1360,7 +1361,7 @@ class MainActivity : Activity() {
             ((gb * 0.45f) + 140f).toInt().coerceIn(0, 255)
         )
         val ringColor = if (isMoving) accentColor else brightStroke
-        val borderPx = dpF(if (hasGlow) (1.4f + intensity * 0.7f) else 1.2f).toInt().coerceAtLeast(1)
+        val borderPx = dpF(if (hasGlow) 1.5f else 1.0f).toInt().coerceAtLeast(1)
         val baseBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             applyCorners(this)
