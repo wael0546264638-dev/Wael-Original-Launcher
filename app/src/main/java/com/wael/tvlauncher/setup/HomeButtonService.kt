@@ -34,8 +34,7 @@ class HomeButtonService : AccessibilityService() {
             info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
             info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
             info.flags = info.flags or
-                AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS or
-                AccessibilityServiceInfo.FLAG_DEFAULT
+                AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
             info.notificationTimeout = 50L
             serviceInfo = info
         } catch (_: Throwable) {
