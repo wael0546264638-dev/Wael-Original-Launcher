@@ -2033,13 +2033,13 @@ function applyLayoutVisibilityPrefs() {
   const wAlpha = Math.max(0, Math.min(1, rawWAlpha !== undefined && rawWAlpha !== null && Number.isFinite(Number(rawWAlpha)) ? Number(rawWAlpha) : 0.62));
   const wThickness = Math.max(0, Math.min(3, rawWThickness !== undefined && rawWThickness !== null && Number.isFinite(Number(rawWThickness)) ? Number(rawWThickness) : 1.5));
   const wBorder = wThickness > 0.01 && wAlpha > 0.01;
-  const clockGradDirMap = { 'to-left': 'to left', 'to-right': 'to right', 'to-top': 'to top', 'to-bottom': 'to bottom' };
+  const clockGradDirMap = { 'to-left': '270deg', 'to-right': '90deg', 'to-top': '0deg', 'to-bottom': '180deg' };
   const activeClockGradDir = isSs
     ? (state.ssClockGradientDirection ?? state.screensaverClockGradientDirection ?? 'to-bottom')
     : (state.clockGradientDirection ?? 'to-bottom');
   document.documentElement.style.setProperty(
     '--clock-gradient-dir',
-    clockGradDirMap[activeClockGradDir] || 'to bottom'
+    clockGradDirMap[activeClockGradDir] || '180deg'
   );
   document.documentElement.style.setProperty('--weather-bg-alpha', String(wAlpha));
   document.documentElement.style.setProperty('--weather-border-thickness', wThickness + 'px');
@@ -2997,8 +2997,9 @@ function getAnalogClockSvg(hours, minutes, seconds, isClassic, scale = 1, alpha 
         <defs>
           <linearGradient id="adaptiveClockGrad" ${_gradCoords}>
             <stop offset="0%" stop-color="#ffffff" />
-            <stop offset="48%" stop-color="#ffffff" />
-            <stop offset="72%" stop-color="${_gLight}" />
+            <stop offset="30%" stop-color="#ffffff" />
+            <stop offset="46%" stop-color="${_gLight}" />
+            <stop offset="72%" stop-color="${_gMid}" />
             <stop offset="100%" stop-color="${_gMid}" />
           </linearGradient>
         </defs>

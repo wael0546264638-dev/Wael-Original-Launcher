@@ -1419,15 +1419,17 @@ html.home-lit .main-info-card .card-header-divider {
   font-weight: 500;
 }
 
-/* Independent Adaptive Clock Coloring — Medium gradient (55% white / 45% adaptive) with selectable direction */
+/* Independent Adaptive Clock Coloring — 45% bright white / 55% adaptive color with explicit degree angle */
 .digital-clock.is-clock-adaptive .clock-time {
-  background: linear-gradient(
-    var(--clock-gradient-dir, to bottom),
+  background-image: linear-gradient(
+    var(--clock-gradient-dir, 180deg),
     #ffffff 0%,
-    #ffffff 55%,
-    var(--accent-light, #a5e9ff) 75%,
+    #ffffff 30%,
+    var(--accent-light, #a5e9ff) 46%,
+    var(--accent-color, #38bdf8) 72%,
     var(--accent-color, #38bdf8) 100%
   ) !important;
+  background-color: transparent !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
   -webkit-text-fill-color: transparent !important;
@@ -1437,17 +1439,18 @@ html.home-lit .main-info-card .card-header-divider {
 }
 
 .digital-clock.is-clock-adaptive .clock-period {
-    background: linear-gradient(
-    var(--clock-gradient-dir, to bottom),
+  background-image: linear-gradient(
+    var(--clock-gradient-dir, 180deg),
     #ffffff 0%,
-    #ffffff 55%,
-    var(--accent-light, #a5e9ff) 75%,
+    #ffffff 30%,
+    var(--accent-light, #a5e9ff) 46%,
+    var(--accent-color, #38bdf8) 72%,
     var(--accent-color, #38bdf8) 100%
   ) !important;
+  background-color: transparent !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
   -webkit-text-fill-color: transparent !important;
-
   color: transparent !important;
   font-weight: 800;
   filter: drop-shadow(0 0 10px rgba(var(--accent-rgb), 0.35)) !important;
@@ -6407,13 +6410,20 @@ html.is-modal-only-activity .wallpaper-stage {
     rgba(255, 255, 255, calc(max(var(--weather-bg-alpha, 0.62), 0.25) * 0.36)),
     rgba(16, 22, 36, max(var(--weather-bg-alpha, 0.62), 0.35))
   );
+  border-color: transparent !important;
+  box-shadow:
+    0 0 0 2px rgba(var(--accent-rgb), 0.92),
+    0 0 18px rgba(var(--accent-rgb), 0.34) !important;
   transform: scale(1.03);
   outline: none;
 }
 .weather-badge.weather-capsule.is-weather-transparent.is-focused,
 .weather-badge.weather-capsule.is-weather-transparent:hover {
   background: transparent !important;
-  box-shadow: none !important;
+  border: none !important;
+  box-shadow:
+    0 0 0 2px rgba(var(--accent-rgb), 0.88),
+    0 0 16px rgba(var(--accent-rgb), 0.30) !important;
   transform: scale(1.03);
   outline: none;
 }

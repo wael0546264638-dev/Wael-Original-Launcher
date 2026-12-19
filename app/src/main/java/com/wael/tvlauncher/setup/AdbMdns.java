@@ -12,7 +12,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
-import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.SocketException;
 import java.util.ArrayDeque;
 import java.util.Collections;
@@ -26,15 +26,25 @@ final class AdbMdns {
     static final String CONNECT = "_adb-tls-connect._tcp";
     static final long FIND_MS = 6000;
 
+    static final class Endpoint {
+        final String host;
+        final int port;
+
+        Endpoint(String host, int port) {
+            this.host = host;
+            this.port = port;
+        }
+    }
+
     private AdbMdns() {
     }
 
-    /** The port of a service published by this TV, or 0 when none was found in time. */
-    static int port(Context context, String service, long findMs) {
+    /** Discovers an endpoint (host + port) published by this TV, or null when none was found in time. */
+    static Endpoint discover(Context context, String service, long findMs) {
         NsdManager nsd = (NsdManager) context.getSystemService(Context.NSD_SERVICE);
-        if (nsd == null) return 0;
+        if (nsd == null) return null;
         final CountDownLatch found = new CountDownLatch(1);
-        final int[] result = {0};
+        final Endpoint[] result = {null};
         final ArrayDeque<NsdServiceInfo> queue = new ArrayDeque<>();
         final boolean[] resolving = {false};
         final Runnable[] drain = {null};
@@ -56,10 +66,18 @@ final class AdbMdns {
 
                     @Override
                     public void onServiceResolved(NsdServiceInfo serviceInfo) {
-                        if (serviceInfo.getPort() > 0 && ours(serviceInfo.getHost())
-                                && isListening(serviceInfo.getPort())) {
-                            result[0] = serviceInfo.getPort();
-                            found.countDown();
+                        InetAddress hostAddr = serviceInfo.getHost();
+                        int p = serviceInfo.getPort();
+                        if (p > 0 && ours(hostAddr)) {
+                            String hostIp = (hostAddr != null && hostAddr.getHostAddress() != null)
+                                    ? hostAddr.getHostAddress()
+                                    : "127.0.0.1";
+                            String reachable = isConnectable("127.0.0.1", p) ? "127.0.0.1"
+                                    : (isConnectable(hostIp, p) ? hostIp : null);
+                            if (reachable != null) {
+                                result[0] = new Endpoint(reachable, p);
+                                found.countDown();
+                            }
                         }
                         after();
                     }
@@ -121,9 +139,15 @@ final class AdbMdns {
             } catch (RuntimeException ignored) {
             }
         } catch (RuntimeException e) {
-            return 0;
+            return null;
         }
         return result[0];
+    }
+
+    /** Backwards-compatible port lookup helper. */
+    static int port(Context context, String service, long findMs) {
+        Endpoint ep = discover(context, service, findMs);
+        return ep != null ? ep.port : 0;
     }
 
     /** True when the address belongs to this TV (loopback or one of its own interfaces). */
@@ -141,18 +165,13 @@ final class AdbMdns {
         return false;
     }
 
-    /** The resolved port is only useful when something listens on it (mDNS can be stale). */
-    private static boolean isListening(int port) {
-        try {
-            ServerSocket probe = new ServerSocket();
-            try {
-                probe.bind(new InetSocketAddress("127.0.0.1", port), 1);
-                return false;
-            } finally {
-                probe.close();
-            }
-        } catch (IOException e) {
+    /** Checks reachability directly via TCP connect so LAN-only adbd bindings are detected cleanly. */
+    private static boolean isConnectable(String host, int port) {
+        try (Socket probe = new Socket()) {
+            probe.connect(new InetSocketAddress(host, port), 500);
             return true;
+        } catch (IOException e) {
+            return false;
         }
     }
 }

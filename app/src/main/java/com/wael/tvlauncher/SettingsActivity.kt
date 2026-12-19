@@ -257,6 +257,7 @@ class SettingsActivity : Activity() {
     private var pendingRestoreTag: String? = null
     private var pendingRestoreScrollY: Int = -1
     private var suppressFocusGuard: Boolean = false
+    private var reenableCloseBtnRunnable: Runnable? = null
     private var isRebuildingAccent: Boolean = false
     private var lastDetailFocus: View? = null
     private var accentReceiver: BroadcastReceiver? = null
@@ -944,7 +945,14 @@ class SettingsActivity : Activity() {
         pendingRestoreTag = null
         pendingRestoreScrollY = -1
 
-        // Guard focus WITHOUT calling clearFocus() so focus never escapes to the header close button (×).
+        // Guard focus WITHOUT calling clearFocus(), and temporarily disable closeHeaderBtn focusability
+        // until 100ms AFTER restoring focus on the pressed row so focus can NEVER escape to (×).
+        reenableCloseBtnRunnable?.let { handler.removeCallbacks(it) }
+        reenableCloseBtnRunnable = null
+        if (::closeHeaderBtn.isInitialized) {
+            closeHeaderBtn.isFocusable = false
+            closeHeaderBtn.isFocusableInTouchMode = false
+        }
         detailContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         suppressFocusGuard = true
         detailContainer.removeAllViews()
@@ -988,7 +996,16 @@ class SettingsActivity : Activity() {
                     firstFocusableIn(detailContainer)?.let { try { it.requestFocus() } catch (_: Throwable) { } }
                 }
             }
-            suppressFocusGuard = false
+            val reenable = Runnable {
+                reenableCloseBtnRunnable = null
+                if (::closeHeaderBtn.isInitialized) {
+                    closeHeaderBtn.isFocusable = true
+                    closeHeaderBtn.isFocusableInTouchMode = true
+                }
+                suppressFocusGuard = false
+            }
+            reenableCloseBtnRunnable = reenable
+            handler.postDelayed(reenable, 100L)
         }
     }
 
@@ -2189,6 +2206,8 @@ class SettingsActivity : Activity() {
 
         val curGlowDp = SettingsStore.resolveDockGlowDp(sp, 8.0f).coerceIn(2f, 14f)
         addDpSliderRow("حجم توهج إطار Dock (2dp–14dp)", SettingsStore.KEY_DOCKGLOW, curGlowDp, 2f, 14f)
+        val curBorderW = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBORDERWIDTH, 2.2f).coerceIn(0f, 5f)
+        addFloatDpSliderRow("سمك ورفع الإطار المضيء لبطاقات Dock (0dp–5dp)", SettingsStore.KEY_DOCKBORDERWIDTH, curBorderW, 0.0f, 5.0f)
         val curGlowIntensity = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.72f).coerceIn(0f, 1f)
         addFloatSliderRow("شدة توهج أيقونة التركيز في Dock", SettingsStore.KEY_DOCKGLOWINTENSITY, curGlowIntensity, 0.0f, 1.0f)
         val curDockBgAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.0f).coerceIn(0f, 1f)
@@ -3843,6 +3862,82 @@ class SettingsActivity : Activity() {
         detailContainer.addView(wrap)
     }
 
+    /** Half-dp precision slider (e.g. 0.0dp..5.0dp for outer glowing dock frame thickness). */
+    private fun addFloatDpSliderRow(label: String, key: String, initialDp: Float, minDp: Float, maxDp: Float, stepDp: Float = 0.5f) {
+        val clampedInit = initialDp.coerceIn(minDp, maxDp)
+        val totalSteps = (((maxDp - minDp) / stepDp).roundToInt()).coerceAtLeast(1)
+        val initStep = (((clampedInit - minDp) / stepDp).roundToInt()).coerceIn(0, totalSteps)
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(180, 22, 30, 46))
+                setStroke(dp(1), Color.rgb(46, 56, 77))
+            }
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(2) }
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
+        val valTv = TextView(this).apply {
+            text = String.format(Locale.US, "%.1fdp", clampedInit)
+            setTextColor(accentColor)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        top.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(valTv)
+        wrap.addView(top)
+
+        val seek = SeekBar(this).apply {
+            tag = "fdsl:$key"
+            max = totalSteps
+            progress = initStep
+            keyProgressIncrement = 1
+            isSoundEffectsEnabled = false
+            var latestVal = clampedInit
+            val commit = object : Runnable {
+                override fun run() {
+                    pendingSliderCommits.remove(this)
+                    savePref(key, latestVal, useApply = true)
+                }
+            }
+            fun applyProgress(p: Int) {
+                val v = (minDp + p * stepDp).coerceIn(minDp, maxDp)
+                val rounded = ((v * 10f).roundToInt()) / 10f
+                valTv.text = String.format(Locale.US, "%.1fdp", rounded)
+                latestVal = rounded
+                handler.removeCallbacks(commit)
+                pendingSliderCommits.remove(commit)
+                pendingSliderCommits.add(commit)
+                handler.postDelayed(commit, 150L)
+            }
+            seekStepHandlers[this] = { delta ->
+                val next = (progress + delta).coerceIn(0, max)
+                if (next != progress) progress = next
+                applyProgress(next)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    applyProgress(p)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                    pendingSliderCommits.remove(commit)
+                    savePref(key, latestVal, useApply = true)
+                }
+            })
+        }
+        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+        detailContainer.addView(wrap)
+    }
+
     private fun addFloatPxSliderRow(label: String, key: String, defVal: Float, minVal: Float, maxVal: Float) {
         val sp = SettingsStore.prefs(this)
         val cur = SettingsStore.getFloatSafely(sp, key, defVal).coerceIn(minVal, maxVal)
@@ -4400,8 +4495,8 @@ class SettingsActivity : Activity() {
             }
             tv.paint.shader = android.graphics.LinearGradient(
                 x0, y0, x1, y1,
-                intArrayOf(Color.WHITE, Color.WHITE, light, accent),
-                floatArrayOf(0f, 0.48f, 0.74f, 1f),
+                intArrayOf(Color.WHITE, Color.WHITE, light, accent, accent),
+                floatArrayOf(0f, 0.30f, 0.46f, 0.72f, 1f),
                 android.graphics.Shader.TileMode.CLAMP
             )
             tv.invalidate()
@@ -4820,7 +4915,7 @@ class SettingsActivity : Activity() {
                     if (dir == View.FOCUS_UP) {
                         if (detailScroll.canScrollVertically(-1)) {
                             detailScroll.smoothScrollBy(0, -dp(140))
-                        } else {
+                        } else if (closeHeaderBtn.isFocusable) {
                             closeHeaderBtn.requestFocus()
                         }
                         return true
@@ -4840,7 +4935,7 @@ class SettingsActivity : Activity() {
                         val idx = SECTIONS.indexOfFirst { navButtons[it.id] === cur }
                         if (idx >= 0) {
                             if (dir == View.FOCUS_UP && idx == 0) {
-                                closeHeaderBtn.requestFocus()
+                                if (closeHeaderBtn.isFocusable) closeHeaderBtn.requestFocus()
                                 return true
                             }
                             val nextIdx = (idx + if (dir == View.FOCUS_DOWN) 1 else -1)
@@ -4865,6 +4960,8 @@ class SettingsActivity : Activity() {
         accentReceiver = null
         clockRunnable?.let { handler.removeCallbacks(it) }
         clockRunnable = null
+        reenableCloseBtnRunnable?.let { handler.removeCallbacks(it) }
+        reenableCloseBtnRunnable = null
         globalFocusListener?.let { l ->
             try { rootLayout.viewTreeObserver.removeOnGlobalFocusChangeListener(l) } catch (_: Throwable) { }
         }

@@ -198,6 +198,7 @@ object SettingsStore {
     const val KEY_DOCKGLOWCOLORMODE = "dockGlowColorMode"
     const val KEY_DOCKGLOWCOLORHEX = "dockGlowColorHex"
     const val KEY_DOCKGLOWSTYLE = "dockGlowStyle"
+    const val KEY_DOCKBORDERWIDTH = "dockBorderWidth"
     const val KEY_DOCKRIPPLE = "dockRipple"
     const val KEY_WEATHERADAPTIVEBORDER = "weatherAdaptiveBorder"
     const val KEY_WEATHERBORDERTHICKNESS = "weatherBorderThickness"
@@ -504,6 +505,7 @@ object SettingsStore {
         if (!sp.contains(KEY_DOCKGLOWINTENSITY)) e.putFloat(KEY_DOCKGLOWINTENSITY, 0.72f)
         if (!sp.contains(KEY_DOCKGLOWCOLORMODE)) e.putString(KEY_DOCKGLOWCOLORMODE, "white")
         if (!sp.contains(KEY_DOCKGLOWSTYLE)) e.putString(KEY_DOCKGLOWSTYLE, "shine")
+        if (!sp.contains(KEY_DOCKBORDERWIDTH)) e.putFloat(KEY_DOCKBORDERWIDTH, 2.2f)
         if (!sp.contains(KEY_DOCKBGALPHA)) e.putFloat(KEY_DOCKBGALPHA, 0.0f)
         if (!sp.contains(KEY_DOCKRIPPLE)) e.putBoolean(KEY_DOCKRIPPLE, false)
         if (!sp.contains(KEY_WEATHERADAPTIVEBORDER)) e.putBoolean(KEY_WEATHERADAPTIVEBORDER, true)

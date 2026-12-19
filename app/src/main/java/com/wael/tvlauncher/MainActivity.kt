@@ -39,6 +39,8 @@ import com.wael.tvlauncher.bridge.AdhanBridge
 import com.wael.tvlauncher.bridge.SettingsBridge
 import com.wael.tvlauncher.bridge.SystemBridge
 import com.wael.tvlauncher.home.HomeModule
+import com.wael.tvlauncher.setup.FullSetupState
+import com.wael.tvlauncher.setup.SetupActivity
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONObject
 
@@ -76,6 +78,7 @@ class MainActivity : Activity() {
     private data class DockTileStyleMeta(
         val cardBox: FrameLayout,
         val haloView: View,
+        val outerFrameView: View,
         val shineView: View,
         val nameView: TextView,
         val domColor: Int,
@@ -87,6 +90,7 @@ class MainActivity : Activity() {
     private var btnSettings: Button? = null
     private var btnDeviceSettings: Button? = null
     private var toolsBtn: Button? = null
+    private var btnHomeSetup: Button? = null
 
     private var cardGhost: View? = null
     private var adhkarGhost: View? = null
@@ -259,16 +263,23 @@ class MainActivity : Activity() {
             openDeviceSettingsSafe()
         }
         toolsBtn = glassPill("الأدوات", "\uD83E\uDDF0") { toggleTools() }
+        btnHomeSetup = glassPill("الشاشة الرئيسية", "\uD83C\uDFE0") {
+            collapseToolsIfUnpinned()
+            startActivity(Intent(this@MainActivity, SetupActivity::class.java).putExtra("undo", false))
+        }
 
         btnApps?.tag = "apps"
         btnSettings?.tag = "settings"
         btnDeviceSettings?.tag = "device"
         toolsBtn?.tag = "tools"
+        btnHomeSetup?.tag = "home_setup"
 
         topBar.addView(btnSettings)
         topBar.addView(btnApps)
         topBar.addView(btnDeviceSettings)
         topBar.addView(toolsBtn)
+        topBar.addView(btnHomeSetup)
+        updateHomeSetupButtonVisibility()
 
         // Inline horizontal tools row (opens next to الأدوات in the same top row).
         toolsInline = LinearLayout(this).apply {
@@ -295,7 +306,7 @@ class MainActivity : Activity() {
         toolsInline.addView(glassPill("الواي فاي", "\uD83D\uDCF6") {
             collapseToolsIfUnpinned()
             openWifiSettingsSafe()
-        }.apply { tag = "device" })
+        }.apply { tag = "wifi" })
         topBar.addView(toolsInline)
 
         rootLayout.addView(
@@ -475,14 +486,8 @@ class MainActivity : Activity() {
             setOnClickListener { openDetail("weather") }
             setOnFocusChangeListener { v, hasFocus ->
                 if (hasFocus) collapseToolsIfUnpinned()
-                v.background = if (hasFocus) {
-                    GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = dpF(16f)
-                        setColor(Color.TRANSPARENT)
-                        setStroke(dp(2), Color.argb(235, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
-                    }
-                } else null
+                // Single clean focus frame rendered inside WebView #btn-weather (no duplicate Android stroke).
+                v.background = null
                 evalHomeJs("window.sauditvWeatherFocused && window.sauditvWeatherFocused($hasFocus);")
             }
             setOnKeyListener { _, keyCode, event ->
@@ -616,6 +621,7 @@ class MainActivity : Activity() {
                 prefsDirtyForResume = false
                 applyFreshPrefsToHome()
             }
+            updateHomeSetupButtonVisibility()
             updateRadioButton()
             ensureNativeFocus()
         }
@@ -730,6 +736,9 @@ class MainActivity : Activity() {
             val curCircular = SettingsStore.getBooleanSafely(curSp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
             if (v is Button) {
                 ColorEngine.applyPillState(v, resources.displayMetrics.density, curAlpha, curScale, accentColor, curCircular, focused = hasFocus)
+                if (v === btnHomeSetup && !hasFocus) {
+                    updateHomeSetupButtonVisibility()
+                }
             }
             if (hasFocus && ::toolsInline.isInitialized) {
                 val pinned = SettingsStore.getBooleanSafely(curSp, SettingsStore.KEY_TOOLSPINNEDOPEN, false)
@@ -796,7 +805,32 @@ class MainActivity : Activity() {
         topBar.scaleX = scale
         topBar.scaleY = scale
         ColorEngine.applyTopBar(topBar, prefs, accentColor)
+        updateHomeSetupButtonVisibility()
         updateFocusChains()
+    }
+
+    /** Shows the «الشاشة الرئيسية» button until this launcher is confirmed as the system default HOME. */
+    private fun updateHomeSetupButtonVisibility() {
+        val btn = btnHomeSetup ?: return
+        val isHome = FullSetupState.isDefaultHome(this)
+        val want = if (isHome) View.GONE else View.VISIBLE
+        val changed = btn.visibility != want
+        btn.visibility = want
+        if (!isHome && !btn.hasFocus()) {
+            val sp = SettingsStore.prefs(this)
+            val circular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
+            if (!circular) {
+                btn.background = GradientDrawable().apply {
+                    cornerRadius = dpF(999f)
+                    setColor(Color.argb(66, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                    setStroke(dp(1), Color.argb(190, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                }
+                btn.setTextColor(Color.WHITE)
+            }
+        }
+        if (changed && ::topBar.isInitialized) {
+            updateFocusChains()
+        }
     }
 
     private fun collapseToolsIfUnpinned() {
@@ -1001,16 +1035,16 @@ class MainActivity : Activity() {
     }
 
     private fun resolveDockGlowColor(prefs: android.content.SharedPreferences, domColor: Int): Int {
-        val mode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKGLOWCOLORMODE, "adaptive")
+        val mode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKGLOWCOLORMODE, "white")
         return when (mode) {
             "white" -> Color.WHITE
             "app" -> domColor
             "custom" -> {
-                val hex = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#ffffff").trim()
+                val hex = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#38bdf8").trim()
                 try { Color.parseColor(hex) } catch (_: Throwable) { Color.WHITE }
             }
             "adaptive" -> accentColor
-            else -> accentColor
+            else -> Color.WHITE
         }
     }
 
@@ -1166,6 +1200,13 @@ class MainActivity : Activity() {
                 isSoundEffectsEnabled = false
                 layoutParams = FrameLayout.LayoutParams(tileW + glowPad * 2, tileH + glowPad * 2, Gravity.CENTER)
             }
+            val outerFrameView = View(this).apply {
+                isFocusable = false
+                isClickable = false
+                isSoundEffectsEnabled = false
+                alpha = 0f
+                layoutParams = FrameLayout.LayoutParams(tileW + dp(4), tileH + dp(4), Gravity.CENTER)
+            }
 
             val cardBox = FrameLayout(this).apply {
                 clipChildren = true
@@ -1212,6 +1253,7 @@ class MainActivity : Activity() {
             cardBox.addView(shineView)
 
             boxWrap.addView(haloView)
+            boxWrap.addView(outerFrameView)
             boxWrap.addView(cardBox)
             tileRoot.addView(boxWrap)
 
@@ -1232,10 +1274,10 @@ class MainActivity : Activity() {
             }
             tileRoot.addView(nameView)
 
-            val tileMeta = DockTileStyleMeta(cardBox, haloView, shineView, nameView, domColor, pkg, hasBanner)
+            val tileMeta = DockTileStyleMeta(cardBox, haloView, outerFrameView, shineView, nameView, domColor, pkg, hasBanner)
             cardBox.tag = tileMeta
             boxWrap.tag = tileMeta
-            styleDockTile(cardBox, haloView, shineView, nameView, domColor, focused = false, isMoving = (movingDockPkg == pkg), glowDp = dockGlowDp, dockShape = dockShape, dockRoundness = dockRoundness, hasBanner = hasBanner)
+            styleDockTile(cardBox, haloView, outerFrameView, shineView, nameView, domColor, focused = false, isMoving = (movingDockPkg == pkg), glowDp = dockGlowDp, dockShape = dockShape, dockRoundness = dockRoundness, hasBanner = hasBanner)
 
             tileRoot.setOnFocusChangeListener { v, hasFocus ->
                 val sp = SettingsStore.prefs(this@MainActivity)
@@ -1247,7 +1289,7 @@ class MainActivity : Activity() {
                     collapseToolsIfUnpinned()
                     scrollDockToTile(v)
                 }
-                styleDockTile(cardBox, haloView, shineView, nameView, domColor, hasFocus, isMoving = (movingDockPkg == pkg), glowDp = liveGlowDp, dockShape = liveShape, dockRoundness = liveRound, hasBanner = hasBanner)
+                styleDockTile(cardBox, haloView, outerFrameView, shineView, nameView, domColor, hasFocus, isMoving = (movingDockPkg == pkg), glowDp = liveGlowDp, dockShape = liveShape, dockRoundness = liveRound, hasBanner = hasBanner)
                 v.animate()
                     .scaleX(if (hasFocus) liveFocusScale else 1f)
                     .scaleY(if (hasFocus) liveFocusScale else 1f)
@@ -1260,7 +1302,7 @@ class MainActivity : Activity() {
                 if (movingDockPkg == pkg) {
                     movingDockPkg = null
                     val sp = SettingsStore.prefs(this@MainActivity)
-                    styleDockTile(cardBox, haloView, shineView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowDp = readDockGlowDp(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25), hasBanner = hasBanner)
+                    styleDockTile(cardBox, haloView, outerFrameView, shineView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowDp = readDockGlowDp(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25), hasBanner = hasBanner)
                     return@setOnClickListener
                 }
                 movingDockPkg = null
@@ -1293,7 +1335,7 @@ class MainActivity : Activity() {
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK -> {
                             movingDockPkg = null
                             val sp = SettingsStore.prefs(this@MainActivity)
-                            styleDockTile(cardBox, haloView, shineView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowDp = readDockGlowDp(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25), hasBanner = hasBanner)
+                            styleDockTile(cardBox, haloView, outerFrameView, shineView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowDp = readDockGlowDp(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25), hasBanner = hasBanner)
                             return@setOnKeyListener true
                         }
                     }
@@ -1373,7 +1415,7 @@ class MainActivity : Activity() {
             val wrap = tile.getChildAt(0) as? ViewGroup ?: continue
             val meta = wrap.tag as? DockTileStyleMeta ?: continue
             val focused = tile.hasFocus()
-            styleDockTile(meta.cardBox, meta.haloView, meta.shineView, meta.nameView, meta.domColor, focused, isMoving = (movingDockPkg == meta.pkg), glowDp = glowDp, dockShape = shape, dockRoundness = round, hasBanner = meta.hasBanner)
+            styleDockTile(meta.cardBox, meta.haloView, meta.outerFrameView, meta.shineView, meta.nameView, meta.domColor, focused, isMoving = (movingDockPkg == meta.pkg), glowDp = glowDp, dockShape = shape, dockRoundness = round, hasBanner = meta.hasBanner)
             val targetScale = if (focused) focusScale else 1f
             val targetTy = if (focused) -dp(4).toFloat() else 0f
             if (tile.scaleX != targetScale) tile.scaleX = targetScale
@@ -1394,6 +1436,7 @@ class MainActivity : Activity() {
     private fun styleDockTile(
         cardBox: FrameLayout,
         haloView: View,
+        outerFrameView: View,
         shineView: View,
         nameView: TextView,
         domColor: Int,
@@ -1408,6 +1451,7 @@ class MainActivity : Activity() {
         val glowColor = resolveDockGlowColor(sp, domColor)
         val glowStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "shine")
         val clampedGlowDp = if (glowDp <= 0.01f) 0f else glowDp.coerceIn(2f, 14f)
+        val borderWidthDp = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBORDERWIDTH, 2.2f).coerceIn(0f, 5f)
         val spreadNorm = (clampedGlowDp / 14f).coerceIn(0f, 1f)
         val glowLevel = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.72f).coerceIn(0f, 1f)
         val effectiveIntensity = (0.30f + spreadNorm * 0.70f) * glowLevel
@@ -1454,6 +1498,7 @@ class MainActivity : Activity() {
 
         cancelDockPulse(cardBox)
         cancelDockPulse(haloView)
+        cancelDockPulse(outerFrameView)
         cancelDockPulse(shineView)
         shineView.alpha = 0f
         shineView.translationX = 0f
@@ -1461,8 +1506,10 @@ class MainActivity : Activity() {
         if (!active) {
             haloView.background = null
             haloView.alpha = 0f
+            outerFrameView.background = null
+            outerFrameView.alpha = 0f
             val baseUnfocused = cardBackdropDrawable().apply {
-                setStroke(dpF(1f).toInt().coerceAtLeast(1), Color.argb(46, 255, 255, 255))
+                setStroke(dpF(1f).toInt().coerceAtLeast(1), Color.argb(38, 255, 255, 255))
             }
             cardBox.background = baseUnfocused
             cardBox.clipToOutline = true
@@ -1476,43 +1523,74 @@ class MainActivity : Activity() {
             return
         }
 
-        // Projectivy-style illuminated card frame edge: bright luminous outer border + subtle inner specular rim.
-        val brightStroke = Color.rgb(
-            ((gr * 0.42f) + 148f).toInt().coerceIn(0, 255),
-            ((gg * 0.42f) + 148f).toInt().coerceIn(0, 255),
-            ((gb * 0.42f) + 148f).toInt().coerceIn(0, 255)
-        )
-        val ringColor = if (isMoving) accentColor else brightStroke
-        val borderDp = (1.6f + spreadNorm * 0.9f).coerceIn(1.5f, 2.5f)
-        val borderPx = dpF(borderDp).toInt().coerceAtLeast(2)
-
-        val litFill = cardBackdropDrawable().apply {
-            setStroke(borderPx, Color.argb((195 + effectiveIntensity * 60f).toInt().coerceIn(170, 255), Color.red(ringColor), Color.green(ringColor), Color.blue(ringColor)))
-        }
-        val innerRim = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            applyCorners(this, borderDp)
-            setColor(Color.TRANSPARENT)
-            setStroke(dpF(1f).toInt().coerceAtLeast(1), Color.argb((90 + effectiveIntensity * 85f).toInt().coerceIn(60, 185), 255, 255, 255))
-        }
+        // Clean card surface with ZERO inner white square (innerRim completely removed).
         cardBox.alpha = 1f
-        cardBox.background = litFill
+        cardBox.background = cardBackdropDrawable()
+        cardBox.clipToOutline = true
+
+        // Adaptive OUTER Glowing Frame wrapping strictly OUTSIDE cardBox, sized by KEY_DOCKBORDERWIDTH (0..5dp).
+        val cardW = (cardBox.layoutParams?.width ?: 0).coerceAtLeast(1)
+        val cardH = (cardBox.layoutParams?.height ?: 0).coerceAtLeast(1)
+        val ringBaseColor = if (isMoving) accentColor else glowColor
+        val rr = Color.red(ringBaseColor)
+        val rg = Color.green(ringBaseColor)
+        val rb = Color.blue(ringBaseColor)
+        val softWhite = Color.rgb(
+            ((rr * 0.62f) + 96f).toInt().coerceIn(0, 255),
+            ((rg * 0.62f) + 96f).toInt().coerceIn(0, 255),
+            ((rb * 0.62f) + 96f).toInt().coerceIn(0, 255)
+        )
+        var baseOuterDrawable: Drawable? = null
+        if (borderWidthDp > 0.05f) {
+            val framePx = dpF(borderWidthDp).toInt().coerceAtLeast(1)
+            val ofLp = outerFrameView.layoutParams as? FrameLayout.LayoutParams
+            val targetFw = cardW + framePx * 2
+            val targetFh = cardH + framePx * 2
+            if (ofLp != null && (ofLp.width != targetFw || ofLp.height != targetFh)) {
+                ofLp.width = targetFw
+                ofLp.height = targetFh
+                outerFrameView.layoutParams = ofLp
+            }
+            val frameAlpha = (185 + effectiveIntensity * 70f).toInt().coerceIn(160, 255)
+            val gradFrame = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.argb(frameAlpha, Color.red(softWhite), Color.green(softWhite), Color.blue(softWhite)),
+                    Color.argb(frameAlpha, rr, rg, rb),
+                    Color.argb((frameAlpha * 0.85f).toInt().coerceIn(110, 255), Color.red(softWhite), Color.green(softWhite), Color.blue(softWhite))
+                )
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                applyCorners(this, insetDp = -borderWidthDp)
+            }
+            baseOuterDrawable = gradFrame
+            outerFrameView.background = gradFrame
+            outerFrameView.alpha = 1f
+        } else {
+            outerFrameView.background = null
+            outerFrameView.alpha = 0f
+        }
 
         when (glowStyle) {
             "double-ring" -> {
-                val inner = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    applyCorners(this, borderDp + 2.5f)
-                    setColor(Color.TRANSPARENT)
-                    setStroke(
-                        dpF(1.4f).toInt().coerceAtLeast(1),
-                        Color.argb((140 + effectiveIntensity * 100f).toInt().coerceIn(110, 240), gr, gg, gb)
-                    )
+                if (borderWidthDp > 0.05f && baseOuterDrawable != null) {
+                    val outerRing = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        applyCorners(this, insetDp = -(borderWidthDp + 2.5f))
+                        setColor(Color.TRANSPARENT)
+                        setStroke(
+                            dpF(1.3f).toInt().coerceAtLeast(1),
+                            Color.argb((140 + effectiveIntensity * 100f).toInt().coerceIn(110, 240), gr, gg, gb)
+                        )
+                    }
+                    outerFrameView.background = android.graphics.drawable.LayerDrawable(
+                        arrayOf<Drawable>(outerRing, baseOuterDrawable)
+                    ).apply {
+                        val ins = dp(2)
+                        setLayerInset(1, ins, ins, ins, ins)
+                    }
                 }
-                cardBox.foreground = android.graphics.drawable.LayerDrawable(arrayOf(inner)).apply {
-                    val ins = dp(4)
-                    setLayerInset(0, ins, ins, ins, ins)
-                }
+                cardBox.foreground = null
             }
             "bottom-ray" -> {
                 val bar = GradientDrawable(
@@ -1525,35 +1603,28 @@ class MainActivity : Activity() {
                         Color.TRANSPARENT
                     )
                 ).apply { cornerRadius = dpF(3f) }
-                cardBox.foreground = android.graphics.drawable.LayerDrawable(arrayOf(innerRim, bar)).apply {
-                    setLayerInset(0, borderPx, borderPx, borderPx, borderPx)
+                cardBox.foreground = android.graphics.drawable.LayerDrawable(arrayOf(bar)).apply {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        setLayerGravity(1, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
-                        setLayerHeight(1, dp(4))
-                        setLayerInset(1, dp(10), 0, dp(10), dp(1))
+                        setLayerGravity(0, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
+                        setLayerHeight(0, dp(4))
+                        setLayerInset(0, dp(10), 0, dp(10), dp(1))
                     }
                 }
             }
             "shadow" -> {
-                cardBox.foreground = android.graphics.drawable.LayerDrawable(arrayOf(innerRim)).apply {
-                    setLayerInset(0, borderPx, borderPx, borderPx, borderPx)
-                }
-                cardBox.elevation = (4f + clampedGlowDp * 0.9f).coerceIn(2f, 18f)
+                cardBox.foreground = null
+                cardBox.elevation = (4f + clampedGlowDp * 0.9f + borderWidthDp * 1.2f).coerceIn(2f, 22f)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    cardBox.outlineSpotShadowColor = ringColor
-                    cardBox.outlineAmbientShadowColor = ringColor
+                    cardBox.outlineSpotShadowColor = ringBaseColor
+                    cardBox.outlineAmbientShadowColor = ringBaseColor
                 }
             }
             else -> { // "shine", "pulse", "halo"
-                cardBox.foreground = android.graphics.drawable.LayerDrawable(arrayOf(innerRim)).apply {
-                    setLayerInset(0, borderPx, borderPx, borderPx, borderPx)
-                }
+                cardBox.foreground = null
             }
         }
 
         // Dynamic outer halo sized directly by the user's realistic glow slider (2dp..14dp).
-        val cardW = (cardBox.layoutParams?.width ?: 0).coerceAtLeast(1)
-        val cardH = (cardBox.layoutParams?.height ?: 0).coerceAtLeast(1)
         val haloSpreadPx = dpF(clampedGlowDp).toInt().coerceAtLeast(dp(2))
         val haloLp = haloView.layoutParams as? FrameLayout.LayoutParams
         val targetHaloW = cardW + haloSpreadPx * 2
