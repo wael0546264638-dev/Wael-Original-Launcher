@@ -76,7 +76,7 @@ class SettingsActivity : Activity() {
 
     companion object {
         private val SECTIONS = listOf(
-            SectionDef("appearance", "🎨", "المظهر والخلفيات", "الخلفيات، الإنترنت، السمة، الساعة والتاريخ والأذكار"),
+            SectionDef("appearance", "🎨", "المظهر والساعة", "الخلفيات، الإنترنت، السمة، الساعة والتاريخ والأذكار"),
             SectionDef("location", "📍", "الموقع والمدينة", "الدولة والمدينة، GPS والبحث المباشر وحساب المواقيت"),
             SectionDef("radioWorship", "🕌", "الإذاعة والأذان", "كتالوج 1286 محطة، المفضلة، المؤذن، التعديلات والاختبار"),
             SectionDef("screensaver", "📺", "شاشة التوقف", "المعاينة الحية، ساعة التوقف، الحماية، الشريط والتبويبات"),
@@ -242,6 +242,7 @@ class SettingsActivity : Activity() {
     private var teamSearchQuery: String = ""
     private var radioSubTab: String = "radio" // "radio" or "adhan"
     private var cardSubTab: String = "card" // "card", "sports", "imsakiyyah", "news"
+    private var appearanceSubTab: String = "bg" // "bg" or "clock"
     private var wpFetchStatus: String = ""
     private var locSearchStatus: String = ""
     private var onlineCities: List<JSONObject> = emptyList()
@@ -1012,6 +1013,20 @@ class SettingsActivity : Activity() {
     // 1. APPEARANCE
     // ---------------------------------------------------------------------------------------------
     private fun renderAppearanceSection(sp: SharedPreferences) {
+        addChoiceChips(
+            "قسم المظهر",
+            listOf("bg" to "المظهر والخلفيات", "clock" to "الساعة والتاريخ"),
+            appearanceSubTab
+        ) {
+            appearanceSubTab = it
+            rerenderKeepFocus("chip:قسم المظهر:$it")
+        }
+
+        if (appearanceSubTab == "clock") {
+            renderAppearanceClockTab(sp)
+            return
+        }
+
         addSectionTitle("الخلفية والخلفيات المحلية والإنترنت")
         val wpOptions = ArrayList<Pair<String, String>>(DEFAULT_WALLPAPERS)
         val customWps = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
@@ -1173,6 +1188,32 @@ class SettingsActivity : Activity() {
             })
         }
 
+        addSectionTitle("الإضاءة والأذكار وخلفية الصفحات")
+        addIntSliderRow("خفت إضاءة الشاشة (Screen Dim)", SettingsStore.KEY_SCREENDIM, SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENDIM, 0), 0, 70)
+        addFloatSliderRow("شفافية كبسولة الأذكار", SettingsStore.KEY_ADHKARALPHA, 0.78f, 0.08f, 1.0f)
+
+        val pageBgTheme = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")
+        addChoiceChips(
+            "سمة خلفية الشاشات الفرعية (القرآن، الحديث، التفاصيل)",
+            listOf("adaptive" to "تلقائي متكيف", "dark" to "داكن ثابت", "custom" to "لون مخصص"),
+            pageBgTheme
+        ) {
+            savePref(SettingsStore.KEY_PAGEBGTHEME, it)
+            rerenderKeepFocus("chip:سمة خلفية الشاشات الفرعية (القرآن، الحديث، التفاصيل):$it")
+        }
+        if (pageBgTheme == "custom") {
+            val bgHex = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGCUSTOMHEX, "#0e1524")
+            addChoiceChips("درجة خلفية الصفحات المخصصة", PAGE_BG_PRESETS, bgHex) {
+                savePref(SettingsStore.KEY_PAGEBGCUSTOMHEX, it)
+                rerenderKeepFocus("chip:درجة خلفية الصفحات المخصصة:$it")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 2. LOCATION
+    // ---------------------------------------------------------------------------------------------
+    private fun renderAppearanceClockTab(sp: SharedPreferences) {
         addSectionTitle("ساعة وتاريخ الشاشة الرئيسية")
         val rawClockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
         val normClockStyle = when (rawClockStyle) {
@@ -1183,8 +1224,6 @@ class SettingsActivity : Activity() {
             "نمط ساعة الرئيسية",
             listOf(
                 "classic" to "كلاسيكية أنيقة",
-                "digital" to "رقمية LED",
-                "glass" to "زجاجية شفافة",
                 "ruqaa" to "خط الرقعة المزخرف",
                 "kufi" to "كوفي ريم الحديث",
                 "amiri" to "أميري نسخي فاخر",
@@ -1214,31 +1253,22 @@ class SettingsActivity : Activity() {
         }
         addToggleRow("نظام 24 ساعة", SettingsStore.KEY_USE24HOURCLOCK, false)
 
-        addSectionTitle("الإضاءة والأذكار وخلفية الصفحات")
-        addIntSliderRow("خفت إضاءة الشاشة (Screen Dim)", SettingsStore.KEY_SCREENDIM, SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENDIM, 0), 0, 70)
-        addFloatSliderRow("شفافية كبسولة الأذكار", SettingsStore.KEY_ADHKARALPHA, 0.78f, 0.08f, 1.0f)
-
-        val pageBgTheme = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")
+        addSectionTitle("اتجاه تدرج لون الساعة")
         addChoiceChips(
-            "سمة خلفية الشاشات الفرعية (القرآن، الحديث، التفاصيل)",
-            listOf("adaptive" to "تلقائي متكيف", "dark" to "داكن ثابت", "custom" to "لون مخصص"),
-            pageBgTheme
+            "اتجاه التدرج",
+            listOf(
+                "to-left" to "من اليمين لليسار",
+                "to-right" to "من اليسار لليمين",
+                "to-top" to "من الأسفل للأعلى",
+                "to-bottom" to "من الأعلى للأسفل"
+            ),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKGRADIENTDIRECTION, "to-bottom")
         ) {
-            savePref(SettingsStore.KEY_PAGEBGTHEME, it)
-            rerenderKeepFocus("chip:سمة خلفية الشاشات الفرعية (القرآن، الحديث، التفاصيل):$it")
-        }
-        if (pageBgTheme == "custom") {
-            val bgHex = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGCUSTOMHEX, "#0e1524")
-            addChoiceChips("درجة خلفية الصفحات المخصصة", PAGE_BG_PRESETS, bgHex) {
-                savePref(SettingsStore.KEY_PAGEBGCUSTOMHEX, it)
-                rerenderKeepFocus("chip:درجة خلفية الصفحات المخصصة:$it")
-            }
+            savePref(SettingsStore.KEY_CLOCKGRADIENTDIRECTION, it)
+            rerenderKeepFocus("chip:اتجاه التدرج:$it")
         }
     }
 
-    // ---------------------------------------------------------------------------------------------
-    // 2. LOCATION
-    // ---------------------------------------------------------------------------------------------
     private fun renderLocationSection(sp: SharedPreferences) {
         val loc = readLocationJson()
         addInfoCard(
@@ -1814,6 +1844,10 @@ class SettingsActivity : Activity() {
         addFloatSliderRow("شفافية أذكار شاشة التوقف", SettingsStore.KEY_SCREENSAVERADHKARALPHA, 0.78f, 0.0f, 1.0f)
         addFloatSliderRow("شفافية بطاقة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f, 0.0f, 1.0f)
 
+        addSectionTitle("كبسولة الطقس في شاشة التوقف")
+        addFloatPxSliderRow("سمك إطار كبسولة الطقس", SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f, 0.0f, 3.0f)
+        addFloatSliderRow("شفافية خلفية كبسولة الطقس", SettingsStore.KEY_WEATHERBGALPHA, 0.62f, 0.0f, 1.0f)
+
         addSectionTitle("العناصر والشريط السفلي")
         addChoiceChips(
             "شريط التوقف المتحرك",
@@ -2290,7 +2324,7 @@ class SettingsActivity : Activity() {
         addToggleRow("إبقاء شريط الأدوات مفتوحاً", SettingsStore.KEY_TOOLSPINNEDOPEN, false)
 
         addSectionTitle("كبسولة الطقس العلوية")
-        addToggleRow("الإطار المتكيف حول كبسولة الطقس", SettingsStore.KEY_WEATHERADAPTIVEBORDER, true)
+        addFloatPxSliderRow("سمك إطار كبسولة الطقس", SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f, 0.0f, 3.0f)
         addFloatSliderRow("شفافية خلفية كبسولة الطقس", SettingsStore.KEY_WEATHERBGALPHA, 0.62f, 0.0f, 1.0f)
 
         val hiddenSet = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_HIDDENTOPIDS, "[]"))
@@ -3664,16 +3698,67 @@ class SettingsActivity : Activity() {
             progress = (((cur - minVal) / (maxVal - minVal).coerceAtLeast(0.01f)) * 100f).roundToInt().coerceIn(0, 100)
             isSoundEffectsEnabled = false
             var latestVal = cur
+            val commit = Runnable { savePref(key, latestVal, useApply = true) }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                private val commit = Runnable { savePref(key, latestVal) }
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
                     val v = minVal + (p / 100f) * (maxVal - minVal)
                     pctTv.text = "${(v * 100).roundToInt()}%"
                     latestVal = v
-                    // Update the label now; debounce pref write by 150ms so D-pad sliding never freezes.
+                    // Cancel any pending write, then schedule a lightweight background save so the slider never freezes.
                     handler.removeCallbacks(commit)
-                    handler.postDelayed(commit, 150L)
+                    handler.postDelayed(commit, 120L)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                    savePref(key, latestVal)
+                }
+            })
+        }
+        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+        detailContainer.addView(wrap)
+    }
+
+    private fun addFloatPxSliderRow(label: String, key: String, defVal: Float, minVal: Float, maxVal: Float) {
+        val sp = SettingsStore.prefs(this)
+        val cur = SettingsStore.getFloatSafely(sp, key, defVal).coerceIn(minVal, maxVal)
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(180, 22, 30, 46))
+                setStroke(dp(1), Color.rgb(46, 56, 77))
+            }
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(2) }
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
+        val valTv = TextView(this).apply { text = String.format(Locale.US, "%.1f px", cur); setTextColor(accentColor); textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
+        top.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(valTv)
+        wrap.addView(top)
+
+        val seek = SeekBar(this).apply {
+            tag = "fpx:$key"
+            max = 100
+            progress = (((cur - minVal) / (maxVal - minVal).coerceAtLeast(0.01f)) * 100f).roundToInt().coerceIn(0, 100)
+            isSoundEffectsEnabled = false
+            var latestVal = cur
+            val commit = Runnable { savePref(key, latestVal, useApply = true) }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val v = minVal + (p / 100f) * (maxVal - minVal)
+                    valTv.text = String.format(Locale.US, "%.1f px", v)
+                    latestVal = v
+                    handler.removeCallbacks(commit)
+                    handler.postDelayed(commit, 120L)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
@@ -3714,16 +3799,16 @@ class SettingsActivity : Activity() {
             progress = (curVal - minVal).coerceIn(0, max)
             isSoundEffectsEnabled = false
             var latestVal = curVal
+            val commit = Runnable { savePref(key, latestVal, useApply = true) }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                private val commit = Runnable { savePref(key, latestVal) }
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
                     val v = minVal + p
                     valTv.text = "$v%"
                     latestVal = v
-                    // Update the label now; debounce pref write by 150ms so D-pad sliding never freezes.
+                    // Cancel any pending write, then schedule a lightweight background save so the slider never freezes.
                     handler.removeCallbacks(commit)
-                    handler.postDelayed(commit, 150L)
+                    handler.postDelayed(commit, 120L)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
@@ -4025,7 +4110,7 @@ class SettingsActivity : Activity() {
             .show()
     }
 
-    private fun savePref(key: String, value: Any?) {
+    private fun savePref(key: String, value: Any?, useApply: Boolean = false) {
         val updates = LinkedHashMap<String, Any?>()
         updates[key] = value
         if (key == SettingsStore.KEY_WALLPAPERIDX ||
@@ -4034,7 +4119,7 @@ class SettingsActivity : Activity() {
         ) {
             updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
         }
-        SettingsStore.updatePrefs(this, updates, broadcast = true)
+        SettingsStore.updatePrefs(this, updates, broadcast = true, useApply = useApply, persist = !useApply)
         updateLivePreview()
     }
 

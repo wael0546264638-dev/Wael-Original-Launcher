@@ -649,6 +649,7 @@ function loadPreferences() {
     screensaverSlots: structuredClone(DEFAULT_COMPACT_SLOTS),
     screensaverShowPrayerLine: true,
     weatherAdaptiveBorder: true,
+    weatherBorderThickness: 1.5,
     weatherBgAlpha: 0.62,
     weatherIconMotion: 'default',
     smartFavoritesEnabled: true,
@@ -1215,6 +1216,9 @@ function loadPreferences() {
         : structuredClone(DEFAULT_COMPACT_SLOTS),
       screensaverShowPrayerLine: saved.screensaverShowPrayerLine !== false,
       weatherAdaptiveBorder: saved.weatherAdaptiveBorder !== false,
+      weatherBorderThickness: typeof saved.weatherBorderThickness === 'number'
+        ? Math.max(0, Math.min(3, saved.weatherBorderThickness))
+        : (saved.weatherAdaptiveBorder !== false ? 1.5 : 0),
       weatherBgAlpha: typeof saved.weatherBgAlpha === 'number' ? Math.max(0, Math.min(1, saved.weatherBgAlpha)) : 0.62,
       weatherIconMotion: ['default', 'static', 'pulse', 'float'].includes(saved.weatherIconMotion) ? saved.weatherIconMotion : 'default',
       smartFavoritesEnabled: saved.smartFavoritesEnabled !== false,
@@ -1427,7 +1431,8 @@ function savePreferences() {
         screensaverInfoSource: state.screensaverInfoSource === 'custom' ? 'custom' : 'main',
         screensaverSlots: state.screensaverSlots,
         screensaverShowPrayerLine: state.screensaverShowPrayerLine !== false,
-        weatherAdaptiveBorder: state.weatherAdaptiveBorder !== false,
+        weatherAdaptiveBorder: state.weatherBorderThickness > 0,
+        weatherBorderThickness: typeof state.weatherBorderThickness === 'number' ? state.weatherBorderThickness : 1.5,
         weatherBgAlpha: typeof state.weatherBgAlpha === 'number' ? state.weatherBgAlpha : 0.62,
         weatherIconMotion: state.weatherIconMotion || 'default',
         smartFavoritesEnabled: state.smartFavoritesEnabled !== false,
@@ -2000,13 +2005,15 @@ function applyLayoutVisibilityPrefs() {
   const wMotion = ['default', 'static', 'pulse', 'float'].includes(state.weatherIconMotion) ? state.weatherIconMotion : 'default';
   document.documentElement.setAttribute('data-weather-motion', wMotion);
   const wAlpha = Math.max(0, Math.min(1, Number(state.weatherBgAlpha ?? 0.62)));
-  const wBorder = state.weatherAdaptiveBorder !== false;
+  const wThickness = Math.max(0, Math.min(3, Number(state.weatherBorderThickness ?? 1.5)));
+  const wBorder = wThickness > 0;
   const clockGradDirMap = { 'to-left': '270deg', 'to-right': '90deg', 'to-top': '0deg', 'to-bottom': '180deg' };
   document.documentElement.style.setProperty(
     '--clock-gradient-dir',
     clockGradDirMap[state.clockGradientDirection] || '180deg'
   );
   document.documentElement.style.setProperty('--weather-bg-alpha', String(wAlpha));
+  document.documentElement.style.setProperty('--weather-border-thickness', wThickness + 'px');
   const wEl = document.getElementById('btn-weather');
   const ssWEl = document.querySelector('#screensaver-overlay .ss-weather');
   for (const el of [wEl, ssWEl]) {
@@ -2950,8 +2957,8 @@ function getAnalogClockSvg(hours, minutes, seconds, isClassic, scale = 1, alpha 
         <defs>
           <linearGradient id="adaptiveClockGrad" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stop-color="#ffffff" />
-            <stop offset="35%" stop-color="${_gLight}" />
-            <stop offset="70%" stop-color="${_gMid}" />
+            <stop offset="45%" stop-color="#ffffff" />
+            <stop offset="55%" stop-color="${_gLight}" />
             <stop offset="100%" stop-color="${_gDeep}" />
           </linearGradient>
         </defs>
@@ -6765,8 +6772,8 @@ function handleActionElement(el) {
     renderCompactInfoBar();
     savePreferences();
     openModal('settings');
-  } else if (modalAction === 'toggle-weather-adaptive-border') {
-    state.weatherAdaptiveBorder = !(state.weatherAdaptiveBorder !== false);
+  } else if (modalAction === 'set-weather-border-thickness' && el.dataset.thickness !== undefined) {
+    state.weatherBorderThickness = Math.max(0, Math.min(3, Number(el.dataset.thickness || 0)));
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');

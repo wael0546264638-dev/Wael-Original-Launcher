@@ -32,6 +32,7 @@ object SettingsStore {
     const val KEY_CLOCKNUMERALS = "clockNumerals"
     const val KEY_CLOCKSTYLE = "clockStyle"
     const val KEY_CLOCKADAPTIVECOLOR = "clockAdaptiveColor"
+    const val KEY_CLOCKGRADIENTDIRECTION = "clockGradientDirection"
     const val KEY_ACTIVETABIDX = "activeTabIdx"
     const val KEY_TABORDER = "tabOrder"
     const val KEY_ENABLEDTABS = "enabledTabs"
@@ -197,6 +198,7 @@ object SettingsStore {
     const val KEY_DOCKGLOWCOLORHEX = "dockGlowColorHex"
     const val KEY_DOCKGLOWSTYLE = "dockGlowStyle"
     const val KEY_WEATHERADAPTIVEBORDER = "weatherAdaptiveBorder"
+    const val KEY_WEATHERBORDERTHICKNESS = "weatherBorderThickness"
     const val KEY_WEATHERBGALPHA = "weatherBgAlpha"
     const val KEY_WEATHERICONMOTION = "weatherIconMotion"
     const val KEY_DOCKBGALPHA = "dockBgAlpha"
@@ -466,6 +468,7 @@ object SettingsStore {
         if (!sp.contains(KEY_DOCKGLOW)) e.putFloat(KEY_DOCKGLOW, 0.45f)
         if (!sp.contains(KEY_DOCKGLOWSTYLE)) e.putString(KEY_DOCKGLOWSTYLE, "halo")
         if (!sp.contains(KEY_WEATHERADAPTIVEBORDER)) e.putBoolean(KEY_WEATHERADAPTIVEBORDER, true)
+        if (!sp.contains(KEY_WEATHERBORDERTHICKNESS)) e.putFloat(KEY_WEATHERBORDERTHICKNESS, 1.5f)
         if (!sp.contains(KEY_WEATHERBGALPHA)) e.putFloat(KEY_WEATHERBGALPHA, 0.62f)
         if (!sp.contains(KEY_WEATHERICONMOTION)) e.putString(KEY_WEATHERICONMOTION, "default")
         if (!sp.contains(KEY_OPENAPPSGRIDONDOCKDOWN)) e.putBoolean(KEY_OPENAPPSGRIDONDOCKDOWN, true)
@@ -497,6 +500,7 @@ object SettingsStore {
         if (!sp.contains(KEY_SCREENSAVERFONTSIZE)) e.putFloat(KEY_SCREENSAVERFONTSIZE, 1.0f)
         if (!sp.contains(KEY_FONTCLOCK)) e.putString(KEY_FONTCLOCK, "tajawal")
         if (!sp.contains(KEY_CLOCKADAPTIVECOLOR)) e.putBoolean(KEY_CLOCKADAPTIVECOLOR, false)
+        if (!sp.contains(KEY_CLOCKGRADIENTDIRECTION)) e.putString(KEY_CLOCKGRADIENTDIRECTION, "to-bottom")
         if (!sp.contains(KEY_FONTUI)) e.putString(KEY_FONTUI, "tajawal")
         if (!sp.contains(KEY_FONTSACRED)) e.putString(KEY_FONTSACRED, "amiri")
         if (!sp.contains(KEY_DATEFORMAT)) e.putString(KEY_DATEFORMAT, "both")
@@ -515,7 +519,7 @@ object SettingsStore {
 
     /** Atomically merge native updates into SharedPreferences + __web_prefs_json, persist to disk, and broadcast. */
     @Synchronized
-    fun updatePrefs(context: Context, updates: Map<String, Any?>, broadcast: Boolean = true) {
+    fun updatePrefs(context: Context, updates: Map<String, Any?>, broadcast: Boolean = true, useApply: Boolean = false, persist: Boolean = true) {
         try {
             val sp = prefs(context)
             val edit = sp.edit()
@@ -575,8 +579,18 @@ object SettingsStore {
             }
             edit.putString("__web_prefs_json", webObj.toString())
             edit.putLong("__last_updated_ms", System.currentTimeMillis())
-            edit.commit()
-            savePersistentState(context)
+            if (useApply) {
+                edit.apply()
+            } else {
+                edit.commit()
+            }
+            if (persist) {
+                if (useApply) {
+                    Thread { try { savePersistentState(context) } catch (_: Throwable) { } }.start()
+                } else {
+                    savePersistentState(context)
+                }
+            }
             if (broadcast) {
                 context.sendBroadcast(
                     android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(context.packageName)

@@ -1419,13 +1419,13 @@ html.home-lit .main-info-card .card-header-divider {
   font-weight: 500;
 }
 
-/* Independent Adaptive Clock Coloring — Lightened gradient (70% white / 30% adaptive) with selectable direction */
+/* Independent Adaptive Clock Coloring — Medium gradient (55% white / 45% adaptive) with selectable direction */
 .digital-clock.is-clock-adaptive .clock-time {
   background: linear-gradient(
     var(--clock-gradient-dir, 180deg),
     #ffffff 0%,
-    #ffffff 70%,
-    var(--accent-light, #a5e9ff) 86%,
+    #ffffff 55%,
+    var(--accent-light, #a5e9ff) 75%,
     var(--accent-color, #38bdf8) 100%
   ) !important;
   -webkit-background-clip: text !important;
@@ -1437,16 +1437,17 @@ html.home-lit .main-info-card .card-header-divider {
 }
 
 .digital-clock.is-clock-adaptive .clock-period {
-  background: linear-gradient(
+    background: linear-gradient(
     var(--clock-gradient-dir, 180deg),
     #ffffff 0%,
-    #ffffff 70%,
-    var(--accent-light, #a5e9ff) 86%,
+    #ffffff 55%,
+    var(--accent-light, #a5e9ff) 75%,
     var(--accent-color, #38bdf8) 100%
   ) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
   -webkit-text-fill-color: transparent !important;
+
   color: transparent !important;
   font-weight: 800;
   filter: drop-shadow(0 0 10px rgba(var(--accent-rgb), 0.35)) !important;
@@ -6382,7 +6383,7 @@ html.is-modal-only-activity .wallpaper-stage {
 }
 .weather-badge.weather-capsule.has-adaptive-border,
 .screensaver-overlay .ss-weather.has-adaptive-border {
-  border: 1.5px solid rgba(var(--accent-rgb), 0.72) !important;
+  border: var(--weather-border-thickness, 1.5px) solid rgba(var(--accent-rgb), 0.72) !important;
   box-shadow:
     0 0 14px rgba(var(--accent-rgb), 0.26),
     0 10px 26px rgba(0, 0, 0, calc(var(--weather-bg-alpha, 0.62) * 0.45)),

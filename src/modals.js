@@ -5117,14 +5117,25 @@ export function renderModalContent(ctx) {
       <div class="settings-group-block">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div class="settings-group-title">إطار وشفافية كبسولة الطقس في شاشة التوقف</div>
-          <div class="settings-counter-pill">إطار: ${state.weatherAdaptiveBorder !== false ? 'مُفعّل' : 'متوقف'} · شفافية: ${Math.round((state.weatherBgAlpha ?? 0.62) * 100)}%</div>
+          <div class="settings-counter-pill">سمك الإطار: ${state.weatherBorderThickness ?? 1.5}px · شفافية: ${Math.round((state.weatherBgAlpha ?? 0.62) * 100)}%</div>
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;">
-          <span style="font-size:12.5px;color:var(--text-secondary);">إطار كبسولة الطقس:</span>
-          <button type="button" class="modal-tab-btn focusable ${state.weatherAdaptiveBorder !== false ? 'is-active' : ''}" data-modal-action="toggle-weather-adaptive-border">
-            ${state.weatherAdaptiveBorder !== false ? 'مُفعّل' : 'متوقف'}
-          </button>
-        </div>
+                  <div style="font-size:12.5px;color:var(--text-secondary);margin-top:8px;margin-bottom:6px;">سمك إطار كبسولة الطقس (0 - 3px):</div>
+          <div class="modal-tabs-strip">
+            ${[0, 0.5, 1, 1.5, 2, 2.5, 3]
+              .map(
+                (t) => `
+              <button
+                type="button"
+                class="modal-tab-btn focusable ${Math.abs((state.weatherBorderThickness ?? 1.5) - t) < 0.26 ? 'is-active' : ''}"
+                data-modal-action="set-weather-border-thickness"
+                data-thickness="${t}"
+              >
+                ${t === 0 ? '0' : t + 'px'}
+              </button>
+            `
+              )
+              .join('')}
+          </div>
         <div style="font-size:12.5px;color:var(--text-secondary);margin-top:8px;margin-bottom:6px;">شفافية خلفية كبسولة الطقس (0% - 100%):</div>
         <div class="modal-tabs-strip">
           ${[0, 0.25, 0.5, 0.75, 1]
