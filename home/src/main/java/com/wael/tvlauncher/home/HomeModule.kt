@@ -23,6 +23,7 @@ object HomeModule {
         context: Context,
         onCardRect: (String) -> Unit = {},
         onAdhkarRect: (String) -> Unit = {},
+        onWeatherRect: (String) -> Unit = {},
         onAccentColor: (String) -> Unit = {},
         onOpenDetail: (String) -> Unit = {},
         onPanelChanged: (String) -> Unit = {},
@@ -92,7 +93,7 @@ object HomeModule {
         }
 
         webView.addJavascriptInterface(
-            HomeBridge(onCardRect, onAdhkarRect, onAccentColor, onOpenDetail, onPanelChanged, onBottomChromeHeight),
+            HomeBridge(onCardRect, onAdhkarRect, onWeatherRect, onAccentColor, onOpenDetail, onPanelChanged, onBottomChromeHeight),
             "AndroidHome"
         )
         for ((name, iface) in extraInterfaces) {
@@ -106,6 +107,7 @@ object HomeModule {
 class HomeBridge(
     private val onCardRect: (String) -> Unit,
     private val onAdhkarRect: (String) -> Unit,
+    private val onWeatherRect: (String) -> Unit = {},
     private val onAccentColor: (String) -> Unit = {},
     private val onOpenDetail: (String) -> Unit = {},
     private val onPanelChanged: (String) -> Unit = {},
@@ -119,6 +121,11 @@ class HomeBridge(
     @JavascriptInterface
     fun onAdhkarRect(json: String) {
         try { onAdhkarRect.invoke(json) } catch (_: Throwable) { }
+    }
+
+    @JavascriptInterface
+    fun onWeatherRect(json: String) {
+        try { onWeatherRect.invoke(json) } catch (_: Throwable) { }
     }
 
     @JavascriptInterface

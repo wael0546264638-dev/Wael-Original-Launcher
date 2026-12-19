@@ -4,12 +4,19 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.util.LruCache
+import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import com.wael.tvlauncher.shared.SettingsStore
+import java.util.WeakHashMap
 
 object ColorEngine {
     private val pillCache = LruCache<String, GradientDrawable>(64)
+    private val pillMeta = WeakHashMap<Button, Pair<String, String>>()
+
+    fun registerPill(button: Button, icon: String, label: String) {
+        pillMeta[button] = icon to label
+    }
 
     fun pillBackground(
         density: Float,
@@ -33,12 +40,12 @@ object ColorEngine {
                 val r = Color.red(accentColor)
                 val g = Color.green(accentColor)
                 val b = Color.blue(accentColor)
-                setColor(Color.argb(138, r, g, b))
-                setStroke((density * (if (circular) 1.6f else 1.2f)).toInt().coerceAtLeast(1), Color.argb(230, r, g, b))
+                setColor(Color.argb(148, r, g, b))
+                setStroke((density * (if (circular) 1.6f else 1.2f)).toInt().coerceAtLeast(1), Color.argb(235, r, g, b))
             } else {
                 setColor(Color.argb(a, 16, 22, 36))
                 if (circular) {
-                    setStroke((density * 1f).toInt().coerceAtLeast(1), Color.argb(72, 255, 255, 255))
+                    setStroke((density * 1f).toInt().coerceAtLeast(1), Color.argb(78, 255, 255, 255))
                 } else {
                     setStroke(0, Color.TRANSPARENT)
                 }
@@ -46,6 +53,67 @@ object ColorEngine {
         }
         pillCache.put(key, created)
         return (created.constantState?.newDrawable()?.mutate() as? GradientDrawable) ?: created
+    }
+
+    /** Apply circular (1:1 icon-only circle when unfocused, expanded pill on focus) or pill mode immediately. */
+    fun applyPillState(
+        button: Button,
+        density: Float,
+        alpha: Float,
+        scale: Float,
+        accentColor: Int,
+        circular: Boolean,
+        focused: Boolean
+    ) {
+        val pillH = (density * (if (circular) 32f else 28f) * scale).toInt().coerceAtLeast(24)
+        val hPad = (density * (if (circular) 13f else 9f)).toInt()
+        val meta = pillMeta[button]
+        val iconOnly = circular && !focused
+
+        button.background = pillBackground(density, alpha, accentColor, focused, circular)
+        button.elevation = 0f
+        button.gravity = Gravity.CENTER
+        button.isSingleLine = true
+        button.maxLines = 1
+        button.ellipsize = null
+        button.setIncludeFontPadding(false)
+        button.textSize = if (iconOnly) (13f * scale) else (10.5f * scale)
+        button.setTextColor(Color.WHITE)
+
+        if (meta != null) {
+            val (icon, label) = meta
+            val nextText = if (iconOnly) icon else "$icon  $label"
+            if (button.text.toString() != nextText) button.text = nextText
+            button.contentDescription = label
+        }
+
+        if (iconOnly) {
+            button.setPadding(0, 0, 0, 0)
+            button.minWidth = pillH
+            button.minimumWidth = pillH
+        } else {
+            button.setPadding(hPad, 0, hPad, 0)
+            button.minWidth = if (circular) pillH else 0
+            button.minimumWidth = if (circular) pillH else 0
+        }
+
+        val lp = button.layoutParams as? LinearLayout.LayoutParams
+        if (lp != null) {
+            val targetW = if (iconOnly) pillH else LinearLayout.LayoutParams.WRAP_CONTENT
+            if (lp.width != targetW || lp.height != pillH) {
+                lp.width = targetW
+                lp.height = pillH
+                button.layoutParams = lp
+            }
+        }
+
+        val targetScale = if (focused) 1.04f else 1f
+        if (button.scaleX != targetScale) {
+            button.animate().scaleX(targetScale).scaleY(targetScale).setDuration(80L).start()
+        } else {
+            button.scaleX = targetScale
+            button.scaleY = targetScale
+        }
     }
 
     fun applyTopBar(
@@ -73,37 +141,12 @@ object ColorEngine {
         accentColor: Int,
         circular: Boolean
     ) {
-        val pillH = (density * (if (circular) 30f else 26f) * scale).toInt()
-        val hPad = (density * (if (circular) 13f else 7f)).toInt()
         for (i in 0 until group.childCount) {
             val child = group.getChildAt(i)
             if (child is LinearLayout) {
                 styleContainerPills(child, density, alpha, scale, accentColor, circular)
             } else if (child is Button) {
-                val focused = child.hasFocus()
-                child.background = pillBackground(density, alpha, accentColor, focused, circular)
-                child.elevation = 0f
-                child.textSize = 10.5f * scale
-                if (circular) {
-                    child.setPadding(0, 0, 0, 0)
-                    child.minWidth = pillH
-                } else {
-                    child.setPadding(hPad, 0, hPad, 0)
-                    child.minWidth = 0
-                }
-                child.setTextColor(Color.WHITE)
-                val targetScale = if (focused) 1.04f else 1f
-                if (child.scaleX != targetScale) {
-                    child.animate().scaleX(targetScale).scaleY(targetScale).setDuration(70L).start()
-                } else {
-                    child.scaleX = targetScale
-                    child.scaleY = targetScale
-                }
-                val lp = child.layoutParams as? LinearLayout.LayoutParams
-                if (lp != null && lp.height != pillH) {
-                    lp.height = pillH
-                    child.layoutParams = lp
-                }
+                applyPillState(child, density, alpha, scale, accentColor, circular, child.hasFocus())
             }
         }
     }

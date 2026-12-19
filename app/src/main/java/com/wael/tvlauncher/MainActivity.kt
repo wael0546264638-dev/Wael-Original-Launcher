@@ -47,15 +47,17 @@ class MainActivity : Activity() {
         const val EXTRA_SKIP_ONBOARDING_ONCE = "skip_onboarding_once"
         @Volatile
         var onboardingDoneInMemory: Boolean = false
-        private const val DOCK_TILE_W_DP = 132f
-        private const val DOCK_TILE_H_DP = 76f
+        private const val DOCK_TILE_W_DP = 138f
+        private const val DOCK_TILE_H_DP = 78f
         private const val DOCK_TILE_RADIUS_DP = 14f
         private const val DOCK_GLOW_PAD_DP = 16f
-        private const val DOCK_RING_DP = 2.5f
+        private const val DOCK_RING_DP = 2.2f
 
         private val dominantColorCache = LruCache<String, Int>(64)
         private val dockDrawableCache = LruCache<String, Pair<Drawable?, Drawable?>>(64)
     }
+
+    private enum class RectTarget { CARD, ADHKAR, WEATHER }
 
     private var webView: WebView? = null
     private var root: FrameLayout? = null
@@ -74,9 +76,11 @@ class MainActivity : Activity() {
     private data class DockTileStyleMeta(
         val cardBox: FrameLayout,
         val haloView: View,
+        val shineView: View,
         val nameView: TextView,
         val domColor: Int,
-        val pkg: String
+        val pkg: String,
+        val hasBanner: Boolean
     )
 
     private var btnApps: Button? = null
@@ -86,6 +90,7 @@ class MainActivity : Activity() {
 
     private var cardGhost: View? = null
     private var adhkarGhost: View? = null
+    private var weatherGhost: View? = null
     private var dockScroll: HorizontalScrollView? = null
     private var radioPill: Button? = null
     private var cardTabsEntered = false
@@ -93,6 +98,7 @@ class MainActivity : Activity() {
     private val dockApps = mutableListOf<ResolveInfo>()
     private var cardRectReady = false
     private var adhkarRectReady = false
+    private var weatherRectReady = true
     private var receiverRegistered = false
     private var isActivityResumed = false
     private var prefsDirtyForResume = false
@@ -100,11 +106,13 @@ class MainActivity : Activity() {
     private var lastWeatherSyncMs = 0L
     private var lastCardRectKey = ""
     private var lastAdhkarRectKey = ""
+    private var lastWeatherRectKey = ""
     private var dockBottomMarginPx = 0
     private var lastChromeHeightPx = 0
     private var lastViewHeightCss = 0
     private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val dockPulseAnimators = HashMap<View, android.animation.ObjectAnimator>()
+    private val dockShineAnimators = HashMap<View, android.animation.ObjectAnimator>()
 
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -455,6 +463,58 @@ class MainActivity : Activity() {
         }
         rootLayout.addView(adhkarGhost, fallbackAdhkarLp)
 
+        // Ghost overlay aligned over WebView top-left #btn-weather capsule (remote focusable & clickable).
+        weatherGhost = View(this).apply {
+            id = View.generateViewId()
+            setBackgroundColor(Color.TRANSPARENT)
+            isSoundEffectsEnabled = false
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            contentDescription = "الطقس"
+            setOnClickListener { openDetail("weather") }
+            setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) collapseToolsIfUnpinned()
+                v.background = if (hasFocus) {
+                    GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dpF(16f)
+                        setColor(Color.TRANSPARENT)
+                        setStroke(dp(2), Color.argb(235, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                    }
+                } else null
+                evalHomeJs("window.sauditvWeatherFocused && window.sauditvWeatherFocused($hasFocus);")
+            }
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        openDetail("weather")
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        (leftmostTopPill() ?: firstTopPill())?.requestFocus()
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        val target = adhkarGhost?.takeIf { it.visibility == View.VISIBLE && adhkarRectReady }
+                            ?: cardGhost?.takeIf { it.visibility == View.VISIBLE && cardRectReady }
+                            ?: firstDockChild()
+                        target?.requestFocus()
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> true
+                    else -> false
+                }
+            }
+        }
+        val fallbackWeatherLp = FrameLayout.LayoutParams(dp(186), dp(66)).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            leftMargin = dp(14)
+            topMargin = dp(10)
+        }
+        rootLayout.addView(weatherGhost, fallbackWeatherLp)
+
         setContentView(rootLayout)
 
         if (!receiverRegistered) {
@@ -484,8 +544,9 @@ class MainActivity : Activity() {
 
     private fun buildHomeWebView(): WebView = HomeModule.createWebView(
         context = this,
-        onCardRect = { json -> runOnUiThread { applyRect(json, isCard = true) } },
-        onAdhkarRect = { json -> runOnUiThread { applyRect(json, isCard = false) } },
+        onCardRect = { json -> runOnUiThread { applyRect(json, RectTarget.CARD) } },
+        onAdhkarRect = { json -> runOnUiThread { applyRect(json, RectTarget.ADHKAR) } },
+        onWeatherRect = { json -> runOnUiThread { applyRect(json, RectTarget.WEATHER) } },
         onAccentColor = { rgb -> runOnUiThread { applyAccentColor(rgb) } },
         onOpenDetail = { panel -> runOnUiThread { openDetail(panel) } },
         onPanelChanged = { panel -> if (panel.isNotBlank()) currentPanel = panel },
@@ -626,71 +687,72 @@ class MainActivity : Activity() {
         return null
     }
 
+    private fun leftmostTopPill(): View? {
+        if (!::topBar.isInitialized) return null
+        var last: View? = null
+        for (i in 0 until topBar.childCount) {
+            val v = topBar.getChildAt(i)
+            if (v.visibility != View.VISIBLE) continue
+            if (v === toolsInline) {
+                for (j in 0 until toolsInline.childCount) {
+                    val tool = toolsInline.getChildAt(j)
+                    if (tool.visibility == View.VISIBLE && tool.isFocusable) last = tool
+                }
+            } else if (v.isFocusable) {
+                last = v
+            }
+        }
+        return last
+    }
+
     private fun glassPill(label: String, icon: String, onClick: () -> Unit): Button {
         val b = Button(this)
         b.id = View.generateViewId()
-        val circular = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOPBARCIRCULARMODE, false)
-        b.text = if (circular) icon else "$icon  $label"
+        ColorEngine.registerPill(b, icon, label)
+        val sp = SettingsStore.prefs(this)
+        val circular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
+        val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
+        val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
         b.isAllCaps = false
         b.isFocusable = true
         b.isFocusableInTouchMode = true
         b.isSoundEffectsEnabled = false
         b.setOnClickListener { onClick() }
-        b.gravity = Gravity.CENTER
-        if (circular) {
-            b.setPadding(0, 0, 0, 0)
-            b.minWidth = dp(30)
-        } else {
-            b.setPadding(dp(7), 0, dp(7), 0)
-        }
-        b.textSize = 10.5f
-        b.setTextColor(Color.WHITE)
-        val alpha = SettingsStore.getFloatSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOPBARALPHA, 0.78f)
-        b.background = ColorEngine.pillBackground(resources.displayMetrics.density, alpha, accentColor, focused = false, circular = circular)
-        b.elevation = 0f
+        b.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(28)
+        ).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) }
+        ColorEngine.applyPillState(b, resources.displayMetrics.density, alpha, scale, accentColor, circular, focused = false)
         b.setOnFocusChangeListener { v, hasFocus ->
-            val sp = SettingsStore.prefs(this)
-            val curAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
-            val curCircular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
-            v.background = ColorEngine.pillBackground(resources.displayMetrics.density, curAlpha, accentColor, hasFocus, circular = curCircular)
+            val curSp = SettingsStore.prefs(this)
+            val curAlpha = SettingsStore.getFloatSafely(curSp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
+            val curScale = SettingsStore.getFloatSafely(curSp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
+            val curCircular = SettingsStore.getBooleanSafely(curSp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
             if (v is Button) {
-                if (curCircular) {
-                    v.text = if (hasFocus) "$icon  $label" else icon
-                    if (hasFocus) {
-                        v.setPadding(dp(13), 0, dp(13), 0)
-                        val lp = v.layoutParams as? LinearLayout.LayoutParams
-                        if (lp != null) { lp.width = LinearLayout.LayoutParams.WRAP_CONTENT; v.layoutParams = lp }
-                    } else {
-                        v.setPadding(0, 0, 0, 0)
-                        val lp = v.layoutParams as? LinearLayout.LayoutParams
-                        if (lp != null) { lp.width = dp(30); v.layoutParams = lp }
-                    }
-                } else {
-                    v.text = "$icon  $label"
-                }
+                ColorEngine.applyPillState(v, resources.displayMetrics.density, curAlpha, curScale, accentColor, curCircular, focused = hasFocus)
             }
-            val target = if (hasFocus) 1.03f else 1f
-            v.animate().scaleX(target).scaleY(target).setDuration(70L).start()
             if (hasFocus && ::toolsInline.isInitialized) {
-                val pinned = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOOLSPINNEDOPEN, false)
+                val pinned = SettingsStore.getBooleanSafely(curSp, SettingsStore.KEY_TOOLSPINNEDOPEN, false)
                 if (v.parent !== toolsInline && toolsInline.visibility == View.VISIBLE && !pinned) {
                     toolsInline.visibility = View.GONE
                     updateFocusChains()
                 }
             }
         }
-        b.layoutParams = LinearLayout.LayoutParams(
-            if (circular) dp(30) else LinearLayout.LayoutParams.WRAP_CONTENT,
-            dp(28)
-        ).apply { setMargins(dp(1), dp(1), dp(1), dp(1)) }
         return b
     }
 
     private fun updateRadioButton() {
         val b = radioPill ?: return
         val playing = RadioService.isPlaying
-        b.text = if (playing) "\u23F9  إيقاف الإذاعة" else "\uD83D\uDCFB  الإذاعة"
-        b.contentDescription = if (playing) "إيقاف الإذاعة" else "تشغيل الإذاعة"
+        val icon = if (playing) "\u23F9" else "\uD83D\uDCFB"
+        val label = if (playing) "إيقاف الإذاعة" else "الإذاعة"
+        ColorEngine.registerPill(b, icon, label)
+        val sp = SettingsStore.prefs(this)
+        val curAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
+        val curScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
+        val curCircular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
+        ColorEngine.applyPillState(b, resources.displayMetrics.density, curAlpha, curScale, accentColor, curCircular, focused = b.hasFocus())
     }
 
     private fun enterCardTabs() {
@@ -934,19 +996,8 @@ class MainActivity : Activity() {
         startActivity(i)
     }
 
-    private fun readDockGlowIntensity(prefs: android.content.SharedPreferences): Float {
-        return try {
-            when (val raw = prefs.all[SettingsStore.KEY_DOCKGLOW]) {
-                is Float -> raw.coerceIn(0f, 1.5f)
-                is Double -> raw.toFloat().coerceIn(0f, 1.5f)
-                is Int -> raw.toFloat().coerceIn(0f, 1.5f)
-                is Boolean -> if (raw) 0.45f else 0f
-                is String -> raw.toFloatOrNull()?.coerceIn(0f, 1.5f) ?: 0.45f
-                else -> 0.45f
-            }
-        } catch (_: Throwable) {
-            0.45f
-        }
+    private fun readDockGlowDp(prefs: android.content.SharedPreferences): Float {
+        return SettingsStore.resolveDockGlowDp(prefs, defaultDp = 8.0f)
     }
 
     private fun resolveDockGlowColor(prefs: android.content.SharedPreferences, domColor: Int): Int {
@@ -1007,6 +1058,8 @@ class MainActivity : Activity() {
 
         dockPulseAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
         dockPulseAnimators.clear()
+        dockShineAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
+        dockShineAnimators.clear()
         dock.removeAllViews()
         dockApps.clear()
 
@@ -1058,7 +1111,7 @@ class MainActivity : Activity() {
 
         val dockScale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKSCALE, 1.0f).coerceIn(0.8f, 1.25f)
         val focusScale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f).coerceIn(1.0f, 1.18f)
-        val dockGlowIntensity = readDockGlowIntensity(prefs)
+        val dockGlowDp = readDockGlowDp(prefs)
         val dockShape = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKSHAPE, "rounded")
         val dockRoundness = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
         val tileW = if (dockShape == "circle") dp((DOCK_TILE_H_DP * dockScale).toInt()) else dp((DOCK_TILE_W_DP * dockScale).toInt())
@@ -1074,18 +1127,13 @@ class MainActivity : Activity() {
                 dockDrawableCache.put(pkg, pair)
                 pair
             }
-            val cardStyle = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKCARDSTYLE, "icon")
             val iconDrawable = cachedDraw.first
             val bannerDrawable = cachedDraw.second
-            val useBanner = cardStyle == "banner" && bannerDrawable != null && bannerDrawable !== iconDrawable
-            val displayDrawable = if (useBanner) bannerDrawable else iconDrawable
-            val hasBanner = useBanner
+            val hasBanner = bannerDrawable != null && bannerDrawable !== iconDrawable
+            val displayDrawable = if (hasBanner) bannerDrawable else iconDrawable
             val customName = prefs.getString("dockName_$pkg", null)
             val label = customName ?: try { ri.loadLabel(pm).toString() } catch (_: Throwable) { pkg }
 
-            // Room around each tile for the outer glow halo layer. The halo is drawn
-            // outside the tile bounds, so the tile needs its own horizontal padding
-            // and the dock needs no extra vertical space.
             val glowPad = dp(DOCK_GLOW_PAD_DP.toInt())
             val tileRoot = LinearLayout(this).apply {
                 id = View.generateViewId()
@@ -1120,15 +1168,18 @@ class MainActivity : Activity() {
             }
 
             val cardBox = FrameLayout(this).apply {
+                clipChildren = true
                 clipToOutline = true
                 elevation = 0f
                 layoutParams = FrameLayout.LayoutParams(tileW, tileH, Gravity.CENTER)
             }
 
+            val domColor = dominantColorCached(pkg, displayDrawable)
+
             val img = ImageView(this).apply {
                 scaleType = if (hasBanner) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
                 if (!hasBanner) {
-                    val pad = dp(14)
+                    val pad = dp(10)
                     setPadding(pad, pad, pad, pad)
                 }
                 setImageDrawable(displayDrawable)
@@ -1138,6 +1189,28 @@ class MainActivity : Activity() {
                 )
             }
             cardBox.addView(img)
+
+            // Diagonal shine sweep layer inside the card for true Projectivy-style focus sheen.
+            val shineView = View(this).apply {
+                isFocusable = false
+                isClickable = false
+                isSoundEffectsEnabled = false
+                alpha = 0f
+                rotation = 22f
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.argb(65, 255, 255, 255),
+                        Color.argb(125, 255, 255, 255),
+                        Color.argb(65, 255, 255, 255),
+                        Color.TRANSPARENT
+                    )
+                )
+                layoutParams = FrameLayout.LayoutParams((tileW * 0.48f).toInt().coerceAtLeast(dp(36)), (tileH * 2.1f).toInt(), Gravity.CENTER_VERTICAL or Gravity.LEFT)
+            }
+            cardBox.addView(shineView)
+
             boxWrap.addView(haloView)
             boxWrap.addView(cardBox)
             tileRoot.addView(boxWrap)
@@ -1150,7 +1223,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setPadding(dp(4), dp(3), dp(4), 0)
+                setPadding(dp(4), dp(4), dp(4), 0)
                 setShadowLayer(4f, 0f, 1f, Color.argb(185, 0, 0, 0))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1159,28 +1232,27 @@ class MainActivity : Activity() {
             }
             tileRoot.addView(nameView)
 
-            val domColor = dominantColorCached(pkg, displayDrawable)
-            val tileMeta = DockTileStyleMeta(cardBox, haloView, nameView, domColor, pkg)
+            val tileMeta = DockTileStyleMeta(cardBox, haloView, shineView, nameView, domColor, pkg, hasBanner)
             cardBox.tag = tileMeta
             boxWrap.tag = tileMeta
-            styleDockTile(cardBox, haloView, nameView, domColor, focused = false, isMoving = (movingDockPkg == pkg), glowIntensity = dockGlowIntensity, dockShape = dockShape, dockRoundness = dockRoundness)
+            styleDockTile(cardBox, haloView, shineView, nameView, domColor, focused = false, isMoving = (movingDockPkg == pkg), glowDp = dockGlowDp, dockShape = dockShape, dockRoundness = dockRoundness, hasBanner = hasBanner)
 
             tileRoot.setOnFocusChangeListener { v, hasFocus ->
                 val sp = SettingsStore.prefs(this@MainActivity)
-                val liveGlow = readDockGlowIntensity(sp)
-                val liveFocusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.05f).coerceIn(1.0f, 1.18f)
+                val liveGlowDp = readDockGlowDp(sp)
+                val liveFocusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f).coerceIn(1.0f, 1.18f)
                 val liveShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
                 val liveRound = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
                 if (hasFocus) {
                     collapseToolsIfUnpinned()
                     scrollDockToTile(v)
                 }
-                styleDockTile(cardBox, haloView, nameView, domColor, hasFocus, isMoving = (movingDockPkg == pkg), glowIntensity = liveGlow, dockShape = liveShape, dockRoundness = liveRound)
+                styleDockTile(cardBox, haloView, shineView, nameView, domColor, hasFocus, isMoving = (movingDockPkg == pkg), glowDp = liveGlowDp, dockShape = liveShape, dockRoundness = liveRound, hasBanner = hasBanner)
                 v.animate()
                     .scaleX(if (hasFocus) liveFocusScale else 1f)
                     .scaleY(if (hasFocus) liveFocusScale else 1f)
-                    .translationY(if (hasFocus) -dp(3).toFloat() else 0f)
-                    .setDuration(100L)
+                    .translationY(if (hasFocus) -dp(4).toFloat() else 0f)
+                    .setDuration(110L)
                     .start()
             }
 
@@ -1188,7 +1260,7 @@ class MainActivity : Activity() {
                 if (movingDockPkg == pkg) {
                     movingDockPkg = null
                     val sp = SettingsStore.prefs(this@MainActivity)
-                    styleDockTile(cardBox, haloView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowIntensity = readDockGlowIntensity(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25))
+                    styleDockTile(cardBox, haloView, shineView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowDp = readDockGlowDp(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25), hasBanner = hasBanner)
                     return@setOnClickListener
                 }
                 movingDockPkg = null
@@ -1221,7 +1293,7 @@ class MainActivity : Activity() {
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK -> {
                             movingDockPkg = null
                             val sp = SettingsStore.prefs(this@MainActivity)
-                            styleDockTile(cardBox, haloView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowIntensity = readDockGlowIntensity(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25))
+                            styleDockTile(cardBox, haloView, shineView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowDp = readDockGlowDp(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25), hasBanner = hasBanner)
                             return@setOnKeyListener true
                         }
                     }
@@ -1292,8 +1364,8 @@ class MainActivity : Activity() {
         if (!::dock.isInitialized) return
         val sp = SettingsStore.prefs(this)
         applyDockContainerStyle(sp)
-        val glow = readDockGlowIntensity(sp)
-        val focusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f).coerceIn(1.0f, 1.18f)
+        val glowDp = readDockGlowDp(sp)
+        val focusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f).coerceIn(1.0f, 1.18f)
         val shape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
         val round = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
         for (i in 0 until dock.childCount) {
@@ -1301,9 +1373,9 @@ class MainActivity : Activity() {
             val wrap = tile.getChildAt(0) as? ViewGroup ?: continue
             val meta = wrap.tag as? DockTileStyleMeta ?: continue
             val focused = tile.hasFocus()
-            styleDockTile(meta.cardBox, meta.haloView, meta.nameView, meta.domColor, focused, isMoving = (movingDockPkg == meta.pkg), glowIntensity = glow, dockShape = shape, dockRoundness = round)
+            styleDockTile(meta.cardBox, meta.haloView, meta.shineView, meta.nameView, meta.domColor, focused, isMoving = (movingDockPkg == meta.pkg), glowDp = glowDp, dockShape = shape, dockRoundness = round, hasBanner = meta.hasBanner)
             val targetScale = if (focused) focusScale else 1f
-            val targetTy = if (focused) -dp(3).toFloat() else 0f
+            val targetTy = if (focused) -dp(4).toFloat() else 0f
             if (tile.scaleX != targetScale) tile.scaleX = targetScale
             if (tile.scaleY != targetScale) tile.scaleY = targetScale
             if (tile.translationY != targetTy) tile.translationY = targetTy
@@ -1314,30 +1386,39 @@ class MainActivity : Activity() {
         dockPulseAnimators.remove(view)?.let {
             try { it.cancel() } catch (_: Throwable) { }
         }
+        dockShineAnimators.remove(view)?.let {
+            try { it.cancel() } catch (_: Throwable) { }
+        }
     }
 
     private fun styleDockTile(
         cardBox: FrameLayout,
         haloView: View,
+        shineView: View,
         nameView: TextView,
         domColor: Int,
         focused: Boolean,
         isMoving: Boolean,
-        glowIntensity: Float,
+        glowDp: Float,
         dockShape: String = "rounded",
-        dockRoundness: Int = 25
+        dockRoundness: Int = 25,
+        hasBanner: Boolean = false
     ) {
         val sp = SettingsStore.prefs(this)
         val glowColor = resolveDockGlowColor(sp, domColor)
-        val glowStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "halo")
-        val intensity = glowIntensity.coerceIn(0f, 1.5f)
-        val glowLevel = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 1.0f).coerceIn(0f, 1f)
-        val effectiveIntensity = intensity * glowLevel
+        val glowStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "shine")
+        val clampedGlowDp = if (glowDp <= 0.01f) 0f else glowDp.coerceIn(2f, 14f)
+        val spreadNorm = (clampedGlowDp / 14f).coerceIn(0f, 1f)
+        val glowLevel = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.72f).coerceIn(0f, 1f)
+        val effectiveIntensity = (0.30f + spreadNorm * 0.70f) * glowLevel
         val active = focused || isMoving
-        val hasGlow = active && intensity > 0.02f
+        val hasGlow = active && clampedGlowDp > 0.1f && glowLevel > 0.02f
         val gr = Color.red(glowColor)
         val gg = Color.green(glowColor)
         val gb = Color.blue(glowColor)
+        val dr = Color.red(domColor)
+        val dg = Color.green(domColor)
+        val db = Color.blue(domColor)
         val cornerDp = when (dockShape) {
             "sharp" -> 3f
             "pill" -> 26f
@@ -1356,22 +1437,34 @@ class MainActivity : Activity() {
                 gd.cornerRadius = dpF((cornerDp - insetDp).coerceAtLeast(1f))
             }
         }
+        fun cardBackdropDrawable(): GradientDrawable = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (hasBanner) {
+                intArrayOf(Color.argb(120, 14, 20, 32), Color.argb(145, 10, 14, 24))
+            } else {
+                intArrayOf(
+                    Color.argb(232, (dr * 0.34f + 16).toInt().coerceIn(0, 255), (dg * 0.34f + 22).toInt().coerceIn(0, 255), (db * 0.34f + 34).toInt().coerceIn(0, 255)),
+                    Color.argb(240, 13, 19, 31)
+                )
+            }
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            applyCorners(this)
+        }
 
         cancelDockPulse(cardBox)
         cancelDockPulse(haloView)
-        // Projectivy-style: icons stay full-color (alpha 1.0); only the focused tile gets a
-        // thin bright border plus a soft outer halo in the selected glow color.
+        cancelDockPulse(shineView)
+        shineView.alpha = 0f
+        shineView.translationX = 0f
+
         if (!active) {
             haloView.background = null
             haloView.alpha = 0f
-            // Keep the chosen dock shape (corner radius) on unfocused tiles too, so the
-            // selected geometry is visible permanently — not only while focused.
-            val unfocusedShape = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                applyCorners(this)
-                setColor(Color.TRANSPARENT)
+            val baseUnfocused = cardBackdropDrawable().apply {
+                setStroke(dpF(1f).toInt().coerceAtLeast(1), Color.argb(46, 255, 255, 255))
             }
-            cardBox.background = unfocusedShape
+            cardBox.background = baseUnfocused
             cardBox.clipToOutline = true
             cardBox.foreground = null
             cardBox.elevation = 0f
@@ -1379,95 +1472,112 @@ class MainActivity : Activity() {
                 cardBox.outlineSpotShadowColor = Color.TRANSPARENT
                 cardBox.outlineAmbientShadowColor = Color.TRANSPARENT
             }
-            nameView.setTextColor(Color.argb(232, 236, 242, 250))
+            nameView.setTextColor(Color.argb(226, 232, 239, 248))
             return
         }
 
+        // Projectivy-style illuminated card frame edge: bright luminous outer border + subtle inner specular rim.
         val brightStroke = Color.rgb(
-            ((gr * 0.45f) + 140f).toInt().coerceIn(0, 255),
-            ((gg * 0.45f) + 140f).toInt().coerceIn(0, 255),
-            ((gb * 0.45f) + 140f).toInt().coerceIn(0, 255)
+            ((gr * 0.42f) + 148f).toInt().coerceIn(0, 255),
+            ((gg * 0.42f) + 148f).toInt().coerceIn(0, 255),
+            ((gb * 0.42f) + 148f).toInt().coerceIn(0, 255)
         )
         val ringColor = if (isMoving) accentColor else brightStroke
-        val borderPx = dpF(1.0f).toInt().coerceAtLeast(1)
-        val baseBg = GradientDrawable().apply {
+        val borderDp = (1.6f + spreadNorm * 0.9f).coerceIn(1.5f, 2.5f)
+        val borderPx = dpF(borderDp).toInt().coerceAtLeast(2)
+
+        val litFill = cardBackdropDrawable().apply {
+            setStroke(borderPx, Color.argb((195 + effectiveIntensity * 60f).toInt().coerceIn(170, 255), Color.red(ringColor), Color.green(ringColor), Color.blue(ringColor)))
+        }
+        val innerRim = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            applyCorners(this)
+            applyCorners(this, borderDp)
             setColor(Color.TRANSPARENT)
-            setStroke(borderPx, ringColor)
+            setStroke(dpF(1f).toInt().coerceAtLeast(1), Color.argb((90 + effectiveIntensity * 85f).toInt().coerceIn(60, 185), 255, 255, 255))
         }
         cardBox.alpha = 1f
-        cardBox.foreground = null
+        cardBox.background = litFill
 
         when (glowStyle) {
             "double-ring" -> {
                 val inner = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    applyCorners(this, 3.5f)
+                    applyCorners(this, borderDp + 2.5f)
                     setColor(Color.TRANSPARENT)
                     setStroke(
-                        dpF(1.2f).toInt().coerceAtLeast(1),
-                        Color.argb((120 + effectiveIntensity * 90f).toInt().coerceIn(90, 220), gr, gg, gb)
+                        dpF(1.4f).toInt().coerceAtLeast(1),
+                        Color.argb((140 + effectiveIntensity * 100f).toInt().coerceIn(110, 240), gr, gg, gb)
                     )
                 }
-                cardBox.background = android.graphics.drawable.LayerDrawable(arrayOf(baseBg, inner)).apply {
+                cardBox.foreground = android.graphics.drawable.LayerDrawable(arrayOf(inner)).apply {
                     val ins = dp(4)
-                    setLayerInset(1, ins, ins, ins, ins)
+                    setLayerInset(0, ins, ins, ins, ins)
                 }
             }
             "bottom-ray" -> {
-                cardBox.background = baseBg
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    val bar = GradientDrawable(
-                        GradientDrawable.Orientation.LEFT_RIGHT,
-                        intArrayOf(
-                            Color.TRANSPARENT,
-                            Color.argb((190 + effectiveIntensity * 60f).toInt().coerceIn(150, 255), gr, gg, gb),
-                            Color.WHITE,
-                            Color.argb((190 + effectiveIntensity * 60f).toInt().coerceIn(150, 255), gr, gg, gb),
-                            Color.TRANSPARENT
-                        )
-                    ).apply { cornerRadius = dpF(3f) }
-                    cardBox.foreground = android.graphics.drawable.LayerDrawable(arrayOf(bar)).apply {
-                        setLayerGravity(0, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
-                        setLayerHeight(0, dp(4))
-                        setLayerInset(0, dp(10), 0, dp(10), dp(1))
+                val bar = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.argb((200 + effectiveIntensity * 55f).toInt().coerceIn(160, 255), gr, gg, gb),
+                        Color.WHITE,
+                        Color.argb((200 + effectiveIntensity * 55f).toInt().coerceIn(160, 255), gr, gg, gb),
+                        Color.TRANSPARENT
+                    )
+                ).apply { cornerRadius = dpF(3f) }
+                cardBox.foreground = android.graphics.drawable.LayerDrawable(arrayOf(innerRim, bar)).apply {
+                    setLayerInset(0, borderPx, borderPx, borderPx, borderPx)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        setLayerGravity(1, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
+                        setLayerHeight(1, dp(4))
+                        setLayerInset(1, dp(10), 0, dp(10), dp(1))
                     }
                 }
             }
             "shadow" -> {
-                cardBox.background = baseBg
-                cardBox.elevation = (4f + effectiveIntensity * 12f).coerceIn(0f, 24f)
+                cardBox.foreground = android.graphics.drawable.LayerDrawable(arrayOf(innerRim)).apply {
+                    setLayerInset(0, borderPx, borderPx, borderPx, borderPx)
+                }
+                cardBox.elevation = (4f + clampedGlowDp * 0.9f).coerceIn(2f, 18f)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     cardBox.outlineSpotShadowColor = ringColor
                     cardBox.outlineAmbientShadowColor = ringColor
                 }
             }
-            else -> { // "halo", "pulse", "shine"
-                cardBox.background = baseBg
+            else -> { // "shine", "pulse", "halo"
+                cardBox.foreground = android.graphics.drawable.LayerDrawable(arrayOf(innerRim)).apply {
+                    setLayerInset(0, borderPx, borderPx, borderPx, borderPx)
+                }
             }
         }
 
-        // Soft outer halo: a real layer behind the tile (the silhouette was transparent,
-        // so elevation shadows never drew anything, and shadow colors need Android 9+).
-        // The halo layer is wider than the tile by DOCK_GLOW_PAD_DP on every side.
-        val haloPadPx = dp(DOCK_GLOW_PAD_DP.toInt())
+        // Dynamic outer halo sized directly by the user's realistic glow slider (2dp..14dp).
         val cardW = (cardBox.layoutParams?.width ?: 0).coerceAtLeast(1)
         val cardH = (cardBox.layoutParams?.height ?: 0).coerceAtLeast(1)
+        val haloSpreadPx = dpF(clampedGlowDp).toInt().coerceAtLeast(dp(2))
+        val haloLp = haloView.layoutParams as? FrameLayout.LayoutParams
+        val targetHaloW = cardW + haloSpreadPx * 2
+        val targetHaloH = cardH + haloSpreadPx * 2
+        if (haloLp != null && (haloLp.width != targetHaloW || haloLp.height != targetHaloH)) {
+            haloLp.width = targetHaloW
+            haloLp.height = targetHaloH
+            haloView.layoutParams = haloLp
+        }
+
         if (hasGlow && glowStyle != "shadow") {
-            val haloAlpha = (0.24f + effectiveIntensity * 0.5f).coerceIn(0f, 0.94f)
+            val haloAlpha = (0.30f + effectiveIntensity * 0.56f).coerceIn(0.18f, 0.94f)
             val radius = Math.hypot(
-                cardW / 2.0 + haloPadPx,
-                cardH / 2.0 + haloPadPx
+                cardW / 2.0 + haloSpreadPx,
+                cardH / 2.0 + haloSpreadPx
             ).toFloat().coerceAtLeast(1f)
             haloView.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                applyCorners(this, insetDp = -DOCK_GLOW_PAD_DP)
+                applyCorners(this, insetDp = -clampedGlowDp)
                 setGradientType(GradientDrawable.RADIAL_GRADIENT)
                 gradientRadius = radius
                 colors = intArrayOf(
                     Color.argb((255f * haloAlpha).toInt().coerceIn(0, 255), gr, gg, gb),
-                    Color.argb((150f * haloAlpha).toInt().coerceIn(0, 255), gr, gg, gb),
+                    Color.argb((145f * haloAlpha).toInt().coerceIn(0, 255), gr, gg, gb),
                     Color.TRANSPARENT
                 )
             }
@@ -1476,27 +1586,50 @@ class MainActivity : Activity() {
             haloView.background = null
             haloView.alpha = 0f
         }
-        // Keep elevation at 0: the halo is drawn by haloView, not by a shadow.
-        cardBox.elevation = 0f
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            cardBox.outlineSpotShadowColor = Color.TRANSPARENT
-            cardBox.outlineAmbientShadowColor = Color.TRANSPARENT
+
+        if (glowStyle != "shadow") {
+            cardBox.elevation = 0f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                cardBox.outlineSpotShadowColor = Color.TRANSPARENT
+                cardBox.outlineAmbientShadowColor = Color.TRANSPARENT
+            }
         }
 
-        if (hasGlow && (glowStyle == "pulse" || glowStyle == "shine")) {
-            // Pulse/Shine animates the glow (outer halo) only; the icon stays fully opaque.
-            val fromAlpha = if (glowStyle == "shine") 0.25f else 0.45f
-            val toAlpha = 1f
-            val durationMs = if (glowStyle == "shine") 560L else 820L
+        if (hasGlow && glowStyle == "pulse") {
             val pulseAnim = android.animation.ObjectAnimator.ofFloat(
-                haloView, "alpha", fromAlpha, toAlpha
+                haloView, "alpha", 0.38f, 1.0f
             ).apply {
-                duration = durationMs
+                duration = 920L
                 repeatMode = android.animation.ValueAnimator.REVERSE
                 repeatCount = android.animation.ValueAnimator.INFINITE
                 start()
             }
             dockPulseAnimators[haloView] = pulseAnim
+        } else if (hasGlow && glowStyle == "shine") {
+            // Subtle breathing halo + real diagonal specular Shine sweep across the card.
+            val pulseAnim = android.animation.ObjectAnimator.ofFloat(
+                haloView, "alpha", 0.62f, 1.0f
+            ).apply {
+                duration = 1150L
+                repeatMode = android.animation.ValueAnimator.REVERSE
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                start()
+            }
+            dockPulseAnimators[haloView] = pulseAnim
+
+            val sweepW = (cardW * 0.48f).coerceAtLeast(dpF(36f))
+            shineView.alpha = (0.35f + effectiveIntensity * 0.45f).coerceIn(0.25f, 0.85f)
+            shineView.translationX = -sweepW * 1.4f
+            val shineAnim = android.animation.ObjectAnimator.ofFloat(
+                shineView, "translationX", -sweepW * 1.4f, cardW.toFloat() + sweepW * 0.8f
+            ).apply {
+                duration = 1550L
+                repeatMode = android.animation.ValueAnimator.RESTART
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                start()
+            }
+            dockShineAnimators[shineView] = shineAnim
         }
         nameView.setTextColor(Color.WHITE)
     }
@@ -1708,7 +1841,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun applyRect(json: String, isCard: Boolean) {
+    private fun applyRect(json: String, targetType: RectTarget) {
         val rootLayout = root ?: return
         try {
             val o = JSONObject(json)
@@ -1722,20 +1855,31 @@ class MainActivity : Activity() {
 
             val rawW = if (o.has("width")) o.optDouble("width", 0.0) else o.optDouble("w", 0.0)
             val rawH = if (o.has("height")) o.optDouble("height", 0.0) else o.optDouble("h", 0.0)
-            val target = if (isCard) cardGhost else adhkarGhost
+            val target = when (targetType) {
+                RectTarget.CARD -> cardGhost
+                RectTarget.ADHKAR -> adhkarGhost
+                RectTarget.WEATHER -> weatherGhost
+            }
             if (rawW <= 2.0 || rawH <= 2.0) {
                 var changed = false
                 if (target != null && target.visibility != View.GONE) {
                     target.visibility = View.GONE
                     changed = true
                 }
-                if (isCard) {
-                    if (cardRectReady) { cardRectReady = false; changed = true }
-                    exitCardTabs()
-                    lastCardRectKey = ""
-                } else {
-                    if (adhkarRectReady) { adhkarRectReady = false; changed = true }
-                    lastAdhkarRectKey = ""
+                when (targetType) {
+                    RectTarget.CARD -> {
+                        if (cardRectReady) { cardRectReady = false; changed = true }
+                        exitCardTabs()
+                        lastCardRectKey = ""
+                    }
+                    RectTarget.ADHKAR -> {
+                        if (adhkarRectReady) { adhkarRectReady = false; changed = true }
+                        lastAdhkarRectKey = ""
+                    }
+                    RectTarget.WEATHER -> {
+                        if (weatherRectReady) { weatherRectReady = false; changed = true }
+                        lastWeatherRectKey = ""
+                    }
                 }
                 if (changed) updateFocusChains()
                 return
@@ -1752,7 +1896,7 @@ class MainActivity : Activity() {
 
             var clampedY = y
             var clampedH = h
-            if (isCard) {
+            if (targetType == RectTarget.CARD) {
                 val topBound = (if (topBar.height > 0) topBar.height else dp(44)) + dp(4)
                 val scrollerH = dockScroll?.height?.takeIf { it > 0 } ?: dp(96)
                 val dockVisible = ::dock.isInitialized && dock.visibility == View.VISIBLE
@@ -1769,9 +1913,17 @@ class MainActivity : Activity() {
 
             val leftPx = x.coerceIn(0, (rootW.toInt() - w).coerceAtLeast(0))
             val key = "$leftPx,$clampedY,$w,$clampedH"
-            val prevKey = if (isCard) lastCardRectKey else lastAdhkarRectKey
+            val prevKey = when (targetType) {
+                RectTarget.CARD -> lastCardRectKey
+                RectTarget.ADHKAR -> lastAdhkarRectKey
+                RectTarget.WEATHER -> lastWeatherRectKey
+            }
             if (key != prevKey) {
-                if (isCard) lastCardRectKey = key else lastAdhkarRectKey = key
+                when (targetType) {
+                    RectTarget.CARD -> lastCardRectKey = key
+                    RectTarget.ADHKAR -> lastAdhkarRectKey = key
+                    RectTarget.WEATHER -> lastWeatherRectKey = key
+                }
                 val lp = FrameLayout.LayoutParams(w, clampedH).apply {
                     gravity = Gravity.TOP or Gravity.LEFT
                     leftMargin = leftPx
@@ -1782,12 +1934,10 @@ class MainActivity : Activity() {
             }
 
             var readyChanged = false
-            if (isCard && !cardRectReady) {
-                cardRectReady = true
-                readyChanged = true
-            } else if (!isCard && !adhkarRectReady) {
-                adhkarRectReady = true
-                readyChanged = true
+            when (targetType) {
+                RectTarget.CARD -> if (!cardRectReady) { cardRectReady = true; readyChanged = true }
+                RectTarget.ADHKAR -> if (!adhkarRectReady) { adhkarRectReady = true; readyChanged = true }
+                RectTarget.WEATHER -> if (!weatherRectReady) { weatherRectReady = true; readyChanged = true }
             }
             if (readyChanged) updateFocusChains()
         } catch (_: Throwable) {
@@ -1798,10 +1948,13 @@ class MainActivity : Activity() {
         val sp = SettingsStore.prefs(this)
         val swapped = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SWAPCENTERSTAGE, false)
         val showCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)
+        val showWeather = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTOPWEATHER, true)
         val cardVisible = showCard && cardRectReady && cardGhost?.visibility == View.VISIBLE
         val adhkarVisible = adhkarRectReady && adhkarGhost?.visibility == View.VISIBLE
+        val weatherVisible = showWeather && weatherRectReady && weatherGhost?.visibility == View.VISIBLE
         val cardId = if (cardVisible) (cardGhost?.id ?: View.NO_ID) else View.NO_ID
         val adhkarId = if (adhkarVisible) (adhkarGhost?.id ?: View.NO_ID) else View.NO_ID
+        val weatherId = if (weatherVisible) (weatherGhost?.id ?: View.NO_ID) else View.NO_ID
         val dockId = if (::dock.isInitialized && dock.visibility == View.VISIBLE) (firstDockChild()?.id ?: View.NO_ID) else View.NO_ID
         val downTarget = when {
             cardId != View.NO_ID -> cardId
@@ -1824,8 +1977,23 @@ class MainActivity : Activity() {
             }
         }
         FocusEngine.wireRow(topList, isRtl = rtl, upId = View.NO_ID, downId = downTarget, wrap = false)
+        if (weatherVisible && topList.isNotEmpty()) {
+            topList.last().nextFocusLeftId = weatherId
+        }
 
         val anchorTop = firstTopPill()?.id ?: View.NO_ID
+        val leftTopId = (leftmostTopPill()?.id ?: anchorTop)
+        weatherGhost?.let { wg ->
+            wg.visibility = if (showWeather && weatherRectReady) View.VISIBLE else View.GONE
+            wg.nextFocusUpId = wg.id
+            wg.nextFocusLeftId = wg.id
+            wg.nextFocusRightId = leftTopId
+            wg.nextFocusDownId = when {
+                adhkarId != View.NO_ID -> adhkarId
+                cardId != View.NO_ID -> cardId
+                else -> dockId
+            }
+        }
         cardGhost?.let { cg ->
             cg.nextFocusUpId = anchorTop
             cg.nextFocusDownId = dockId
@@ -1833,7 +2001,7 @@ class MainActivity : Activity() {
             cg.nextFocusRightId = if (swapped) adhkarId else View.NO_ID
         }
         adhkarGhost?.let { ag ->
-            ag.nextFocusUpId = anchorTop
+            ag.nextFocusUpId = if (weatherId != View.NO_ID) weatherId else anchorTop
             ag.nextFocusDownId = dockId
             ag.nextFocusLeftId = if (swapped) cardId else View.NO_ID
             ag.nextFocusRightId = if (!swapped) cardId else View.NO_ID
@@ -2047,9 +2215,12 @@ class MainActivity : Activity() {
         }
         dockPulseAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
         dockPulseAnimators.clear()
+        dockShineAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
+        dockShineAnimators.clear()
         try { ioExecutor.shutdownNow() } catch (_: Throwable) { }
         try { cardGhost?.animate()?.cancel() } catch (_: Throwable) { }
         try { adhkarGhost?.animate()?.cancel() } catch (_: Throwable) { }
+        try { weatherGhost?.animate()?.cancel() } catch (_: Throwable) { }
         try {
             webView?.let { wv ->
                 wv.stopLoading()

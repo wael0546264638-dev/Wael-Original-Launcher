@@ -230,6 +230,8 @@ class SettingsActivity : Activity() {
     private var globalFocusListener: android.view.ViewTreeObserver.OnGlobalFocusChangeListener? = null
 
     private val handler = Handler(Looper.getMainLooper())
+    private val pendingSliderCommits = ArrayList<Runnable>()
+    private val seekStepHandlers = java.util.WeakHashMap<SeekBar, (Int) -> Unit>()
     private var clockRunnable: Runnable? = null
     private var openedSectionId: String? = null
     private var locationShownLimit: Int = 24
@@ -749,13 +751,23 @@ class SettingsActivity : Activity() {
             "kufi" -> loadAssetTypeface("fonts/ReemKufi.ttf", "kufi")
             "diwani" -> loadAssetTypeface("fonts/Rakkas-Regular.ttf", "scheherazade")
             "amiri" -> loadTypefaceSafe("amiri", bold = true)
+            "arabic-thin" -> loadTypefaceSafe("cairo", bold = false)
+            "digital-bold" -> loadTypefaceSafe("rubik", bold = true)
+            "classic-balanced" -> loadTypefaceSafe("tajawal", bold = false)
             else -> loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTCLOCK, "tajawal"), bold = true)
         }
         val uiTf = loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = false)
 
         previewClockView.typeface = clockTf
         previewClockView.text = formatNativeClockText(use24, clockNum, clockStyle, tz)
-        previewClockView.setTextColor(if (clockAdaptive) accentColor else Color.WHITE)
+        val gradDir = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKGRADIENTDIRECTION, "to-bottom")
+        if (clockAdaptive) {
+            applyPreviewClockGradient(previewClockView, accentColor, gradDir)
+        } else {
+            previewClockView.paint.shader = null
+            previewClockView.setTextColor(Color.WHITE)
+            previewClockView.invalidate()
+        }
 
         val gregSdf = SimpleDateFormat("EEEE d MMMM yyyy", Locale("ar")).apply { timeZone = tz }
         val hijriStr = PrayerTimeCalculator.hijriArabicToday(tzId)
@@ -932,15 +944,10 @@ class SettingsActivity : Activity() {
         pendingRestoreTag = null
         pendingRestoreScrollY = -1
 
-        // Guard focus so removeAllViews() cannot jump focus onto the header close button.
+        // Guard focus WITHOUT calling clearFocus() so focus never escapes to the header close button (×).
         detailContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         suppressFocusGuard = true
-        try { currentFocus?.clearFocus() } catch (_: Throwable) { }
-        if (focusWasInDetail || !restoreTag.isNullOrBlank()) {
-            try { closeHeaderBtn.clearFocus() } catch (_: Throwable) { }
-        }
         detailContainer.removeAllViews()
-        suppressFocusGuard = false
         val sp = SettingsStore.prefs(this)
 
         when (secId) {
@@ -963,8 +970,6 @@ class SettingsActivity : Activity() {
         }
         detailContainer.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
 
-        // Restore focus immediately after rebuild so the remote cursor stays on the same control
-        // and never jumps to the header close button.
         var target = if (!restoreTag.isNullOrBlank()) detailContainer.findViewWithTag<View>(restoreTag) else null
         if (target == null && pendingRestoreIndex >= 0) {
             val all = ArrayList<View>()
@@ -972,19 +977,18 @@ class SettingsActivity : Activity() {
             if (pendingRestoreIndex in all.indices) target = all[pendingRestoreIndex]
         }
         pendingRestoreIndex = -1
-        // Defer all focus requests to after the key event completes to prevent
-        // double-activation of buttons and focus escape during rebuild.
         detailScroll.post {
             detailScroll.scrollTo(0, savedScrollY)
             lockDetailRightFocus()
-            if (target != null) {
+            if (target != null && target.isAttachedToWindow) {
                 try { target.requestFocus() } catch (_: Throwable) { }
-            } else if (focusWasInDetail) {
+            } else if (focusWasInDetail || !restoreTag.isNullOrBlank()) {
                 val cur = currentFocus
-                if (cur == null || cur.tag == "hdr:close") {
+                if (cur == null || cur === closeHeaderBtn || cur.tag == "hdr:close" || !isInsideDetail(cur)) {
                     firstFocusableIn(detailContainer)?.let { try { it.requestFocus() } catch (_: Throwable) { } }
                 }
             }
+            suppressFocusGuard = false
         }
     }
 
@@ -1228,7 +1232,10 @@ class SettingsActivity : Activity() {
                 "ruqaa" to "خط الرقعة المزخرف",
                 "kufi" to "كوفي ريم الحديث",
                 "amiri" to "أميري نسخي فاخر",
-                "diwani" to "ثلث / ديواني مزخرف"
+                "diwani" to "رقّاص / ديواني حر",
+                "arabic-thin" to "عربي رفيع أنيق",
+                "digital-bold" to "رقمي عريض عصري",
+                "classic-balanced" to "كلاسيكي متوازن"
             ),
             normClockStyle
         ) {
@@ -1809,7 +1816,7 @@ class SettingsActivity : Activity() {
         val curSsClock = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, "analog-simple")
             .let { if (it == "digital" || it == "digital-gradient") "digital-modern" else it }
         addChoiceChips(
-            "نمط ساعة شاشة التوقف (9 أشكال)",
+            "نمط ساعة شاشة التوقف",
             listOf(
                 "analog-simple" to "عقارب بسيطة",
                 "analog-classic" to "عقارب بأرقام عربية",
@@ -1819,13 +1826,13 @@ class SettingsActivity : Activity() {
                 "ruqaa" to "خط الرقعة المزخرف",
                 "kufi" to "كوفي ريم الحديث",
                 "amiri" to "أميري نسخي فاخر",
-                "diwani" to "ثلث / ديواني مزخرف",
+                "diwani" to "رقّاص / ديواني حر",
                 "arabic-thin" to "عربي رفيع أنيق",
                 "digital-bold" to "رقمي عريض عصري",
                 "classic-balanced" to "كلاسيكي متوازن"
             ),
             curSsClock
-        ) { savePref(SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, it); rerenderKeepFocus("chip:نمط ساعة شاشة التوقف (9 أشكال):$it") }
+        ) { savePref(SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, it); rerenderKeepFocus("chip:نمط ساعة شاشة التوقف:$it") }
 
         addFloatSliderRow("حجم ساعة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.1f, 0.7f, 1.4f)
         addFloatSliderRow("تعتيم ساعة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKALPHA, 0.0f, 0.0f, 0.85f)
@@ -1842,7 +1849,7 @@ class SettingsActivity : Activity() {
             SettingsStore.getStringSafely(sp, SettingsStore.KEY_SSCLOCKGRADIENTDIRECTION, "to-bottom")
         ) {
             savePref(SettingsStore.KEY_SSCLOCKGRADIENTDIRECTION, it)
-            rerenderKeepFocus("chip:اتجاه تدرج شاشة التوقف:$it")
+            rerenderKeepFocus("chip:اتجاه التدرج:$it")
         }
 
         val curFontSz = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERFONTSIZE, 1.0f)
@@ -2180,9 +2187,9 @@ class SettingsActivity : Activity() {
         addFloatSliderRow("مقياس شريط التطبيقات", SettingsStore.KEY_DOCKSCALE, 1.0f, 0.8f, 1.25f)
         addFloatSliderRow("تكبير الأيقونة عند التركيز", SettingsStore.KEY_DOCKFOCUSSCALE, 1.05f, 1.0f, 1.18f)
 
-        val curGlow = readCompatFloat(sp, SettingsStore.KEY_DOCKGLOW, 0.5f).coerceIn(0f, 1.5f)
-        addFloatSliderRow("حجم توهج أيقونة التركيز في Dock", SettingsStore.KEY_DOCKGLOW, curGlow, 0.0f, 1.5f, 5)
-        val curGlowIntensity = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.7f).coerceIn(0f, 1f)
+        val curGlowDp = SettingsStore.resolveDockGlowDp(sp, 8.0f).coerceIn(2f, 14f)
+        addDpSliderRow("حجم توهج إطار Dock (2dp–14dp)", SettingsStore.KEY_DOCKGLOW, curGlowDp, 2f, 14f)
+        val curGlowIntensity = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.72f).coerceIn(0f, 1f)
         addFloatSliderRow("شدة توهج أيقونة التركيز في Dock", SettingsStore.KEY_DOCKGLOWINTENSITY, curGlowIntensity, 0.0f, 1.0f)
         val curDockBgAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.0f).coerceIn(0f, 1f)
         addFloatSliderRow("شفافية خلفية بطاقة Dock", SettingsStore.KEY_DOCKBGALPHA, curDockBgAlpha, 0.0f, 1.0f)
@@ -2214,12 +2221,6 @@ class SettingsActivity : Activity() {
             savePref(SettingsStore.KEY_DOCKGLOWSTYLE, it)
             rerenderKeepFocus("chip:تأثير تركيز Dock:$it")
         }
-        val cardStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKCARDSTYLE, "icon")
-        addChoiceChips(
-            "نمط بطاقة Dock",
-            listOf("icon" to "أيقونة مربعة", "banner" to "بطاقة بانر عريضة (TV Banner)"),
-            cardStyle
-        ) { savePref(SettingsStore.KEY_DOCKCARDSTYLE, it); rerenderKeepFocus("chip:نمط بطاقة Dock:$it") }
         addToggleRow("تعطيل وميض الضغط (Ripple)", SettingsStore.KEY_DOCKRIPPLE, false)
 
         val curShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
@@ -3728,26 +3729,112 @@ class SettingsActivity : Activity() {
             tag = "fsl:$key"
             max = 100
             progress = (((cur - minVal) / (maxVal - minVal).coerceAtLeast(0.01f)) * 100f).roundToInt().coerceIn(0, 100)
+            keyProgressIncrement = step.coerceAtLeast(1)
             isSoundEffectsEnabled = false
             var latestVal = cur
-            val commit = Runnable { savePref(key, latestVal, useApply = true) }
+            val commit = object : Runnable {
+                override fun run() {
+                    pendingSliderCommits.remove(this)
+                    savePref(key, latestVal, useApply = true)
+                }
+            }
+            fun applyProgress(p: Int) {
+                val snapped = if (step > 1) ((p + step / 2) / step) * step else p
+                val clamped = snapped.coerceIn(0, max)
+                val v = minVal + (clamped / 100f) * (maxVal - minVal)
+                pctTv.text = "${(v * 100).roundToInt()}%"
+                latestVal = v
+                handler.removeCallbacks(commit)
+                pendingSliderCommits.remove(commit)
+                pendingSliderCommits.add(commit)
+                handler.postDelayed(commit, 150L)
+            }
+            seekStepHandlers[this] = { delta ->
+                val stepSize = step.coerceAtLeast(1)
+                val next = (progress + delta * stepSize).coerceIn(0, max)
+                if (next != progress) progress = next
+                applyProgress(next)
+            }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    val snapped = if (step > 1) (p / step) * step else p
-                    if (snapped != p) sb?.progress = snapped
-                    val v = minVal + (snapped / 100f) * (maxVal - minVal)
-                    pctTv.text = "${(v * 100).roundToInt()}%"
-                    latestVal = v
-                    // Cancel any pending write, then schedule a lightweight background save so the slider never freezes.
-                    handler.removeCallbacks(commit)
-                    handler.postDelayed(commit, 120L)
+                    applyProgress(p)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
                 }
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
+                    pendingSliderCommits.remove(commit)
+                    savePref(key, latestVal, useApply = true)
+                }
+            })
+        }
+        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+        detailContainer.addView(wrap)
+    }
+
+    private fun addDpSliderRow(label: String, key: String, curDp: Float, minDp: Float, maxDp: Float) {
+        val clampedInit = curDp.coerceIn(minDp, maxDp).roundToInt()
+        val minInt = minDp.roundToInt()
+        val maxInt = maxDp.roundToInt()
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(180, 22, 30, 46))
+                setStroke(dp(1), Color.rgb(46, 56, 77))
+            }
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(2) }
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
+        val valTv = TextView(this).apply { text = "${clampedInit}dp"; setTextColor(accentColor); textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
+        top.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(valTv)
+        wrap.addView(top)
+
+        val seek = SeekBar(this).apply {
+            tag = "dsl:$key"
+            max = (maxInt - minInt).coerceAtLeast(1)
+            progress = (clampedInit - minInt).coerceIn(0, max)
+            keyProgressIncrement = 1
+            isSoundEffectsEnabled = false
+            var latestVal = clampedInit.toFloat()
+            val commit = object : Runnable {
+                override fun run() {
+                    pendingSliderCommits.remove(this)
+                    savePref(key, latestVal, useApply = true)
+                }
+            }
+            fun applyProgress(p: Int) {
+                val vInt = (minInt + p).coerceIn(minInt, maxInt)
+                valTv.text = "${vInt}dp"
+                latestVal = vInt.toFloat()
+                handler.removeCallbacks(commit)
+                pendingSliderCommits.remove(commit)
+                pendingSliderCommits.add(commit)
+                handler.postDelayed(commit, 150L)
+            }
+            seekStepHandlers[this] = { delta ->
+                val next = (progress + delta).coerceIn(0, max)
+                if (next != progress) progress = next
+                applyProgress(next)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    applyProgress(p)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                    pendingSliderCommits.remove(commit)
                     savePref(key, latestVal, useApply = true)
                 }
             })
@@ -3780,25 +3867,43 @@ class SettingsActivity : Activity() {
 
         val seek = SeekBar(this).apply {
             tag = "fpx:$key"
-            max = 100
-            progress = (((cur - minVal) / (maxVal - minVal).coerceAtLeast(0.01f)) * 100f).roundToInt().coerceIn(0, 100)
+            max = 30
+            progress = (((cur - minVal) / (maxVal - minVal).coerceAtLeast(0.01f)) * 30f).roundToInt().coerceIn(0, 30)
+            keyProgressIncrement = 1
             isSoundEffectsEnabled = false
             var latestVal = cur
-            val commit = Runnable { savePref(key, latestVal, useApply = true) }
+            val commit = object : Runnable {
+                override fun run() {
+                    pendingSliderCommits.remove(this)
+                    savePref(key, latestVal, useApply = true)
+                }
+            }
+            fun applyProgress(p: Int) {
+                val clamped = p.coerceIn(0, max)
+                val v = minVal + (clamped / 30f) * (maxVal - minVal)
+                valTv.text = String.format(Locale.US, "%.1f px", v)
+                latestVal = v
+                handler.removeCallbacks(commit)
+                pendingSliderCommits.remove(commit)
+                pendingSliderCommits.add(commit)
+                handler.postDelayed(commit, 150L)
+            }
+            seekStepHandlers[this] = { delta ->
+                val next = (progress + delta).coerceIn(0, max)
+                if (next != progress) progress = next
+                applyProgress(next)
+            }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    val v = minVal + (p / 100f) * (maxVal - minVal)
-                    valTv.text = String.format(Locale.US, "%.1f px", v)
-                    latestVal = v
-                    handler.removeCallbacks(commit)
-                    handler.postDelayed(commit, 120L)
+                    applyProgress(p)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
                 }
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
+                    pendingSliderCommits.remove(commit)
                     savePref(key, latestVal, useApply = true)
                 }
             })
@@ -3831,24 +3936,40 @@ class SettingsActivity : Activity() {
             tag = "isl:$key"
             max = (maxVal - minVal).coerceAtLeast(1)
             progress = (curVal - minVal).coerceIn(0, max)
+            keyProgressIncrement = 1
             isSoundEffectsEnabled = false
             var latestVal = curVal
-            val commit = Runnable { savePref(key, latestVal, useApply = true) }
+            val commit = object : Runnable {
+                override fun run() {
+                    pendingSliderCommits.remove(this)
+                    savePref(key, latestVal, useApply = true)
+                }
+            }
+            fun applyProgress(p: Int) {
+                val v = (minVal + p).coerceIn(minVal, maxVal)
+                valTv.text = "$v%"
+                latestVal = v
+                handler.removeCallbacks(commit)
+                pendingSliderCommits.remove(commit)
+                pendingSliderCommits.add(commit)
+                handler.postDelayed(commit, 150L)
+            }
+            seekStepHandlers[this] = { delta ->
+                val next = (progress + delta).coerceIn(0, max)
+                if (next != progress) progress = next
+                applyProgress(next)
+            }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    val v = minVal + p
-                    valTv.text = "$v%"
-                    latestVal = v
-                    // Cancel any pending write, then schedule a lightweight background save so the slider never freezes.
-                    handler.removeCallbacks(commit)
-                    handler.postDelayed(commit, 120L)
+                    applyProgress(p)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
                 }
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
+                    pendingSliderCommits.remove(commit)
                     savePref(key, latestVal, useApply = true)
                 }
             })
@@ -4261,8 +4382,34 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private fun applyPreviewClockGradient(tv: TextView, accent: Int, dir: String) {
+        tv.post {
+            val w = tv.width.toFloat().coerceAtLeast(1f)
+            val h = tv.height.toFloat().coerceAtLeast(1f)
+            val ar = Color.red(accent); val ag = Color.green(accent); val ab = Color.blue(accent)
+            val light = Color.rgb(
+                (ar + (255 - ar) * 0.45f).toInt().coerceIn(0, 255),
+                (ag + (255 - ag) * 0.45f).toInt().coerceIn(0, 255),
+                (ab + (255 - ab) * 0.45f).toInt().coerceIn(0, 255)
+            )
+            val (x0, y0, x1, y1) = when (dir) {
+                "to-left" -> floatArrayOf(w, 0f, 0f, 0f)
+                "to-right" -> floatArrayOf(0f, 0f, w, 0f)
+                "to-top" -> floatArrayOf(0f, h, 0f, 0f)
+                else -> floatArrayOf(0f, 0f, 0f, h) // to-bottom
+            }
+            tv.paint.shader = android.graphics.LinearGradient(
+                x0, y0, x1, y1,
+                intArrayOf(Color.WHITE, Color.WHITE, light, accent),
+                floatArrayOf(0f, 0.48f, 0.74f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            tv.invalidate()
+        }
+    }
+
     private fun isCalligraphyClockStyle(style: String): Boolean =
-        style == "ruqaa" || style == "kufi" || style == "amiri" || style == "diwani"
+        style == "ruqaa" || style == "kufi" || style == "amiri" || style == "diwani" || style == "arabic-thin"
 
     /** Native preview clock string with Arabic period (ص/م) and no Latin AM/PM leakage. */
     private fun formatNativeClockText(use24: Boolean, clockNum: String, clockStyle: String, tz: java.util.TimeZone): String {
@@ -4628,14 +4775,21 @@ class SettingsActivity : Activity() {
                 if (openedSectionId != null && isInsideDetail(cur)) {
                     val horizontal = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
                     if (horizontal && cur is SeekBar) {
-                        // Let SeekBar adjust value internally, but never allow escaping to navButtons on boundary.
-                        val atMin = cur.progress <= 0
-                        val atMax = cur.progress >= cur.max
-                        if ((event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && atMax) ||
-                            (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && atMin)) {
-                            return true
+                        // RTL-aware explicit step control so SeekBar NEVER freezes at 0 or max
+                        // and never leaks focus to navButtons or closeHeaderBtn.
+                        val isRtl = cur.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                        val delta = if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                            if (isRtl) 1 else -1
+                        } else {
+                            if (isRtl) -1 else 1
                         }
-                        return super.dispatchKeyEvent(event)
+                        val stepFn = seekStepHandlers[cur]
+                        if (stepFn != null) {
+                            stepFn(delta)
+                        } else {
+                            cur.progress = (cur.progress + delta * cur.keyProgressIncrement.coerceAtLeast(1)).coerceIn(0, cur.max)
+                        }
+                        return true
                     }
                     if (horizontal && cur is EditText) {
                         // Keep EditText cursor movement inside field without leaking RIGHT to navButtons.
@@ -4715,6 +4869,14 @@ class SettingsActivity : Activity() {
             try { rootLayout.viewTreeObserver.removeOnGlobalFocusChangeListener(l) } catch (_: Throwable) { }
         }
         globalFocusListener = null
+        for (r in ArrayList(pendingSliderCommits)) {
+            try {
+                handler.removeCallbacks(r)
+                r.run()
+            } catch (_: Throwable) { }
+        }
+        pendingSliderCommits.clear()
+        seekStepHandlers.clear()
         flushDirtySettings()
         SettingsStore.savePersistentState(this)
         super.onDestroy()

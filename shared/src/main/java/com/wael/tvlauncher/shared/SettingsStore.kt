@@ -198,7 +198,6 @@ object SettingsStore {
     const val KEY_DOCKGLOWCOLORMODE = "dockGlowColorMode"
     const val KEY_DOCKGLOWCOLORHEX = "dockGlowColorHex"
     const val KEY_DOCKGLOWSTYLE = "dockGlowStyle"
-    const val KEY_DOCKCARDSTYLE = "dockCardStyle"
     const val KEY_DOCKRIPPLE = "dockRipple"
     const val KEY_WEATHERADAPTIVEBORDER = "weatherAdaptiveBorder"
     const val KEY_WEATHERBORDERTHICKNESS = "weatherBorderThickness"
@@ -353,6 +352,35 @@ object SettingsStore {
         return raw.toString()
     }
 
+    /**
+     * Resolve dock glow spread size in realistic dp (2dp..14dp).
+     * Automatically converts legacy 0.0..1.5 normalized floats to dp for seamless upgrades.
+     */
+    fun resolveDockGlowDp(sp: SharedPreferences, defaultDp: Float = 8.0f): Float {
+        return try {
+            val raw = sp.all[KEY_DOCKGLOW] ?: return defaultDp
+            when (raw) {
+                is Boolean -> if (raw) defaultDp else 0f
+                is Number -> {
+                    val v = raw.toFloat()
+                    if (!v.isFinite()) defaultDp
+                    else if (v <= 0.01f) 0f
+                    else if (v <= 1.55f) (2f + (v / 1.5f) * 12f).coerceIn(2f, 14f)
+                    else v.coerceIn(2f, 14f)
+                }
+                is String -> {
+                    val v = raw.trim().toFloatOrNull() ?: return defaultDp
+                    if (v <= 0.01f) 0f
+                    else if (v <= 1.55f) (2f + (v / 1.5f) * 12f).coerceIn(2f, 14f)
+                    else v.coerceIn(2f, 14f)
+                }
+                else -> defaultDp
+            }
+        } catch (_: Throwable) {
+            defaultDp
+        }
+    }
+
     /** Restore persisted launcher_state.json into SharedPreferences if prefs are empty/reset. */
     @Synchronized
     fun restorePersistentStateIfNeeded(context: Context) {
@@ -472,12 +500,11 @@ object SettingsStore {
         if (!sp.contains(KEY_CARDFOCUSGLOW)) e.putBoolean(KEY_CARDFOCUSGLOW, true)
         if (!sp.contains(KEY_DOCKSCALE)) e.putFloat(KEY_DOCKSCALE, 1.0f)
         if (!sp.contains(KEY_DOCKFOCUSSCALE)) e.putFloat(KEY_DOCKFOCUSSCALE, 1.05f)
-        if (!sp.contains(KEY_DOCKGLOW)) e.putFloat(KEY_DOCKGLOW, 0.5f)
-        if (!sp.contains(KEY_DOCKGLOWINTENSITY)) e.putFloat(KEY_DOCKGLOWINTENSITY, 0.7f)
+        if (!sp.contains(KEY_DOCKGLOW)) e.putFloat(KEY_DOCKGLOW, 8.0f)
+        if (!sp.contains(KEY_DOCKGLOWINTENSITY)) e.putFloat(KEY_DOCKGLOWINTENSITY, 0.72f)
         if (!sp.contains(KEY_DOCKGLOWCOLORMODE)) e.putString(KEY_DOCKGLOWCOLORMODE, "white")
         if (!sp.contains(KEY_DOCKGLOWSTYLE)) e.putString(KEY_DOCKGLOWSTYLE, "shine")
         if (!sp.contains(KEY_DOCKBGALPHA)) e.putFloat(KEY_DOCKBGALPHA, 0.0f)
-        if (!sp.contains(KEY_DOCKCARDSTYLE)) e.putString(KEY_DOCKCARDSTYLE, "icon")
         if (!sp.contains(KEY_DOCKRIPPLE)) e.putBoolean(KEY_DOCKRIPPLE, false)
         if (!sp.contains(KEY_WEATHERADAPTIVEBORDER)) e.putBoolean(KEY_WEATHERADAPTIVEBORDER, true)
         if (!sp.contains(KEY_WEATHERBORDERTHICKNESS)) e.putFloat(KEY_WEATHERBORDERTHICKNESS, 1.5f)
