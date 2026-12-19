@@ -1203,8 +1203,8 @@ function loadPreferences() {
       screensaverCardAlpha: typeof saved.screensaverCardAlpha === 'number' ? saved.screensaverCardAlpha : 0.8,
       screensaverClockStyle: (() => {
         const raw = saved.screensaverClockStyle;
-        if (raw === 'digital' || raw === 'digital-gradient') return 'digital-bold';
-        return ['analog-simple', 'analog-classic', 'ruqaa', 'kufi', 'amiri', 'diwani', 'arabic-thin', 'digital-bold', 'classic-balanced'].includes(raw)
+        if (raw === 'digital' || raw === 'digital-gradient') return 'digital-modern';
+        return ['analog-simple', 'analog-classic', 'ruqaa', 'kufi', 'amiri', 'diwani', 'arabic-thin', 'digital-bold', 'classic-balanced', 'digital-modern', 'digital-wide', 'digital-arabic'].includes(raw)
           ? raw
           : 'analog-simple';
       })(),
@@ -2019,13 +2019,13 @@ function applyLayoutVisibilityPrefs() {
   const wAlpha = Math.max(0, Math.min(1, Number((isSs ? state.ssWeatherBgAlpha : state.weatherBgAlpha) ?? 0.62)));
   const wThickness = Math.max(0, Math.min(3, Number((isSs ? state.ssWeatherBorderWidth : state.weatherBorderThickness) ?? 1.5)));
   const wBorder = wThickness > 0;
-  const clockGradDirMap = { 'to-left': 'to left', 'to-right': 'to right', 'to-top': 'to top', 'to-bottom': 'to bottom' };
+  const clockGradDirMap = { 'to-left': '270deg', 'to-right': '90deg', 'to-top': '0deg', 'to-bottom': '180deg' };
   const activeClockGradDir = isSs
     ? (state.screensaverClockGradientDirection || 'to-bottom')
     : (state.clockGradientDirection || 'to-bottom');
   document.documentElement.style.setProperty(
     '--clock-gradient-dir',
-    clockGradDirMap[activeClockGradDir] || 'to bottom'
+    clockGradDirMap[activeClockGradDir] || '180deg'
   );
   document.documentElement.style.setProperty('--weather-bg-alpha', String(wAlpha));
   document.documentElement.style.setProperty('--weather-border-thickness', wThickness + 'px');
@@ -3045,7 +3045,7 @@ function updateClockAndDates() {
   const activeClockStyle = ['amiri-royal', 'kufi-arch', 'gradient', 'accent'].includes(rawActiveClockStyle)
     ? 'classic'
     : rawActiveClockStyle === 'digital-gradient'
-      ? 'digital-bold'
+      ? 'digital-modern'
       : rawActiveClockStyle;
   const arabicDigitClockStyles = ['ruqaa', 'kufi', 'amiri', 'diwani', 'arabic-thin', 'digital-arabic'];
 
@@ -9222,6 +9222,7 @@ function handleKeyDown(e) {
       e.preventDefault();
       if (activeFocusEl.id === 'main-info-card' && !cardTabsActive) {
         setCardTabsActive(true);
+        try { syncCardProgress(getCardRotateMs(), false); } catch (e) {}
         showToast('اختر التبويب بـ ◄ ► ثم اضغط OK لعرض التفاصيل');
         return;
       }

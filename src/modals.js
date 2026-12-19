@@ -4799,6 +4799,9 @@ export function renderModalContent(ctx) {
       { id: 'arabic-thin', label: 'عربي رفيع أنيق' },
       { id: 'digital-bold', label: 'رقمي عريض عصري' },
       { id: 'classic-balanced', label: 'كلاسيكي متوازن' },
+      { id: 'digital-modern', label: 'رقمية حديثة' },
+      { id: 'digital-wide', label: 'رقمية عريضة' },
+      { id: 'digital-arabic', label: 'رقمية بأرقام عربية' },
     ];
 
     const tabOptions = [

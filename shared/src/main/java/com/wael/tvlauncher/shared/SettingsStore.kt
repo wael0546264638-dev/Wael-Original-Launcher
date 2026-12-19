@@ -194,6 +194,7 @@ object SettingsStore {
     const val KEY_DOCKSCALE = "dockScale"
     const val KEY_DOCKFOCUSSCALE = "dockFocusScale"
     const val KEY_DOCKGLOW = "dockGlow"
+    const val KEY_DOCKGLOWINTENSITY = "dockGlowIntensity"
     const val KEY_DOCKGLOWCOLORMODE = "dockGlowColorMode"
     const val KEY_DOCKGLOWCOLORHEX = "dockGlowColorHex"
     const val KEY_DOCKGLOWSTYLE = "dockGlowStyle"
@@ -469,6 +470,7 @@ object SettingsStore {
         if (!sp.contains(KEY_CARDFOCUSGLOW)) e.putBoolean(KEY_CARDFOCUSGLOW, true)
         if (!sp.contains(KEY_DOCKSCALE)) e.putFloat(KEY_DOCKSCALE, 1.0f)
         if (!sp.contains(KEY_DOCKGLOW)) e.putFloat(KEY_DOCKGLOW, 0.45f)
+        if (!sp.contains(KEY_DOCKGLOWINTENSITY)) e.putFloat(KEY_DOCKGLOWINTENSITY, 1.0f)
         if (!sp.contains(KEY_DOCKGLOWSTYLE)) e.putString(KEY_DOCKGLOWSTYLE, "halo")
         if (!sp.contains(KEY_WEATHERADAPTIVEBORDER)) e.putBoolean(KEY_WEATHERADAPTIVEBORDER, true)
         if (!sp.contains(KEY_WEATHERBORDERTHICKNESS)) e.putFloat(KEY_WEATHERBORDERTHICKNESS, 1.5f)

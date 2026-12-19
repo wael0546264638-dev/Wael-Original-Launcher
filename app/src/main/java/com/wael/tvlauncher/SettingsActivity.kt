@@ -1818,7 +1818,10 @@ class SettingsActivity : Activity() {
                 "ruqaa" to "خط الرقعة المزخرف",
                 "kufi" to "كوفي ريم الحديث",
                 "amiri" to "أميري نسخي فاخر",
-                "diwani" to "ثلث / ديواني مزخرف"
+                "diwani" to "ثلث / ديواني مزخرف",
+                "arabic-thin" to "عربي رفيع أنيق",
+                "digital-bold" to "رقمي عريض عصري",
+                "classic-balanced" to "كلاسيكي متوازن"
             ),
             curSsClock
         ) { savePref(SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, it); rerenderKeepFocus("chip:نمط ساعة شاشة التوقف (9 أشكال):$it") }
@@ -2177,7 +2180,9 @@ class SettingsActivity : Activity() {
         addFloatSliderRow("تكبير الأيقونة عند التركيز", SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f, 1.0f, 1.18f)
 
         val curGlow = readCompatFloat(sp, SettingsStore.KEY_DOCKGLOW, 0.45f).coerceIn(0f, 1.5f)
-        addFloatSliderRow("حجم توهج أيقونة التركيز في Dock", SettingsStore.KEY_DOCKGLOW, curGlow, 0.0f, 1.5f)
+        addFloatSliderRow("حجم توهج أيقونة التركيز في Dock", SettingsStore.KEY_DOCKGLOW, curGlow, 0.0f, 1.5f, 5)
+        val curGlowIntensity = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 1.0f).coerceIn(0f, 1f)
+        addFloatSliderRow("شدة توهج أيقونة التركيز في Dock", SettingsStore.KEY_DOCKGLOWINTENSITY, curGlowIntensity, 0.0f, 1.0f)
 
         val glowColorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "adaptive")
         addChoiceChips(
@@ -3685,7 +3690,7 @@ class SettingsActivity : Activity() {
         detailContainer.addView(wrap)
     }
 
-    private fun addFloatSliderRow(label: String, key: String, defVal: Float, minVal: Float, maxVal: Float) {
+    private fun addFloatSliderRow(label: String, key: String, defVal: Float, minVal: Float, maxVal: Float, step: Int = 1) {
         val sp = SettingsStore.prefs(this)
         val cur = SettingsStore.getFloatSafely(sp, key, defVal).coerceIn(minVal, maxVal)
         val wrap = LinearLayout(this).apply {
@@ -3717,7 +3722,9 @@ class SettingsActivity : Activity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    val v = minVal + (p / 100f) * (maxVal - minVal)
+                    val snapped = if (step > 1) (p / step) * step else p
+                    if (snapped != p) sb?.progress = snapped
+                    val v = minVal + (snapped / 100f) * (maxVal - minVal)
                     pctTv.text = "${(v * 100).roundToInt()}%"
                     latestVal = v
                     // Cancel any pending write, then schedule a lightweight background save so the slider never freezes.

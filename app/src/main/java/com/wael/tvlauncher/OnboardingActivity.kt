@@ -1447,7 +1447,10 @@ class OnboardingActivity : Activity() {
             "ruqaa" to "خط الرقعة المزخرف",
             "kufi" to "كوفي ريم الحديث",
             "amiri" to "أميري نسخي فاخر",
-            "diwani" to "ثلث / ديواني مزخرف"
+            "diwani" to "ثلث / ديواني مزخرف",
+            "arabic-thin" to "عربي رفيع أنيق",
+            "digital-bold" to "رقمي عريض عصري",
+            "classic-balanced" to "كلاسيكي متوازن"
         )
         addChoiceGrid(content, ssClockOpts.map { (id, lbl) ->
             IconOption("⏱️", lbl, "", ssClockStyle == id, "ssc:$id")

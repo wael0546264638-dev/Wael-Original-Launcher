@@ -761,7 +761,7 @@ body,
   border-radius: inherit;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.1s ease;
+  transition: opacity 0.26s ease;
   z-index: 0;
   background: linear-gradient(
     135deg,
@@ -6393,6 +6393,7 @@ html.is-modal-only-activity .wallpaper-stage {
 .weather-badge.weather-capsule.no-adaptive-border,
 .screensaver-overlay .ss-weather.no-adaptive-border {
   border: none !important;
+  box-shadow: none !important;
 }
 .weather-badge.weather-capsule.is-weather-transparent,
 .screensaver-overlay .ss-weather.is-weather-transparent {

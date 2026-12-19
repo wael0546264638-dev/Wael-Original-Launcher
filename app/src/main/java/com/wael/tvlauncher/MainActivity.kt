@@ -629,7 +629,8 @@ class MainActivity : Activity() {
     private fun glassPill(label: String, icon: String, onClick: () -> Unit): Button {
         val b = Button(this)
         b.id = View.generateViewId()
-        b.text = "$icon  $label"
+        val circular = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOPBARCIRCULARMODE, false)
+        b.text = if (circular) icon else "$icon  $label"
         b.isAllCaps = false
         b.isFocusable = true
         b.isFocusableInTouchMode = true
@@ -640,7 +641,6 @@ class MainActivity : Activity() {
         b.textSize = 10.5f
         b.setTextColor(Color.WHITE)
         val alpha = SettingsStore.getFloatSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOPBARALPHA, 0.78f)
-        val circular = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOPBARCIRCULARMODE, false)
         b.background = ColorEngine.pillBackground(resources.displayMetrics.density, alpha, accentColor, focused = false, circular = circular)
         b.elevation = 0f
         b.setOnFocusChangeListener { v, hasFocus ->
@@ -648,6 +648,13 @@ class MainActivity : Activity() {
             val curAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
             val curCircular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
             v.background = ColorEngine.pillBackground(resources.displayMetrics.density, curAlpha, accentColor, hasFocus, circular = curCircular)
+            if (v is Button) {
+                if (curCircular) {
+                    v.text = if (hasFocus) "$icon  $label" else icon
+                } else {
+                    v.text = "$icon  $label"
+                }
+            }
             val target = if (hasFocus) 1.03f else 1f
             v.animate().scaleX(target).scaleY(target).setDuration(70L).start()
             if (hasFocus && ::toolsInline.isInitialized) {
@@ -1305,6 +1312,8 @@ class MainActivity : Activity() {
         val glowColor = resolveDockGlowColor(sp, domColor)
         val glowStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "halo")
         val intensity = glowIntensity.coerceIn(0f, 1.5f)
+        val glowLevel = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 1.0f).coerceIn(0f, 1f)
+        val effectiveIntensity = intensity * glowLevel
         val active = focused || isMoving
         val hasGlow = active && intensity > 0.02f
         val gr = Color.red(glowColor)
@@ -1361,7 +1370,7 @@ class MainActivity : Activity() {
             ((gb * 0.45f) + 140f).toInt().coerceIn(0, 255)
         )
         val ringColor = if (isMoving) accentColor else brightStroke
-        val borderPx = dpF(if (hasGlow) 1.5f else 1.0f).toInt().coerceAtLeast(1)
+        val borderPx = dpF(1.0f).toInt().coerceAtLeast(1)
         val baseBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             applyCorners(this)
@@ -1379,7 +1388,7 @@ class MainActivity : Activity() {
                     setColor(Color.TRANSPARENT)
                     setStroke(
                         dpF(1.2f).toInt().coerceAtLeast(1),
-                        Color.argb((120 + intensity * 90f).toInt().coerceIn(90, 220), gr, gg, gb)
+                        Color.argb((120 + effectiveIntensity * 90f).toInt().coerceIn(90, 220), gr, gg, gb)
                     )
                 }
                 cardBox.background = android.graphics.drawable.LayerDrawable(arrayOf(baseBg, inner)).apply {
@@ -1394,9 +1403,9 @@ class MainActivity : Activity() {
                         GradientDrawable.Orientation.LEFT_RIGHT,
                         intArrayOf(
                             Color.TRANSPARENT,
-                            Color.argb((190 + intensity * 60f).toInt().coerceIn(150, 255), gr, gg, gb),
+                            Color.argb((190 + effectiveIntensity * 60f).toInt().coerceIn(150, 255), gr, gg, gb),
                             Color.WHITE,
-                            Color.argb((190 + intensity * 60f).toInt().coerceIn(150, 255), gr, gg, gb),
+                            Color.argb((190 + effectiveIntensity * 60f).toInt().coerceIn(150, 255), gr, gg, gb),
                             Color.TRANSPARENT
                         )
                     ).apply { cornerRadius = dpF(3f) }
@@ -1419,7 +1428,7 @@ class MainActivity : Activity() {
         val cardW = (cardBox.layoutParams?.width ?: 0).coerceAtLeast(1)
         val cardH = (cardBox.layoutParams?.height ?: 0).coerceAtLeast(1)
         if (hasGlow) {
-            val haloAlpha = (0.24f + intensity * 0.5f).coerceIn(0f, 0.94f)
+            val haloAlpha = (0.24f + effectiveIntensity * 0.5f).coerceIn(0f, 0.94f)
             val radius = Math.hypot(
                 cardW / 2.0 + haloPadPx,
                 cardH / 2.0 + haloPadPx
