@@ -392,6 +392,7 @@ function loadPreferences() {
     clockNumerals: 'en',
     clockStyle: 'classic',
     clockAdaptiveColor: false,
+    clockGradientDirection: 'to-bottom',
     dateFormat: 'both',
     adhkarAlpha: 0.78,
     screensaverDateFormat: 'both',
@@ -844,12 +845,15 @@ function loadPreferences() {
       colorPullDegree: typeof saved.colorPullDegree === 'number' ? Math.max(0, Math.min(2, saved.colorPullDegree)) : 1,
       customColorHex: typeof saved.customColorHex === 'string' ? saved.customColorHex : '#38bdf8',
       clockNumerals: saved.clockNumerals === 'ar' ? 'ar' : 'en',
-      clockStyle: ['classic', 'digital', 'glass', 'ruqaa', 'kufi', 'amiri', 'diwani'].includes(saved.clockStyle)
+      clockStyle: ['classic', 'ruqaa', 'kufi', 'amiri', 'diwani', 'arabic-thin', 'digital-bold', 'classic-balanced'].includes(saved.clockStyle)
         ? saved.clockStyle
         : 'classic',
       clockAdaptiveColor: typeof saved.clockAdaptiveColor === 'boolean'
         ? saved.clockAdaptiveColor
         : saved.clockStyle === 'accent',
+      clockGradientDirection: ['to-left', 'to-right', 'to-top', 'to-bottom'].includes(saved.clockGradientDirection)
+        ? saved.clockGradientDirection
+        : 'to-bottom',
       dateFormat: ['both', 'hijri', 'gregorian'].includes(saved.dateFormat) ? saved.dateFormat : 'both',
       adhkarAlpha: typeof saved.adhkarAlpha === 'number' ? Math.max(0.08, Math.min(1, saved.adhkarAlpha)) : 0.78,
       screensaverDateFormat: ['both', 'hijri', 'gregorian'].includes(saved.screensaverDateFormat) ? saved.screensaverDateFormat : 'both',
@@ -1195,8 +1199,8 @@ function loadPreferences() {
       screensaverCardAlpha: typeof saved.screensaverCardAlpha === 'number' ? saved.screensaverCardAlpha : 0.8,
       screensaverClockStyle: (() => {
         const raw = saved.screensaverClockStyle;
-        if (raw === 'digital' || raw === 'digital-gradient') return 'digital-modern';
-        return ['analog-simple', 'analog-classic', 'digital-modern', 'digital-wide', 'digital-arabic', 'ruqaa', 'kufi', 'amiri', 'diwani'].includes(raw)
+        if (raw === 'digital' || raw === 'digital-gradient') return 'digital-bold';
+        return ['analog-simple', 'analog-classic', 'ruqaa', 'kufi', 'amiri', 'diwani', 'arabic-thin', 'digital-bold', 'classic-balanced'].includes(raw)
           ? raw
           : 'analog-simple';
       })(),
@@ -1250,6 +1254,7 @@ function savePreferences() {
         clockNumerals: state.clockNumerals,
         clockStyle: state.clockStyle,
         clockAdaptiveColor: Boolean(state.clockAdaptiveColor),
+        clockGradientDirection: state.clockGradientDirection || 'to-bottom',
         tabOrder: state.tabOrder,
         enabledTabs: state.enabledTabs,
         cardRotateSeconds: state.cardRotateSeconds,
@@ -1996,6 +2001,11 @@ function applyLayoutVisibilityPrefs() {
   document.documentElement.setAttribute('data-weather-motion', wMotion);
   const wAlpha = Math.max(0, Math.min(1, Number(state.weatherBgAlpha ?? 0.62)));
   const wBorder = state.weatherAdaptiveBorder !== false;
+  const clockGradDirMap = { 'to-left': '270deg', 'to-right': '90deg', 'to-top': '0deg', 'to-bottom': '180deg' };
+  document.documentElement.style.setProperty(
+    '--clock-gradient-dir',
+    clockGradDirMap[state.clockGradientDirection] || '180deg'
+  );
   document.documentElement.style.setProperty('--weather-bg-alpha', String(wAlpha));
   const wEl = document.getElementById('btn-weather');
   const ssWEl = document.querySelector('#screensaver-overlay .ss-weather');
@@ -3013,9 +3023,9 @@ function updateClockAndDates() {
   const activeClockStyle = ['amiri-royal', 'kufi-arch', 'gradient', 'accent'].includes(rawActiveClockStyle)
     ? 'classic'
     : rawActiveClockStyle === 'digital-gradient'
-      ? 'digital-modern'
+      ? 'digital-bold'
       : rawActiveClockStyle;
-  const arabicDigitClockStyles = ['ruqaa', 'kufi', 'amiri', 'diwani', 'digital-arabic'];
+  const arabicDigitClockStyles = ['ruqaa', 'kufi', 'amiri', 'diwani', 'arabic-thin', 'digital-arabic'];
 
   if (activeClockStyle === 'analog-simple' || activeClockStyle === 'analog-classic') {
     if (clockWrap) {
@@ -6660,6 +6670,12 @@ function handleActionElement(el) {
     updateClockAndDates();
     savePreferences();
     openModal('settings');
+  } else if (modalAction === 'set-clock-gradient-direction' && el.dataset.dir) {
+    state.clockGradientDirection = el.dataset.dir;
+    applyLayoutVisibilityPrefs();
+    updateClockAndDates();
+    savePreferences();
+    openModal('settings');
   } else if (modalAction === 'toggle-main-card') {
     state.showMainCard = state.showMainCard === false;
     applyLayoutVisibilityPrefs();
@@ -6747,6 +6763,16 @@ function handleActionElement(el) {
     const idx = Number(el.dataset.slotIdx);
     state.screensaverSlots[idx].visible = state.screensaverSlots[idx].visible === false;
     renderCompactInfoBar();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-weather-adaptive-border') {
+    state.weatherAdaptiveBorder = !(state.weatherAdaptiveBorder !== false);
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'set-weather-bg-alpha' && el.dataset.alpha !== undefined) {
+    state.weatherBgAlpha = Number(el.dataset.alpha || 0);
+    applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'toggle-screensaver-prayer-line') {

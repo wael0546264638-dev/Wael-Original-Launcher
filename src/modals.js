@@ -2579,11 +2579,14 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable ${clockStyle === 'classic' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="classic">
             كلاسيكية أنيقة
           </button>
-          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'digital' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="digital">
-            رقمية LED
+          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'arabic-thin' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="arabic-thin">
+            عربي رفيع أنيق
           </button>
-          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'glass' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="glass">
-            زجاجية شفافة
+          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'digital-bold' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="digital-bold">
+            رقمي عريض عصري
+          </button>
+          <button type="button" class="modal-tab-btn focusable ${clockStyle === 'classic-balanced' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="classic-balanced">
+            كلاسيكي متوازن
           </button>
           <button type="button" class="modal-tab-btn focusable ${clockStyle === 'ruqaa' ? 'is-active' : ''}" data-modal-action="set-clock-style" data-style="ruqaa">
             خط الرقعة المزخرف
@@ -2600,6 +2603,23 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable ${state.clockAdaptiveColor ? 'is-active' : ''}" data-modal-action="toggle-clock-adaptive-color">
             🎨 تلوين الساعة باللون التكيفي
           </button>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-top:8px;margin-bottom:6px;">اتجاه تدرج لون الساعة:</div>
+        <div class="modal-tabs-strip">
+          ${[
+            { id: 'to-left', label: 'من اليمين لليسار' },
+            { id: 'to-right', label: 'من اليسار لليمين' },
+            { id: 'to-top', label: 'من الأسفل للأعلى' },
+            { id: 'to-bottom', label: 'من الأعلى للأسفل' },
+          ]
+            .map(
+              (d) => `
+            <button type="button" class="modal-tab-btn focusable ${state.clockGradientDirection === d.id ? 'is-active' : ''}" data-modal-action="set-clock-gradient-direction" data-dir="${d.id}">
+              ${d.label}
+            </button>
+          `
+            )
+            .join('')}
         </div>
       </div>
     `;
@@ -4772,13 +4792,13 @@ export function renderModalContent(ctx) {
     const clockStyleOptions = [
       { id: 'analog-simple', label: 'عقارب بسيطة (سهم ناعم)' },
       { id: 'analog-classic', label: 'عقارب كلاسيكية (أرقام عربية)' },
-      { id: 'digital-modern', label: 'رقمية حديثة' },
-      { id: 'digital-wide', label: 'رقمية عريضة' },
-      { id: 'digital-arabic', label: 'ديجيتال عربية' },
       { id: 'ruqaa', label: 'خط الرقعة المزخرف' },
       { id: 'kufi', label: 'كوفي ريم الحديث' },
       { id: 'amiri', label: 'أميري نسخي فاخر' },
       { id: 'diwani', label: 'ثلث / ديواني مزخرف' },
+      { id: 'arabic-thin', label: 'عربي رفيع أنيق' },
+      { id: 'digital-bold', label: 'رقمي عريض عصري' },
+      { id: 'classic-balanced', label: 'كلاسيكي متوازن' },
     ];
 
     const tabOptions = [
@@ -5091,6 +5111,36 @@ export function renderModalContent(ctx) {
           <span class="settings-counter-pill" style="color:var(--accent-color);">
             مربوط بإعدادات العبادة والأذان · يُرفع الأذان تلقائياً مع خفض الصوت المحيطي
           </span>
+        </div>
+      </div>
+
+      <div class="settings-group-block">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div class="settings-group-title">إطار وشفافية كبسولة الطقس في شاشة التوقف</div>
+          <div class="settings-counter-pill">إطار: ${state.weatherAdaptiveBorder !== false ? 'مُفعّل' : 'متوقف'} · شفافية: ${Math.round((state.weatherBgAlpha ?? 0.62) * 100)}%</div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          <span style="font-size:12.5px;color:var(--text-secondary);">إطار كبسولة الطقس:</span>
+          <button type="button" class="modal-tab-btn focusable ${state.weatherAdaptiveBorder !== false ? 'is-active' : ''}" data-modal-action="toggle-weather-adaptive-border">
+            ${state.weatherAdaptiveBorder !== false ? 'مُفعّل' : 'متوقف'}
+          </button>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-top:8px;margin-bottom:6px;">شفافية خلفية كبسولة الطقس (0% - 100%):</div>
+        <div class="modal-tabs-strip">
+          ${[0, 0.25, 0.5, 0.75, 1]
+            .map(
+              (al) => `
+            <button
+              type="button"
+              class="modal-tab-btn focusable ${Math.abs((state.weatherBgAlpha ?? 0.62) - al) < 0.13 ? 'is-active' : ''}"
+              data-modal-action="set-weather-bg-alpha"
+              data-alpha="${al}"
+            >
+              ${Math.round(al * 100)}%
+            </button>
+          `
+            )
+            .join('')}
         </div>
       </div>
 

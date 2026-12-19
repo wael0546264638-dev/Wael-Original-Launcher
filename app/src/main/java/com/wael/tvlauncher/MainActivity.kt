@@ -1335,7 +1335,15 @@ class MainActivity : Activity() {
         if (!active) {
             haloView.background = null
             haloView.alpha = 0f
-            cardBox.background = null
+            // Keep the chosen dock shape (corner radius) on unfocused tiles too, so the
+            // selected geometry is visible permanently — not only while focused.
+            val unfocusedShape = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                applyCorners(this)
+                setColor(Color.TRANSPARENT)
+            }
+            cardBox.background = unfocusedShape
+            cardBox.clipToOutline = true
             cardBox.foreground = null
             cardBox.elevation = 0f
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

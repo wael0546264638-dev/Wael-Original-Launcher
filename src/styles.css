@@ -1382,14 +1382,51 @@ html.home-lit .main-info-card .card-header-divider {
 .digital-clock.clock-style-digital-wide .clock-period,
 .digital-clock.clock-style-digital-arabic .clock-period { color: var(--text-primary); font-weight: 700; }
 
-/* Independent Adaptive Clock Coloring — Multi-Stop 135deg Luxury Gradient (Digital & Analog) */
+/* Frameless Arabic / modern clock variants */
+.digital-clock.clock-style-arabic-thin .clock-time {
+  font-family: 'Cairo', 'Tajawal', system-ui, sans-serif;
+  font-weight: 300;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.7);
+}
+.digital-clock.clock-style-arabic-thin .clock-period {
+  font-family: 'Cairo', 'Tajawal', system-ui, sans-serif;
+  font-weight: 400;
+}
+
+.digital-clock.clock-style-digital-bold .clock-time {
+  font-family: 'Rubik', 'Tajawal', system-ui, sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.7);
+}
+.digital-clock.clock-style-digital-bold .clock-period {
+  font-family: 'Rubik', 'Tajawal', system-ui, sans-serif;
+  font-weight: 700;
+}
+
+.digital-clock.clock-style-classic-balanced .clock-time {
+  font-family: 'Tajawal', system-ui, sans-serif;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.0;
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.7);
+}
+.digital-clock.clock-style-classic-balanced .clock-period {
+  font-family: 'Tajawal', system-ui, sans-serif;
+  font-weight: 500;
+}
+
+/* Independent Adaptive Clock Coloring — Lightened gradient (70% white / 30% adaptive) with selectable direction */
 .digital-clock.is-clock-adaptive .clock-time {
   background: linear-gradient(
-    135deg,
+    var(--clock-gradient-dir, 180deg),
     #ffffff 0%,
-    var(--accent-light, #a5e9ff) 32%,
-    var(--accent-color, #38bdf8) 66%,
-    var(--accent-deep, #0c4a6e) 100%
+    #ffffff 70%,
+    var(--accent-light, #a5e9ff) 86%,
+    var(--accent-color, #38bdf8) 100%
   ) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
@@ -1401,11 +1438,11 @@ html.home-lit .main-info-card .card-header-divider {
 
 .digital-clock.is-clock-adaptive .clock-period {
   background: linear-gradient(
-    135deg,
+    var(--clock-gradient-dir, 180deg),
     #ffffff 0%,
-    var(--accent-light, #a5e9ff) 40%,
-    var(--accent-color, #38bdf8) 72%,
-    var(--accent-deep, #0c4a6e) 100%
+    #ffffff 70%,
+    var(--accent-light, #a5e9ff) 86%,
+    var(--accent-color, #38bdf8) 100%
   ) !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
