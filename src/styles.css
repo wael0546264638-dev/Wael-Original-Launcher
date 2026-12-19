@@ -980,7 +980,9 @@ html.home-lit .main-info-card .card-header-divider {
   color: var(--text-primary);
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -988,7 +990,7 @@ html.home-lit .main-info-card .card-header-divider {
   color: rgba(248, 250, 252, 0.9);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  flex-shrink: 0;
+  flex: 0 0 auto;
 }
 
 /* Upcoming prayer / favorite team: ONLY adaptive accent text color + bold (NO yellow box) */
@@ -4080,16 +4082,12 @@ html.home-lit .main-info-card .card-header-divider {
   grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
 }
 
+/* OLED protection: a small fixed offset (2px steps) moved every 3 minutes by JS,
+   instead of a continuous drift animation. The stage stays still between steps. */
 .launcher-root[data-screensaver="true"][data-oled-protection="true"] .center-stage,
 .launcher-root[data-screensaver="true"][data-oled-protection="true"] .weather-badge {
-  animation: oled-gentle-drift 28s ease-in-out infinite;
-}
-
-@keyframes oled-gentle-drift {
-  0%, 100% { transform: translate(0px, 0px); }
-  25% { transform: translate(5px, 3px); }
-  50% { transform: translate(-4px, 5px); }
-  75% { transform: translate(-5px, -3px); }
+  transform: translate(var(--oled-drift-x, 0px), var(--oled-drift-y, 0px));
+  transition: transform 1200ms ease-in-out;
 }
 
 .launcher-root[data-screensaver="true"] .card-column {
@@ -4151,8 +4149,13 @@ html.home-lit .main-info-card .card-header-divider {
     0 0 var(--card-glow-spread, 14px) rgba(var(--accent-rgb), var(--card-glow-alpha, 0.22)) !important;
 }
 
-.launcher-root[data-screensaver="true"] .card-body-content {
-  zoom: var(--ss-font-scale, 1);
+/* Real text scale instead of CSS zoom: zoom scaled the row box but clipped tall
+   Arabic glyphs at the card edges (e.g. the Ramadan day row). */
+.launcher-root[data-screensaver="true"] .card-body-content .card-row {
+  font-size: calc(clamp(13.5px, 1.85vh, 15.5px) * var(--card-scale, 1) * var(--ss-font-scale, 1));
+  line-height: 1.5;
+  padding-top: calc(clamp(6px, 0.95vh, 9px) * var(--card-scale, 1));
+  padding-bottom: calc(clamp(6px, 0.95vh, 9px) * var(--card-scale, 1));
 }
 
 .launcher-root[data-screensaver="true"][data-ss-ticker="hidden"] .ticker-bar {
@@ -4171,7 +4174,7 @@ html.home-lit .main-info-card .card-header-divider {
 }
 
 /* Compact info bar -> three ambient cards above the market strip. */
-.launcher-root[data-screensaver="true"] .compact-info-bar {
+.launcher-root[data-screensaver="true"] .compact-info-bar:not(.is-glass) {
   height: auto;
   padding: clamp(10px, 1.6vh, 18px) clamp(16px, 3vw, 44px) clamp(10px, 1.8vh, 20px);
   gap: clamp(10px, 1.4vw, 22px);
@@ -4182,7 +4185,31 @@ html.home-lit .main-info-card .card-header-divider {
   border-top: 1px solid rgba(255, 255, 255, 0.16) !important;
 }
 
-.launcher-root[data-screensaver="true"] .compact-info-bar.is-no-blur {
+/* Screensaver glass bar: keeps the home glass gradient and full height, and beats
+   the 32px ultra-smooth glass rule (higher specificity) in screensaver mode. */
+.launcher-root[data-screensaver="true"] .compact-info-bar.is-glass {
+  height: auto;
+  padding: clamp(10px, 1.6vh, 18px) clamp(16px, 3vw, 44px) clamp(10px, 1.8vh, 20px);
+  gap: clamp(10px, 1.4vw, 22px);
+  justify-content: space-between;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.17) 0%,
+      rgba(22, 34, 56, calc(var(--compact-bar-bg-alpha, 0.78) * 0.72)) 30%,
+      rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.78)) 100%
+    ) !important;
+  backdrop-filter: blur(12px) saturate(1.22) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(1.22) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 -6px 20px rgba(0, 0, 0, 0.30) !important;
+}
+
+.launcher-root[data-screensaver="true"] .compact-info-bar.is-no-blur,
+.launcher-root[data-screensaver="true"] .compact-info-bar.is-glass.is-no-blur {
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -6057,6 +6084,11 @@ html[data-weather-motion="pulse"] #main-info-card .row-icon {
   animation: weather-icon-gentle-pulse 2.6s ease-in-out infinite !important;
 }
 
+/* "default" is the shipped setting: it uses the gentle float movement. */
+html[data-weather-motion="default"] .weather-icon-slot,
+html[data-weather-motion="default"] .ss-weather-icon-slot,
+html[data-weather-motion="default"] #top-weather-icon,
+html[data-weather-motion="default"] #main-info-card .row-icon,
 html[data-weather-motion="float"] .weather-icon-slot,
 html[data-weather-motion="float"] .ss-weather-icon-slot,
 html[data-weather-motion="float"] #top-weather-icon,
@@ -6544,5 +6576,7 @@ html.is-settings-open .modal-container {
 }
 .launcher-root[data-screensaver="true"] .card-column {
   align-self: stretch;
-  justify-content: center !important;
+  /* safe center: center when the card fits, but never push the top out of the
+     clipped column when the content is taller (this clipped the Ramadan rows). */
+  justify-content: safe center !important;
 }

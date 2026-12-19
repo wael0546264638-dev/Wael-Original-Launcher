@@ -1768,6 +1768,34 @@ function applyScreensaverLayout() {
   rootEl.setAttribute('data-ss-ticker', state.screensaverTickerMode || 'all');
   rootEl.setAttribute('data-ss-infobar', state.screensaverShowInfobar === false ? 'false' : 'true');
   rootEl.setAttribute('data-oled-protection', state.screensaverOledProtection !== false ? 'true' : 'false');
+  if (state.screensaver && state.screensaverOledProtection !== false) startOledDrift();
+  else stopOledDrift();
+}
+
+/* OLED protection without constant motion: shift the stage/weather by 2px steps
+   every 3 minutes, only while the screensaver is active. */
+let oledDriftTimer = null;
+let oledDriftStep = 0;
+const OLED_DRIFT_STEPS = [[2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0], [-2, -2], [0, -2], [2, -2]];
+function stopOledDrift() {
+  if (oledDriftTimer) { clearInterval(oledDriftTimer); oledDriftTimer = null; }
+  oledDriftStep = 0;
+  const rootEl = document.getElementById('app');
+  if (rootEl) {
+    rootEl.style.setProperty('--oled-drift-x', '0px');
+    rootEl.style.setProperty('--oled-drift-y', '0px');
+  }
+}
+function startOledDrift() {
+  if (oledDriftTimer) return;
+  oledDriftTimer = window.setInterval(() => {
+    const rootEl = document.getElementById('app');
+    if (!rootEl || !state.screensaver || state.screensaverOledProtection === false) return;
+    const [dx, dy] = OLED_DRIFT_STEPS[oledDriftStep % OLED_DRIFT_STEPS.length];
+    oledDriftStep += 1;
+    rootEl.style.setProperty('--oled-drift-x', `${dx}px`);
+    rootEl.style.setProperty('--oled-drift-y', `${dy}px`);
+  }, 180000);
 }
 
 /**
@@ -2836,10 +2864,15 @@ function loadWallpaper(index, instant = false) {
 }
 
 /** @param {string} val */
-function formatClockDigits(val) {
-  if (state.clockNumerals !== 'ar') return val;
+function toArabicDigits(val) {
   const arNums = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
   return String(val).replace(/[0-9]/g, (d) => arNums[Number(d)] || d);
+}
+
+/** @param {string} val */
+function formatClockDigits(val) {
+  if (state.clockNumerals !== 'ar') return val;
+  return toArabicDigits(val);
 }
 
 /**
@@ -3748,6 +3781,7 @@ function switchCardTab(nextIdx, resetTimer = true) {
   viewport.style.height = prevHeight ? `${prevHeight}px` : 'auto';
   contentEl.classList.remove('is-sliding-in');
   contentEl.innerHTML = html;
+  viewport.scrollTop = 0;
   void contentEl.offsetWidth;
   const nextHeight = contentEl.scrollHeight;
   // Cap the card viewport so long content scrolls instead of stretching

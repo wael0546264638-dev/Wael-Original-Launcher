@@ -50,6 +50,7 @@ class MainActivity : Activity() {
         private const val DOCK_TILE_W_DP = 132f
         private const val DOCK_TILE_H_DP = 76f
         private const val DOCK_TILE_RADIUS_DP = 14f
+        private const val DOCK_GLOW_PAD_DP = 16f
         private const val DOCK_RING_DP = 2.5f
 
         private val dominantColorCache = LruCache<String, Int>(64)
@@ -72,6 +73,7 @@ class MainActivity : Activity() {
 
     private data class DockTileStyleMeta(
         val cardBox: FrameLayout,
+        val haloView: View,
         val nameView: TextView,
         val domColor: Int,
         val pkg: String
@@ -1055,6 +1057,10 @@ class MainActivity : Activity() {
             val customName = prefs.getString("dockName_$pkg", null)
             val label = customName ?: try { ri.loadLabel(pm).toString() } catch (_: Throwable) { pkg }
 
+            // Room around each tile for the outer glow halo layer. The halo is drawn
+            // outside the tile bounds, so the tile needs its own horizontal padding
+            // and the dock needs no extra vertical space.
+            val glowPad = dp(DOCK_GLOW_PAD_DP.toInt())
             val tileRoot = LinearLayout(this).apply {
                 id = View.generateViewId()
                 tag = pkg
@@ -1069,14 +1075,28 @@ class MainActivity : Activity() {
                 clipChildren = false
                 clipToPadding = false
                 contentDescription = label
-                layoutParams = LinearLayout.LayoutParams(tileW, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = gap
+                setPadding(glowPad, 0, glowPad, 0)
+                layoutParams = LinearLayout.LayoutParams(tileW + glowPad * 2, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = (gap - glowPad * 2).coerceAtLeast(0)
                 }
+            }
+
+            val boxWrap = FrameLayout(this).apply {
+                clipChildren = false
+                clipToPadding = false
+                layoutParams = LinearLayout.LayoutParams(tileW, tileH)
+            }
+            val haloView = View(this).apply {
+                isFocusable = false
+                isClickable = false
+                isSoundEffectsEnabled = false
+                layoutParams = FrameLayout.LayoutParams(tileW + glowPad * 2, tileH + glowPad * 2, Gravity.CENTER)
             }
 
             val cardBox = FrameLayout(this).apply {
                 clipToOutline = true
-                layoutParams = LinearLayout.LayoutParams(tileW, tileH)
+                elevation = 0f
+                layoutParams = FrameLayout.LayoutParams(tileW, tileH, Gravity.CENTER)
             }
 
             val img = ImageView(this).apply {
@@ -1092,7 +1112,9 @@ class MainActivity : Activity() {
                 )
             }
             cardBox.addView(img)
-            tileRoot.addView(cardBox)
+            boxWrap.addView(haloView)
+            boxWrap.addView(cardBox)
+            tileRoot.addView(boxWrap)
 
             val nameView = TextView(this).apply {
                 text = label
@@ -1112,8 +1134,10 @@ class MainActivity : Activity() {
             tileRoot.addView(nameView)
 
             val domColor = dominantColorCached(pkg, displayDrawable)
-            cardBox.tag = DockTileStyleMeta(cardBox, nameView, domColor, pkg)
-            styleDockTile(cardBox, nameView, domColor, focused = false, isMoving = (movingDockPkg == pkg), glowIntensity = dockGlowIntensity, dockShape = dockShape, dockRoundness = dockRoundness)
+            val tileMeta = DockTileStyleMeta(cardBox, haloView, nameView, domColor, pkg)
+            cardBox.tag = tileMeta
+            boxWrap.tag = tileMeta
+            styleDockTile(cardBox, haloView, nameView, domColor, focused = false, isMoving = (movingDockPkg == pkg), glowIntensity = dockGlowIntensity, dockShape = dockShape, dockRoundness = dockRoundness)
 
             tileRoot.setOnFocusChangeListener { v, hasFocus ->
                 val sp = SettingsStore.prefs(this@MainActivity)
@@ -1125,7 +1149,7 @@ class MainActivity : Activity() {
                     collapseToolsIfUnpinned()
                     scrollDockToTile(v)
                 }
-                styleDockTile(cardBox, nameView, domColor, hasFocus, isMoving = (movingDockPkg == pkg), glowIntensity = liveGlow, dockShape = liveShape, dockRoundness = liveRound)
+                styleDockTile(cardBox, haloView, nameView, domColor, hasFocus, isMoving = (movingDockPkg == pkg), glowIntensity = liveGlow, dockShape = liveShape, dockRoundness = liveRound)
                 v.animate()
                     .scaleX(if (hasFocus) liveFocusScale else 1f)
                     .scaleY(if (hasFocus) liveFocusScale else 1f)
@@ -1138,7 +1162,7 @@ class MainActivity : Activity() {
                 if (movingDockPkg == pkg) {
                     movingDockPkg = null
                     val sp = SettingsStore.prefs(this@MainActivity)
-                    styleDockTile(cardBox, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowIntensity = readDockGlowIntensity(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25))
+                    styleDockTile(cardBox, haloView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowIntensity = readDockGlowIntensity(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25))
                     return@setOnClickListener
                 }
                 movingDockPkg = null
@@ -1171,7 +1195,7 @@ class MainActivity : Activity() {
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK -> {
                             movingDockPkg = null
                             val sp = SettingsStore.prefs(this@MainActivity)
-                            styleDockTile(cardBox, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowIntensity = readDockGlowIntensity(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25))
+                            styleDockTile(cardBox, haloView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowIntensity = readDockGlowIntensity(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25))
                             return@setOnKeyListener true
                         }
                     }
@@ -1248,10 +1272,10 @@ class MainActivity : Activity() {
         val round = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
         for (i in 0 until dock.childCount) {
             val tile = dock.getChildAt(i) as? ViewGroup ?: continue
-            val box = tile.getChildAt(0) as? FrameLayout ?: continue
-            val meta = box.tag as? DockTileStyleMeta ?: continue
+            val wrap = tile.getChildAt(0) as? ViewGroup ?: continue
+            val meta = wrap.tag as? DockTileStyleMeta ?: continue
             val focused = tile.hasFocus()
-            styleDockTile(meta.cardBox, meta.nameView, meta.domColor, focused, isMoving = (movingDockPkg == meta.pkg), glowIntensity = glow, dockShape = shape, dockRoundness = round)
+            styleDockTile(meta.cardBox, meta.haloView, meta.nameView, meta.domColor, focused, isMoving = (movingDockPkg == meta.pkg), glowIntensity = glow, dockShape = shape, dockRoundness = round)
             val targetScale = if (focused) focusScale else 1f
             val targetTy = if (focused) -dp(3).toFloat() else 0f
             if (tile.scaleX != targetScale) tile.scaleX = targetScale
@@ -1264,11 +1288,11 @@ class MainActivity : Activity() {
         dockPulseAnimators.remove(view)?.let {
             try { it.cancel() } catch (_: Throwable) { }
         }
-        view.alpha = 1f
     }
 
     private fun styleDockTile(
         cardBox: FrameLayout,
+        haloView: View,
         nameView: TextView,
         domColor: Int,
         focused: Boolean,
@@ -1305,9 +1329,12 @@ class MainActivity : Activity() {
         }
 
         cancelDockPulse(cardBox)
+        cancelDockPulse(haloView)
         // Projectivy-style: icons stay full-color (alpha 1.0); only the focused tile gets a
         // thin bright border plus a soft outer halo in the selected glow color.
         if (!active) {
+            haloView.background = null
+            haloView.alpha = 0f
             cardBox.background = null
             cardBox.foreground = null
             cardBox.elevation = 0f
@@ -1376,26 +1403,52 @@ class MainActivity : Activity() {
             }
         }
 
-        // Soft outer halo: colored elevation shadow (Android 9+) scaled by the glow slider.
-        val haloElevation = if (hasGlow) dpF(5f + intensity * 13f) else dpF(2f)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val haloAlpha = if (hasGlow) (85 + intensity * 135f).toInt().coerceIn(60, 235) else 0
-            cardBox.outlineSpotShadowColor = Color.argb(haloAlpha, gr, gg, gb)
-            cardBox.outlineAmbientShadowColor = Color.argb(haloAlpha, gr, gg, gb)
+        // Soft outer halo: a real layer behind the tile (the silhouette was transparent,
+        // so elevation shadows never drew anything, and shadow colors need Android 9+).
+        // The halo layer is wider than the tile by DOCK_GLOW_PAD_DP on every side.
+        val haloPadPx = dp(DOCK_GLOW_PAD_DP.toInt())
+        val cardW = (cardBox.layoutParams?.width ?: 0).coerceAtLeast(1)
+        val cardH = (cardBox.layoutParams?.height ?: 0).coerceAtLeast(1)
+        if (hasGlow) {
+            val haloAlpha = (0.24f + intensity * 0.5f).coerceIn(0f, 0.94f)
+            val radius = Math.hypot(
+                cardW / 2.0 + haloPadPx,
+                cardH / 2.0 + haloPadPx
+            ).toFloat().coerceAtLeast(1f)
+            haloView.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                applyCorners(this, insetDp = -DOCK_GLOW_PAD_DP)
+                setGradientType(GradientDrawable.RADIAL_GRADIENT)
+                gradientRadius = radius
+                colors = intArrayOf(
+                    Color.argb((255f * haloAlpha).toInt().coerceIn(0, 255), gr, gg, gb),
+                    Color.argb((150f * haloAlpha).toInt().coerceIn(0, 255), gr, gg, gb),
+                    Color.TRANSPARENT
+                )
+            }
+            haloView.alpha = 1f
+        } else {
+            haloView.background = null
+            haloView.alpha = 0f
         }
-        cardBox.elevation = haloElevation
+        // Keep elevation at 0: the halo is drawn by haloView, not by a shadow.
+        cardBox.elevation = 0f
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            cardBox.outlineSpotShadowColor = Color.TRANSPARENT
+            cardBox.outlineAmbientShadowColor = Color.TRANSPARENT
+        }
 
         if (hasGlow && glowStyle == "pulse") {
             // Pulse animates the glow (outer halo) only; the icon stays fully opaque.
             val pulseAnim = android.animation.ObjectAnimator.ofFloat(
-                cardBox, "elevation", haloElevation * 0.78f, haloElevation * 1.5f
+                haloView, "alpha", 0.45f, 1f
             ).apply {
                 duration = 820L
                 repeatMode = android.animation.ValueAnimator.REVERSE
                 repeatCount = android.animation.ValueAnimator.INFINITE
                 start()
             }
-            dockPulseAnimators[cardBox] = pulseAnim
+            dockPulseAnimators[haloView] = pulseAnim
         }
         nameView.setTextColor(Color.WHITE)
     }
@@ -1425,7 +1478,8 @@ class MainActivity : Activity() {
         val sv = dockScroll ?: return
         sv.post {
             if (!v.isAttachedToWindow) return@post
-            val pad = dp(18)
+            // Tile bounds already include the glow padding, so only a small margin is needed.
+            val pad = dp(6)
             val viewW = sv.width
             if (viewW <= 0) return@post
             val vLeft = v.left
