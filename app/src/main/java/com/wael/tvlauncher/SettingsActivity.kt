@@ -234,6 +234,7 @@ class SettingsActivity : Activity() {
     private val seekStepHandlers = java.util.WeakHashMap<SeekBar, (Int) -> Unit>()
     private var clockRunnable: Runnable? = null
     private var openedSectionId: String? = null
+    private var isNavLocked: Boolean = false
     private var locationShownLimit: Int = 24
     private var radioShownLimit: Int = 24
 
@@ -373,11 +374,13 @@ class SettingsActivity : Activity() {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(2) }
                 setOnFocusChangeListener { _, f ->
+                    if (isNavLocked) return@setOnFocusChangeListener
                     if (f) {
                         refreshNavStyles(focusedNavId = sec.id, showOpenedIdle = false)
                         ensureChildVisibleInScroll(navScroll, navList, this)
                     } else {
-                        styleNavBtn(this, focused = false, selected = false)
+                        val isOpenedIdle = openedSectionId != null && sec.id == openedSectionId
+                        styleNavBtn(this, focused = false, selected = isOpenedIdle)
                     }
                 }
                 setOnClickListener {
@@ -435,9 +438,8 @@ class SettingsActivity : Activity() {
             if (suppressFocusGuard || newFocus == null) return@OnGlobalFocusChangeListener
             if (isInsideDetail(newFocus)) {
                 lastDetailFocus = newFocus
-                refreshNavStyles(focusedNavId = null, showOpenedIdle = true)
                 ensureChildVisibleInScroll(detailScroll, detailContainer, newFocus)
-            } else {
+            } else if (!isNavLocked) {
                 val focusedNavEntry = navButtons.entries.firstOrNull { it.value === newFocus }
                 if (focusedNavEntry != null) {
                     refreshNavStyles(focusedNavId = focusedNavEntry.key, showOpenedIdle = false)
@@ -555,17 +557,52 @@ class SettingsActivity : Activity() {
         })
     }
 
+    /** Blocks the right-column section list from taking focus or flashing while editing inside a section. */
+    private fun lockNavColumn() {
+        isNavLocked = true
+        if (::navScroll.isInitialized) {
+            navScroll.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+        if (::navList.isInitialized) {
+            navList.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+    }
+
+    /** Flushes pending section edits immediately (when requested), unlocks navList, and returns focus to the active section. */
+    private fun unlockNavColumnAndFocusActive(commitChanges: Boolean): Boolean {
+        if (commitChanges) {
+            flushPendingSliders()
+            flushDirtySettings()
+        }
+        isNavLocked = false
+        if (::navScroll.isInitialized) {
+            navScroll.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        if (::navList.isInitialized) {
+            navList.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        val btn = navButtons[activeSectionId] ?: navButtons[SECTIONS.first().id] ?: return false
+        suppressFocusGuard = true
+        try {
+            refreshNavStyles(focusedNavId = activeSectionId, showOpenedIdle = false)
+            btn.requestFocus()
+        } finally {
+            suppressFocusGuard = false
+        }
+        return true
+    }
+
     /** Keeps strictly ONE highlighted item in the right-column section list (never leaves a sticky previous frame). */
     private fun refreshNavStyles(focusedNavId: String?, showOpenedIdle: Boolean) {
         for (sec in SECTIONS) {
             val btn = navButtons[sec.id] ?: continue
-            val isFocused = if (focusedNavId != null) sec.id == focusedNavId else btn.hasFocus()
+            val isFocused = if (focusedNavId != null) sec.id == focusedNavId else (!isNavLocked && btn.hasFocus())
             val isOpenedIdle = showOpenedIdle && !isFocused && openedSectionId != null && sec.id == openedSectionId
             styleNavBtn(btn, focused = isFocused, selected = isOpenedIdle)
         }
     }
 
-    /** OK on a right-column section: load its content in the left column and move focus there. */
+    /** OK on a right-column section: load its content in the left column, lock right column, and move focus there. */
     private fun openSectionFromNav(secId: String) {
         flushPendingSliders()
         flushDirtySettings()
@@ -575,6 +612,7 @@ class SettingsActivity : Activity() {
         pendingRestoreTag = null
         pendingRestoreScrollY = -1
         updateSectionHeader(secId)
+        lockNavColumn()
         refreshNavStyles(focusedNavId = null, showOpenedIdle = true)
         renderSectionContent(secId, resetScroll = true)
         detailScroll.scrollTo(0, 0)
@@ -597,14 +635,8 @@ class SettingsActivity : Activity() {
     @Deprecated("Back from the left column returns to the active section in the right column.")
     override fun onBackPressed() {
         flushPendingSliders()
-        if (openedSectionId != null && isInsideDetail(currentFocus)) {
-            flushDirtySettings()
-            val btn = navButtons[activeSectionId]
-            if (btn != null) {
-                suppressFocusGuard = true
-                refreshNavStyles(focusedNavId = activeSectionId, showOpenedIdle = false)
-                btn.requestFocus()
-                suppressFocusGuard = false
+        if (openedSectionId != null && (isNavLocked || isInsideDetail(currentFocus))) {
+            if (unlockNavColumnAndFocusActive(commitChanges = true)) {
                 return
             }
         }
@@ -879,11 +911,15 @@ class SettingsActivity : Activity() {
                 setStroke(dp(1), Color.argb(105, ar, ag, ab))
             }
         }
-        val focusedNavKey = navButtons.entries.firstOrNull { it.value.hasFocus() }?.key
-        refreshNavStyles(
-            focusedNavId = focusedNavKey,
-            showOpenedIdle = focusedNavKey == null && isInsideDetail(currentFocus)
-        )
+        if (!isNavLocked) {
+            val focusedNavKey = navButtons.entries.firstOrNull { it.value.hasFocus() }?.key
+            refreshNavStyles(
+                focusedNavId = focusedNavKey,
+                showOpenedIdle = focusedNavKey == null && isInsideDetail(currentFocus)
+            )
+        } else if (prevAccent != accentColor) {
+            refreshNavStyles(focusedNavId = null, showOpenedIdle = true)
+        }
         if (::closeHeaderBtn.isInitialized) {
             styleChip(closeHeaderBtn, closeHeaderBtn.hasFocus(), false)
         }
@@ -4908,15 +4944,8 @@ class SettingsActivity : Activity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             val cur = currentFocus
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-                if (openedSectionId != null && isInsideDetail(cur)) {
-                    flushPendingSliders()
-                    flushDirtySettings()
-                    val btn = navButtons[activeSectionId]
-                    if (btn != null) {
-                        suppressFocusGuard = true
-                        refreshNavStyles(focusedNavId = activeSectionId, showOpenedIdle = false)
-                        btn.requestFocus()
-                        suppressFocusGuard = false
+                if (openedSectionId != null && (isNavLocked || isInsideDetail(cur))) {
+                    if (unlockNavColumnAndFocusActive(commitChanges = true)) {
                         return true
                     }
                 }
@@ -4938,14 +4967,16 @@ class SettingsActivity : Activity() {
                 }
                 if (cur === closeHeaderBtn) {
                     if (dir == View.FOCUS_DOWN) {
-                        val target = if (openedSectionId != null) {
+                        val detailTarget = if (openedSectionId != null) {
                             lastDetailFocus?.takeIf { it.isAttachedToWindow && isInsideDetail(it) }
                                 ?: firstFocusableIn(detailContainer)
-                                ?: navButtons[activeSectionId]
+                        } else null
+                        if (detailTarget != null) {
+                            lockNavColumn()
+                            detailTarget.requestFocus()
                         } else {
-                            navButtons[activeSectionId] ?: navButtons[SECTIONS.first().id]
+                            unlockNavColumnAndFocusActive(commitChanges = false)
                         }
-                        target?.requestFocus()
                     }
                     return true
                 }
@@ -5008,6 +5039,8 @@ class SettingsActivity : Activity() {
                     if (dir == View.FOCUS_LEFT && openedSectionId == activeSectionId) {
                         val target = lastDetailFocus?.takeIf { it.isAttachedToWindow && isInsideDetail(it) } ?: firstFocusableIn(detailContainer)
                         if (target != null) {
+                            lockNavColumn()
+                            refreshNavStyles(focusedNavId = null, showOpenedIdle = true)
                             target.requestFocus()
                             return true
                         }

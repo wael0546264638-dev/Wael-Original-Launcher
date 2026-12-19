@@ -24,7 +24,12 @@ class HomeButtonService : AccessibilityService() {
         "com.google.android.tvlauncher",
         "com.google.android.leanbacklauncher",
         "com.tcl.tv.launcher",
-        "com.tcl.cyberui"
+        "com.tcl.cyberui",
+        "com.mitv.tvhome",
+        "com.android.tv.launcher",
+        "com.hisense.tv.launcher",
+        "com.sony.dtv.homelauncher",
+        "com.amazon.tv.launcher"
     )
 
     override fun onServiceConnected() {
@@ -34,7 +39,8 @@ class HomeButtonService : AccessibilityService() {
             info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
             info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
             info.flags = info.flags or
-                AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+                AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS or
+                AccessibilityServiceInfo.FLAG_DEFAULT
             info.notificationTimeout = 50L
             serviceInfo = info
         } catch (_: Throwable) {
@@ -80,9 +86,11 @@ class HomeButtonService : AccessibilityService() {
 
     private fun isInterceptEnabled(): Boolean {
         return try {
-            File(filesDir, "home-switch.json").exists() || FullSetupState.isDefaultHome(this)
+            // Whenever the user explicitly enables HomeButtonService in Accessibility Settings,
+            // it stays active unless Undo wrote the disable flag.
+            !File(filesDir, "home-intercept-disabled.flag").exists()
         } catch (_: Throwable) {
-            false
+            true
         }
     }
 
