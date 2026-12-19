@@ -345,12 +345,16 @@ class SettingsActivity : Activity() {
         navScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             isSmoothScrollingEnabled = true
+            isFocusable = false
+            isFocusableInTouchMode = false
             clipToPadding = false
             setPadding(0, dp(2), 0, dp(36))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         navList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            isFocusable = false
+            isFocusableInTouchMode = false
             clipToPadding = false
             setPadding(0, 0, 0, dp(8))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -369,8 +373,12 @@ class SettingsActivity : Activity() {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(2) }
                 setOnFocusChangeListener { _, f ->
-                    styleNavBtn(this, f, sec.id == activeSectionId)
-                    if (f) ensureChildVisibleInScroll(navScroll, navList, this)
+                    if (f) {
+                        refreshNavStyles(focusedNavId = sec.id, showOpenedIdle = false)
+                        ensureChildVisibleInScroll(navScroll, navList, this)
+                    } else {
+                        styleNavBtn(this, focused = false, selected = false)
+                    }
                 }
                 setOnClickListener {
                     openSectionFromNav(sec.id)
@@ -389,6 +397,7 @@ class SettingsActivity : Activity() {
             isVerticalScrollBarEnabled = false
             isSmoothScrollingEnabled = true
             isFocusable = false
+            isFocusableInTouchMode = false
             clipToPadding = false
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
@@ -426,9 +435,14 @@ class SettingsActivity : Activity() {
             if (suppressFocusGuard || newFocus == null) return@OnGlobalFocusChangeListener
             if (isInsideDetail(newFocus)) {
                 lastDetailFocus = newFocus
+                refreshNavStyles(focusedNavId = null, showOpenedIdle = true)
                 ensureChildVisibleInScroll(detailScroll, detailContainer, newFocus)
-            } else if (navButtons.containsValue(newFocus)) {
-                ensureChildVisibleInScroll(navScroll, navList, newFocus)
+            } else {
+                val focusedNavEntry = navButtons.entries.firstOrNull { it.value === newFocus }
+                if (focusedNavEntry != null) {
+                    refreshNavStyles(focusedNavId = focusedNavEntry.key, showOpenedIdle = false)
+                    ensureChildVisibleInScroll(navScroll, navList, newFocus)
+                }
             }
         }
         globalFocusListener = focusListener
@@ -541,8 +555,19 @@ class SettingsActivity : Activity() {
         })
     }
 
+    /** Keeps strictly ONE highlighted item in the right-column section list (never leaves a sticky previous frame). */
+    private fun refreshNavStyles(focusedNavId: String?, showOpenedIdle: Boolean) {
+        for (sec in SECTIONS) {
+            val btn = navButtons[sec.id] ?: continue
+            val isFocused = if (focusedNavId != null) sec.id == focusedNavId else btn.hasFocus()
+            val isOpenedIdle = showOpenedIdle && !isFocused && openedSectionId != null && sec.id == openedSectionId
+            styleNavBtn(btn, focused = isFocused, selected = isOpenedIdle)
+        }
+    }
+
     /** OK on a right-column section: load its content in the left column and move focus there. */
     private fun openSectionFromNav(secId: String) {
+        flushPendingSliders()
         flushDirtySettings()
         activeSectionId = secId
         openedSectionId = secId
@@ -550,9 +575,7 @@ class SettingsActivity : Activity() {
         pendingRestoreTag = null
         pendingRestoreScrollY = -1
         updateSectionHeader(secId)
-        for (sec in SECTIONS) {
-            navButtons[sec.id]?.let { btn -> styleNavBtn(btn, btn.hasFocus(), sec.id == activeSectionId) }
-        }
+        refreshNavStyles(focusedNavId = null, showOpenedIdle = true)
         renderSectionContent(secId, resetScroll = true)
         detailScroll.scrollTo(0, 0)
         val first = firstFocusableIn(detailContainer)
@@ -565,12 +588,21 @@ class SettingsActivity : Activity() {
         }
     }
 
+    override fun onPause() {
+        flushPendingSliders()
+        flushDirtySettings()
+        super.onPause()
+    }
+
     @Deprecated("Back from the left column returns to the active section in the right column.")
     override fun onBackPressed() {
+        flushPendingSliders()
         if (openedSectionId != null && isInsideDetail(currentFocus)) {
+            flushDirtySettings()
             val btn = navButtons[activeSectionId]
             if (btn != null) {
                 suppressFocusGuard = true
+                refreshNavStyles(focusedNavId = activeSectionId, showOpenedIdle = false)
                 btn.requestFocus()
                 suppressFocusGuard = false
                 return
@@ -847,9 +879,11 @@ class SettingsActivity : Activity() {
                 setStroke(dp(1), Color.argb(105, ar, ag, ab))
             }
         }
-        for (sec in SECTIONS) {
-            navButtons[sec.id]?.let { btn -> styleNavBtn(btn, btn.hasFocus(), sec.id == activeSectionId) }
-        }
+        val focusedNavKey = navButtons.entries.firstOrNull { it.value.hasFocus() }?.key
+        refreshNavStyles(
+            focusedNavId = focusedNavKey,
+            showOpenedIdle = focusedNavKey == null && isInsideDetail(currentFocus)
+        )
         if (::closeHeaderBtn.isInitialized) {
             styleChip(closeHeaderBtn, closeHeaderBtn.hasFocus(), false)
         }
@@ -1257,7 +1291,6 @@ class SettingsActivity : Activity() {
             normClockStyle
         ) {
             savePref(SettingsStore.KEY_CLOCKSTYLE, it)
-            rerenderKeepFocus("chip:نمط ساعة الرئيسية:$it")
         }
         addToggleRow("تلوين الساعة باللون التكيفي للخلفية", SettingsStore.KEY_CLOCKADAPTIVECOLOR, rawClockStyle == "accent")
         addChoiceChips(
@@ -1266,7 +1299,6 @@ class SettingsActivity : Activity() {
             SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "en")
         ) {
             savePref(SettingsStore.KEY_CLOCKNUMERALS, it)
-            rerenderKeepFocus("chip:أرقام الساعة:$it")
         }
         addChoiceChips(
             "تنسيق التاريخ في الرئيسية",
@@ -1274,7 +1306,6 @@ class SettingsActivity : Activity() {
             SettingsStore.getStringSafely(sp, SettingsStore.KEY_DATEFORMAT, "both")
         ) {
             savePref(SettingsStore.KEY_DATEFORMAT, it)
-            rerenderKeepFocus("chip:تنسيق التاريخ في الرئيسية:$it")
         }
         addToggleRow("نظام 24 ساعة", SettingsStore.KEY_USE24HOURCLOCK, false)
 
@@ -1290,7 +1321,6 @@ class SettingsActivity : Activity() {
             SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKGRADIENTDIRECTION, "to-bottom")
         ) {
             savePref(SettingsStore.KEY_CLOCKGRADIENTDIRECTION, it)
-            rerenderKeepFocus("chip:اتجاه التدرج:$it")
         }
     }
 
@@ -1666,7 +1696,7 @@ class SettingsActivity : Activity() {
             "مدة المقطع المختصر",
             listOf("15" to "15 ثانية", "25" to "25 ثانية", "40" to "40 ثانية"),
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_ADHANSNIPPETSECONDS, 25).toString()
-        ) { savePref(SettingsStore.KEY_ADHANSNIPPETSECONDS, it.toIntOrNull() ?: 25); rerenderKeepFocus("chip:مدة المقطع المختصر:$it") }
+        ) { savePref(SettingsStore.KEY_ADHANSNIPPETSECONDS, it.toIntOrNull() ?: 25) }
 
         val aVolRaw = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHANVOLUME, 0.85f)
         val aVolNorm = if (aVolRaw > 1.0f) (aVolRaw / 100f).coerceIn(0.1f, 1.0f) else aVolRaw.coerceIn(0.1f, 1.0f)
@@ -1682,7 +1712,6 @@ class SettingsActivity : Activity() {
             addChoiceChips("صوت المؤذن العام", adhanPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram"), compact = true) {
                 savePref(SettingsStore.KEY_SELECTEDADHANID, it)
                 AthanScheduler.scheduleAll(this)
-                rerenderKeepFocus("chip:صوت المؤذن العام:$it")
             }
         }
         val fajrList = adhanRoot?.optJSONArray("fajr") ?: JSONArray()
@@ -1691,7 +1720,6 @@ class SettingsActivity : Activity() {
             addChoiceChips("صوت مؤذن الفجر", fajrPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDFAJRADHANID, "fajr-same"), compact = true) {
                 savePref(SettingsStore.KEY_SELECTEDFAJRADHANID, it)
                 AthanScheduler.scheduleAll(this)
-                rerenderKeepFocus("chip:صوت مؤذن الفجر:$it")
             }
         }
 
@@ -1704,8 +1732,6 @@ class SettingsActivity : Activity() {
         addChoiceChips("طريقة حساب المواقيت", methodPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYERMETHOD, "auto")) {
             savePref(SettingsStore.KEY_PRAYERMETHOD, it)
             AthanScheduler.scheduleAll(this)
-            updateLivePreview()
-            rerenderKeepFocus("chip:طريقة حساب المواقيت:$it")
         }
 
         addSectionTitle("نمط كل صلاة وفروقات الدقائق")
@@ -1717,12 +1743,9 @@ class SettingsActivity : Activity() {
             addChoiceChips("صلاة $pLabel", modeLabels, cur) { nextM ->
                 pModesObj.put(pk, nextM)
                 pBoolObj.put(pk, nextM != "off")
-                SettingsStore.updatePrefs(this, mapOf(
-                    SettingsStore.KEY_ADHANPRAYERMODES to pModesObj,
-                    SettingsStore.KEY_ADHANPRAYERS to pBoolObj
-                ), broadcast = true)
+                savePref(SettingsStore.KEY_ADHANPRAYERMODES, pModesObj)
+                savePref(SettingsStore.KEY_ADHANPRAYERS, pBoolObj)
                 AthanScheduler.scheduleAll(this)
-                rerenderKeepFocus("chip:صلاة $pLabel:$nextM")
             }
         }
 
@@ -1733,7 +1756,6 @@ class SettingsActivity : Activity() {
                 offsetsObj.put(ok, next)
                 savePref(SettingsStore.KEY_PRAYEROFFSETS, offsetsObj)
                 AthanScheduler.scheduleAll(this)
-                rerenderKeepFocus()
             }
         }
 
@@ -1743,7 +1765,7 @@ class SettingsActivity : Activity() {
             "التنبيه قبل الصلاة بـ",
             listOf("5" to "5 د", "10" to "10 د", "15" to "15 د", "20" to "20 د", "30" to "30 د"),
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_ADHANREMINDERMINUTES, 10).toString()
-        ) { savePref(SettingsStore.KEY_ADHANREMINDERMINUTES, it.toIntOrNull() ?: 10); AthanScheduler.scheduleAll(this); rerenderKeepFocus("chip:التنبيه قبل الصلاة بـ:$it") }
+        ) { savePref(SettingsStore.KEY_ADHANREMINDERMINUTES, it.toIntOrNull() ?: 10); AthanScheduler.scheduleAll(this) }
         addToggleRow("صوت تنبيه ما قبل الأذان", SettingsStore.KEY_ADHANREMINDERSOUND, false)
 
         val curAdhanOverlayStyle = OverlayDesignBuilder.getSelectedAdhanStyle(this)
@@ -1753,7 +1775,6 @@ class SettingsActivity : Activity() {
             curAdhanOverlayStyle
         ) {
             savePref(SettingsStore.KEY_ADHANOVERLAYSTYLE, it)
-            rerenderKeepFocus("chip:تصميم الإشعار العائم للأذان (4 أشكال):$it")
         }
 
         val testRow = newFlowRow(hGapDp = 6, vGapDp = 5)
@@ -1827,7 +1848,7 @@ class SettingsActivity : Activity() {
             "سرعة تبديل البطاقة (ثوانٍ)",
             listOf("5" to "5 ث", "10" to "10 ث", "15" to "15 ث", "20" to "20 ث", "30" to "30 ث"),
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERROTATESECONDS, 10).toString()
-        ) { savePref(SettingsStore.KEY_SCREENSAVERROTATESECONDS, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:سرعة تبديل البطاقة (ثوانٍ):$it") }
+        ) { savePref(SettingsStore.KEY_SCREENSAVERROTATESECONDS, it.toIntOrNull() ?: 10) }
 
         addSectionTitle("الساعة والخط والشفافية")
         val curSsClock = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, "analog-simple")
@@ -1849,7 +1870,7 @@ class SettingsActivity : Activity() {
                 "classic-balanced" to "كلاسيكي متوازن"
             ),
             curSsClock
-        ) { savePref(SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, it); rerenderKeepFocus("chip:نمط ساعة شاشة التوقف:$it") }
+        ) { savePref(SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, it) }
 
         addFloatSliderRow("حجم ساعة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.1f, 0.7f, 1.4f)
         addFloatSliderRow("تعتيم ساعة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKALPHA, 0.0f, 0.0f, 0.85f)
@@ -1866,7 +1887,6 @@ class SettingsActivity : Activity() {
             SettingsStore.getStringSafely(sp, SettingsStore.KEY_SSCLOCKGRADIENTDIRECTION, "to-bottom")
         ) {
             savePref(SettingsStore.KEY_SSCLOCKGRADIENTDIRECTION, it)
-            rerenderKeepFocus("chip:اتجاه التدرج:$it")
         }
 
         val curFontSz = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERFONTSIZE, 1.0f)
@@ -1876,13 +1896,13 @@ class SettingsActivity : Activity() {
             "حجم خط بطاقة التوقف",
             listOf("0.85" to "صغير", "1" to "عادي", "1.15" to "كبير", "1.3" to "ضخم"),
             closestFontKey
-        ) { savePref(SettingsStore.KEY_SCREENSAVERFONTSIZE, it.toFloatOrNull() ?: 1.0f); rerenderKeepFocus("chip:حجم خط بطاقة التوقف:$it") }
+        ) { savePref(SettingsStore.KEY_SCREENSAVERFONTSIZE, it.toFloatOrNull() ?: 1.0f) }
 
         addChoiceChips(
             "تاريخ شاشة التوقف",
             listOf("both" to "هجري + ميلادي", "hijri" to "هجري فقط", "gregorian" to "ميلادي فقط"),
             SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERDATEFORMAT, "both")
-        ) { savePref(SettingsStore.KEY_SCREENSAVERDATEFORMAT, it); rerenderKeepFocus("chip:تاريخ شاشة التوقف:$it") }
+        ) { savePref(SettingsStore.KEY_SCREENSAVERDATEFORMAT, it) }
 
         addFloatSliderRow("شفافية أذكار شاشة التوقف", SettingsStore.KEY_SCREENSAVERADHKARALPHA, 0.78f, 0.0f, 1.0f)
         addFloatSliderRow("شفافية بطاقة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f, 0.0f, 1.0f)
@@ -1896,7 +1916,7 @@ class SettingsActivity : Activity() {
             "شريط التوقف المتحرك",
             listOf("all" to "الكل (ذكر + أخبار + أسواق)", "news" to "أخبار فقط", "markets" to "أسواق فقط", "hidden" to "مخفي"),
             SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERMODE, "all")
-        ) { savePref(SettingsStore.KEY_SCREENSAVERTICKERMODE, it); rerenderKeepFocus("chip:شريط التوقف المتحرك:$it") }
+        ) { savePref(SettingsStore.KEY_SCREENSAVERTICKERMODE, it) }
 
         addToggleRow("عكس موضع الساعة والبطاقة", SettingsStore.KEY_SCREENSAVERSWAPLAYOUT, false)
         addToggleRow("إظهار سطر الصلاة القادمة", SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE, true)
@@ -2106,7 +2126,7 @@ class SettingsActivity : Activity() {
                     "سرعة تبديل التبويبات (ثانية)",
                     listOf("5" to "5 ث", "8" to "8 ث", "10" to "10 ث", "15" to "15 ث", "20" to "20 ث", "30" to "30 ث"),
                     SettingsStore.getIntSafely(sp, SettingsStore.KEY_CARDROTATESECONDS, 10).toString()
-                ) { savePref(SettingsStore.KEY_CARDROTATESECONDS, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:سرعة تبديل التبويبات (ثانية):$it") }
+                ) { savePref(SettingsStore.KEY_CARDROTATESECONDS, it.toIntOrNull() ?: 10) }
 
                 addSectionTitle("التبويبات المفعّلة وترتيبها (15 تبويباً)")
                 renderTabToggleChips(sp, SettingsStore.KEY_ENABLEDTABS)
@@ -2123,27 +2143,27 @@ class SettingsActivity : Activity() {
                     "عرض الصور في الشاشة الرئيسية",
                     listOf("off" to "مغلق", "replace" to "استبدال البطاقة بالصور"),
                     SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODEHOME, "off")
-                ) { savePref(SettingsStore.KEY_PHOTOCARDMODEHOME, it); rerenderKeepFocus("chip:عرض الصور في الشاشة الرئيسية:$it") }
+                ) { savePref(SettingsStore.KEY_PHOTOCARDMODEHOME, it) }
                 addChoiceChips(
                     "عرض الصور في شاشة التوقف",
                     listOf("off" to "مغلق", "replace" to "استبدال البطاقة بالصور"),
                     SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODESS, "off")
-                ) { savePref(SettingsStore.KEY_PHOTOCARDMODESS, it); rerenderKeepFocus("chip:عرض الصور في شاشة التوقف:$it") }
+                ) { savePref(SettingsStore.KEY_PHOTOCARDMODESS, it) }
                 addChoiceChips(
                     "مدة عرض كل صورة (ثوانٍ)",
                     listOf("3" to "3 ث", "5" to "5 ث", "10" to "10 ث", "15" to "15 ث", "30" to "30 ث"),
                     SettingsStore.getIntSafely(sp, SettingsStore.KEY_PHOTOCARDINTERVALSEC, 5).toString()
-                ) { savePref(SettingsStore.KEY_PHOTOCARDINTERVALSEC, it.toIntOrNull() ?: 5); rerenderKeepFocus("chip:مدة عرض كل صورة (ثوانٍ):$it") }
+                ) { savePref(SettingsStore.KEY_PHOTOCARDINTERVALSEC, it.toIntOrNull() ?: 5) }
                 addChoiceChips(
                     "ملاءمة وتأثير انتقال الصور",
                     listOf("cover" to "ملء (Cover)", "contain" to "احتواء كامل"),
                     SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDFIT, "cover")
-                ) { savePref(SettingsStore.KEY_PHOTOCARDFIT, it); rerenderKeepFocus("chip:ملاءمة وتأثير انتقال الصور:$it") }
+                ) { savePref(SettingsStore.KEY_PHOTOCARDFIT, it) }
                 addChoiceChips(
                     "انتقال الصور",
                     listOf("fade" to "تلاشي", "slide" to "انزلاق", "zoom" to "تكبير", "none" to "فوري"),
                     SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDTRANSITION, "fade")
-                ) { savePref(SettingsStore.KEY_PHOTOCARDTRANSITION, it); rerenderKeepFocus("chip:انتقال الصور:$it") }
+                ) { savePref(SettingsStore.KEY_PHOTOCARDTRANSITION, it) }
                 addToggleRow("نقاط التقدم أسفل الصورة", SettingsStore.KEY_PHOTOCARDSHOWDOTS, true)
                 addToggleRow("شريط التقدم المتحرك للصور", SettingsStore.KEY_PHOTOCARDSHOWPROGRESS, true)
                 val photoImgs = parseJsonArrayPref(sp, SettingsStore.KEY_PHOTOCARDIMAGES)
@@ -2221,7 +2241,7 @@ class SettingsActivity : Activity() {
         ) { savePref(SettingsStore.KEY_DOCKGLOWCOLORMODE, it); rerenderKeepFocus("chip:لون توهج أيقونات Dock:$it") }
         if (glowColorMode == "custom") {
             addChoiceChips("لون توهج Dock المخصص", ACCENT_SWATCHES, SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#38bdf8")) {
-                savePref(SettingsStore.KEY_DOCKGLOWCOLORHEX, it); rerenderKeepFocus("chip:لون توهج Dock المخصص:$it")
+                savePref(SettingsStore.KEY_DOCKGLOWCOLORHEX, it)
             }
         }
         val glowStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "shine")
@@ -2238,7 +2258,6 @@ class SettingsActivity : Activity() {
             glowStyle
         ) {
             savePref(SettingsStore.KEY_DOCKGLOWSTYLE, it)
-            rerenderKeepFocus("chip:تأثير تركيز Dock:$it")
         }
         addToggleRow("تعطيل وميض الضغط (Ripple)", SettingsStore.KEY_DOCKRIPPLE, false)
 
@@ -2395,12 +2414,9 @@ class SettingsActivity : Activity() {
         addMultiToggleChips(topItems, visibleSet, "topvis") { nextVisible ->
             val nextHidden = topItems.map { it.first }.filter { !nextVisible.contains(it) }
             val arr = JSONArray(); nextHidden.forEach { arr.put(it) }
-            SettingsStore.updatePrefs(this, mapOf(
-                SettingsStore.KEY_HIDDENTOPIDS to arr,
-                SettingsStore.KEY_SHOWTOPWEATHER to nextVisible.contains("weather"),
-                SettingsStore.KEY_SHOWWIFIBADGE to nextVisible.contains("wifi")
-            ), broadcast = true)
-            rerenderKeepFocus("topvis")
+            savePref(SettingsStore.KEY_HIDDENTOPIDS, arr)
+            savePref(SettingsStore.KEY_SHOWTOPWEATHER, nextVisible.contains("weather"))
+            savePref(SettingsStore.KEY_SHOWWIFIBADGE, nextVisible.contains("wifi"))
         }
 
         renderOrderListEditor(
@@ -2434,7 +2450,7 @@ class SettingsActivity : Activity() {
             "سرعة حركة الشريط",
             listOf("30" to "هادئة", "45" to "قياسية", "65" to "سريعة"),
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 45).toString()
-        ) { savePref(SettingsStore.KEY_TICKERSPEED, it.toIntOrNull() ?: 45); rerenderKeepFocus("chip:سرعة حركة الشريط:$it") }
+        ) { savePref(SettingsStore.KEY_TICKERSPEED, it.toIntOrNull() ?: 45) }
         addFloatSliderRow("شفافية شريط الأخبار", SettingsStore.KEY_TICKERALPHA, 0.76f, 0.20f, 1.0f)
         addFloatSliderRow("حجم نص شريط الأخبار", SettingsStore.KEY_TICKERSCALE, 1.0f, 0.80f, 1.30f)
         addToggleRow("إيقاف الضبابية (NoBlur)", SettingsStore.KEY_TICKERNOBLUR, false)
@@ -2462,7 +2478,6 @@ class SettingsActivity : Activity() {
             val obj = JSONObject()
             for ((k, _) in secDefs) obj.put(k, nextSet.contains(k))
             savePref(SettingsStore.KEY_TICKERSECTIONS, obj)
-            rerenderKeepFocus("tsec")
         }
 
         addSectionTitle("أسعار العملات والسلع والمعادن")
@@ -2616,13 +2631,13 @@ class SettingsActivity : Activity() {
         val curSacred = normalizeFontKey(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTSACRED, "amiri"))
 
         addChoiceChips("خط الواجهة العام", uiFonts, curUi) {
-            savePref(SettingsStore.KEY_FONTUI, it); rerenderKeepFocus("chip:خط الواجهة العام:$it")
+            savePref(SettingsStore.KEY_FONTUI, it)
         }
         addChoiceChips("خط الساعة الرقمية", clockFonts, curClock) {
-            savePref(SettingsStore.KEY_FONTCLOCK, it); rerenderKeepFocus("chip:خط الساعة الرقمية:$it")
+            savePref(SettingsStore.KEY_FONTCLOCK, it)
         }
         addChoiceChips("خط القرآن والحديث والأذكار", sacredFonts, curSacred) {
-            savePref(SettingsStore.KEY_FONTSACRED, it); rerenderKeepFocus("chip:خط القرآن والحديث والأذكار:$it")
+            savePref(SettingsStore.KEY_FONTSACRED, it)
         }
 
         addFloatSliderRow("مقياس حجم الخط العام", SettingsStore.KEY_FONTSCALE, 1.0f, 0.85f, 1.25f)
@@ -2630,7 +2645,7 @@ class SettingsActivity : Activity() {
             "سُمك الخط العام",
             listOf("400" to "عادي (400)", "500" to "متوسط (500)", "700" to "عريض (700)"),
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_FONTWEIGHTMODE, 400).toString()
-        ) { savePref(SettingsStore.KEY_FONTWEIGHTMODE, it.toIntOrNull() ?: 400); rerenderKeepFocus("chip:سُمك الخط العام:$it") }
+        ) { savePref(SettingsStore.KEY_FONTWEIGHTMODE, it.toIntOrNull() ?: 400) }
 
         val sampleBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2681,7 +2696,9 @@ class SettingsActivity : Activity() {
 
         addSectionTitle("الوضع المخصص للأداء (Custom Mode)")
         val customOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMODE, false)
-        addToggleRow("تفعيل التحكم المخصص للأداء", SettingsStore.KEY_CUSTOMMODE, false)
+        addToggleRow("تفعيل التحكم المخصص للأداء", SettingsStore.KEY_CUSTOMMODE, false) {
+            rerenderKeepFocus("tog:${SettingsStore.KEY_CUSTOMMODE}")
+        }
         if (customOn) {
             addToggleRow("تفعيل الظلال", SettingsStore.KEY_CUSTOMSHADOWS, true)
             addToggleRow("تفعيل الوهج", SettingsStore.KEY_CUSTOMGLOW, true)
@@ -2703,7 +2720,6 @@ class SettingsActivity : Activity() {
             curWeatherMotion
         ) {
             savePref(SettingsStore.KEY_WEATHERICONMOTION, it)
-            rerenderKeepFocus("chip:حركة أيقونة الطقس:$it")
         }
         addToggleRow("حركة الأيقونات في الرئيسية", SettingsStore.KEY_ICONMOTIONHOME, true)
         addToggleRow("حركة الأيقونات في البطاقة", SettingsStore.KEY_ICONMOTIONCARD, true)
@@ -2758,7 +2774,6 @@ class SettingsActivity : Activity() {
             curRemStyle
         ) {
             savePref(SettingsStore.KEY_REMINDEROVERLAYSTYLE, it)
-            rerenderKeepFocus("chip:تصميم إشعارات التذكير (3 أشكال — بدون أزرار):$it")
         }
         val remPreviewRow = newFlowRow(hGapDp = 6, vGapDp = 5)
         remPreviewRow.addView(makeActionBtn("✨ تجربة إشعارات التذكير", focusTag = "ntf:preview") {
@@ -2779,20 +2794,20 @@ class SettingsActivity : Activity() {
             "التذكير المسبق بالأيام",
             listOf("0" to "نفس اليوم", "1" to "يوم واحد", "2" to "يومان", "3" to "3 أيام", "5" to "5 أيام", "7" to "أسبوع", "14" to "أسبوعان"),
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_NOTIFLEADDAYS, 1).toString()
-        ) { savePref(SettingsStore.KEY_NOTIFLEADDAYS, it.toIntOrNull() ?: 1); rerenderKeepFocus("chip:التذكير المسبق بالأيام:$it") }
+        ) { savePref(SettingsStore.KEY_NOTIFLEADDAYS, it.toIntOrNull() ?: 1) }
 
         addChoiceChips(
             "التذكير المسبق بالساعات",
             listOf("0" to "بدون", "1" to "1 س", "2" to "2 س", "3" to "3 س", "6" to "6 س", "12" to "12 س"),
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_NOTIFLEADHOURS, 0).toString()
-        ) { savePref(SettingsStore.KEY_NOTIFLEADHOURS, it.toIntOrNull() ?: 0); rerenderKeepFocus("chip:التذكير المسبق بالساعات:$it") }
+        ) { savePref(SettingsStore.KEY_NOTIFLEADHOURS, it.toIntOrNull() ?: 0) }
 
         addStepperRow("عدد مرات التكرار", SettingsStore.KEY_NOTIFREPEATCOUNT, 2, 1, 5, 1)
         addChoiceChips(
             "الفاصل بين التكرارات (دقيقة)",
             listOf("10" to "10 د", "15" to "15 د", "30" to "30 د", "60" to "ساعة", "120" to "ساعتان"),
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_NOTIFREPEATEVERYMINUTES, 30).toString()
-        ) { savePref(SettingsStore.KEY_NOTIFREPEATEVERYMINUTES, it.toIntOrNull() ?: 30); rerenderKeepFocus("chip:الفاصل بين التكرارات (دقيقة):$it") }
+        ) { savePref(SettingsStore.KEY_NOTIFREPEATEVERYMINUTES, it.toIntOrNull() ?: 30) }
 
         addStepperRow("ساعة التذكير اليومي للمهام (0–23)", SettingsStore.KEY_NOTIFTASKSREMINDERHOUR, 20, 0, 23, 1)
 
@@ -2856,11 +2871,13 @@ class SettingsActivity : Activity() {
         } catch (_: Throwable) { null }
         val isHome = currentHome == packageName
         val dreamOk = ScreensaverLauncher.isDreamActive(this)
+        val accOk = com.wael.tvlauncher.setup.FullSetupState.isAccessibilityServiceEnabled(this)
         val canOverlay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(this) else true
 
         addInfoCard(
             "حالة التكامل مع نظام التلفاز",
             "الشاشة الرئيسية الافتراضية: " + (if (isHome) "✓ مِحور TV" else "غير معيّن بعد") + "\n" +
+                "خدمة زر الرئيسية السريع (Accessibility): " + (if (accOk) "✓ مفعّلة" else "غير مفعّلة بعد") + "\n" +
                 "شاشة توقف النظام (Dream): " + (if (dreamOk) "✓ مِحور TV" else "غير معيّن بعد") + "\n" +
                 "إذن الظهور فوق التطبيقات: " + (if (canOverlay) "✓ مفعّل" else "غير مفعّل")
         )
@@ -3671,15 +3688,19 @@ class SettingsActivity : Activity() {
         detailContainer.addView(card)
     }
 
-    private fun addToggleRow(label: String, key: String, defVal: Boolean) {
+    private fun addToggleRow(label: String, key: String, defVal: Boolean, onChanged: ((Boolean) -> Unit)? = null) {
         val sp = SettingsStore.prefs(this)
-        val cur = SettingsStore.getBooleanSafely(sp, key, defVal)
+        var cur = SettingsStore.getBooleanSafely(sp, key, defVal)
         val fTag = "tog:$key"
-        detailContainer.addView(makeRowAction(label, if (cur) "مفعّل ✓" else "معطّل", focusTag = fTag) {
-            val next = !SettingsStore.getBooleanSafely(SettingsStore.prefs(this), key, defVal)
-            savePref(key, next)
-            rerenderKeepFocus(fTag)
-        })
+        lateinit var rowRef: LinearLayout
+        rowRef = makeRowAction(label, if (cur) "مفعّل ✓" else "معطّل", focusTag = fTag) {
+            cur = !cur
+            // In-place view update: mutate ONLY the badge TextView without rebuilding rows or losing focus.
+            (rowRef.getChildAt(1) as? TextView)?.text = if (cur) "مفعّل ✓" else "معطّل"
+            savePref(key, cur)
+            onChanged?.invoke(cur)
+        }
+        detailContainer.addView(rowRef)
     }
 
     private fun addStepperRow(label: String, key: String, defVal: Int, minVal: Int, maxVal: Int, step: Int) {
@@ -3687,11 +3708,11 @@ class SettingsActivity : Activity() {
         val cur = SettingsStore.getIntSafely(sp, key, defVal).coerceIn(minVal, maxVal)
         addCustomStepper(label, cur, minVal, maxVal, step, "stp:$key") { next ->
             savePref(key, next)
-            rerenderKeepFocus()
         }
     }
 
     private fun addCustomStepper(label: String, cur: Int, minVal: Int, maxVal: Int, step: Int, tagBase: String, onChanged: (Int) -> Unit) {
+        var currentVal = cur.coerceIn(minVal, maxVal)
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -3706,15 +3727,29 @@ class SettingsActivity : Activity() {
             ).apply { bottomMargin = dp(3) }
         }
         val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
-        val minusBtn = makeActionBtn("−", focusTag = "$tagBase:-") { onChanged((cur - step).coerceAtLeast(minVal)) }
         val valTv = TextView(this).apply {
-            text = "  $cur  "
+            text = "  $currentVal  "
             setTextColor(accentColor)
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
-        val plusBtn = makeActionBtn("＋", focusTag = "$tagBase:+") { onChanged((cur + step).coerceAtMost(maxVal)) }
+        val minusBtn = makeActionBtn("−", focusTag = "$tagBase:-") {
+            val next = (currentVal - step).coerceAtLeast(minVal)
+            if (next != currentVal) {
+                currentVal = next
+                valTv.text = "  $currentVal  "
+                onChanged(currentVal)
+            }
+        }
+        val plusBtn = makeActionBtn("＋", focusTag = "$tagBase:+") {
+            val next = (currentVal + step).coerceAtMost(maxVal)
+            if (next != currentVal) {
+                currentVal = next
+                valTv.text = "  $currentVal  "
+                onChanged(currentVal)
+            }
+        }
         wrap.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         wrap.addView(minusBtn)
         wrap.addView(valTv)
@@ -4176,8 +4211,9 @@ class SettingsActivity : Activity() {
     ) {
         addSectionSubtitle(label)
         val flow = newFlowRow(hGapDp = if (compact) 4 else 6, vGapDp = if (compact) 4 else 5)
+        var currentSelectedId = selectedId
+        val chipRefs = ArrayList<Pair<String, TextView>>(options.size)
         for ((id, textLabel) in options) {
-            val isSel = id == selectedId
             val chip = TextView(this).apply {
                 tag = "chip:$label:$id"
                 text = textLabel
@@ -4201,10 +4237,18 @@ class SettingsActivity : Activity() {
                     if (compact) dp(4) else dp(5)
                 )
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                styleChip(this, focused = false, selected = isSel)
-                setOnFocusChangeListener { _, f -> styleChip(this, f, isSel) }
-                setOnClickListener { onSelect(id) }
+                styleChip(this, focused = false, selected = (id == currentSelectedId))
+                setOnFocusChangeListener { _, f -> styleChip(this, f, id == currentSelectedId) }
+                setOnClickListener {
+                    // In-place selection highlight update without rebuilding detailContainer.
+                    currentSelectedId = id
+                    for ((cid, cv) in chipRefs) {
+                        styleChip(cv, cv.hasFocus(), cid == currentSelectedId)
+                    }
+                    onSelect(id)
+                }
             }
+            chipRefs.add(id to chip)
             flow.addView(chip)
         }
         detailContainer.addView(flow)
@@ -4217,11 +4261,11 @@ class SettingsActivity : Activity() {
         onChange: (LinkedHashSet<String>) -> Unit
     ) {
         val flow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        val currentSet = LinkedHashSet(activeSet)
         for ((id, textLabel) in options) {
-            val isSel = activeSet.contains(id)
             val chip = TextView(this).apply {
                 tag = "$tagPrefix:$id"
-                text = (if (isSel) "✓ " else "") + textLabel
+                text = (if (currentSet.contains(id)) "✓ " else "") + textLabel
                 textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 1
@@ -4235,13 +4279,19 @@ class SettingsActivity : Activity() {
                 minWidth = dp(58)
                 setPadding(dp(11), dp(5), dp(11), dp(5))
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                styleChip(this, focused = false, selected = isSel)
-                setOnFocusChangeListener { _, f -> styleChip(this, f, isSel) }
+                styleChip(this, focused = false, selected = currentSet.contains(id))
+                setOnFocusChangeListener { _, f -> styleChip(this, f, currentSet.contains(id)) }
                 setOnClickListener {
-                    pendingRestoreTag = "$tagPrefix:$id"
-                    val next = LinkedHashSet(activeSet)
-                    if (next.contains(id)) next.remove(id) else next.add(id)
-                    onChange(next)
+                    val nowSel = if (currentSet.contains(id)) {
+                        currentSet.remove(id)
+                        false
+                    } else {
+                        currentSet.add(id)
+                        true
+                    }
+                    text = (if (nowSel) "✓ " else "") + textLabel
+                    styleChip(this, hasFocus(), nowSel)
+                    onChange(LinkedHashSet(currentSet))
                 }
             }
             flow.addView(chip)
@@ -4360,7 +4410,7 @@ class SettingsActivity : Activity() {
             .show()
     }
 
-    private fun savePref(key: String, value: Any?, useApply: Boolean = false) {
+    private fun savePref(key: String, value: Any?, useApply: Boolean = true) {
         val updates = LinkedHashMap<String, Any?>()
         updates[key] = value
         if (key == SettingsStore.KEY_WALLPAPERIDX ||
@@ -4369,9 +4419,21 @@ class SettingsActivity : Activity() {
         ) {
             updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
         }
-        SettingsStore.updatePrefs(this, updates, broadcast = !useApply, useApply = useApply, persist = !useApply)
-        if (useApply) settingsDirty = true
-        if (!useApply) updateLivePreview()
+        // Always buffer writes in memory (apply, zero immediate broadcast, zero disk JSON write).
+        // All accumulated changes are persisted & broadcast ONCE in flushDirtySettings() on section exit / Back / Pause / Close.
+        SettingsStore.updatePrefs(this, updates, broadcast = false, useApply = true, persist = false)
+        settingsDirty = true
+    }
+
+    private fun flushPendingSliders() {
+        if (pendingSliderCommits.isEmpty()) return
+        for (r in ArrayList(pendingSliderCommits)) {
+            try {
+                handler.removeCallbacks(r)
+                r.run()
+            } catch (_: Throwable) { }
+        }
+        pendingSliderCommits.clear()
     }
 
     /** Decode an image scaled down to roughly reqW x reqH (inSampleSize) to avoid full-size bitmaps. */
@@ -4832,13 +4894,27 @@ class SettingsActivity : Activity() {
             }
             return true
         }
+        val isDpadDir = event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+        // Consume ACTION_UP for D-pad directions so ScrollView / FocusFinder never double-step on release.
+        if (event.action == KeyEvent.ACTION_UP && isDpadDir) {
+            val cur = currentFocus
+            val isHoriz = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+            if (isHoriz && cur is EditText) return super.dispatchKeyEvent(event)
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             val cur = currentFocus
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {
                 if (openedSectionId != null && isInsideDetail(cur)) {
+                    flushPendingSliders()
+                    flushDirtySettings()
                     val btn = navButtons[activeSectionId]
                     if (btn != null) {
                         suppressFocusGuard = true
+                        refreshNavStyles(focusedNavId = activeSectionId, showOpenedIdle = false)
                         btn.requestFocus()
                         suppressFocusGuard = false
                         return true
@@ -4854,6 +4930,12 @@ class SettingsActivity : Activity() {
                 else -> 0
             }
             if (dir != 0 && cur != null) {
+                val horizontal = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                // Guard against D-pad bounce / multi-step jumps (keep repeats working only for SeekBar horizontal & EditText cursor).
+                val allowRepeat = (horizontal && (cur is SeekBar || cur is EditText))
+                if (event.repeatCount > 0 && !allowRepeat) {
+                    return true
+                }
                 if (cur === closeHeaderBtn) {
                     if (dir == View.FOCUS_DOWN) {
                         val target = if (openedSectionId != null) {
@@ -4868,7 +4950,6 @@ class SettingsActivity : Activity() {
                     return true
                 }
                 if (openedSectionId != null && isInsideDetail(cur)) {
-                    val horizontal = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
                     if (horizontal && cur is SeekBar) {
                         // RTL-aware explicit step control so SeekBar NEVER freezes at 0 or max
                         // and never leaks focus to navButtons or closeHeaderBtn.
@@ -4966,13 +5047,7 @@ class SettingsActivity : Activity() {
             try { rootLayout.viewTreeObserver.removeOnGlobalFocusChangeListener(l) } catch (_: Throwable) { }
         }
         globalFocusListener = null
-        for (r in ArrayList(pendingSliderCommits)) {
-            try {
-                handler.removeCallbacks(r)
-                r.run()
-            } catch (_: Throwable) { }
-        }
-        pendingSliderCommits.clear()
+        flushPendingSliders()
         seekStepHandlers.clear()
         flushDirtySettings()
         SettingsStore.savePersistentState(this)

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Wael TV Launcher</string>
+    <string name="home_button_service_label">مِحور TV — زر الرئيسية السريع</string>
+    <string name="home_button_service_description">تلتقط هذه الخدمة ضغطة زر الرئيسية (Home) في الريموت وتحوّلها فوراً إلى شاشة مِحور TV بدون تأخير أو وميض للانشر الأصلي.</string>
 </resources>

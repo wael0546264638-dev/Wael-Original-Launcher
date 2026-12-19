@@ -6391,20 +6391,28 @@ html.is-modal-only-activity .wallpaper-stage {
     inset 0 1px 0 rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.30)) !important;
 }
 .weather-badge.weather-capsule.no-adaptive-border,
-.screensaver-overlay .ss-weather.no-adaptive-border {
-  border: none !important;
+.screensaver-overlay .ss-weather.no-adaptive-border,
+.weather-badge.weather-capsule.no-adaptive-border:hover,
+.weather-badge.weather-capsule.no-adaptive-border.is-focused,
+.weather-badge.weather-capsule.no-adaptive-border:focus-visible {
+  border: 0 !important;
+  outline: none !important;
   box-shadow: none !important;
 }
 .weather-badge.weather-capsule.is-weather-transparent,
-.screensaver-overlay .ss-weather.is-weather-transparent {
+.screensaver-overlay .ss-weather.is-weather-transparent,
+.weather-badge.weather-capsule.is-weather-transparent:hover,
+.weather-badge.weather-capsule.is-weather-transparent.is-focused,
+.weather-badge.weather-capsule.is-weather-transparent:focus-visible {
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  border: none !important;
+  border: 0 !important;
+  outline: none !important;
   box-shadow: none !important;
 }
-.weather-badge.weather-capsule:hover:not(.is-weather-transparent),
-.weather-badge.weather-capsule.is-focused:not(.is-weather-transparent) {
+.weather-badge.weather-capsule:hover:not(.is-weather-transparent):not(.no-adaptive-border),
+.weather-badge.weather-capsule.is-focused:not(.is-weather-transparent):not(.no-adaptive-border) {
   background: linear-gradient(
     145deg,
     rgba(255, 255, 255, calc(max(var(--weather-bg-alpha, 0.62), 0.25) * 0.36)),
@@ -6417,15 +6425,11 @@ html.is-modal-only-activity .wallpaper-stage {
   transform: scale(1.03);
   outline: none;
 }
+.weather-badge.weather-capsule.no-adaptive-border:hover,
+.weather-badge.weather-capsule.no-adaptive-border.is-focused,
 .weather-badge.weather-capsule.is-weather-transparent.is-focused,
 .weather-badge.weather-capsule.is-weather-transparent:hover {
-  background: transparent !important;
-  border: none !important;
-  box-shadow:
-    0 0 0 2px rgba(var(--accent-rgb), 0.88),
-    0 0 16px rgba(var(--accent-rgb), 0.30) !important;
   transform: scale(1.03);
-  outline: none;
 }
 .weather-capsule .weather-row-top {
   display: inline-flex;

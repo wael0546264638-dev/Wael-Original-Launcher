@@ -56,12 +56,12 @@ class SetupActivity : Activity() {
     private val steps = arrayListOf(
         Step("الاتصال بالتلفاز (ADB)", "محلي 127.0.0.1:5555 أو اكتشاف mDNS أو إقران لاسلكي"),
         Step("فحص WebView", "متصفح النظام ≥ 88 (لضمان استقرار الواجهة)"),
-        Step("نسخة احتياطية كاملة", "حفظ الشاشة الرئيسية وشاشة التوقف الحالية"),
-        Step("الصلاحيات وشاشة التوقف", "WRITE_SECURE_SETTINGS + Overlay + Dream"),
+        Step("نسخة احتياطية كاملة", "حفظ الشاشة الرئيسية وشاشة التوقف وإمكانية الوصول"),
+        Step("الصلاحيات وشاشة التوقف", "WRITE_SECURE_SETTINGS + Overlay + Dream + زر الرئيسية (Accessibility)"),
         Step("حارس الأمان (deadman.sh)", "تراجع تلقائي خلال 180 ثانية إذا لم تُرسم الشاشة"),
         Step("تعيين الشاشة الرئيسية", "تثبيت مِحور TV كـ HOME افتراضي للنظام"),
         Step("التحقق من الرسم", "تأكيد ظهور الواجهة وتفعيل home_ok"),
-        Step("تحسين الذاكرة بأمان", "تعطيل home-replaced و tcl-safe (اختياري وقابل للتراجع)")
+        Step("تعطيل القديم وتحسين الذاكرة", "تعطيل اللانشر القديم بأمان + home-replaced و tcl-safe (قابل للتراجع)")
     )
 
     private lateinit var rows: LinearLayout
@@ -412,9 +412,10 @@ class SetupActivity : Activity() {
         val st = FullSetupState.inspect(this)
         val homeTxt = if (st.isHomeDefault) "مِحور TV ✓" else "اللانشر الأصلي (${st.currentHomePackage.ifEmpty { "غير معروف" }})"
         val dreamTxt = if (st.isDreamActive) "مفعّلة ✓" else "غير معيّنة"
+        val accTxt = if (st.isAccessibilityActive) "مفعّلة ✓" else "معلّقة"
         val secTxt = if (st.hasWriteSecureSettings) "ممنوح ✓" else "معلّق"
         val ovlTxt = if (st.hasOverlayPermission) "ممنوح ✓" else "معلّق"
-        stateSummary.text = "الرئيسية: $homeTxt  •  شاشة التوقف: $dreamTxt  •  WRITE_SECURE: $secTxt  •  Overlay: $ovlTxt"
+        stateSummary.text = "الرئيسية: $homeTxt  •  شاشة التوقف: $dreamTxt  •  زر Home (إمكانية الوصول): $accTxt  •  WRITE_SECURE: $secTxt  •  Overlay: $ovlTxt"
     }
 
     private fun refreshQr() {
@@ -546,16 +547,21 @@ class SetupActivity : Activity() {
                 setStep(2, State.RUN)
                 val saverBefore = c.run("settings get secure screensaver_components").output.trim()
                 val saverEnabled = c.run("settings get secure screensaver_enabled").output.trim()
+                val accBefore = c.run("settings get secure enabled_accessibility_services").output.trim()
+                val accEnabledBefore = c.run("settings get secure accessibility_enabled").output.trim()
                 val homeBeforeRaw = c.run(
                     "cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN"
                 ).output.trim()
                 val stockComponent = homeBeforeRaw.lineSequence().firstOrNull { it.contains("/") }?.trim()
                     ?.takeIf { !it.contains(PKG) }
                     ?: "com.google.android.apps.tv.launcherx/com.google.android.apps.tv.launcherx.home.HomeActivity"
+                val stockPkg = stockComponent.substringBefore("/").trim()
                 File(filesDir, "screensaver-before.txt").writeText(saverBefore)
                 File(filesDir, "screensaver-enabled-before.txt").writeText(saverEnabled)
+                File(filesDir, "accessibility-before.txt").writeText(accBefore)
+                File(filesDir, "accessibility-enabled-before.txt").writeText(accEnabledBefore)
                 File(filesDir, "home-before.txt").writeText(stockComponent)
-                setStep(2, State.OK, "حُفظت الرئيسية السابقة: ${stockComponent.substringBefore("/")}")
+                setStep(2, State.OK, "حُفظت الرئيسية ($stockPkg) وشاشة التوقف وإمكانية الوصول")
 
                 setStep(3, State.RUN)
                 runChecked(c, "pm grant $PKG android.permission.WRITE_SECURE_SETTINGS")
@@ -563,9 +569,12 @@ class SetupActivity : Activity() {
                 runChecked(c, "settings put secure screensaver_enabled 1")
                 runChecked(c, "settings put secure screensaver_activate_on_sleep 1")
                 runChecked(c, "settings put secure screensaver_components ${FullSetupState.DREAM_COMPONENT}")
+                val accOk = enableHomeButtonAccessibility(c, accBefore)
                 val saverAfter = c.run("settings get secure screensaver_components").output.trim()
-                if (saverAfter.contains(PKG)) {
-                    setStep(3, State.OK, "مُنحت الصلاحيات وعُيّنت شاشة التوقف")
+                if (saverAfter.contains(PKG) && accOk) {
+                    setStep(3, State.OK, "مُنحت الصلاحيات وعُيّنت شاشة التوقف وخدمة زر الرئيسية")
+                } else if (saverAfter.contains(PKG)) {
+                    setStep(3, State.OK, "مُنحت الصلاحيات وشاشة التوقف (تحقّق يدوياً من إمكانية الوصول)")
                 } else {
                     setStep(3, State.FAIL, "مُنحت الصلاحيات لكن تعذّر تثبيت شاشة التوقف")
                 }
@@ -580,6 +589,7 @@ class SetupActivity : Activity() {
                     runChecked(c, "cmd role add-role-holder android.app.role.HOME $PKG")
                 }
                 runChecked(c, "cmd package set-home-activity --user 0 $PKG/.MainActivity")
+                runChecked(c, "pm set-home-activity $PKG/.MainActivity")
                 runChecked(c, "am start -n $PKG/.MainActivity")
                 val homeAfter = c.run(
                     "cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN"
@@ -613,10 +623,22 @@ class SetupActivity : Activity() {
                 disarmDeadman()
                 disarmShellDeadman(c)
 
-                // Step 8: Disable home-replaced.txt helpers & optional tcl-safe.txt debloat (recorded for Undo!)
+                // Step 8: Disable stock launcher package safely (ONLY after waitForDraw passed!) + home-replaced.txt + optional tcl-safe.txt
                 setStep(7, State.RUN)
                 val disabled = LinkedHashSet<String>()
                 var count = 0
+                val prevFile = File(filesDir, "disabled-by-setup.txt")
+                if (stockPkg.isNotEmpty() && stockPkg != PKG && stockPkg != "android" && stockPkg != "com.android.settings") {
+                    say("تعطيل اللانشر القديم ($stockPkg) بأمان...")
+                    val resStock = runSafe(c, "pm disable-user --user 0 $stockPkg")
+                    if (resStock.contains("disabled", ignoreCase = true) || resStock.contains("new state", ignoreCase = true)) {
+                        disabled.add(stockPkg)
+                        count++
+                        // Re-apply HOME role & launch our activity so system stays anchored cleanly.
+                        runChecked(c, "cmd package set-home-activity --user 0 $PKG/.MainActivity")
+                        runChecked(c, "pm set-home-activity $PKG/.MainActivity")
+                    }
+                }
                 if (disableHomeHelpers) {
                     say("تعطيل مساعدات الشاشة الرئيسية القديمة...")
                     for (pkg in readAssetPackages("setup/home-replaced.txt")) {
@@ -640,15 +662,17 @@ class SetupActivity : Activity() {
                     }
                 }
                 if (disabled.isNotEmpty()) {
-                    val prevFile = File(filesDir, "disabled-by-setup.txt")
                     val existing = if (prevFile.exists()) prevFile.readLines().map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
                     val merged = LinkedHashSet<String>()
                     merged.addAll(existing)
                     merged.addAll(disabled)
                     prevFile.writeText(merged.joinToString("\n"))
                 }
-                if (disableHomeHelpers || optimizeTcl) {
-                    setStep(7, State.OK, "تم تعطيل $count حزمة بأمان (مسجّلة للتراجع)")
+                val stockNote = if (disabled.contains(stockPkg)) "تم تعطيل اللانشر القديم + " else ""
+                if (disabled.isNotEmpty()) {
+                    setStep(7, State.OK, "${stockNote}تعطيل $count حزمة بأمان (مسجّلة للتراجع)")
+                } else if (disableHomeHelpers || optimizeTcl) {
+                    setStep(7, State.OK, "لم تُعطّل حزم إضافية")
                 } else {
                     setStep(7, State.SKIP, "تم تخطي تعطيل الحزم الاختياري")
                 }
@@ -822,6 +846,32 @@ class SetupActivity : Activity() {
         }
     }
 
+    /** Safely appends HomeButtonService to enabled_accessibility_services without wiping existing services. */
+    private fun enableHomeButtonAccessibility(client: AdbClient, currentRaw: String): Boolean {
+        return try {
+            val cleanPrev = if (currentRaw == "null") "" else currentRaw.trim()
+            val parts = LinkedHashSet<String>()
+            if (cleanPrev.isNotEmpty()) {
+                for (item in cleanPrev.split(":")) {
+                    val trimmed = item.trim()
+                    if (trimmed.isNotEmpty() && trimmed != "null") parts.add(trimmed)
+                }
+            }
+            val comp = FullSetupState.ACCESSIBILITY_COMPONENT
+            if (!parts.contains(comp) && !parts.contains("$PKG/.setup.HomeButtonService")) {
+                parts.add(comp)
+            }
+            val merged = parts.joinToString(":")
+            val escaped = merged.replace("'", "'\\''")
+            val putRes = runChecked(client, "settings put secure enabled_accessibility_services '$escaped'")
+            val enRes = runChecked(client, "settings put secure accessibility_enabled 1")
+            val after = runSafe(client, "settings get secure enabled_accessibility_services")
+            (putRes && enRes) || after.contains(comp) || after.contains("HomeButtonService")
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun readAssetPackages(assetPath: String): List<String> {
         val out = ArrayList<String>()
         try {
@@ -949,9 +999,9 @@ class SetupActivity : Activity() {
     companion object {
         const val PKG = "com.wael.tvlauncher"
 
-        /** Full restore: re-enables disabled packages, stock home, setupwraith, and previous screensaver. */
+        /** Full restore: re-enables disabled packages (including stock launcher), accessibility, setupwraith, and previous screensaver. */
         internal fun restore(client: AdbClient, dir: File) {
-            // Re-enable packages disabled by setup
+            // Re-enable packages disabled by setup (includes stock launcher & helpers)
             val disabledFile = File(dir, "disabled-by-setup.txt")
             if (disabledFile.exists()) {
                 try {
@@ -961,6 +1011,42 @@ class SetupActivity : Activity() {
                     disabledFile.delete()
                 } catch (_: Throwable) {
                 }
+            }
+            // Restore original enabled_accessibility_services safely
+            val accFile = File(dir, "accessibility-before.txt")
+            if (accFile.exists()) {
+                val accPrev = readSaved(accFile)
+                try {
+                    if (accPrev.isEmpty()) {
+                        client.run("settings delete secure enabled_accessibility_services")
+                    } else {
+                        val cleaned = accPrev.split(":")
+                            .map { it.trim() }
+                            .filter {
+                                it.isNotEmpty() &&
+                                    it != "null" &&
+                                    it != FullSetupState.ACCESSIBILITY_COMPONENT &&
+                                    it != "$PKG/.setup.HomeButtonService"
+                            }
+                            .joinToString(":")
+                        if (cleaned.isEmpty()) {
+                            client.run("settings delete secure enabled_accessibility_services")
+                        } else {
+                            val escaped = cleaned.replace("'", "'\\''")
+                            client.run("settings put secure enabled_accessibility_services '$escaped'")
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+                accFile.delete()
+            }
+            val accEnFile = File(dir, "accessibility-enabled-before.txt")
+            if (accEnFile.exists()) {
+                val accEnPrev = readSaved(accEnFile)
+                if (accEnPrev == "0" || accEnPrev == "1") {
+                    try { client.run("settings put secure accessibility_enabled $accEnPrev") } catch (_: Throwable) { }
+                }
+                accEnFile.delete()
             }
             val saver = readSaved(File(dir, "screensaver-before.txt"))
             if (saver.isNotEmpty()) {
@@ -977,6 +1063,7 @@ class SetupActivity : Activity() {
                 try { client.run("pm enable $stockPkg") } catch (_: Throwable) { }
                 try { client.run("pm enable com.google.android.tungsten.setupwraith") } catch (_: Throwable) { }
                 try { client.run("cmd package set-home-activity --user 0 $component") } catch (_: Throwable) { }
+                try { client.run("pm set-home-activity $component") } catch (_: Throwable) { }
                 try { client.run("am start -n $component") } catch (_: Throwable) { }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

@@ -2042,14 +2042,29 @@ function applyLayoutVisibilityPrefs() {
     clockGradDirMap[activeClockGradDir] || '180deg'
   );
   document.documentElement.style.setProperty('--weather-bg-alpha', String(wAlpha));
-  document.documentElement.style.setProperty('--weather-border-thickness', wThickness + 'px');
+  document.documentElement.style.setProperty('--weather-border-thickness', wBorder ? (wThickness + 'px') : '0px');
   const wEl = document.getElementById('btn-weather');
   const ssWEl = document.querySelector('#screensaver-overlay .ss-weather');
   for (const el of [wEl, ssWEl]) {
     if (!el) continue;
+    const isTransparent = wAlpha <= 0.01;
     el.classList.toggle('has-adaptive-border', wBorder);
     el.classList.toggle('no-adaptive-border', !wBorder);
-    el.classList.toggle('is-weather-transparent', wAlpha <= 0.01);
+    el.classList.toggle('is-weather-transparent', isTransparent);
+    if (!wBorder) {
+      el.style.border = 'none';
+      el.style.boxShadow = 'none';
+      el.style.outline = 'none';
+    } else {
+      el.style.border = '';
+      el.style.boxShadow = '';
+      el.style.outline = '';
+    }
+    if (isTransparent) {
+      el.style.background = 'transparent';
+    } else {
+      el.style.background = '';
+    }
   }
   applyScreensaverLayout();
   const topBar = document.getElementById('top-bar');
@@ -10549,7 +10564,7 @@ function showOverlayAdbDialog() {
   const bridge = /** @type {any} */ (window).AndroidTV;
   const ip = (bridge && typeof bridge.getDeviceIp === 'function') ? (bridge.getDeviceIp() || 'IP التلفاز') : 'IP التلفاز';
   const msg = `تعذّر فتح صفحة الإذن مباشرة.\n\nعنوان IP للتلفاز: ${ip}\n\nأوامر ADB جاهزة (Saudi TV):\nadb connect ${ip}:5555\nadb shell appops set com.wael.tvlauncher SYSTEM_ALERT_WINDOW allow\n\nأو افتح: إعدادات → التطبيقات → مِحور TV → الأذونات → العرض فوق التطبيقات.`;
-  try { window.alert(msg); } catch { showToast(msg); }
+  showToast(msg);
 }
 
 /** Settings sections order; keep in sync with the `sections` array in modals.js. */

@@ -18,12 +18,15 @@ public final class FullSetupState {
 
     public static final String DREAM_COMPONENT =
             "com.wael.tvlauncher/com.wael.tvlauncher.screensaver.ScreensaverDreamService";
+    public static final String ACCESSIBILITY_COMPONENT =
+            "com.wael.tvlauncher/com.wael.tvlauncher.setup.HomeButtonService";
 
     public final boolean isHomeDefault;
     public final String currentHomePackage;
     public final boolean isDreamActive;
     public final boolean hasWriteSecureSettings;
     public final boolean hasOverlayPermission;
+    public final boolean isAccessibilityActive;
     public final boolean setupMarkedDone;
 
     public FullSetupState(
@@ -33,11 +36,23 @@ public final class FullSetupState {
             boolean hasWriteSecureSettings,
             boolean hasOverlayPermission,
             boolean setupMarkedDone) {
+        this(isHomeDefault, currentHomePackage, isDreamActive, hasWriteSecureSettings, hasOverlayPermission, false, setupMarkedDone);
+    }
+
+    public FullSetupState(
+            boolean isHomeDefault,
+            String currentHomePackage,
+            boolean isDreamActive,
+            boolean hasWriteSecureSettings,
+            boolean hasOverlayPermission,
+            boolean isAccessibilityActive,
+            boolean setupMarkedDone) {
         this.isHomeDefault = isHomeDefault;
         this.currentHomePackage = currentHomePackage != null ? currentHomePackage : "";
         this.isDreamActive = isDreamActive;
         this.hasWriteSecureSettings = hasWriteSecureSettings;
         this.hasOverlayPermission = hasOverlayPermission;
+        this.isAccessibilityActive = isAccessibilityActive;
         this.setupMarkedDone = setupMarkedDone;
     }
 
@@ -83,13 +98,30 @@ public final class FullSetupState {
         } catch (Throwable ignored) {
         }
 
+        boolean accessibilityActive = isAccessibilityServiceEnabled(context);
+
         boolean done = false;
         try {
             done = new File(context.getFilesDir(), "home-switch.json").exists();
         } catch (Throwable ignored) {
         }
 
-        return new FullSetupState(isDefault, homePkg, dreamActive, writeSecure, overlay, done);
+        return new FullSetupState(isDefault, homePkg, dreamActive, writeSecure, overlay, accessibilityActive, done);
+    }
+
+    public static boolean isAccessibilityServiceEnabled(Context context) {
+        try {
+            int enabled = Settings.Secure.getInt(
+                    context.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0);
+            if (enabled != 1) return false;
+            String list = Settings.Secure.getString(
+                    context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (list == null || list.isEmpty()) return false;
+            return list.contains(ACCESSIBILITY_COMPONENT)
+                    || list.contains("com.wael.tvlauncher/.setup.HomeButtonService");
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     public static boolean isDefaultHome(Context context) {
