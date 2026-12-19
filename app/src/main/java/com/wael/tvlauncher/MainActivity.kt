@@ -54,7 +54,7 @@ class MainActivity : Activity() {
         private const val DOCK_RING_DP = 2.5f
 
         private val dominantColorCache = LruCache<String, Int>(64)
-        private val dockDrawableCache = LruCache<String, Pair<Drawable?, Boolean>>(64)
+        private val dockDrawableCache = LruCache<String, Pair<Drawable?, Drawable?>>(64)
     }
 
     private var webView: WebView? = null
@@ -637,7 +637,12 @@ class MainActivity : Activity() {
         b.isSoundEffectsEnabled = false
         b.setOnClickListener { onClick() }
         b.gravity = Gravity.CENTER
-        b.setPadding(dp(7), 0, dp(7), 0)
+        if (circular) {
+            b.setPadding(0, 0, 0, 0)
+            b.minWidth = dp(30)
+        } else {
+            b.setPadding(dp(7), 0, dp(7), 0)
+        }
         b.textSize = 10.5f
         b.setTextColor(Color.WHITE)
         val alpha = SettingsStore.getFloatSafely(SettingsStore.prefs(this), SettingsStore.KEY_TOPBARALPHA, 0.78f)
@@ -651,6 +656,15 @@ class MainActivity : Activity() {
             if (v is Button) {
                 if (curCircular) {
                     v.text = if (hasFocus) "$icon  $label" else icon
+                    if (hasFocus) {
+                        v.setPadding(dp(13), 0, dp(13), 0)
+                        val lp = v.layoutParams as? LinearLayout.LayoutParams
+                        if (lp != null) { lp.width = LinearLayout.LayoutParams.WRAP_CONTENT; v.layoutParams = lp }
+                    } else {
+                        v.setPadding(0, 0, 0, 0)
+                        val lp = v.layoutParams as? LinearLayout.LayoutParams
+                        if (lp != null) { lp.width = dp(30); v.layoutParams = lp }
+                    }
                 } else {
                     v.text = "$icon  $label"
                 }
@@ -666,7 +680,7 @@ class MainActivity : Activity() {
             }
         }
         b.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
+            if (circular) dp(30) else LinearLayout.LayoutParams.WRAP_CONTENT,
             dp(28)
         ).apply { setMargins(dp(1), dp(1), dp(1), dp(1)) }
         return b
@@ -938,11 +952,13 @@ class MainActivity : Activity() {
     private fun resolveDockGlowColor(prefs: android.content.SharedPreferences, domColor: Int): Int {
         val mode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKGLOWCOLORMODE, "adaptive")
         return when (mode) {
+            "white" -> Color.WHITE
             "app" -> domColor
             "custom" -> {
-                val hex = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#38bdf8").trim()
-                try { Color.parseColor(hex) } catch (_: Throwable) { accentColor }
+                val hex = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#ffffff").trim()
+                try { Color.parseColor(hex) } catch (_: Throwable) { Color.WHITE }
             }
+            "adaptive" -> accentColor
             else -> accentColor
         }
     }
@@ -1054,13 +1070,16 @@ class MainActivity : Activity() {
             val cachedDraw = dockDrawableCache.get(pkg) ?: run {
                 val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
                 val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
-                val isBanner = banner != null && banner !== icon
-                val pair = Pair(if (isBanner) banner else icon, isBanner)
+                val pair = Pair(icon, banner)
                 dockDrawableCache.put(pkg, pair)
                 pair
             }
-            val displayDrawable = cachedDraw.first
-            val hasBanner = cachedDraw.second
+            val cardStyle = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKCARDSTYLE, "icon")
+            val iconDrawable = cachedDraw.first
+            val bannerDrawable = cachedDraw.second
+            val useBanner = cardStyle == "banner" && bannerDrawable != null && bannerDrawable !== iconDrawable
+            val displayDrawable = if (useBanner) bannerDrawable else iconDrawable
+            val hasBanner = useBanner
             val customName = prefs.getString("dockName_$pkg", null)
             val label = customName ?: try { ri.loadLabel(pm).toString() } catch (_: Throwable) { pkg }
 
@@ -1149,7 +1168,7 @@ class MainActivity : Activity() {
             tileRoot.setOnFocusChangeListener { v, hasFocus ->
                 val sp = SettingsStore.prefs(this@MainActivity)
                 val liveGlow = readDockGlowIntensity(sp)
-                val liveFocusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f).coerceIn(1.0f, 1.18f)
+                val liveFocusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.05f).coerceIn(1.0f, 1.18f)
                 val liveShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
                 val liveRound = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
                 if (hasFocus) {
@@ -1416,7 +1435,15 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            else -> { // "halo" and "pulse"
+            "shadow" -> {
+                cardBox.background = baseBg
+                cardBox.elevation = (4f + effectiveIntensity * 12f).coerceIn(0f, 24f)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    cardBox.outlineSpotShadowColor = ringColor
+                    cardBox.outlineAmbientShadowColor = ringColor
+                }
+            }
+            else -> { // "halo", "pulse", "shine"
                 cardBox.background = baseBg
             }
         }
@@ -1427,7 +1454,7 @@ class MainActivity : Activity() {
         val haloPadPx = dp(DOCK_GLOW_PAD_DP.toInt())
         val cardW = (cardBox.layoutParams?.width ?: 0).coerceAtLeast(1)
         val cardH = (cardBox.layoutParams?.height ?: 0).coerceAtLeast(1)
-        if (hasGlow) {
+        if (hasGlow && glowStyle != "shadow") {
             val haloAlpha = (0.24f + effectiveIntensity * 0.5f).coerceIn(0f, 0.94f)
             val radius = Math.hypot(
                 cardW / 2.0 + haloPadPx,
@@ -1456,12 +1483,15 @@ class MainActivity : Activity() {
             cardBox.outlineAmbientShadowColor = Color.TRANSPARENT
         }
 
-        if (hasGlow && glowStyle == "pulse") {
-            // Pulse animates the glow (outer halo) only; the icon stays fully opaque.
+        if (hasGlow && (glowStyle == "pulse" || glowStyle == "shine")) {
+            // Pulse/Shine animates the glow (outer halo) only; the icon stays fully opaque.
+            val fromAlpha = if (glowStyle == "shine") 0.25f else 0.45f
+            val toAlpha = 1f
+            val durationMs = if (glowStyle == "shine") 560L else 820L
             val pulseAnim = android.animation.ObjectAnimator.ofFloat(
-                haloView, "alpha", 0.45f, 1f
+                haloView, "alpha", fromAlpha, toAlpha
             ).apply {
-                duration = 820L
+                duration = durationMs
                 repeatMode = android.animation.ValueAnimator.REVERSE
                 repeatCount = android.animation.ValueAnimator.INFINITE
                 start()

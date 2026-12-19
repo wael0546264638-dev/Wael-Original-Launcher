@@ -1269,13 +1269,7 @@ html.home-lit .main-info-card .card-header-divider {
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
 }
 
-/* Calligraphic & Framed Arabic Clock Variants */
-.digital-clock.clock-style-ruqaa {
-  padding: clamp(8px, 1.2vh, 14px) clamp(18px, 2.4vw, 30px);
-  border-radius: 18px;
-  background: radial-gradient(circle at 50% 45%, rgba(18, 24, 38, 0.62), rgba(10, 14, 24, 0.28) 72%, transparent);
-  border-bottom: 2px solid rgba(var(--accent-rgb), 0.72);
-}
+/* Calligraphic Arabic Clock Variants (frameless) */
 
 .digital-clock.clock-style-ruqaa .clock-time {
   font-family: 'ArefRuqaa', 'Amiri', serif;
@@ -1296,14 +1290,6 @@ html.home-lit .main-info-card .card-header-divider {
 }
 
 /* Modern Arabic calligraphy clock variants (Reem Kufi / Amiri / Thuluth-Diwani) */
-.digital-clock.clock-style-kufi,
-.digital-clock.clock-style-amiri,
-.digital-clock.clock-style-diwani {
-  padding: clamp(8px, 1.2vh, 14px) clamp(18px, 2.4vw, 30px);
-  border-radius: 18px;
-  background: radial-gradient(circle at 50% 45%, rgba(18, 24, 38, 0.62), rgba(10, 14, 24, 0.28) 72%, transparent);
-  border-bottom: 2px solid rgba(var(--accent-rgb), 0.72);
-}
 
 .digital-clock.clock-style-kufi .clock-time {
   font-family: 'Reem Kufi', 'ArefRuqaa', 'Amiri', serif;
@@ -1423,7 +1409,7 @@ html.home-lit .main-info-card .card-header-divider {
 /* Independent Adaptive Clock Coloring — Medium gradient (55% white / 45% adaptive) with selectable direction */
 .digital-clock.is-clock-adaptive .clock-time {
   background: linear-gradient(
-    var(--clock-gradient-dir, 180deg),
+    var(--clock-gradient-dir, to bottom),
     #ffffff 0%,
     #ffffff 55%,
     var(--accent-light, #a5e9ff) 75%,
@@ -1439,7 +1425,7 @@ html.home-lit .main-info-card .card-header-divider {
 
 .digital-clock.is-clock-adaptive .clock-period {
     background: linear-gradient(
-    var(--clock-gradient-dir, 180deg),
+    var(--clock-gradient-dir, to bottom),
     #ffffff 0%,
     #ffffff 55%,
     var(--accent-light, #a5e9ff) 75%,
@@ -6373,9 +6359,7 @@ html.is-modal-only-activity .wallpaper-stage {
     rgba(16, 22, 36, var(--weather-bg-alpha, 0.62))
   );
   border: none;
-  box-shadow:
-    0 10px 26px rgba(0, 0, 0, calc(var(--weather-bg-alpha, 0.62) * 0.45)),
-    inset 0 1px 0 rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.30));
+  box-shadow: none;
   backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 18px)) saturate(1.22);
   -webkit-backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 18px)) saturate(1.22);
   white-space: nowrap;
@@ -6616,6 +6600,9 @@ html.is-settings-open .modal-container {
 }
 .launcher-root[data-screensaver="true"] .card-column {
   align-self: stretch;
+  overflow: visible;
+  padding-left: clamp(12px, 2vw, 20px);
+  padding-right: clamp(12px, 2vw, 20px);
   /* safe center: center when the card fits, but never push the top out of the
      clipped column when the content is taller (this clipped the Ramadan rows). */
   justify-content: safe center !important;

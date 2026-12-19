@@ -540,6 +540,7 @@ class SettingsActivity : Activity() {
 
     /** OK on a right-column section: load its content in the left column and move focus there. */
     private fun openSectionFromNav(secId: String) {
+        flushDirtySettings()
         activeSectionId = secId
         openedSectionId = secId
         lastDetailFocus = null
@@ -572,6 +573,7 @@ class SettingsActivity : Activity() {
                 return
             }
         }
+        flushDirtySettings()
         super.onBackPressed()
     }
 
@@ -884,6 +886,7 @@ class SettingsActivity : Activity() {
     }
 
     private var pendingRestoreIndex: Int = -1
+    private var settingsDirty: Boolean = false
     private fun rerenderKeepFocus(focusTag: String? = null) {
         pendingRestoreTag = focusTag ?: findFocusedTag(detailContainer)
         pendingRestoreScrollY = detailScroll.scrollY
@@ -932,6 +935,7 @@ class SettingsActivity : Activity() {
         // Guard focus so removeAllViews() cannot jump focus onto the header close button.
         detailContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         suppressFocusGuard = true
+        try { currentFocus?.clearFocus() } catch (_: Throwable) { }
         if (focusWasInDetail || !restoreTag.isNullOrBlank()) {
             try { closeHeaderBtn.clearFocus() } catch (_: Throwable) { }
         }
@@ -968,11 +972,8 @@ class SettingsActivity : Activity() {
             if (pendingRestoreIndex in all.indices) target = all[pendingRestoreIndex]
         }
         pendingRestoreIndex = -1
-        if (target != null) {
-            try { target.requestFocus() } catch (_: Throwable) { }
-        } else if (focusWasInDetail) {
-            firstFocusableIn(detailContainer)?.let { try { it.requestFocus() } catch (_: Throwable) { } }
-        }
+        // Defer all focus requests to after the key event completes to prevent
+        // double-activation of buttons and focus escape during rebuild.
         detailScroll.post {
             detailScroll.scrollTo(0, savedScrollY)
             lockDetailRightFocus()
@@ -2177,17 +2178,19 @@ class SettingsActivity : Activity() {
         addToggleRow("إظهار شريط التطبيقات (Dock)", SettingsStore.KEY_SHOWAPPDOCK, true)
         addToggleRow("فتح شبكة التطبيقات بالسهم لأسفل من Dock", SettingsStore.KEY_OPENAPPSGRIDONDOCKDOWN, true)
         addFloatSliderRow("مقياس شريط التطبيقات", SettingsStore.KEY_DOCKSCALE, 1.0f, 0.8f, 1.25f)
-        addFloatSliderRow("تكبير الأيقونة عند التركيز", SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f, 1.0f, 1.18f)
+        addFloatSliderRow("تكبير الأيقونة عند التركيز", SettingsStore.KEY_DOCKFOCUSSCALE, 1.05f, 1.0f, 1.18f)
 
-        val curGlow = readCompatFloat(sp, SettingsStore.KEY_DOCKGLOW, 0.45f).coerceIn(0f, 1.5f)
+        val curGlow = readCompatFloat(sp, SettingsStore.KEY_DOCKGLOW, 0.5f).coerceIn(0f, 1.5f)
         addFloatSliderRow("حجم توهج أيقونة التركيز في Dock", SettingsStore.KEY_DOCKGLOW, curGlow, 0.0f, 1.5f, 5)
-        val curGlowIntensity = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 1.0f).coerceIn(0f, 1f)
+        val curGlowIntensity = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.7f).coerceIn(0f, 1f)
         addFloatSliderRow("شدة توهج أيقونة التركيز في Dock", SettingsStore.KEY_DOCKGLOWINTENSITY, curGlowIntensity, 0.0f, 1.0f)
+        val curDockBgAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.0f).coerceIn(0f, 1f)
+        addFloatSliderRow("شفافية خلفية بطاقة Dock", SettingsStore.KEY_DOCKBGALPHA, curDockBgAlpha, 0.0f, 1.0f)
 
-        val glowColorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "adaptive")
+        val glowColorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "white")
         addChoiceChips(
             "لون توهج أيقونات Dock",
-            listOf("adaptive" to "تكيفي من الخلفية", "app" to "من لون كل تطبيق", "custom" to "لون مخصص"),
+            listOf("white" to "أبيض زجاجي نقي (Projectivy)", "adaptive" to "تكيفي من الخلفية", "app" to "من لون كل تطبيق", "custom" to "لون مخصص"),
             glowColorMode
         ) { savePref(SettingsStore.KEY_DOCKGLOWCOLORMODE, it); rerenderKeepFocus("chip:لون توهج أيقونات Dock:$it") }
         if (glowColorMode == "custom") {
@@ -2195,20 +2198,29 @@ class SettingsActivity : Activity() {
                 savePref(SettingsStore.KEY_DOCKGLOWCOLORHEX, it); rerenderKeepFocus("chip:لون توهج Dock المخصص:$it")
             }
         }
-        val glowStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "halo")
+        val glowStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "shine")
         addChoiceChips(
-            "شكل وهج أيقونات Dock",
+            "تأثير تركيز Dock",
             listOf(
-                "halo" to "1. هالة ضوئية ناعمة",
-                "pulse" to "2. نبض متوهج هادئ",
-                "double-ring" to "3. إطار مزدوج مضيء",
-                "bottom-ray" to "4. إشعاع سفلي متدرج"
+                "shine" to "1. لمعان متحرك (Shine)",
+                "pulse" to "2. نبض متوهج (Pulse)",
+                "halo" to "3. هالة ثابتة (Halo)",
+                "shadow" to "4. ظل ثلاثي الأبعاد (Drop Shadow)",
+                "double-ring" to "5. إطار مزدوج مضيء",
+                "bottom-ray" to "6. إشعاع سفلي متدرج"
             ),
             glowStyle
         ) {
             savePref(SettingsStore.KEY_DOCKGLOWSTYLE, it)
-            rerenderKeepFocus("chip:شكل وهج أيقونات Dock:$it")
+            rerenderKeepFocus("chip:تأثير تركيز Dock:$it")
         }
+        val cardStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKCARDSTYLE, "icon")
+        addChoiceChips(
+            "نمط بطاقة Dock",
+            listOf("icon" to "أيقونة مربعة", "banner" to "بطاقة بانر عريضة (TV Banner)"),
+            cardStyle
+        ) { savePref(SettingsStore.KEY_DOCKCARDSTYLE, it); rerenderKeepFocus("chip:نمط بطاقة Dock:$it") }
+        addToggleRow("تعطيل وميض الضغط (Ripple)", SettingsStore.KEY_DOCKRIPPLE, false)
 
         val curShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
         addChoiceChips(
@@ -3736,7 +3748,7 @@ class SettingsActivity : Activity() {
                 }
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
-                    savePref(key, latestVal)
+                    savePref(key, latestVal, useApply = true)
                 }
             })
         }
@@ -3787,7 +3799,7 @@ class SettingsActivity : Activity() {
                 }
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
-                    savePref(key, latestVal)
+                    savePref(key, latestVal, useApply = true)
                 }
             })
         }
@@ -3837,7 +3849,7 @@ class SettingsActivity : Activity() {
                 }
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     handler.removeCallbacks(commit)
-                    savePref(key, latestVal)
+                    savePref(key, latestVal, useApply = true)
                 }
             })
         }
@@ -4142,6 +4154,7 @@ class SettingsActivity : Activity() {
             updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
         }
         SettingsStore.updatePrefs(this, updates, broadcast = !useApply, useApply = useApply, persist = !useApply)
+        if (useApply) settingsDirty = true
         if (!useApply) updateLivePreview()
     }
 
@@ -4161,6 +4174,13 @@ class SettingsActivity : Activity() {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    private fun flushDirtySettings() {
+        if (!settingsDirty) return
+        settingsDirty = false
+        try { SettingsStore.savePersistentState(this) } catch (_: Throwable) { }
+        try { sendBroadcast(android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName)) } catch (_: Throwable) { }
     }
 
     private fun readCompatFloat(sp: SharedPreferences, key: String, def: Float): Float {
@@ -4695,6 +4715,7 @@ class SettingsActivity : Activity() {
             try { rootLayout.viewTreeObserver.removeOnGlobalFocusChangeListener(l) } catch (_: Throwable) { }
         }
         globalFocusListener = null
+        flushDirtySettings()
         SettingsStore.savePersistentState(this)
         super.onDestroy()
     }

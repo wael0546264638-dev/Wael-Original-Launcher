@@ -84,9 +84,14 @@ object ColorEngine {
                 child.background = pillBackground(density, alpha, accentColor, focused, circular)
                 child.elevation = 0f
                 child.textSize = 10.5f * scale
-                child.setPadding(hPad, 0, hPad, 0)
+                if (circular) {
+                    child.setPadding(0, 0, 0, 0)
+                    child.minWidth = pillH
+                } else {
+                    child.setPadding(hPad, 0, hPad, 0)
+                    child.minWidth = 0
+                }
                 child.setTextColor(Color.WHITE)
-                child.minWidth = if (circular) pillH else 0
                 val targetScale = if (focused) 1.04f else 1f
                 if (child.scaleX != targetScale) {
                     child.animate().scaleX(targetScale).scaleY(targetScale).setDuration(70L).start()

@@ -2019,13 +2019,13 @@ function applyLayoutVisibilityPrefs() {
   const wAlpha = Math.max(0, Math.min(1, Number((isSs ? state.ssWeatherBgAlpha : state.weatherBgAlpha) ?? 0.62)));
   const wThickness = Math.max(0, Math.min(3, Number((isSs ? state.ssWeatherBorderWidth : state.weatherBorderThickness) ?? 1.5)));
   const wBorder = wThickness > 0;
-  const clockGradDirMap = { 'to-left': '270deg', 'to-right': '90deg', 'to-top': '0deg', 'to-bottom': '180deg' };
+  const clockGradDirMap = { 'to-left': 'to left', 'to-right': 'to right', 'to-top': 'to top', 'to-bottom': 'to bottom' };
   const activeClockGradDir = isSs
     ? (state.screensaverClockGradientDirection || 'to-bottom')
     : (state.clockGradientDirection || 'to-bottom');
   document.documentElement.style.setProperty(
     '--clock-gradient-dir',
-    clockGradDirMap[activeClockGradDir] || '180deg'
+    clockGradDirMap[activeClockGradDir] || 'to bottom'
   );
   document.documentElement.style.setProperty('--weather-bg-alpha', String(wAlpha));
   document.documentElement.style.setProperty('--weather-border-thickness', wThickness + 'px');
