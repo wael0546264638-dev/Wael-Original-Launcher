@@ -42,6 +42,7 @@ object SettingsStore {
     const val KEY_CARDNOBLUR = "cardNoBlur"
     const val KEY_TVSMOOTHMODE = "tvSmoothMode"
     const val KEY_ULTRASMOOTHMODE = "ultraSmoothMode"
+    const val KEY_ULTRAPERFMODE = "ultraPerformanceMode"
     const val KEY_BALANCEDSMOOTHMODE = "balancedSmoothMode"
     const val KEY_SAFEPACKMODE = "safePackMode"
     const val KEY_BALANCEDPACKMODE = "balancedPackMode"
@@ -304,7 +305,25 @@ object SettingsStore {
     const val KEY_ADHANOVERLAYSTYLE = "adhanOverlayStyle"
     const val KEY_REMINDEROVERLAYSTYLE = "reminderOverlayStyle"
     const val KEY_RESOLVEDACCENTRGB = "__resolved_accent_rgb"
+    const val KEY_HOME_SETUP_COMPLETED = "isHomeSetupCompleted"
     const val LOCAL_WP_URL_PREFIX = "https://appassets.androidplatform.net/local-wp/"
+
+    fun isHomeSetupCompleted(context: Context): Boolean {
+        return try {
+            getBooleanSafely(prefs(context), KEY_HOME_SETUP_COMPLETED, false)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun setHomeSetupCompleted(context: Context, completed: Boolean) {
+        try {
+            val sp = prefs(context)
+            sp.edit().putBoolean(KEY_HOME_SETUP_COMPLETED, completed).apply()
+            savePersistentState(context)
+        } catch (_: Throwable) {
+        }
+    }
 
     fun prefs(context: Context): SharedPreferences {
         restorePersistentStateIfNeeded(context)
@@ -426,14 +445,14 @@ object SettingsStore {
                     }
                 }
             }
-            edit.commit()
+            edit.apply()
 
             val dockCsv = root.optString("dockApps", "")
             if (dockCsv.isNotBlank()) {
                 context.getSharedPreferences("dock", Context.MODE_PRIVATE)
                     .edit()
                     .putString("dock_apps", dockCsv)
-                    .commit()
+                    .apply()
             }
         } catch (_: Throwable) {
         }
@@ -555,9 +574,10 @@ object SettingsStore {
         if (!sp.contains(KEY_PAGEBGCUSTOMHEX)) e.putString(KEY_PAGEBGCUSTOMHEX, "#0e1524")
         if (!sp.contains(KEY_ADHANOVERLAYSTYLE)) e.putString(KEY_ADHANOVERLAYSTYLE, "islamic-glass")
         if (!sp.contains(KEY_REMINDEROVERLAYSTYLE)) e.putString(KEY_REMINDEROVERLAYSTYLE, "top-capsule")
+        if (!sp.contains(KEY_ULTRAPERFMODE)) e.putBoolean(KEY_ULTRAPERFMODE, isLowRamDevice(context))
         e.putBoolean("__defaults_seeded_v2", true)
         e.putBoolean("__defaults_seeded", true)
-        e.commit()
+        e.apply()
         savePersistentState(context)
     }
 
@@ -623,11 +643,8 @@ object SettingsStore {
             }
             edit.putString("__web_prefs_json", webObj.toString())
             edit.putLong("__last_updated_ms", System.currentTimeMillis())
-            if (useApply) {
-                edit.apply()
-            } else {
-                edit.commit()
-            }
+            // Always flush asynchronously via apply() to avoid blocking the TV UI thread.
+            edit.apply()
             if (persist) {
                 if (useApply) {
                     Thread { try { savePersistentState(context) } catch (_: Throwable) { } }.start()
@@ -922,5 +939,27 @@ object SettingsStore {
             updatePrefs(context, mapOf(KEY_FOREXITEMS to merged), broadcast = broadcast)
         } catch (_: Throwable) {
         }
+    }
+
+    /** Returns true on low-RAM Android TV devices (<= 2GB physical RAM or ActivityManager.isLowRamDevice). */
+    fun isLowRamDevice(context: Context): Boolean {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            if (am != null) {
+                if (am.isLowRamDevice) return true
+                val info = android.app.ActivityManager.MemoryInfo()
+                am.getMemoryInfo(info)
+                if (info.totalMem > 0L && info.totalMem <= 2_600_000_000L) return true
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** Reads Ultra Performance Mode preference, defaulting to true on low-RAM devices (<= 2GB). */
+    fun isUltraPerfMode(context: Context): Boolean {
+        val sp = prefs(context)
+        return getBooleanSafely(sp, KEY_ULTRAPERFMODE, isLowRamDevice(context))
     }
 }

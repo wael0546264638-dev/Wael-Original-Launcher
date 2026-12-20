@@ -1388,7 +1388,7 @@ export async function fetchBingWallpapers() {
   const settled = await Promise.allSettled(
     requests.map(({ mkt, idx }) =>
       fetchJson(
-        `https://bing.biturl.top/?resolution=UHD&format=json&index=${idx}&mkt=${mkt}`,
+        `https://bing.biturl.top/?resolution=1920&format=json&index=${idx}&mkt=${mkt}`,
         7500
       )
     )
@@ -1405,11 +1405,11 @@ export async function fetchBingWallpapers() {
     if (!imgUrl || seen.has(imgUrl)) continue;
     seen.add(imgUrl);
 
-    const rawTitle = String(item.copyright || 'خلفية Bing فائقة الدقة').split('(')[0].trim();
+    const rawTitle = String(item.copyright || 'خلفية Bing عالية الدقة').split('(')[0].trim();
     list.push({
       id: `bing-${item.start_date || 'hd'}-${list.length}`,
-      name: rawTitle.length > 34 ? `${rawTitle.slice(0, 34)}...` : rawTitle || 'مختارات Bing UHD',
-      location: 'Bing · 4K UHD',
+      name: rawTitle.length > 34 ? `${rawTitle.slice(0, 34)}...` : rawTitle || 'مختارات Bing HD',
+      location: 'Bing · Full HD',
       url: imgUrl,
       source: 'Bing',
       fallbackAccent: [92, 168, 214],
@@ -1450,7 +1450,7 @@ export async function fetchWikipediaWallpapers() {
         fetchJson(
           'https://commons.wikimedia.org/w/api.php?action=query' +
             `&generator=categorymembers&gcmtitle=${encodeURIComponent(cat)}` +
-            '&gcmtype=file&gcmlimit=30&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=1920&format=json&origin=*',
+            '&gcmtype=file&gcmlimit=30&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=1280&format=json&origin=*',
           8500
         )
       )
@@ -1499,7 +1499,7 @@ export async function fetchWikipediaWallpapers() {
       if (w < 1600 || h < 900 || w <= h * 1.2) continue;
       if (!/^image\/(jpeg|png|webp)/i.test(String(info.mime || 'image/jpeg'))) continue;
 
-      const imgUrl = info.thumburl || (w <= 2800 ? info.url : '');
+      const imgUrl = info.thumburl || (w <= 1920 ? info.url : '');
       if (!imgUrl || seen.has(imgUrl)) continue;
       seen.add(imgUrl);
 
@@ -1511,7 +1511,7 @@ export async function fetchWikipediaWallpapers() {
       pool.push({
         id: `wiki-${page.pageid}`,
         name: rawTitle.length > 34 ? `${rawTitle.slice(0, 34)}...` : rawTitle || 'مختارات ويكيبيديا',
-        location: 'Wikipedia · Full HD',
+        location: 'Wikipedia · HD 1280',
         url: imgUrl,
         source: 'Wikipedia',
         fallbackAccent: [110, 178, 168],

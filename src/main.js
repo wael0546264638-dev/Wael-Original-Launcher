@@ -63,7 +63,40 @@ import {
   searchLocationsOnline,
 } from './liveApi.js';
 import { ARAB_COUNTRIES, findCountryAndCityById, getCountryByCode } from './locationsData.js';
-import { renderModalContent } from './modals.js';
+
+/** @type {{ renderModalContent: (ctx: any) => string } | null} */
+let modalsModuleCache = null;
+/** @type {Promise<{ renderModalContent: (ctx: any) => string }> | null} */
+let modalsModulePromise = null;
+let homePaused = false;
+
+function loadModalsModule() {
+  if (modalsModuleCache) return Promise.resolve(modalsModuleCache);
+  if (!modalsModulePromise) {
+    modalsModulePromise = import('./modals.js')
+      .then((mod) => {
+        modalsModuleCache = mod;
+        return mod;
+      })
+      .catch((err) => {
+        modalsModulePromise = null;
+        throw err;
+      });
+  }
+  return modalsModulePromise;
+}
+
+function detectDefaultUltraPerf() {
+  try {
+    if (window.AndroidSettings && typeof window.AndroidSettings.isLowRamDevice === 'function') {
+      return Boolean(window.AndroidSettings.isLowRamDevice());
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number' && navigator.deviceMemory > 0) {
+      return navigator.deviceMemory <= 2;
+    }
+  } catch (e) {}
+  return false;
+}
 
 const SETTINGS_SECTION_TITLES = {
   device: 'إعدادات الجهاز',
@@ -409,6 +442,7 @@ function loadPreferences() {
     cardFocusGlow: true,
     tvSmoothMode: true,
     ultraSmoothMode: true,
+    ultraPerformanceMode: detectDefaultUltraPerf(),
     balancedSmoothMode: false,
     safePackMode: false,
     balancedPackMode: false,
@@ -878,6 +912,10 @@ function loadPreferences() {
       compactBarGlass: Boolean(saved.compactBarGlass),
       tvSmoothMode: saved.tvSmoothMode !== false,
       ultraSmoothMode: saved.ultraSmoothMode !== false,
+      ultraPerformanceMode:
+        typeof saved.ultraPerformanceMode === 'boolean'
+          ? saved.ultraPerformanceMode
+          : detectDefaultUltraPerf(),
       balancedSmoothMode: saved.balancedSmoothMode === true,
       safePackMode: saved.safePackMode === true,
       balancedPackMode: saved.balancedPackMode === true,
@@ -1290,6 +1328,7 @@ function savePreferences() {
         compactBarGlass: state.compactBarGlass,
         tvSmoothMode: state.tvSmoothMode !== false,
         ultraSmoothMode: state.ultraSmoothMode !== false,
+        ultraPerformanceMode: state.ultraPerformanceMode === true,
         balancedSmoothMode: state.balancedSmoothMode === true,
         iconMotionHome: state.iconMotionHome !== false,
         iconMotionCard: state.iconMotionCard !== false,
@@ -2007,6 +2046,7 @@ function applyLayoutVisibilityPrefs() {
   // expensive per-frame backdrop blur and the heavy focus shadows that stall a TV GPU.
   document.documentElement.classList.toggle('is-tv-smooth', state.tvSmoothMode !== false);
   document.documentElement.classList.toggle('is-ultra-smooth', state.ultraSmoothMode !== false);
+  document.documentElement.classList.toggle('is-ultra-perf', state.ultraPerformanceMode === true);
   document.documentElement.classList.toggle('is-balanced-smooth', state.balancedSmoothMode === true);
   document.documentElement.classList.toggle('is-safe-pack', isSafePackActive());
   document.documentElement.classList.toggle('is-balanced-pack', state.balancedPackMode === true);
@@ -2777,7 +2817,7 @@ function resetWallpaperTimer() {
   const mins = Number(state.wallpaperRotateMinutes ?? 5);
   if (mins <= 0) return;
   wallpaperRotateTimerId = window.setInterval(() => {
-    if (!state.modalType && !state.screensaver) {
+    if (!homePaused && !state.modalType && !state.screensaver) {
       loadWallpaper(state.wallpaperIdx + 1);
     }
   }, mins * 60 * 1000);
@@ -5792,7 +5832,27 @@ function openModal(modalType) {
     container.scrollTop = appsGridViewScrollTop;
   } else {
     if (modalType === 'apps') appsGridViewCache = null;
-    container.innerHTML = renderModalContent({
+    if (!modalsModuleCache) {
+      container.innerHTML =
+        '<div class="modal-loading-shell" role="status" aria-live="polite">' +
+        '<div class="modal-loading-card">جاري فتح النافذة...</div>' +
+        '</div>';
+      overlay.hidden = false;
+      loadModalsModule()
+        .then(() => {
+          if (state.modalType === modalType) {
+            openModal(modalType);
+          }
+        })
+        .catch(() => {
+          if (state.modalType === modalType) {
+            container.innerHTML =
+              '<div class="modal-loading-shell"><div class="modal-loading-card">تعذّر تحميل محتوى النافذة. أعد المحاولة.</div></div>';
+          }
+        });
+      return;
+    }
+    container.innerHTML = modalsModuleCache.renderModalContent({
     modalType,
     state,
     cityData: getCityData(),
@@ -10089,6 +10149,7 @@ function animationTick(nowTs) {
   const rotateMs = getCardRotateMs();
   // Pause the auto-flip while the user enters tabs or opens a modal or hides the page.
   const cardRotating =
+    !homePaused &&
     !document.hidden &&
     state.showMainCard !== false &&
     state.autoRotate &&
@@ -10119,7 +10180,7 @@ function animationTick(nowTs) {
 
   // Expanded Modals Auto-Rotation (enabled by default, paused while typing).
   modalNeedsFrames = false;
-  if (state.modalType && !document.hidden) {
+  if (state.modalType && !homePaused && !document.hidden) {
     const modalTrack = document.getElementById('modal-progress-track');
     const modalFill = document.getElementById('modal-progress-fill');
     const visibleModalOrder = getVisibleExpandedModals();
@@ -10157,7 +10218,7 @@ function animationTick(nowTs) {
   }
 
   // Zero idle polling when WAAPI handles card progress and no modal animation is running.
-  if (!document.hidden && (modalNeedsFrames || !cardProgressAnim)) {
+  if (!homePaused && !document.hidden && (modalNeedsFrames || !cardProgressAnim)) {
     scheduleAnimationTick();
   }
 }
@@ -11342,6 +11403,7 @@ function init() {
   // Kick off non-blocking live API hydration (with retries so the first paint
   // does not stay on stale sample data when the first request is dropped).
   const hydrateLiveFeeds = () => {
+    if (homePaused) return;
     refreshCityLiveFeeds(getActiveLocation());
     refreshGlobalLiveFeeds();
   };
@@ -11350,12 +11412,30 @@ function init() {
   window.setTimeout(hydrateLiveFeeds, 9000);
   refreshLocalCountryRadios(getActiveLocation().countryCode, false);
 
-  window.setInterval(updateClockAndDates, 5000);
-  window.setInterval(checkAdhanSchedule, 2000);
-  window.setInterval(checkSmartNotifications, 30000);
-  window.setTimeout(checkSmartNotifications, 8000);
-  window.setInterval(() => refreshCityLiveFeeds(getActiveLocation()), 10 * 60 * 1000);
-  window.setInterval(() => refreshGlobalLiveFeeds(), 5 * 60 * 1000);
+  // Staggered idle preloading: keep frame 0.0s minimal, then warm secondary chunks quietly.
+  const scheduleIdleTask = (delayMs, task) => {
+    window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(() => { try { task(); } catch (e) {} }, { timeout: 1500 });
+      } else {
+        try { task(); } catch (e) {}
+      }
+    }, delayMs);
+  };
+  scheduleIdleTask(1500, () => {
+    import('./data.js').catch(() => {});
+    import('./locationsData.js').catch(() => {});
+  });
+  scheduleIdleTask(3000, () => {
+    loadModalsModule().catch(() => {});
+  });
+
+  window.setInterval(() => { if (!homePaused) updateClockAndDates(); }, 5000);
+  window.setInterval(() => { if (!homePaused) checkAdhanSchedule(); }, 2000);
+  window.setInterval(() => { if (!homePaused) checkSmartNotifications(); }, 30000);
+  window.setTimeout(() => { if (!homePaused) checkSmartNotifications(); }, 8000);
+  window.setInterval(() => { if (!homePaused) refreshCityLiveFeeds(getActiveLocation()); }, 10 * 60 * 1000);
+  window.setInterval(() => { if (!homePaused) refreshGlobalLiveFeeds(); }, 5 * 60 * 1000);
 
   // Persist settings on exit/background so nothing is lost between sessions.
   window.addEventListener('pagehide', () => { try { savePreferences(); } catch (e) {} });
@@ -11589,6 +11669,17 @@ window.addEventListener('storage', (e) => {
         stepCard(-1);
       } else {
         stepCard(1);
+      }
+    };
+    window.__setHomePaused = (paused) => {
+      const next = Boolean(paused);
+      if (homePaused === next) return;
+      homePaused = next;
+      document.documentElement.classList.toggle('is-home-paused', homePaused);
+      if (!homePaused) {
+        try { updateClockAndDates(); } catch (e) {}
+        try { updateTopWeatherBadge(); } catch (e) {}
+        if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
       }
     };
     window.__onNativePrefsChanged = () => {

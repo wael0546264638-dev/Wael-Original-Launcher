@@ -2726,6 +2726,13 @@ class SettingsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     private fun renderModesSection(sp: SharedPreferences) {
         addSectionTitle("أوضاع السلاسة والأداء")
+        val lowRamDefault = SettingsStore.isLowRamDevice(this)
+        addToggleRow(
+            if (lowRamDefault) "وضع الأداء الفائق (Ultra Performance Mode) — مفعّل تلقائياً للأجهزة ≤ 2GB"
+            else "وضع الأداء الفائق (Ultra Performance Mode)",
+            SettingsStore.KEY_ULTRAPERFMODE,
+            lowRamDefault
+        )
         addToggleRow("الوضع فائق السلاسة (Ultra Smooth)", SettingsStore.KEY_ULTRASMOOTHMODE, true)
         addToggleRow("وضع السلاسة المتوازنة", SettingsStore.KEY_BALANCEDSMOOTHMODE, false)
         addToggleRow("وضع التلفاز السلس (TV Smooth)", SettingsStore.KEY_TVSMOOTHMODE, true)
@@ -3269,7 +3276,13 @@ class SettingsActivity : Activity() {
                                 bmp?.let { b ->
                                     try {
                                         FileOutputStream(disk).use { out ->
-                                            b.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                                            val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                                Bitmap.CompressFormat.WEBP_LOSSY
+                                            } else {
+                                                @Suppress("DEPRECATION")
+                                                Bitmap.CompressFormat.WEBP
+                                            }
+                                            b.compress(fmt, 76, out)
                                         }
                                     } catch (_: Throwable) { }
                                 }
@@ -3361,11 +3374,19 @@ class SettingsActivity : Activity() {
         return try {
             val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
             if (bytes.size < 256) return null
-            val bmp = decodeSampledBitmap(bytes, 1920, 1080) ?: return null
-            val fileName = "local_${System.currentTimeMillis()}_${(Math.random() * 9999).toInt()}.jpg"
+            val maxW = if (SettingsStore.isLowRamDevice(this)) 1280 else 1920
+            val maxH = if (SettingsStore.isLowRamDevice(this)) 720 else 1080
+            val bmp = decodeSampledBitmap(bytes, maxW, maxH) ?: return null
+            val fileName = "local_${System.currentTimeMillis()}_${(Math.random() * 9999).toInt()}.webp"
             val outFile = File(SettingsStore.localWallpapersDir(this), fileName)
             FileOutputStream(outFile).use { out ->
-                bmp.compress(Bitmap.CompressFormat.JPEG, 86, out)
+                val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Bitmap.CompressFormat.WEBP_LOSSY
+                } else {
+                    @Suppress("DEPRECATION")
+                    Bitmap.CompressFormat.WEBP
+                }
+                bmp.compress(fmt, 82, out)
             }
             val url = "${SettingsStore.LOCAL_WP_URL_PREFIX}$fileName"
             val cleanName = labelHint.substringBeforeLast('.').trim().ifBlank { "صورة محلية" }.take(28)

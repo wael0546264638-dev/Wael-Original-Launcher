@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -24,6 +25,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.wael.tvlauncher.shared.SettingsStore
 import java.io.File
 import java.io.IOException
 
@@ -256,7 +258,7 @@ class SetupActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(6), 0, dp(4))
         }
-        val openAccBtn = button("فتح إعدادات إمكانية الوصول (Accessibility)", accentStyle = false) {
+        val openAccBtn = button("تفعيل زر الهوم الفوري بدون ومضة (إمكانية الوصول Accessibility)", accentStyle = false) {
             openAccessibilitySettings()
         }
         val openDreamBtn = button("فتح إعدادات شاشة التوقف", accentStyle = false) {
@@ -370,10 +372,10 @@ class SetupActivity : Activity() {
         qrCard.addView(urlView)
 
         val qrHint = TextView(this).apply {
-            text = "1. يمكنك التفعيل اليدوي بدون ADB من زر «إعدادات إمكانية الوصول».\n2. أو امسح الرمز لإرسال رمز الإقران ذي الـ 6 أرقام من خيارات المطور.\n3. في Android 13+ إن ظهر التبديل مقفلاً: الإعدادات ← التطبيقات ← Wael TV ← السماح بالإعدادات المقيدة."
+            text = "مسار التصحيح اللاسلكي:\nالإعدادات ← خيارات المطور ← التصحيح اللاسلكي (Wireless debugging)\n\n1. فعّل زر الهوم الفوري مباشرة من زر Accessibility بدون ADB.\n2. أو امسح رمز QR لإرسال رمز الإقران ذي الـ 6 أرقام.\n3. في Android 13+ إن ظهر التبديل مقفلاً: التطبيقات ← Wael TV ← السماح بالإعدادات المقيدة."
             setTextColor(Color.parseColor("#9AA6B2"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setLineSpacing(0f, 1.32f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f)
+            setLineSpacing(0f, 1.3f)
             gravity = Gravity.CENTER
         }
         qrCard.addView(qrHint)
@@ -634,14 +636,16 @@ class SetupActivity : Activity() {
                 setStep(0, State.OK, if (c.isTls) "متصل لاسلكيًا (TLS)" else "متصل محليًا (TCP)")
                 appendLog("SAFE MODE: No system package or stock launcher will ever be disabled.")
 
-                // Step 1: WebView check
+                // Step 1: WebView >= 88 pre-flight check (enforced before HOME assignment)
                 setStep(1, State.RUN)
                 val webOk = checkWebView(c)
                 if (webOk.first) {
                     setStep(1, State.OK, webOk.second)
                 } else {
                     setStep(1, State.FAIL, webOk.second)
-                    say("تحذير: ${webOk.second}. نكمل الإعداد الآمن.")
+                    say("توقف احترازي: يجب تحديث WebView إلى الإصدار 88 أو أحدث قبل تعيين الشاشة الرئيسية.")
+                    runOnUiThread { showRescueDialog("إصدار WebView أقدم من 88 (${webOk.second}). حدّث WebView أولاً لضمان عمل اللانشر بسلاسة.") }
+                    return@use
                 }
 
                 // Step 2: Read-only backup (never disables anything)
@@ -707,25 +711,35 @@ class SetupActivity : Activity() {
                     .orEmpty()
                 val homeVerified = homeFinal.contains(PKG)
 
-                // Ensure MainActivity launches cleanly without ever touching stock launcher packages.
+                // Ensure MainActivity launches cleanly & run 25-second verification watchdog (ZERO package disabling!).
                 runLogged(c, "am start -n $HOME_COMPONENT")
-                val drawnOk = waitForDraw(c)
+                say("حارس التحقق التلقائي: نتحقق من رسم الواجهة الرئيسية (حتى 25 ثانية)...")
+                val drawnOk = waitForDraw(c, maxWaitMs = 25_000L)
 
-                when {
+                if (!drawnOk) {
+                    SettingsStore.setHomeSetupCompleted(this, false)
+                    File(filesDir, "home-switch.json").delete()
+                    setStep(5, State.FAIL, "تجاوز التحقق 25 ثانية — ظهرت شاشة الإنقاذ")
+                    say("لم يكتمل رسم الواجهة خلال 25 ثانية. اختر إجراءً من شاشة الإنقاذ.")
+                    runOnUiThread { showRescueDialog("تأخر تحميل ورسم الشاشة الرئيسية لأكثر من 15-25 ثانية.") }
+                } else when {
                     homeVerified -> {
+                        SettingsStore.setHomeSetupCompleted(this, true)
                         File(filesDir, "home-switch.json").writeText("{\"done\":true,\"mode\":\"safe-home\",\"home\":\"$homeFinal\"}")
-                        setStep(5, State.OK, "مؤكد: $homeFinal (دون تعطيل أي تطبيق للنظام ✓)")
+                        setStep(5, State.OK, "مؤكد: $homeFinal (تم التحقق خلال 25ث ✓)")
                         say("اكتمل الإعداد الآمن 100% ✓ مِحور TV هو الشاشة الرئيسية وزر HOME فعّال.")
                     }
                     accOk -> {
+                        SettingsStore.setHomeSetupCompleted(this, true)
                         File(filesDir, "home-switch.json").writeText("{\"done\":true,\"mode\":\"safe-accessibility\",\"home\":\"$homeFinal\"}")
                         setStep(5, State.OK, "وضع الحماية مفعّل عبر Accessibility ✓ (النظام أبقى: ${homeFinal.ifEmpty { "غير معروف" }})")
                         say("اكتمل الإعداد الآمن 100% ✓ زر HOME محوّل فوراً عبر Accessibility دون المساس بلانشر النظام.")
                     }
                     else -> {
+                        SettingsStore.setHomeSetupCompleted(this, false)
                         File(filesDir, "home-switch.json").delete()
-                        setStep(5, State.FAIL, "المُرجَع: ${homeFinal.ifEmpty { "غير معروف" }} — فعّل HomeButtonService من زر «إعدادات إمكانية الوصول»")
-                        say("حفظنا سلامة الجهاز 100%: اضغط «فتح إعدادات إمكانية الوصول» لتفعيل زر HOME فوراً.")
+                        setStep(5, State.FAIL, "المُرجَع: ${homeFinal.ifEmpty { "غير معروف" }} — فعّل HomeButtonService من زر Accessibility")
+                        say("حفظنا سلامة الجهاز 100%: اضغط زر «تفعيل زر الهوم الفوري بدون ومضة» لتفعيل الخدمة يدوياً.")
                     }
                 }
                 appendLog("Final status: homeVerified=$homeVerified, accOk=$accOk, drawnOk=$drawnOk, resolved='$homeFinal'")
@@ -757,6 +771,7 @@ class SetupActivity : Activity() {
             client.use { c ->
                 setStep(0, State.OK, if (c.isTls) "متصل لاسلكيًا" else "متصل محليًا")
                 restore(c, filesDir)
+                SettingsStore.setHomeSetupCompleted(this, false)
                 setStep(2, State.OK, "أُعيدت الشاشة الرئيسية وشاشة التوقف وإمكانية الوصول")
                 for (index in 3 until steps.size) {
                     setStep(index, State.SKIP, "")
@@ -898,10 +913,13 @@ class SetupActivity : Activity() {
         }
     }
 
-    /** Quick confirmation that MainActivity can come to foreground cleanly. */
-    private fun waitForDraw(client: AdbClient): Boolean {
-        for (attempt in 1..3) {
-            Thread.sleep(1500)
+    /** 25-second verification watchdog: checks specifically that MainActivity is resumed/focused. */
+    private fun waitForDraw(client: AdbClient, maxWaitMs: Long = 25_000L): Boolean {
+        val deadline = System.currentTimeMillis() + maxWaitMs
+        var attempt = 0
+        while (System.currentTimeMillis() < deadline) {
+            attempt++
+            Thread.sleep(2500L)
             val resumed = runSafe(client, "dumpsys activity activities | grep -m 1 mResumedActivity")
             if (resumed.contains(PKG) && resumed.contains("MainActivity")) {
                 appendLog("waitForDraw #$attempt OK (resumed): $resumed")
@@ -912,8 +930,40 @@ class SetupActivity : Activity() {
                 appendLog("waitForDraw #$attempt OK (focus): $focus")
                 return true
             }
+            appendLog("waitForDraw #$attempt waiting...")
         }
         return false
+    }
+
+    private fun showRescueDialog(reason: String) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle("شاشة الإنقاذ السريع")
+            .setMessage("$reason\nاختر أحد الإجراءات الآمنة التالية:")
+            .setCancelable(false)
+            .setPositiveButton("1. إرجاع الشاشة الأصلية فوراً") { _, _ ->
+                if (!busy) {
+                    busy = true
+                    startButton.isEnabled = false
+                    undoButton.isEnabled = false
+                    Thread { runUndo() }.start()
+                }
+            }
+            .setNeutralButton("2. تحديث WebView") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.webview")))
+                } catch (_: Throwable) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")))
+                    } catch (_: Throwable) { }
+                }
+            }
+            .setNegativeButton("3. فتح إعدادات الجهاز") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                } catch (_: Throwable) { }
+            }
+            .show()
     }
 
     private fun checkWebView(client: AdbClient): Pair<Boolean, String> {

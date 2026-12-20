@@ -53,6 +53,11 @@ class SettingsBridge(private val context: Context) {
     }
 
     @JavascriptInterface
+    fun isLowRamDevice(): Boolean {
+        return SettingsStore.isLowRamDevice(context)
+    }
+
+    @JavascriptInterface
     fun setPrefs(json: String) {
         try {
             val obj = JSONObject(json)
@@ -84,7 +89,7 @@ class SettingsBridge(private val context: Context) {
                     else -> edit.putString(k, v.toString())
                 }
             }
-            edit.putString("__web_prefs_json", json).commit()
+            edit.putString("__web_prefs_json", json).apply()
             SettingsStore.savePersistentState(context)
             context.sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(context.packageName))
         } catch (_: Throwable) {

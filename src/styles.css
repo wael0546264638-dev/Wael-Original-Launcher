@@ -4,70 +4,70 @@
 
 @font-face {
   font-family: 'ThmanyahDisplay';
-  src: url('./fonts/ThmanyahDisplay-Bold.woff2') format('woff2');
+  src: url('../../fonts/ThmanyahDisplay-Bold.woff2') format('woff2');
   font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Thmanyah';
-  src: url('./fonts/Thmanyah-Medium.woff2') format('woff2');
+  src: url('../../fonts/Thmanyah-Medium.woff2') format('woff2');
   font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Thmanyah';
-  src: url('./fonts/Thmanyah-Regular.woff2') format('woff2');
+  src: url('../../fonts/Thmanyah-Regular.woff2') format('woff2');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'AmiriQuran';
-  src: url('./fonts/AmiriQuran-Regular.ttf') format('truetype');
+  src: url('../../fonts/AmiriQuran-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'ArefRuqaa';
-  src: url('./fonts/ArefRuqaa-Regular.ttf') format('truetype');
+  src: url('../../fonts/ArefRuqaa-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'ArefRuqaa';
-  src: url('./fonts/ArefRuqaa-Bold.ttf') format('truetype');
+  src: url('../../fonts/ArefRuqaa-Bold.ttf') format('truetype');
   font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Amiri';
-  src: url('./fonts/Amiri-Regular.ttf') format('truetype');
+  src: url('../../fonts/Amiri-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Amiri';
-  src: url('./fonts/Amiri-Bold.ttf') format('truetype');
+  src: url('../../fonts/Amiri-Bold.ttf') format('truetype');
   font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Reem Kufi';
-  src: url('./fonts/ReemKufi.ttf') format('truetype');
+  src: url('../../fonts/ReemKufi.ttf') format('truetype');
   font-weight: 400 700;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Rakkas';
-  src: url('./fonts/Rakkas-Regular.ttf') format('truetype');
+  src: url('../../fonts/Rakkas-Regular.ttf') format('truetype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -6642,4 +6642,87 @@ html.is-settings-open .modal-container {
   /* safe center: center when the card fits, but never push the top out of the
      clipped column when the content is taller (this clipped the Ramadan rows). */
   justify-content: safe center !important;
+}
+
+/* Lazy modal loading shell (shown only if clicked before 3.0s idle preload) */
+.modal-loading-shell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  padding: 28px;
+}
+.modal-loading-card {
+  padding: 16px 28px;
+  border-radius: 16px;
+  background: rgba(16, 22, 36, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* Ultra Performance Mode: replace heavy backdrop blur, heavy box-shadows,
+   and decorative infinite CSS loops with crisp lightweight translucent glass. */
+html.is-ultra-perf *,
+html.is-ultra-perf *::before,
+html.is-ultra-perf *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+}
+html.is-ultra-perf * {
+  transition-duration: 60ms !important;
+  transition-delay: 0ms !important;
+}
+html.is-ultra-perf .main-info-card {
+  background: rgba(var(--card-glass-rgb, 24, 28, 38), min(0.92, max(0.72, var(--card-bg-alpha, 0.78)))) !important;
+  border: var(--card-border-px, 1px) solid rgba(var(--accent-rgb), 0.36) !important;
+}
+html.is-ultra-perf .main-info-card.is-focused,
+html.is-ultra-perf .main-info-card.is-hovered,
+html.is-ultra-perf .main-info-card.is-tabs-active,
+html.is-ultra-perf.home-lit .main-info-card {
+  border-color: rgba(var(--accent-rgb), 0.82) !important;
+}
+html.is-ultra-perf .top-bar-pill,
+html.is-ultra-perf .weather-capsule,
+html.is-ultra-perf .adhkar-pill,
+html.is-ultra-perf .modal-container {
+  background: rgba(14, 19, 32, 0.84) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+html.is-ultra-perf .compact-info-bar {
+  background: rgba(10, 14, 26, max(0.78, var(--compact-bar-bg-alpha, 0.86))) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+html.is-ultra-perf .ticker-bar {
+  background: rgba(var(--ticker-glass-rgb, 14, 18, 28), max(0.78, var(--ticker-bg-alpha, 0.84))) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+html.is-ultra-perf .weather-icon-sun .weather-sun-rays,
+html.is-ultra-perf .weather-icon-partly .weather-sun-rays,
+html.is-ultra-perf [data-weather-motion] svg,
+html.is-ultra-perf .app-dock-glow,
+html.is-ultra-perf .pulse,
+html.is-ultra-perf .breathe,
+html.is-ultra-perf .float,
+html.is-ultra-perf .shimmer,
+html.is-ultra-perf .glow-pulse,
+html.is-ultra-perf .main-info-card::before,
+html.is-ultra-perf .main-info-card::after {
+  animation: none !important;
+}
+html.is-ultra-perf .ticker-track,
+html.is-ultra-perf .marquee-track {
+  will-change: transform;
+}
+
+/* Pause decorative & functional CSS animations when home screen is hidden behind screensaver */
+html.is-home-paused *,
+html.is-home-paused *::before,
+html.is-home-paused *::after {
+  animation-play-state: paused !important;
 }

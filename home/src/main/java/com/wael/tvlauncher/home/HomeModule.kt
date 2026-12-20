@@ -29,6 +29,7 @@ object HomeModule {
         onPanelChanged: (String) -> Unit = {},
         onBottomChromeHeight: (Int, Int) -> Unit = { _, _ -> },
         onRenderGone: (WebView?) -> Unit = {},
+        onPageLoaded: () -> Unit = {},
         extraInterfaces: Map<String, Any> = emptyMap()
     ): WebView {
         val webView = WebView(context)
@@ -80,6 +81,14 @@ object HomeModule {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 assetLoader.shouldInterceptRequest(request.url)
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                try {
+                    onPageLoaded.invoke()
+                } catch (_: Throwable) {
+                }
+            }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 // Do not let the launcher crash when the WebView renderer dies;

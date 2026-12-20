@@ -17,6 +17,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.LruCache
@@ -117,6 +119,14 @@ class MainActivity : Activity() {
     private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val dockPulseAnimators = HashMap<View, android.animation.ObjectAnimator>()
     private val dockShineAnimators = HashMap<View, android.animation.ObjectAnimator>()
+    private val rescueHandler = Handler(Looper.getMainLooper())
+    private var rescueOverlay: View? = null
+    private var homeWebLoaded = false
+    private val rescueTimeoutRunnable = Runnable {
+        if (!homeWebLoaded && !cardRectReady && !isFinishing && !isDestroyed) {
+            showRescueOverlay()
+        }
+    }
 
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -214,7 +224,7 @@ class MainActivity : Activity() {
         lastPrefsStamp = prefs.getLong("__last_updated_ms", 0L)
         accentColor = SettingsStore.resolveAccentColor(this)
         if (!RadioService.isPlaying && SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_RADIOPLAYING, false)) {
-            prefs.edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, false).commit()
+            prefs.edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, false).apply()
         }
 
         try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
@@ -535,6 +545,7 @@ class MainActivity : Activity() {
             }
         }
 
+        scheduleRescueWatchdog()
         wv.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
 
         applyTopBarPrefs()
@@ -557,6 +568,7 @@ class MainActivity : Activity() {
         onPanelChanged = { panel -> if (panel.isNotBlank()) currentPanel = panel },
         onBottomChromeHeight = { chromeH, viewH -> runOnUiThread { updateDockBottomMargin(chromeH, viewH) } },
         onRenderGone = { dead -> runOnUiThread { if (dead == webView) recreateHomeWebView() } },
+        onPageLoaded = { runOnUiThread { markHomeWebReady() } },
         extraInterfaces = mapOf(
             "AndroidSettings" to SettingsBridge(this),
             "AndroidTV" to SystemBridge(this),
@@ -595,19 +607,132 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         cardRectReady = false
+        homeWebLoaded = false
+        scheduleRescueWatchdog()
         wv.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
         updateFocusChains()
         evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
     }
 
+    private fun scheduleRescueWatchdog() {
+        rescueHandler.removeCallbacks(rescueTimeoutRunnable)
+        rescueHandler.postDelayed(rescueTimeoutRunnable, 15_000L)
+    }
+
+    private fun markHomeWebReady() {
+        homeWebLoaded = true
+        rescueHandler.removeCallbacks(rescueTimeoutRunnable)
+        val ov = rescueOverlay ?: return
+        rescueOverlay = null
+        try {
+            root?.removeView(ov)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun showRescueOverlay() {
+        if (rescueOverlay != null) return
+        val rootLayout = root ?: return
+        val overlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(Color.argb(246, 10, 14, 22))
+            setPadding(dp(48), dp(36), dp(48), dp(36))
+            isClickable = true
+            isFocusable = false
+        }
+        overlay.addView(TextView(this).apply {
+            text = "شاشة الإنقاذ السريع"
+            setTextColor(Color.parseColor("#F59E0B"))
+            textSize = 26f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        })
+        overlay.addView(TextView(this).apply {
+            text = "استغرق تحميل الواجهة الرئيسية أكثر من 15 ثانية.\nيمكنك استعادة الشاشة الأصلية فوراً أو تحديث WebView أو فتح إعدادات الجهاز."
+            setTextColor(Color.parseColor("#DCE7F5"))
+            textSize = 15.5f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(24))
+        })
+
+        fun rescueBtn(label: String, accent: Boolean, onClick: () -> Unit): Button {
+            return Button(this).apply {
+                text = label
+                isAllCaps = false
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isSoundEffectsEnabled = false
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(26), dp(12), dp(26), dp(12))
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(340), ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(12) }
+                fun style(focused: Boolean) {
+                    val fill = when {
+                        focused -> Color.WHITE
+                        accent -> Color.parseColor("#38BDF8")
+                        else -> Color.parseColor("#1B2433")
+                    }
+                    setTextColor(if (focused || accent) Color.parseColor("#0B1220") else Color.WHITE)
+                    background = GradientDrawable().apply {
+                        cornerRadius = dpF(12f)
+                        setColor(fill)
+                        setStroke(dp(if (focused) 2 else 1), if (focused) Color.WHITE else Color.parseColor("#334155"))
+                    }
+                }
+                style(false)
+                setOnFocusChangeListener { _, f -> style(f) }
+                setOnClickListener { onClick() }
+            }
+        }
+
+        val btnRevert = rescueBtn("1. إرجاع الشاشة الأصلية فوراً", accent = true) {
+            try {
+                SettingsStore.setHomeSetupCompleted(this, false)
+                startActivity(Intent(this, SetupActivity::class.java).putExtra("undo", true))
+            } catch (_: Throwable) {
+                try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } catch (_: Throwable) { }
+            }
+        }
+        val btnWebView = rescueBtn("2. تحديث WebView", accent = false) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.webview")))
+            } catch (_: Throwable) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")))
+                } catch (_: Throwable) { }
+            }
+        }
+        val btnSettings = rescueBtn("3. فتح إعدادات الجهاز", accent = false) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (_: Throwable) { }
+        }
+        overlay.addView(btnRevert)
+        overlay.addView(btnWebView)
+        overlay.addView(btnSettings)
+        rescueOverlay = overlay
+        rootLayout.addView(
+            overlay,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        btnRevert.post { btnRevert.requestFocus() }
+    }
+
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
         if (intent?.getBooleanExtra(EXTRA_SKIP_ONBOARDING_ONCE, false) == true) {
             try { intent.removeExtra(EXTRA_SKIP_ONBOARDING_ONCE) } catch (_: Throwable) { }
         }
+        // Never reload WebView or rebuild the UI when already loaded (instant 0ms HOME return).
         if (homeInitialized) {
             prefsDirtyForResume = true
+            updateHomeSetupButtonVisibility()
         }
     }
 
@@ -615,6 +740,8 @@ class MainActivity : Activity() {
         super.onResume()
         isActivityResumed = true
         applyImmersiveFullscreen()
+        try { webView?.onResume() } catch (_: Throwable) { }
+        evalHomeJs("window.__setHomePaused && window.__setHomePaused(false);")
         if (homeInitialized) {
             val stamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
             if (prefsDirtyForResume || stamp != lastPrefsStamp) {
@@ -630,7 +757,28 @@ class MainActivity : Activity() {
     override fun onPause() {
         isActivityResumed = false
         CompactAppMenu.dismiss(this, invokeDismissCallback = false)
+        // Pause only this Activity's WebView & dock animators (do NOT call pauseTimers() globally
+        // so ScreensaverDreamService stays completely unaffected if sharing the process).
+        dockPulseAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
+        dockPulseAnimators.clear()
+        dockShineAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
+        dockShineAnimators.clear()
+        evalHomeJs("window.__setHomePaused && window.__setHomePaused(true);")
+        try { webView?.onPause() } catch (_: Throwable) { }
         super.onPause()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        ) {
+            try { dominantColorCache.evictAll() } catch (_: Throwable) { }
+            try { dockDrawableCache.evictAll() } catch (_: Throwable) { }
+            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+                evalHomeJs("window.__setHomePaused && window.__setHomePaused(true);")
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -809,10 +957,10 @@ class MainActivity : Activity() {
         updateFocusChains()
     }
 
-    /** Shows the «الشاشة الرئيسية» button until this launcher is confirmed as the system default HOME. */
+    /** Shows the «الشاشة الرئيسية» button until this launcher is default HOME or setup completed. */
     private fun updateHomeSetupButtonVisibility() {
         val btn = btnHomeSetup ?: return
-        val isHome = FullSetupState.isDefaultHome(this)
+        val isHome = FullSetupState.isDefaultHome(this) || SettingsStore.isHomeSetupCompleted(this)
         val want = if (isHome) View.GONE else View.VISIBLE
         val changed = btn.visibility != want
         btn.visibility = want
@@ -1791,7 +1939,7 @@ class MainActivity : Activity() {
                 4 -> {
                     suppressDockDismissRefocus = true
                     if (isFav) favorites.remove(pkg) else favorites.add(pkg)
-                    prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favorites.joinToString(",")).commit()
+                    prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favorites.joinToString(",")).apply()
                     SettingsStore.savePersistentState(this)
                     Toast.makeText(this, if (isFav) "أُزيل من المفضلة" else "أُضيف للمفضلة", Toast.LENGTH_SHORT).show()
                     dock.post {
@@ -1877,7 +2025,7 @@ class MainActivity : Activity() {
 
     private fun saveDockOrder() {
         val prefs = SettingsStore.prefs(this)
-        prefs.edit().putString(SettingsStore.KEY_DOCKORDER, dockApps.joinToString(",") { it.activityInfo.packageName }).commit()
+        prefs.edit().putString(SettingsStore.KEY_DOCKORDER, dockApps.joinToString(",") { it.activityInfo.packageName }).apply()
         SettingsStore.savePersistentState(this)
     }
 
@@ -1892,8 +2040,8 @@ class MainActivity : Activity() {
             .setPositiveButton("حفظ") { _, _ ->
                 saved = true
                 val name = input.text.toString().trim()
-                if (name.isBlank() || name == defaultLabel) prefs.edit().remove("dockName_$pkg").commit()
-                else prefs.edit().putString("dockName_$pkg", name).commit()
+                if (name.isBlank() || name == defaultLabel) prefs.edit().remove("dockName_$pkg").apply()
+                else prefs.edit().putString("dockName_$pkg", name).apply()
                 SettingsStore.savePersistentState(this)
                 pendingDockFocusPkg = pkg
                 pendingDockFocusIdx = fallbackIdx
@@ -2288,6 +2436,8 @@ class MainActivity : Activity() {
         dockPulseAnimators.clear()
         dockShineAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
         dockShineAnimators.clear()
+        rescueHandler.removeCallbacks(rescueTimeoutRunnable)
+        rescueOverlay = null
         try { ioExecutor.shutdownNow() } catch (_: Throwable) { }
         try { cardGhost?.animate()?.cancel() } catch (_: Throwable) { }
         try { adhkarGhost?.animate()?.cancel() } catch (_: Throwable) { }
