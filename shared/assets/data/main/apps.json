@@ -1,0 +1,134 @@
+{
+  "TV_APPS": [
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "category": "بث ومحتوى",
+      "bg": "linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%)",
+      "color": "#dc2626",
+      "glowRgb": "239, 68, 68",
+      "badgeText": "YouTube",
+      "iconType": "youtube"
+    },
+    {
+      "id": "shahid",
+      "name": "شاهد VIP",
+      "category": "بث ومحتوى",
+      "bg": "linear-gradient(135deg, #0b2942 0%, #0d9488 100%)",
+      "color": "#ffffff",
+      "glowRgb": "20, 184, 166",
+      "badgeText": "SHAHID",
+      "iconType": "play"
+    },
+    {
+      "id": "bein",
+      "name": "beIN CONNECT",
+      "category": "أخبار ورياضة",
+      "bg": "linear-gradient(135deg, #2e1065 0%, #6d28d9 100%)",
+      "color": "#ffffff",
+      "glowRgb": "139, 92, 246",
+      "badgeText": "beIN",
+      "iconType": "trophy"
+    },
+    {
+      "id": "playtorrio",
+      "name": "PlayTorrio",
+      "category": "بث ومحتوى",
+      "bg": "linear-gradient(135deg, #172554 0%, #1d4ed8 100%)",
+      "color": "#ffffff",
+      "glowRgb": "59, 130, 246",
+      "badgeText": "PlayTorrio",
+      "iconType": "playCircle"
+    },
+    {
+      "id": "reezn",
+      "name": "Reezn",
+      "category": "بث ومحتوى",
+      "bg": "linear-gradient(135deg, #18181b 0%, #27272a 100%)",
+      "color": "#ef4444",
+      "glowRgb": "239, 68, 68",
+      "badgeText": "Reezn",
+      "iconType": "film"
+    },
+    {
+      "id": "moviebox",
+      "name": "MovieBox",
+      "category": "بث ومحتوى",
+      "bg": "linear-gradient(135deg, #f1f5f9 0%, #cbd5e1 100%)",
+      "color": "#0f172a",
+      "glowRgb": "148, 163, 184",
+      "badgeText": "MovieBox",
+      "iconType": "clapper"
+    },
+    {
+      "id": "quran-tv",
+      "name": "القرآن الكريم",
+      "category": "قرآن وأدوات",
+      "bg": "linear-gradient(135deg, #064e3b 0%, #047857 100%)",
+      "color": "#ecfdf5",
+      "glowRgb": "16, 185, 129",
+      "badgeText": "القرآن",
+      "iconType": "book"
+    },
+    {
+      "id": "aljazeera",
+      "name": "الجزيرة مباشر",
+      "category": "أخبار ورياضة",
+      "bg": "linear-gradient(135deg, #451a03 0%, #b45309 100%)",
+      "color": "#fef3c7",
+      "glowRgb": "245, 158, 11",
+      "badgeText": "الجزيرة",
+      "iconType": "globe"
+    },
+    {
+      "id": "netflix",
+      "name": "Netflix",
+      "category": "أفلام ومسلسلات",
+      "bg": "linear-gradient(135deg, #450a0a 0%, #b91c1c 100%)",
+      "color": "#ffffff",
+      "glowRgb": "220, 38, 38",
+      "badgeText": "Netflix",
+      "iconType": "film"
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "category": "صوتيات وبودكاست",
+      "bg": "linear-gradient(135deg, #052e16 0%, #15803d 100%)",
+      "color": "#dcfce7",
+      "glowRgb": "34, 197, 94",
+      "badgeText": "Spotify",
+      "iconType": "music"
+    },
+    {
+      "id": "iptv-pro",
+      "name": "IPTV Smart",
+      "category": "قنوات وبث",
+      "bg": "linear-gradient(135deg, #0f172a 0%, #0284c7 100%)",
+      "color": "#e0f2fe",
+      "glowRgb": "14, 165, 233",
+      "badgeText": "IPTV",
+      "iconType": "tv"
+    },
+    {
+      "id": "disney-plus",
+      "name": "Disney+",
+      "category": "أفلام وعائلة",
+      "bg": "linear-gradient(135deg, #0c1445 0%, #1d4ed8 100%)",
+      "color": "#e0e7ff",
+      "glowRgb": "96, 165, 250",
+      "badgeText": "Disney+",
+      "iconType": "playCircle"
+    }
+  ],
+  "DEFAULT_DOCK_APP_IDS": [
+    "youtube",
+    "shahid",
+    "bein",
+    "playtorrio",
+    "reezn",
+    "moviebox",
+    "quran-tv",
+    "aljazeera"
+  ]
+}
