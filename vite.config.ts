@@ -52,6 +52,9 @@ export default defineConfig(() => {
             if (id.includes('/src/data.js') || id.includes('/src/locationsData.js')) {
               return 'data-catalog';
             }
+            if (id.includes('/src/liveApi.js')) {
+              return 'live-api';
+            }
           },
         },
       },

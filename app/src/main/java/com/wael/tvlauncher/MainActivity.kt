@@ -9,9 +9,11 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -44,7 +46,10 @@ import com.wael.tvlauncher.home.HomeModule
 import com.wael.tvlauncher.setup.FullSetupState
 import com.wael.tvlauncher.setup.SetupActivity
 import com.wael.tvlauncher.shared.SettingsStore
+import com.wael.tvlauncher.updater.AppUpdater
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : Activity() {
     companion object {
@@ -57,8 +62,12 @@ class MainActivity : Activity() {
         private const val DOCK_GLOW_PAD_DP = 16f
         private const val DOCK_RING_DP = 2.2f
 
+        private const val DOCK_ICON_META_PREFS = "dock_icon_meta"
+        private const val DOCK_ICON_CACHE_DIR = "dock_icons"
         private val dominantColorCache = LruCache<String, Int>(64)
         private val dockDrawableCache = LruCache<String, Pair<Drawable?, Drawable?>>(64)
+        private val dockBannerFlagCache = LruCache<String, Boolean>(64)
+        private val dockIconSafeNameRegex = Regex("[^a-zA-Z0-9._-]")
     }
 
     private enum class RectTarget { CARD, ADHKAR, WEATHER }
@@ -88,11 +97,37 @@ class MainActivity : Activity() {
         val hasBanner: Boolean
     )
 
+    private data class DockTileHolder(
+        val pkg: String,
+        val tileRoot: LinearLayout,
+        val boxWrap: FrameLayout,
+        val haloView: View,
+        val outerFrameView: View,
+        val cardBox: FrameLayout,
+        val imgView: ImageView,
+        val shineView: View,
+        val nameView: TextView,
+        var domColor: Int,
+        var hasBanner: Boolean,
+        var resolveInfo: ResolveInfo,
+        var lastW: Int,
+        var lastH: Int,
+        var lastGlowPad: Int,
+        var lastGap: Int,
+        var labelText: String,
+        var artBound: Boolean = false
+    )
+
+    private val dockTileHolders = HashMap<String, DockTileHolder>()
+    private val dockArtExecutor = java.util.concurrent.Executors.newFixedThreadPool(2)
+    private val pendingDockIconLoads = java.util.Collections.synchronizedSet(HashSet<String>())
+
     private var btnApps: Button? = null
     private var btnSettings: Button? = null
     private var btnDeviceSettings: Button? = null
     private var toolsBtn: Button? = null
     private var btnHomeSetup: Button? = null
+    private var btnUpdate: Button? = null
 
     private var cardGhost: View? = null
     private var adhkarGhost: View? = null
@@ -106,6 +141,7 @@ class MainActivity : Activity() {
     private var adhkarRectReady = false
     private var weatherRectReady = true
     private var receiverRegistered = false
+    private var updateReceiverRegistered = false
     private var isActivityResumed = false
     private var prefsDirtyForResume = false
     private var lastPrefsStamp = 0L
@@ -128,6 +164,15 @@ class MainActivity : Activity() {
         }
     }
 
+    private val updateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!homeInitialized || isFinishing || isDestroyed) return
+            runOnUiThread {
+                try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+            }
+        }
+    }
+
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (!homeInitialized) return
@@ -137,17 +182,92 @@ class MainActivity : Activity() {
                 }
                 return
             }
+            if (intent?.getBooleanExtra("homeSetupChanged", false) == true) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
+                    }
+                }
+                return
+            }
+            val changedKeys = intent?.getStringArrayListExtra("changedKeys")
+            if (changedKeys != null && changedKeys.isNotEmpty() && !isActivityResumed) {
+                // Apply subsection changes incrementally in the background right on BACK from the left column,
+                // so exiting Settings completely causes zero freeze or deferred dock rebuild.
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        applyIncrementalPrefsToHome(changedKeys.toSet())
+                    }
+                }
+                return
+            }
             prefsDirtyForResume = true
-            // Defer heavy WebView + Dock + Weather sync until Home resumes so sub-screens never stutter.
             if (isActivityResumed) {
                 runOnUiThread {
                     if (isActivityResumed && !isFinishing) {
-                        applyFreshPrefsToHome()
+                        if (changedKeys != null && changedKeys.isNotEmpty()) {
+                            applyIncrementalPrefsToHome(changedKeys.toSet())
+                        } else {
+                            applyFreshPrefsToHome()
+                        }
                         prefsDirtyForResume = false
                     }
                 }
             }
         }
+    }
+
+    private fun applyIncrementalPrefsToHome(keys: Set<String>) {
+        val sp = SettingsStore.prefs(this)
+        lastPrefsStamp = sp.getLong("__last_updated_ms", 0L)
+        accentColor = SettingsStore.resolveAccentColor(this)
+        val needsDock = keys.any {
+            it.startsWith("dock") || it == SettingsStore.KEY_ENABLEDAPPIDS ||
+                it == SettingsStore.KEY_CUSTOMAPPS || it == SettingsStore.KEY_SHOWAPPDOCK ||
+                it == SettingsStore.KEY_SMARTFAVORITESENABLED || it == SettingsStore.KEY_EXPAPPHIDDEN
+        }
+        val needsTopBar = keys.any {
+            it.startsWith("topBar") || it.startsWith("topbar") || it == SettingsStore.KEY_TOOLSPINNEDOPEN ||
+                it == SettingsStore.KEY_HIDDENTOPIDS || it == SettingsStore.KEY_THEMECOLORMODE ||
+                it == SettingsStore.KEY_CUSTOMCOLORHEX || it == SettingsStore.KEY_WALLPAPERIDX ||
+                it == SettingsStore.KEY_COLORPULLDEGREE || it == SettingsStore.KEY_AUTO_UPDATE_CHECK
+        }
+        val needsCardVis = keys.contains(SettingsStore.KEY_SHOWMAINCARD) ||
+            keys.contains(SettingsStore.KEY_PHOTOCARDMODEHOME)
+        val needsAthan = keys.any {
+            it.startsWith("adhan") || it.startsWith("prayer") || it == SettingsStore.KEY_CITYID ||
+                it == SettingsStore.KEY_LOCATION || it == SettingsStore.KEY_IMSAKIYYAHMODE ||
+                it == SettingsStore.KEY_SUHOORREMINDERENABLED || it == SettingsStore.KEY_IMSAKALERTENABLED
+        }
+        val needsWeather = keys.contains(SettingsStore.KEY_CITYID) || keys.contains(SettingsStore.KEY_LOCATION)
+
+        evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+        if (needsTopBar) {
+            try { applyTopBarPrefs() } catch (_: Throwable) { }
+            try { ColorEngine.applyTopBar(topBar, sp, accentColor) } catch (_: Throwable) { }
+        }
+        if (needsCardVis) {
+            try { applyCenterCardVisibilityFromPrefs() } catch (_: Throwable) { }
+        }
+        if (needsDock) {
+            try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
+            try { buildDock() } catch (_: Throwable) { }
+        }
+        try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+        try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
+        try { updateRadioButton() } catch (_: Throwable) { }
+        if (needsAthan || needsWeather) {
+            ioExecutor.execute {
+                if (needsAthan) {
+                    try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
+                }
+                if (needsWeather) {
+                    lastWeatherSyncMs = System.currentTimeMillis()
+                    try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
+                }
+            }
+        }
+        prefsDirtyForResume = false
     }
 
     private fun applyFreshPrefsToHome() {
@@ -277,19 +397,31 @@ class MainActivity : Activity() {
             collapseToolsIfUnpinned()
             startActivity(Intent(this@MainActivity, SetupActivity::class.java).putExtra("undo", false))
         }
+        btnUpdate = glassPill("تحديث جديد", "\u2B06\uFE0F") {
+            collapseToolsIfUnpinned()
+            val info = AppUpdater.getAvailableUpdate(this@MainActivity)
+            if (info != null) {
+                AppUpdater.showUpdateDialog(this@MainActivity, info, accentColor)
+            } else {
+                updateUpdateButtonVisibility()
+            }
+        }.apply { visibility = View.GONE }
 
         btnApps?.tag = "apps"
         btnSettings?.tag = "settings"
         btnDeviceSettings?.tag = "device"
         toolsBtn?.tag = "tools"
         btnHomeSetup?.tag = "home_setup"
+        btnUpdate?.tag = "update_app"
 
         topBar.addView(btnSettings)
         topBar.addView(btnApps)
         topBar.addView(btnDeviceSettings)
         topBar.addView(toolsBtn)
         topBar.addView(btnHomeSetup)
+        topBar.addView(btnUpdate)
         updateHomeSetupButtonVisibility()
+        updateUpdateButtonVisibility()
 
         // Inline horizontal tools row (opens next to الأدوات in the same top row).
         toolsInline = LinearLayout(this).apply {
@@ -545,6 +677,19 @@ class MainActivity : Activity() {
             }
         }
 
+        if (!updateReceiverRegistered) {
+            val uFilter = IntentFilter(AppUpdater.ACTION_UPDATE_STATE_CHANGED)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(updateReceiver, uFilter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    registerReceiver(updateReceiver, uFilter)
+                }
+                updateReceiverRegistered = true
+            } catch (_: Throwable) {
+            }
+        }
+
         scheduleRescueWatchdog()
         wv.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
 
@@ -552,7 +697,9 @@ class MainActivity : Activity() {
         buildDock()
         ColorEngine.applyTopBar(topBar, prefs, accentColor)
         updateRadioButton()
+        updateUpdateButtonVisibility()
         updateFocusChains()
+        AppUpdater.checkIfDue(this)
 
         // Initial focus on first visible top-bar pill.
         topBar.post { firstTopPill()?.requestFocus() }
@@ -748,8 +895,11 @@ class MainActivity : Activity() {
                 prefsDirtyForResume = false
                 applyFreshPrefsToHome()
             }
+            AppUpdater.clearIfUpToDate(this)
             updateHomeSetupButtonVisibility()
+            updateUpdateButtonVisibility()
             updateRadioButton()
+            AppUpdater.checkIfDue(this)
             ensureNativeFocus()
         }
     }
@@ -781,6 +931,7 @@ class MainActivity : Activity() {
         ) {
             try { dominantColorCache.evictAll() } catch (_: Throwable) { }
             try { dockDrawableCache.evictAll() } catch (_: Throwable) { }
+            try { dockBannerFlagCache.evictAll() } catch (_: Throwable) { }
         }
     }
 
@@ -960,14 +1111,50 @@ class MainActivity : Activity() {
         updateFocusChains()
     }
 
-    /** Shows the «الشاشة الرئيسية» button until this launcher is default HOME or setup completed. */
+    /** Shows the «الشاشة الرئيسية» button until this launcher is default HOME or safely configured via Accessibility. */
     private fun updateHomeSetupButtonVisibility() {
         val btn = btnHomeSetup ?: return
-        val isHome = FullSetupState.isDefaultHome(this) || SettingsStore.isHomeSetupCompleted(this)
-        val want = if (isHome) View.GONE else View.VISIBLE
+        val isDefault = FullSetupState.isDefaultHome(this)
+        val undoFlag = try { File(filesDir, "home-intercept-disabled.flag").exists() } catch (_: Throwable) { false }
+        val isAcc = FullSetupState.isAccessibilityServiceEnabled(this)
+        val switchFile = try { File(filesDir, "home-switch.json") } catch (_: Throwable) { null }
+        val switchMode = try {
+            if (switchFile != null && switchFile.exists()) {
+                JSONObject(switchFile.readText(Charsets.UTF_8)).optString("mode", "")
+            } else ""
+        } catch (_: Throwable) { "" }
+
+        val isHomeInstalled = when {
+            isDefault -> {
+                if (!SettingsStore.isHomeSetupCompleted(this)) {
+                    SettingsStore.setHomeSetupCompleted(this, true)
+                }
+                true
+            }
+            undoFlag -> {
+                if (SettingsStore.isHomeSetupCompleted(this)) {
+                    SettingsStore.setHomeSetupCompleted(this, false)
+                }
+                false
+            }
+            switchMode == "safe-home" -> {
+                // Default home was revoked externally after setup; show button again.
+                if (SettingsStore.isHomeSetupCompleted(this)) {
+                    SettingsStore.setHomeSetupCompleted(this, false)
+                }
+                false
+            }
+            switchMode == "safe-accessibility" -> {
+                isAcc
+            }
+            else -> isAcc || SettingsStore.isHomeSetupCompleted(this)
+        }
+
+        val want = if (isHomeInstalled) View.GONE else View.VISIBLE
         val changed = btn.visibility != want
+        val hadFocus = btn.hasFocus()
         btn.visibility = want
-        if (!isHome && !btn.hasFocus()) {
+        if (!isHomeInstalled && !hadFocus) {
             val sp = SettingsStore.prefs(this)
             val circular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
             if (!circular) {
@@ -979,8 +1166,46 @@ class MainActivity : Activity() {
                 btn.setTextColor(Color.WHITE)
             }
         }
-        if (changed && ::topBar.isInitialized) {
-            updateFocusChains()
+        if (changed) {
+            if (want == View.GONE && hadFocus) {
+                topBar.post { firstTopPill()?.requestFocus() }
+            }
+            if (::topBar.isInitialized) {
+                updateFocusChains()
+            }
+        }
+    }
+
+    /** Shows the prominent «تحديث جديد ⬆️» pill automatically when a newer GitHub Release APK exists. */
+    private fun updateUpdateButtonVisibility() {
+        val btn = btnUpdate ?: return
+        val info = AppUpdater.getAvailableUpdate(this)
+        val want = if (info != null) View.VISIBLE else View.GONE
+        val changed = btn.visibility != want
+        val hadFocus = btn.hasFocus()
+        btn.visibility = want
+        if (info != null) {
+            ColorEngine.registerPill(btn, "\u2B06\uFE0F", "تحديث جديد #${info.buildNumber}")
+            val sp = SettingsStore.prefs(this)
+            val curScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
+            val curCircular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
+            ColorEngine.applyPillState(btn, resources.displayMetrics.density, 0.92f, curScale, accentColor, curCircular, focused = hadFocus)
+            if (!hadFocus && !curCircular) {
+                btn.background = GradientDrawable().apply {
+                    cornerRadius = dpF(999f)
+                    setColor(Color.argb(215, 16, 185, 129))
+                    setStroke(dp(1), Color.argb(235, 167, 243, 208))
+                }
+                btn.setTextColor(Color.WHITE)
+            }
+        }
+        if (changed) {
+            if (want == View.GONE && hadFocus) {
+                topBar.post { firstTopPill()?.requestFocus() }
+            }
+            if (::topBar.isInitialized) {
+                updateFocusChains()
+            }
         }
     }
 
@@ -1236,22 +1461,455 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun applyDockArtworkToView(holder: DockTileHolder, drawable: Drawable?, hasBanner: Boolean) {
+        val img = holder.imgView
+        img.scaleType = if (hasBanner) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+        val pad = if (hasBanner) 0 else dp(10)
+        if (img.paddingLeft != pad || img.paddingTop != pad) {
+            img.setPadding(pad, pad, pad, pad)
+        }
+        img.setImageDrawable(drawable)
+        holder.artBound = drawable != null
+    }
+
+    private fun updateHolderMetaTags(holder: DockTileHolder) {
+        val meta = DockTileStyleMeta(
+            holder.cardBox,
+            holder.haloView,
+            holder.outerFrameView,
+            holder.shineView,
+            holder.nameView,
+            holder.domColor,
+            holder.pkg,
+            holder.hasBanner
+        )
+        holder.cardBox.tag = meta
+        holder.boxWrap.tag = meta
+    }
+
+    private fun dockIconCacheFile(pkg: String): File {
+        val dir = File(applicationContext.cacheDir, DOCK_ICON_CACHE_DIR)
+        if (!dir.exists()) {
+            try { dir.mkdirs() } catch (_: Throwable) { }
+        }
+        val safe = pkg.replace(dockIconSafeNameRegex, "_")
+        return File(dir, "$safe.webp")
+    }
+
+    private fun drawableToBoundedBitmap(d: Drawable, maxW: Int, maxH: Int): Bitmap? {
+        return try {
+            val iw = d.intrinsicWidth
+            val ih = d.intrinsicHeight
+            val targetW: Int
+            val targetH: Int
+            if (iw > 0 && ih > 0) {
+                val scale = minOf(maxW.toFloat() / iw.toFloat(), maxH.toFloat() / ih.toFloat(), 1f)
+                targetW = (iw * scale).toInt().coerceAtLeast(16)
+                targetH = (ih * scale).toInt().coerceAtLeast(16)
+            } else {
+                targetW = maxW
+                targetH = maxH
+            }
+            val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            d.setBounds(0, 0, canvas.width, canvas.height)
+            d.draw(canvas)
+            bmp
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun saveWebpAtomic(file: File, bmp: Bitmap) {
+        try {
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
+            FileOutputStream(tmp).use { out ->
+                bmp.compress(fmt, 82, out)
+                out.flush()
+            }
+            if (!tmp.renameTo(file)) {
+                try {
+                    if (file.exists()) file.delete()
+                    tmp.renameTo(file)
+                } catch (_: Throwable) { }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun loadDockTileArtworkAsync(holder: DockTileHolder, pm: PackageManager, ri: ResolveInfo) {
+        val pkg = holder.pkg
+        if (!pendingDockIconLoads.add(pkg)) return
+        val appCtx = applicationContext
+        val res = appCtx.resources
+        try {
+            dockArtExecutor.execute {
+                try {
+                    val metaPrefs = appCtx.getSharedPreferences(DOCK_ICON_META_PREFS, Context.MODE_PRIVATE)
+                    val diskFile = dockIconCacheFile(pkg)
+                    val metaStr = metaPrefs.getString(pkg, null)
+                    var displayDrawable: Drawable? = null
+                    var hasBanner = false
+                    var domColor = Color.GRAY
+
+                    // Tier 2: Disk WebP thumbnail cache
+                    if (diskFile.exists() && diskFile.length() > 0L && !metaStr.isNullOrBlank()) {
+                        val bmp = try { BitmapFactory.decodeFile(diskFile.absolutePath) } catch (_: Throwable) { null }
+                        if (bmp != null) {
+                            val parts = metaStr.split("|")
+                            domColor = parts.getOrNull(0)?.toIntOrNull() ?: Color.GRAY
+                            hasBanner = parts.getOrNull(1) == "1"
+                            displayDrawable = BitmapDrawable(res, bmp)
+                        }
+                    }
+
+                    // Tier 3: Fresh PackageManager decode + dominant color + disk cache write
+                    if (displayDrawable == null) {
+                        val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
+                        val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
+                        hasBanner = banner != null && banner !== icon
+                        val rawDisplay = if (hasBanner) banner else icon
+                        domColor = dominantColor(rawDisplay)
+                        val maxW = if (hasBanner) 276 else 144
+                        val maxH = if (hasBanner) 156 else 144
+                        val thumb = rawDisplay?.let { drawableToBoundedBitmap(it, maxW, maxH) }
+                        if (thumb != null) {
+                            saveWebpAtomic(diskFile, thumb)
+                            metaPrefs.edit().putString(pkg, "$domColor|${if (hasBanner) 1 else 0}").apply()
+                            displayDrawable = BitmapDrawable(res, thumb)
+                        } else {
+                            displayDrawable = rawDisplay
+                        }
+                    }
+
+                    if (displayDrawable != null) {
+                        val pair = if (hasBanner) Pair(null, displayDrawable) else Pair(displayDrawable, null)
+                        dockDrawableCache.put(pkg, pair)
+                        dockBannerFlagCache.put(pkg, hasBanner)
+                    }
+                    dominantColorCache.put(pkg, domColor)
+
+                    val finalDrawable = displayDrawable
+                    val finalBanner = hasBanner
+                    val finalColor = domColor
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        val current = dockTileHolders[pkg]
+                        if (current !== holder) return@runOnUiThread
+                        current.domColor = finalColor
+                        current.hasBanner = finalBanner
+                        updateHolderMetaTags(current)
+                        applyDockArtworkToView(current, finalDrawable, finalBanner)
+                        val sp = SettingsStore.prefs(this@MainActivity)
+                        styleDockTile(
+                            current.cardBox,
+                            current.haloView,
+                            current.outerFrameView,
+                            current.shineView,
+                            current.nameView,
+                            current.domColor,
+                            focused = current.tileRoot.hasFocus(),
+                            isMoving = (movingDockPkg == pkg),
+                            glowDp = readDockGlowDp(sp),
+                            dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"),
+                            dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100),
+                            hasBanner = current.hasBanner
+                        )
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    pendingDockIconLoads.remove(pkg)
+                }
+            }
+        } catch (_: Throwable) {
+            pendingDockIconLoads.remove(pkg)
+        }
+    }
+
+    private fun updateHolderLayoutSize(holder: DockTileHolder, tileW: Int, tileH: Int, glowPad: Int, gap: Int) {
+        if (holder.lastW == tileW && holder.lastH == tileH && holder.lastGlowPad == glowPad && holder.lastGap == gap) {
+            return
+        }
+        holder.lastW = tileW
+        holder.lastH = tileH
+        holder.lastGlowPad = glowPad
+        holder.lastGap = gap
+        holder.tileRoot.setPadding(glowPad, 0, glowPad, 0)
+        holder.tileRoot.layoutParams = LinearLayout.LayoutParams(
+            tileW + glowPad * 2,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            marginEnd = (gap - glowPad * 2).coerceAtLeast(0)
+        }
+        holder.boxWrap.layoutParams = LinearLayout.LayoutParams(tileW, tileH)
+        holder.haloView.layoutParams = FrameLayout.LayoutParams(tileW + glowPad * 2, tileH + glowPad * 2, Gravity.CENTER)
+        holder.outerFrameView.layoutParams = FrameLayout.LayoutParams(tileW + dp(4), tileH + dp(4), Gravity.CENTER)
+        holder.cardBox.layoutParams = FrameLayout.LayoutParams(tileW, tileH, Gravity.CENTER)
+        holder.shineView.layoutParams = FrameLayout.LayoutParams(
+            (tileW * 0.48f).toInt().coerceAtLeast(dp(36)),
+            (tileH * 2.1f).toInt(),
+            Gravity.CENTER_VERTICAL or Gravity.LEFT
+        )
+    }
+
+    private fun createDockTileHolder(
+        ri: ResolveInfo,
+        pkg: String,
+        label: String,
+        pm: PackageManager,
+        tileW: Int,
+        tileH: Int,
+        glowPad: Int,
+        gap: Int
+    ): DockTileHolder {
+        val tileRoot = LinearLayout(this).apply {
+            id = View.generateViewId()
+            tag = pkg
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            isLongClickable = true
+            isSoundEffectsEnabled = false
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            clipChildren = false
+            clipToPadding = false
+            contentDescription = label
+            setPadding(glowPad, 0, glowPad, 0)
+            layoutParams = LinearLayout.LayoutParams(tileW + glowPad * 2, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = (gap - glowPad * 2).coerceAtLeast(0)
+            }
+        }
+
+        val boxWrap = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(tileW, tileH)
+        }
+        val haloView = View(this).apply {
+            isFocusable = false
+            isClickable = false
+            isSoundEffectsEnabled = false
+            layoutParams = FrameLayout.LayoutParams(tileW + glowPad * 2, tileH + glowPad * 2, Gravity.CENTER)
+        }
+        val outerFrameView = View(this).apply {
+            isFocusable = false
+            isClickable = false
+            isSoundEffectsEnabled = false
+            alpha = 0f
+            layoutParams = FrameLayout.LayoutParams(tileW + dp(4), tileH + dp(4), Gravity.CENTER)
+        }
+
+        val cardBox = FrameLayout(this).apply {
+            clipChildren = true
+            clipToOutline = true
+            elevation = 0f
+            layoutParams = FrameLayout.LayoutParams(tileW, tileH, Gravity.CENTER)
+        }
+
+        val img = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            val pad = dp(10)
+            setPadding(pad, pad, pad, pad)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        cardBox.addView(img)
+
+        // Diagonal shine sweep layer inside the card for true Projectivy-style focus sheen.
+        val shineView = View(this).apply {
+            isFocusable = false
+            isClickable = false
+            isSoundEffectsEnabled = false
+            alpha = 0f
+            rotation = 22f
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb(65, 255, 255, 255),
+                    Color.argb(125, 255, 255, 255),
+                    Color.argb(65, 255, 255, 255),
+                    Color.TRANSPARENT
+                )
+            )
+            layoutParams = FrameLayout.LayoutParams(
+                (tileW * 0.48f).toInt().coerceAtLeast(dp(36)),
+                (tileH * 2.1f).toInt(),
+                Gravity.CENTER_VERTICAL or Gravity.LEFT
+            )
+        }
+        cardBox.addView(shineView)
+
+        boxWrap.addView(haloView)
+        boxWrap.addView(outerFrameView)
+        boxWrap.addView(cardBox)
+        tileRoot.addView(boxWrap)
+
+        val nameView = TextView(this).apply {
+            text = label
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(4), dp(4), dp(4), 0)
+            setShadowLayer(4f, 0f, 1f, Color.argb(185, 0, 0, 0))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        tileRoot.addView(nameView)
+
+        val holder = DockTileHolder(
+            pkg = pkg,
+            tileRoot = tileRoot,
+            boxWrap = boxWrap,
+            haloView = haloView,
+            outerFrameView = outerFrameView,
+            cardBox = cardBox,
+            imgView = img,
+            shineView = shineView,
+            nameView = nameView,
+            domColor = accentColor,
+            hasBanner = false,
+            resolveInfo = ri,
+            lastW = tileW,
+            lastH = tileH,
+            lastGlowPad = glowPad,
+            lastGap = gap,
+            labelText = label,
+            artBound = false
+        )
+        updateHolderMetaTags(holder)
+
+        tileRoot.setOnFocusChangeListener { v, hasFocus ->
+            val sp = SettingsStore.prefs(this@MainActivity)
+            val liveGlowDp = readDockGlowDp(sp)
+            val liveFocusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f).coerceIn(1.0f, 1.18f)
+            val liveShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
+            val liveRound = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
+            if (hasFocus) {
+                collapseToolsIfUnpinned()
+                scrollDockToTile(v)
+            }
+            styleDockTile(holder.cardBox, holder.haloView, holder.outerFrameView, holder.shineView, holder.nameView, holder.domColor, hasFocus, isMoving = (movingDockPkg == pkg), glowDp = liveGlowDp, dockShape = liveShape, dockRoundness = liveRound, hasBanner = holder.hasBanner)
+            v.animate()
+                .scaleX(if (hasFocus) liveFocusScale else 1f)
+                .scaleY(if (hasFocus) liveFocusScale else 1f)
+                .translationY(if (hasFocus) -dp(4).toFloat() else 0f)
+                .setDuration(110L)
+                .start()
+        }
+
+        tileRoot.setOnClickListener {
+            if (movingDockPkg == pkg) {
+                movingDockPkg = null
+                val sp = SettingsStore.prefs(this@MainActivity)
+                styleDockTile(holder.cardBox, holder.haloView, holder.outerFrameView, holder.shineView, holder.nameView, holder.domColor, tileRoot.hasFocus(), isMoving = false, glowDp = readDockGlowDp(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25), hasBanner = holder.hasBanner)
+                return@setOnClickListener
+            }
+            movingDockPkg = null
+            try {
+                SettingsStore.recordAppLaunch(this@MainActivity, pkg)
+                val launch = pm.getLaunchIntentForPackage(pkg) ?: pm.getLeanbackLaunchIntentForPackage(pkg)
+                if (launch != null) startActivity(launch)
+            } catch (_: Throwable) {
+            }
+        }
+
+        tileRoot.setOnLongClickListener {
+            showDockMenu(holder.resolveInfo, tileRoot)
+            true
+        }
+
+        tileRoot.setOnKeyListener { v, keyCode, event ->
+            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            val rtl = isRtlLayout()
+            if (movingDockPkg == pkg) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        moveDockItem(pkg, if (rtl) 1 else -1)
+                        return@setOnKeyListener true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        moveDockItem(pkg, if (rtl) -1 else 1)
+                        return@setOnKeyListener true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK -> {
+                        movingDockPkg = null
+                        val sp = SettingsStore.prefs(this@MainActivity)
+                        styleDockTile(holder.cardBox, holder.haloView, holder.outerFrameView, holder.shineView, holder.nameView, holder.domColor, tileRoot.hasFocus(), isMoving = false, glowDp = readDockGlowDp(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25), hasBanner = holder.hasBanner)
+                        return@setOnKeyListener true
+                    }
+                }
+            }
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    val idx = dock.indexOfChild(v)
+                    val nextIdx = if (rtl) idx + 1 else idx - 1
+                    if (nextIdx in 0 until dock.childCount) {
+                        dock.getChildAt(nextIdx)?.requestFocus()
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    val idx = dock.indexOfChild(v)
+                    val nextIdx = if (rtl) idx - 1 else idx + 1
+                    if (nextIdx in 0 until dock.childCount) {
+                        dock.getChildAt(nextIdx)?.requestFocus()
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    val target = nearestCenterStageTarget(v) ?: firstTopPill()
+                    target?.requestFocus()
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    val openGrid = SettingsStore.getBooleanSafely(
+                        SettingsStore.prefs(this@MainActivity),
+                        SettingsStore.KEY_OPENAPPSGRIDONDOCKDOWN,
+                        true
+                    )
+                    if (openGrid) {
+                        startActivity(Intent(this@MainActivity, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        return holder
+    }
+
     private fun buildDock() {
         val currentDockTag = (currentFocus?.tag as? String)
         val desiredFocusPkg = pendingDockFocusPkg ?: currentDockTag
         val desiredFocusIdx = pendingDockFocusIdx
 
-        dockPulseAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
-        dockPulseAnimators.clear()
-        dockShineAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
-        dockShineAnimators.clear()
-        dock.removeAllViews()
         dockApps.clear()
 
         val prefs = SettingsStore.prefs(this)
         val showDock = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWAPPDOCK, true)
         dock.visibility = if (showDock) View.VISIBLE else View.GONE
         if (!showDock) {
+            dockPulseAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
+            dockPulseAnimators.clear()
+            dockShineAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
+            dockShineAnimators.clear()
             pendingDockFocusPkg = null
             pendingDockFocusIdx = -1
             updateFocusChains()
@@ -1295,241 +1953,88 @@ class MainActivity : Activity() {
         applyDockContainerStyle(prefs)
 
         val dockScale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKSCALE, 1.0f).coerceIn(0.8f, 1.25f)
-        val focusScale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f).coerceIn(1.0f, 1.18f)
         val dockGlowDp = readDockGlowDp(prefs)
         val dockShape = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKSHAPE, "rounded")
         val dockRoundness = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
         val tileW = if (dockShape == "circle") dp((DOCK_TILE_H_DP * dockScale).toInt()) else dp((DOCK_TILE_W_DP * dockScale).toInt())
         val tileH = dp((DOCK_TILE_H_DP * dockScale).toInt())
+        val glowPad = dp(DOCK_GLOW_PAD_DP.toInt())
         val gap = dp(10)
 
-        for (ri in dockApps) {
-            val pkg = ri.activityInfo.packageName
-            val cachedDraw = dockDrawableCache.get(pkg) ?: run {
-                val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
-                val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
-                val pair = Pair(icon, banner)
-                dockDrawableCache.put(pkg, pair)
-                pair
-            }
-            val iconDrawable = cachedDraw.first
-            val bannerDrawable = cachedDraw.second
-            val hasBanner = bannerDrawable != null && bannerDrawable !== iconDrawable
-            val displayDrawable = if (hasBanner) bannerDrawable else iconDrawable
-            val customName = prefs.getString("dockName_$pkg", null)
-            val label = customName ?: try { ri.loadLabel(pm).toString() } catch (_: Throwable) { pkg }
-
-            val glowPad = dp(DOCK_GLOW_PAD_DP.toInt())
-            val tileRoot = LinearLayout(this).apply {
-                id = View.generateViewId()
-                tag = pkg
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                isFocusable = true
-                isFocusableInTouchMode = true
-                isClickable = true
-                isLongClickable = true
-                isSoundEffectsEnabled = false
-                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                clipChildren = false
-                clipToPadding = false
-                contentDescription = label
-                setPadding(glowPad, 0, glowPad, 0)
-                layoutParams = LinearLayout.LayoutParams(tileW + glowPad * 2, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = (gap - glowPad * 2).coerceAtLeast(0)
-                }
-            }
-
-            val boxWrap = FrameLayout(this).apply {
-                clipChildren = false
-                clipToPadding = false
-                layoutParams = LinearLayout.LayoutParams(tileW, tileH)
-            }
-            val haloView = View(this).apply {
-                isFocusable = false
-                isClickable = false
-                isSoundEffectsEnabled = false
-                layoutParams = FrameLayout.LayoutParams(tileW + glowPad * 2, tileH + glowPad * 2, Gravity.CENTER)
-            }
-            val outerFrameView = View(this).apply {
-                isFocusable = false
-                isClickable = false
-                isSoundEffectsEnabled = false
-                alpha = 0f
-                layoutParams = FrameLayout.LayoutParams(tileW + dp(4), tileH + dp(4), Gravity.CENTER)
-            }
-
-            val cardBox = FrameLayout(this).apply {
-                clipChildren = true
-                clipToOutline = true
-                elevation = 0f
-                layoutParams = FrameLayout.LayoutParams(tileW, tileH, Gravity.CENTER)
-            }
-
-            val domColor = dominantColorCached(pkg, displayDrawable)
-
-            val img = ImageView(this).apply {
-                scaleType = if (hasBanner) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
-                if (!hasBanner) {
-                    val pad = dp(10)
-                    setPadding(pad, pad, pad, pad)
-                }
-                setImageDrawable(displayDrawable)
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            }
-            cardBox.addView(img)
-
-            // Diagonal shine sweep layer inside the card for true Projectivy-style focus sheen.
-            val shineView = View(this).apply {
-                isFocusable = false
-                isClickable = false
-                isSoundEffectsEnabled = false
-                alpha = 0f
-                rotation = 22f
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(
-                        Color.TRANSPARENT,
-                        Color.argb(65, 255, 255, 255),
-                        Color.argb(125, 255, 255, 255),
-                        Color.argb(65, 255, 255, 255),
-                        Color.TRANSPARENT
-                    )
-                )
-                layoutParams = FrameLayout.LayoutParams((tileW * 0.48f).toInt().coerceAtLeast(dp(36)), (tileH * 2.1f).toInt(), Gravity.CENTER_VERTICAL or Gravity.LEFT)
-            }
-            cardBox.addView(shineView)
-
-            boxWrap.addView(haloView)
-            boxWrap.addView(outerFrameView)
-            boxWrap.addView(cardBox)
-            tileRoot.addView(boxWrap)
-
-            val nameView = TextView(this).apply {
-                text = label
-                textSize = 12f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(dp(4), dp(4), dp(4), 0)
-                setShadowLayer(4f, 0f, 1f, Color.argb(185, 0, 0, 0))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            }
-            tileRoot.addView(nameView)
-
-            val tileMeta = DockTileStyleMeta(cardBox, haloView, outerFrameView, shineView, nameView, domColor, pkg, hasBanner)
-            cardBox.tag = tileMeta
-            boxWrap.tag = tileMeta
-            styleDockTile(cardBox, haloView, outerFrameView, shineView, nameView, domColor, focused = false, isMoving = (movingDockPkg == pkg), glowDp = dockGlowDp, dockShape = dockShape, dockRoundness = dockRoundness, hasBanner = hasBanner)
-
-            tileRoot.setOnFocusChangeListener { v, hasFocus ->
-                val sp = SettingsStore.prefs(this@MainActivity)
-                val liveGlowDp = readDockGlowDp(sp)
-                val liveFocusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f).coerceIn(1.0f, 1.18f)
-                val liveShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
-                val liveRound = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
-                if (hasFocus) {
-                    collapseToolsIfUnpinned()
-                    scrollDockToTile(v)
-                }
-                styleDockTile(cardBox, haloView, outerFrameView, shineView, nameView, domColor, hasFocus, isMoving = (movingDockPkg == pkg), glowDp = liveGlowDp, dockShape = liveShape, dockRoundness = liveRound, hasBanner = hasBanner)
-                v.animate()
-                    .scaleX(if (hasFocus) liveFocusScale else 1f)
-                    .scaleY(if (hasFocus) liveFocusScale else 1f)
-                    .translationY(if (hasFocus) -dp(4).toFloat() else 0f)
-                    .setDuration(110L)
-                    .start()
-            }
-
-            tileRoot.setOnClickListener {
-                if (movingDockPkg == pkg) {
-                    movingDockPkg = null
-                    val sp = SettingsStore.prefs(this@MainActivity)
-                    styleDockTile(cardBox, haloView, outerFrameView, shineView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowDp = readDockGlowDp(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25), hasBanner = hasBanner)
-                    return@setOnClickListener
-                }
-                movingDockPkg = null
-                try {
-                    SettingsStore.recordAppLaunch(this@MainActivity, pkg)
-                    val launch = pm.getLaunchIntentForPackage(pkg) ?: pm.getLeanbackLaunchIntentForPackage(pkg)
-                    if (launch != null) startActivity(launch)
-                } catch (_: Throwable) {
-                }
-            }
-
-            tileRoot.setOnLongClickListener {
-                showDockMenu(ri, tileRoot)
-                true
-            }
-
-            tileRoot.setOnKeyListener { v, keyCode, event ->
-                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                val rtl = isRtlLayout()
-                if (movingDockPkg == pkg) {
-                    when (keyCode) {
-                        KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            moveDockItem(pkg, if (rtl) 1 else -1)
-                            return@setOnKeyListener true
-                        }
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            moveDockItem(pkg, if (rtl) -1 else 1)
-                            return@setOnKeyListener true
-                        }
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK -> {
-                            movingDockPkg = null
-                            val sp = SettingsStore.prefs(this@MainActivity)
-                            styleDockTile(cardBox, haloView, outerFrameView, shineView, nameView, domColor, tileRoot.hasFocus(), isMoving = false, glowDp = readDockGlowDp(sp), dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"), dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25), hasBanner = hasBanner)
-                            return@setOnKeyListener true
-                        }
-                    }
-                }
-                when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        val idx = dock.indexOfChild(v)
-                        val nextIdx = if (rtl) idx + 1 else idx - 1
-                        if (nextIdx in 0 until dock.childCount) {
-                            dock.getChildAt(nextIdx)?.requestFocus()
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        val idx = dock.indexOfChild(v)
-                        val nextIdx = if (rtl) idx - 1 else idx + 1
-                        if (nextIdx in 0 until dock.childCount) {
-                            dock.getChildAt(nextIdx)?.requestFocus()
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        val target = nearestCenterStageTarget(v) ?: firstTopPill()
-                        target?.requestFocus()
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        val openGrid = SettingsStore.getBooleanSafely(
-                            SettingsStore.prefs(this@MainActivity),
-                            SettingsStore.KEY_OPENAPPSGRIDONDOCKDOWN,
-                            true
-                        )
-                        if (openGrid) {
-                            startActivity(Intent(this@MainActivity, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
-
-            dock.addView(tileRoot)
+        // Trick 1: Diff against existing holders — only remove tiles no longer in the dock.
+        val desiredPkgs = dockApps.map { it.activityInfo.packageName }.toSet()
+        val removedPkgs = dockTileHolders.keys.filter { it !in desiredPkgs }
+        for (stalePkg in removedPkgs) {
+            val staleHolder = dockTileHolders.remove(stalePkg) ?: continue
+            cancelDockPulse(staleHolder.tileRoot)
+            (staleHolder.tileRoot.parent as? ViewGroup)?.removeView(staleHolder.tileRoot)
         }
+
+        for ((index, ri) in dockApps.withIndex()) {
+            val pkg = ri.activityInfo.packageName
+            val customName = prefs.getString("dockName_$pkg", null)
+            val existing = dockTileHolders[pkg]
+            val label = customName
+                ?: (existing?.takeIf { !it.labelText.isNullOrBlank() }?.labelText)
+                ?: try { ri.loadLabel(pm).toString() } catch (_: Throwable) { pkg }
+
+            val holder = if (existing != null) {
+                existing.resolveInfo = ri
+                if (existing.labelText != label) {
+                    existing.labelText = label
+                    existing.nameView.text = label
+                    existing.tileRoot.contentDescription = label
+                }
+                updateHolderLayoutSize(existing, tileW, tileH, glowPad, gap)
+                existing
+            } else {
+                val created = createDockTileHolder(ri, pkg, label, pm, tileW, tileH, glowPad, gap)
+                dockTileHolders[pkg] = created
+                created
+            }
+
+            // Reorder child in place only when its index actually changed.
+            val currentAtIdx = if (index < dock.childCount) dock.getChildAt(index) else null
+            if (currentAtIdx !== holder.tileRoot) {
+                (holder.tileRoot.parent as? ViewGroup)?.removeView(holder.tileRoot)
+                dock.addView(holder.tileRoot, index.coerceAtMost(dock.childCount))
+            }
+
+            // Tier 1: Fast memory cache hit (0ms UI thread).
+            val cachedDraw = dockDrawableCache.get(pkg)
+            val cachedColor = dominantColorCache.get(pkg)
+            if (cachedDraw != null && cachedColor != null) {
+                val iconDrawable = cachedDraw.first
+                val bannerDrawable = cachedDraw.second
+                val hasBanner = dockBannerFlagCache.get(pkg) ?: (bannerDrawable != null && bannerDrawable !== iconDrawable)
+                val displayDrawable = if (hasBanner) bannerDrawable else iconDrawable
+                holder.domColor = cachedColor
+                holder.hasBanner = hasBanner
+                updateHolderMetaTags(holder)
+                if (!holder.artBound || holder.imgView.drawable !== displayDrawable) {
+                    applyDockArtworkToView(holder, displayDrawable, hasBanner)
+                }
+            } else if (!holder.artBound) {
+                // Tier 2/3: Offload disk WebP / PackageManager decode + dominant color off UI thread.
+                loadDockTileArtworkAsync(holder, pm, ri)
+            }
+
+            styleDockTile(
+                holder.cardBox,
+                holder.haloView,
+                holder.outerFrameView,
+                holder.shineView,
+                holder.nameView,
+                holder.domColor,
+                focused = holder.tileRoot.hasFocus(),
+                isMoving = (movingDockPkg == pkg),
+                glowDp = dockGlowDp,
+                dockShape = dockShape,
+                dockRoundness = dockRoundness,
+                hasBanner = holder.hasBanner
+            )
+        }
+
         updateFocusChains()
         dockScroll?.post { pushHomeBottomReserve() }
 
@@ -1544,7 +2049,7 @@ class MainActivity : Activity() {
         pendingDockFocusPkg = null
         pendingDockFocusIdx = -1
         targetView?.let { tv ->
-            tv.requestFocus()
+            if (!tv.hasFocus()) tv.requestFocus()
             dock.post {
                 if (tv.isAttachedToWindow && !CompactAppMenu.isShowing(this@MainActivity)) {
                     tv.requestFocus()
@@ -2435,12 +2940,19 @@ class MainActivity : Activity() {
             try { unregisterReceiver(settingsReceiver) } catch (_: Throwable) { }
             receiverRegistered = false
         }
+        if (updateReceiverRegistered) {
+            try { unregisterReceiver(updateReceiver) } catch (_: Throwable) { }
+            updateReceiverRegistered = false
+        }
         dockPulseAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
         dockPulseAnimators.clear()
         dockShineAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
         dockShineAnimators.clear()
+        dockTileHolders.clear()
+        pendingDockIconLoads.clear()
         rescueHandler.removeCallbacks(rescueTimeoutRunnable)
         rescueOverlay = null
+        try { dockArtExecutor.shutdownNow() } catch (_: Throwable) { }
         try { ioExecutor.shutdownNow() } catch (_: Throwable) { }
         try { cardGhost?.animate()?.cancel() } catch (_: Throwable) { }
         try { adhkarGhost?.animate()?.cancel() } catch (_: Throwable) { }

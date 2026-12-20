@@ -63,7 +63,7 @@ jobs:
         run: python3 scripts/verify_shared_sources.py
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: gradle :app:assembleDebug -PappVersionCode=${GITHUB_RUN_NUMBER} --no-daemon --stacktrace
 
       - name: Name APK with run number
         run: |

@@ -46,7 +46,7 @@ class SettingsBridge(private val context: Context) {
     @JavascriptInterface
     fun getPrefs(): String {
         return try {
-            SettingsStore.prefs(context).getString("__web_prefs_json", "") ?: ""
+            SettingsStore.getWebPrefsJson(context)
         } catch (_: Throwable) {
             ""
         }
@@ -89,7 +89,8 @@ class SettingsBridge(private val context: Context) {
                     else -> edit.putString(k, v.toString())
                 }
             }
-            edit.putString("__web_prefs_json", json).apply()
+            edit.apply()
+            SettingsStore.putWebPrefsJson(context, json)
             SettingsStore.savePersistentState(context)
             context.sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(context.packageName))
         } catch (_: Throwable) {

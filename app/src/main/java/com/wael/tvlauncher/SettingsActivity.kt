@@ -52,6 +52,7 @@ import com.wael.tvlauncher.setup.SetupActivity
 import com.wael.tvlauncher.shared.PrayerTimeCalculator
 import com.wael.tvlauncher.shared.R as SharedR
 import com.wael.tvlauncher.shared.SettingsStore
+import com.wael.tvlauncher.updater.AppUpdater
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -252,6 +253,7 @@ class SettingsActivity : Activity() {
     private var resetArmed: Boolean = false
     private var selfCheckSummary: String = ""
     private var backupStatusText: String = ""
+    private var updateStatusText: String = ""
 
     private var lastMinuteKey: Long = -1L
     private var cachedNextPrayerLine: String = ""
@@ -869,13 +871,7 @@ class SettingsActivity : Activity() {
             colors = intArrayOf(Color.argb(230, ar, ag, ab), Color.argb(100, 255, 255, 255), Color.argb(0, ar, ag, ab))
         }
 
-        val bgAlphaInt = (adhkarAlpha * 235).roundToInt().coerceIn(0, 235)
-        val borderAlphaInt = ((adhkarAlpha * 0.65f + 0.15f) * 255).roundToInt().coerceIn(30, 255)
-        previewAdhkarPill.background = GradientDrawable().apply {
-            cornerRadius = dp(999).toFloat()
-            setColor(Color.argb(bgAlphaInt, 20, 28, 44))
-            setStroke(dp(1), Color.argb(borderAlphaInt, ar, ag, ab))
-        }
+        applyPreviewAdhkarAlpha(adhkarAlpha, ar, ag, ab)
 
         previewBgSwatchBox.background = GradientDrawable().apply {
             cornerRadius = dp(14).toFloat()
@@ -970,6 +966,20 @@ class SettingsActivity : Activity() {
 
     private var pendingRestoreIndex: Int = -1
     private var settingsDirty: Boolean = false
+    private val dirtyKeys = LinkedHashSet<String>()
+    private val persistExecutor = Executors.newSingleThreadExecutor()
+
+    private fun applyPreviewAdhkarAlpha(alpha: Float, ar: Int, ag: Int, ab: Int) {
+        if (!::previewAdhkarPill.isInitialized) return
+        val clamped = alpha.coerceIn(0f, 1f)
+        val bgAlphaInt = (clamped * 235f).roundToInt().coerceIn(0, 235)
+        val borderAlphaInt = if (clamped <= 0.01f) 0 else ((clamped * 0.65f + 0.15f) * 255f).roundToInt().coerceIn(0, 255)
+        previewAdhkarPill.background = GradientDrawable().apply {
+            cornerRadius = dp(999).toFloat()
+            setColor(Color.argb(bgAlphaInt, 20, 28, 44))
+            setStroke(if (borderAlphaInt > 0) dp(1) else 0, Color.argb(borderAlphaInt, ar, ag, ab))
+        }
+    }
     private fun rerenderKeepFocus(focusTag: String? = null) {
         pendingRestoreTag = focusTag ?: findFocusedTag(detailContainer)
         pendingRestoreScrollY = detailScroll.scrollY
@@ -1282,7 +1292,7 @@ class SettingsActivity : Activity() {
 
         addSectionTitle("الإضاءة والأذكار وخلفية الصفحات")
         addIntSliderRow("خفت إضاءة الشاشة (Screen Dim)", SettingsStore.KEY_SCREENDIM, SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENDIM, 0), 0, 70)
-        addFloatSliderRow("شفافية كبسولة الأذكار", SettingsStore.KEY_ADHKARALPHA, 0.78f, 0.08f, 1.0f)
+        addFloatSliderRow("شفافية كبسولة الأذكار", SettingsStore.KEY_ADHKARALPHA, 0.78f, 0.0f, 1.0f)
 
         val pageBgTheme = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")
         addChoiceChips(
@@ -2947,6 +2957,40 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, OnboardingActivity::class.java).putExtra("accentColor", accentColor))
             finish()
         })
+
+        addSectionTitle("التحديث التلقائي الذكي (GitHub Releases)")
+        val installedVer = AppUpdater.getInstalledVersionName(this)
+        val pendingUpdate = AppUpdater.getAvailableUpdate(this)
+        val statusBody = buildString {
+            append("الإصدار الحالي: ").append(installedVer)
+            append("\nالمستودع: ").append(AppUpdater.REPO_OWNER).append("/").append(AppUpdater.REPO_NAME)
+            if (pendingUpdate != null) {
+                append("\n⬆️ تحديث جديد متاح: #").append(pendingUpdate.buildNumber).append(" (").append(pendingUpdate.assetName).append(")")
+            } else if (updateStatusText.isNotBlank()) {
+                append("\n").append(updateStatusText)
+            }
+        }
+        addInfoCard("حالة تحديثات اللانشر", statusBody)
+        addToggleRow("التحقق التلقائي من التحديثات", SettingsStore.KEY_AUTO_UPDATE_CHECK, true)
+        detailContainer.addView(makeRowAction("التحقق من التحديثات الآن", if (pendingUpdate != null) "تثبيت #${pendingUpdate.buildNumber} ⬆️" else "فحص الآن", focusTag = "stp:update") {
+            if (pendingUpdate != null) {
+                AppUpdater.showUpdateDialog(this, pendingUpdate, accentColor)
+            } else {
+                updateStatusText = "جاري البحث عن أحدث إصدار على GitHub..."
+                rerenderKeepFocus("stp:update")
+                AppUpdater.checkNow(this, manual = true) { info, msg ->
+                    updateStatusText = msg
+                    if (!isFinishing && !isDestroyed) {
+                        if (info != null) {
+                            rerenderKeepFocus("stp:update")
+                            AppUpdater.showUpdateDialog(this, info, accentColor)
+                        } else if (openedSectionId == "setup") {
+                            rerenderKeepFocus("stp:update")
+                        }
+                    }
+                }
+            }
+        })
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -3855,6 +3899,9 @@ class SettingsActivity : Activity() {
                 val v = minVal + (clamped / 100f) * (maxVal - minVal)
                 pctTv.text = "${(v * 100).roundToInt()}%"
                 latestVal = v
+                if (key == SettingsStore.KEY_ADHKARALPHA) {
+                    applyPreviewAdhkarAlpha(v, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+                }
                 handler.removeCallbacks(commit)
                 pendingSliderCommits.remove(commit)
                 pendingSliderCommits.add(commit)
@@ -4477,8 +4524,11 @@ class SettingsActivity : Activity() {
             updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
         }
         // Always buffer writes in memory (apply, zero immediate broadcast, zero disk JSON write).
-        // All accumulated changes are persisted & broadcast ONCE in flushDirtySettings() on section exit / Back / Pause / Close.
+        // All accumulated changes are persisted off the UI thread & broadcast incrementally on BACK from section / Pause / Close.
         SettingsStore.updatePrefs(this, updates, broadcast = false, useApply = true, persist = false)
+        synchronized(dirtyKeys) {
+            for (k in updates.keys) dirtyKeys.add(k)
+        }
         settingsDirty = true
     }
 
@@ -4513,9 +4563,28 @@ class SettingsActivity : Activity() {
 
     private fun flushDirtySettings() {
         if (!settingsDirty) return
+        val changedList = synchronized(dirtyKeys) {
+            val copy = ArrayList(dirtyKeys)
+            dirtyKeys.clear()
+            copy
+        }
         settingsDirty = false
-        try { SettingsStore.savePersistentState(this) } catch (_: Throwable) { }
-        try { sendBroadcast(android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName)) } catch (_: Throwable) { }
+        val appCtx = applicationContext
+        val sectionTag = openedSectionId ?: activeSectionId
+        try {
+            persistExecutor.execute {
+                try { SettingsStore.savePersistentState(appCtx) } catch (_: Throwable) { }
+            }
+        } catch (_: Throwable) { }
+        try {
+            val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                .setPackage(packageName)
+                .putExtra("changedSection", sectionTag)
+            if (changedList.isNotEmpty()) {
+                intent.putStringArrayListExtra("changedKeys", changedList)
+            }
+            sendBroadcast(intent)
+        } catch (_: Throwable) { }
     }
 
     private fun readCompatFloat(sp: SharedPreferences, key: String, def: Float): Float {
@@ -5104,7 +5173,7 @@ class SettingsActivity : Activity() {
         flushPendingSliders()
         seekStepHandlers.clear()
         flushDirtySettings()
-        SettingsStore.savePersistentState(this)
+        try { persistExecutor.shutdown() } catch (_: Throwable) { }
         super.onDestroy()
     }
 

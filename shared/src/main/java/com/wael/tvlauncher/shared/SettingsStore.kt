@@ -10,6 +10,8 @@ import android.content.SharedPreferences
  */
 object SettingsStore {
     const val PREFS_NAME = "mihwar_settings"
+    const val WEB_PREFS_NAME = "mihwar_web_prefs"
+    const val KEY_WEB_PREFS_JSON = "__web_prefs_json"
 
     // Preference keys (mirroring the web defaults in src/main.js loadPreferences).
     const val KEY_CITYID = "cityId"
@@ -306,6 +308,12 @@ object SettingsStore {
     const val KEY_REMINDEROVERLAYSTYLE = "reminderOverlayStyle"
     const val KEY_RESOLVEDACCENTRGB = "__resolved_accent_rgb"
     const val KEY_HOME_SETUP_COMPLETED = "isHomeSetupCompleted"
+    const val KEY_AUTO_UPDATE_CHECK = "autoUpdateCheck"
+    const val KEY_LAST_UPDATE_CHECK_MS = "lastUpdateCheckMs"
+    const val KEY_UPDATE_AVAILABLE_VER = "updateAvailableVersion"
+    const val KEY_UPDATE_AVAILABLE_URL = "updateAvailableUrl"
+    const val KEY_UPDATE_AVAILABLE_NAME = "updateAvailableName"
+    const val KEY_UPDATE_AVAILABLE_NOTES = "updateAvailableNotes"
     const val LOCAL_WP_URL_PREFIX = "https://appassets.androidplatform.net/local-wp/"
 
     fun isHomeSetupCompleted(context: Context): Boolean {
@@ -328,6 +336,42 @@ object SettingsStore {
     fun prefs(context: Context): SharedPreferences {
         restorePersistentStateIfNeeded(context)
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    fun webPrefs(context: Context): SharedPreferences {
+        return context.getSharedPreferences(WEB_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    /** Read bulky web JSON snapshot from dedicated prefs, migrating once from legacy mihwar_settings if present. */
+    fun getWebPrefsJson(context: Context): String {
+        return try {
+            val wp = webPrefs(context)
+            val current = wp.getString(KEY_WEB_PREFS_JSON, null)
+            if (current != null) return current
+            val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val legacy = sp.getString(KEY_WEB_PREFS_JSON, null)
+            if (legacy != null) {
+                wp.edit().putString(KEY_WEB_PREFS_JSON, legacy).apply()
+                sp.edit().remove(KEY_WEB_PREFS_JSON).apply()
+                return legacy
+            }
+            ""
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    /** Write bulky web JSON snapshot into dedicated prefs and strip any legacy copy from mihwar_settings. */
+    fun putWebPrefsJson(context: Context, json: String, commitSync: Boolean = false) {
+        try {
+            val wpEdit = webPrefs(context).edit().putString(KEY_WEB_PREFS_JSON, json)
+            if (commitSync) wpEdit.commit() else wpEdit.apply()
+            val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (sp.contains(KEY_WEB_PREFS_JSON)) {
+                sp.edit().remove(KEY_WEB_PREFS_JSON).apply()
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     @Volatile
@@ -408,7 +452,16 @@ object SettingsStore {
         restoreChecked = true
         try {
             val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val hasPrefs = sp.contains("__web_prefs_json") || sp.getBoolean("__defaults_seeded_v2", false)
+            val wp = webPrefs(context)
+            // Transparent one-time migration out of the hot mihwar_settings XML file.
+            if (sp.contains(KEY_WEB_PREFS_JSON)) {
+                val legacyWeb = sp.getString(KEY_WEB_PREFS_JSON, "") ?: ""
+                if (!wp.contains(KEY_WEB_PREFS_JSON) && legacyWeb.isNotBlank()) {
+                    wp.edit().putString(KEY_WEB_PREFS_JSON, legacyWeb).apply()
+                }
+                sp.edit().remove(KEY_WEB_PREFS_JSON).apply()
+            }
+            val hasPrefs = wp.contains(KEY_WEB_PREFS_JSON) || sp.getBoolean("__defaults_seeded_v2", false)
             if (hasPrefs) return
             val file = java.io.File(context.filesDir, "launcher_state.json")
             if (!file.exists() || file.length() == 0L) return
@@ -417,7 +470,7 @@ object SettingsStore {
             val edit = sp.edit()
             val webJson = root.optString("webPrefsJson", "")
             if (webJson.isNotBlank()) {
-                edit.putString("__web_prefs_json", webJson)
+                putWebPrefsJson(context, webJson)
             }
             val pObj = root.optJSONObject("prefs")
             if (pObj != null) {
@@ -466,7 +519,7 @@ object SettingsStore {
             val dockSp = context.getSharedPreferences("dock", Context.MODE_PRIVATE)
             val pObj = org.json.JSONObject()
             for ((k, v) in sp.all) {
-                if (k == "__web_prefs_json" || v == null) continue
+                if (k == KEY_WEB_PREFS_JSON || v == null) continue
                 when (v) {
                     is Boolean, is Int, is Long, is Double, is String -> pObj.put(k, v)
                     is Float -> pObj.put(k, v.toDouble())
@@ -476,7 +529,7 @@ object SettingsStore {
             val root = org.json.JSONObject().apply {
                 put("version", 2)
                 put("updatedAt", System.currentTimeMillis())
-                put("webPrefsJson", sp.getString("__web_prefs_json", "") ?: "")
+                put("webPrefsJson", getWebPrefsJson(context))
                 put("dockApps", dockSp.getString("dock_apps", "") ?: "")
                 put("prefs", pObj)
             }
@@ -575,6 +628,7 @@ object SettingsStore {
         if (!sp.contains(KEY_ADHANOVERLAYSTYLE)) e.putString(KEY_ADHANOVERLAYSTYLE, "islamic-glass")
         if (!sp.contains(KEY_REMINDEROVERLAYSTYLE)) e.putString(KEY_REMINDEROVERLAYSTYLE, "top-capsule")
         if (!sp.contains(KEY_ULTRAPERFMODE)) e.putBoolean(KEY_ULTRAPERFMODE, isLowRamDevice(context))
+        if (!sp.contains(KEY_AUTO_UPDATE_CHECK)) e.putBoolean(KEY_AUTO_UPDATE_CHECK, true)
         e.putBoolean("__defaults_seeded_v2", true)
         e.putBoolean("__defaults_seeded", true)
         e.apply()
@@ -587,7 +641,7 @@ object SettingsStore {
         try {
             val sp = prefs(context)
             val edit = sp.edit()
-            val rawWeb = sp.getString("__web_prefs_json", "") ?: ""
+            val rawWeb = getWebPrefsJson(context)
             val webObj = try {
                 if (rawWeb.trim().startsWith("{")) org.json.JSONObject(rawWeb) else org.json.JSONObject()
             } catch (_: Throwable) {
@@ -641,7 +695,7 @@ object SettingsStore {
                     }
                 }
             }
-            edit.putString("__web_prefs_json", webObj.toString())
+            putWebPrefsJson(context, webObj.toString())
             edit.putLong("__last_updated_ms", System.currentTimeMillis())
             // Always flush asynchronously via apply() to avoid blocking the TV UI thread.
             edit.apply()

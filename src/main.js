@@ -893,9 +893,9 @@ function loadPreferences() {
         ? saved.clockGradientDirection
         : 'to-bottom',
       dateFormat: ['both', 'hijri', 'gregorian'].includes(saved.dateFormat) ? saved.dateFormat : 'both',
-      adhkarAlpha: typeof saved.adhkarAlpha === 'number' ? Math.max(0.08, Math.min(1, saved.adhkarAlpha)) : 0.78,
+      adhkarAlpha: typeof saved.adhkarAlpha === 'number' ? Math.max(0, Math.min(1, saved.adhkarAlpha)) : 0.78,
       screensaverDateFormat: ['both', 'hijri', 'gregorian'].includes(saved.screensaverDateFormat) ? saved.screensaverDateFormat : 'both',
-      screensaverAdhkarAlpha: typeof saved.screensaverAdhkarAlpha === 'number' ? Math.max(0.08, Math.min(1, saved.screensaverAdhkarAlpha)) : 0.78,
+      screensaverAdhkarAlpha: typeof saved.screensaverAdhkarAlpha === 'number' ? Math.max(0, Math.min(1, saved.screensaverAdhkarAlpha)) : 0.78,
       pageBgTheme: ['adaptive', 'dark', 'custom'].includes(saved.pageBgTheme) ? saved.pageBgTheme : 'adaptive',
       pageBgCustomHex: typeof saved.pageBgCustomHex === 'string' ? saved.pageBgCustomHex : '#0e1524',
       tabOrder: savedTabOrder,
@@ -2252,10 +2252,15 @@ function applyLayoutVisibilityPrefs() {
     '--card-bg-alpha',
     state.cardNoBlur ? '0' : String(state.cardAlpha ?? 0.78)
   );
-  const adhkarOp = inSs
-    ? Math.max(0.08, Math.min(1, Number(state.screensaverAdhkarAlpha ?? state.adhkarAlpha ?? 0.78)))
-    : Math.max(0.08, Math.min(1, Number(state.adhkarAlpha ?? 0.78)));
-  document.documentElement.style.setProperty('--adhkar-alpha', String(adhkarOp));
+  const rawAdhkarAlpha = inSs
+    ? Number(state.screensaverAdhkarAlpha ?? state.adhkarAlpha ?? 0.78)
+    : Number(state.adhkarAlpha ?? 0.78);
+  const adhkarOp = Number.isFinite(rawAdhkarAlpha) ? Math.max(0, Math.min(1, rawAdhkarAlpha)) : 0.78;
+  document.documentElement.style.setProperty('--adhkar-alpha', adhkarOp.toFixed(3));
+  const adhkarPillEl = document.getElementById('btn-adhkar');
+  if (adhkarPillEl) {
+    adhkarPillEl.classList.toggle('is-adhkar-transparent', adhkarOp <= 0.01);
+  }
 
   // Card frame, rim glow and glass brightness. The frame is always visible and
   // both the rim and the inner surface scale with the user's glow/brightness choice.

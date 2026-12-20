@@ -31,6 +31,12 @@ class SetupRevertReceiver : BroadcastReceiver() {
             client.use {
                 SetupActivity.restore(it, context.filesDir)
             }
+            com.wael.tvlauncher.shared.SettingsStore.setHomeSetupCompleted(context, false)
+            context.sendBroadcast(
+                Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                    .setPackage(context.packageName)
+                    .putExtra("homeSetupChanged", true)
+            )
         } catch (_: Exception) {
             // Best effort only; no system package is ever disabled by SetupActivity now.
         }

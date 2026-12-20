@@ -166,6 +166,17 @@ async function createApp() {
     }
   });
 
+  const sharedFontsDir = path.resolve(__dirname, 'shared/assets/fonts');
+  if (fs.existsSync(sharedFontsDir)) {
+    app.use('/fonts', express.static(sharedFontsDir, { maxAge: '7d' }));
+  }
+
+  const sharedDataDir = path.resolve(__dirname, 'shared/assets/data');
+  if (fs.existsSync(sharedDataDir)) {
+    app.use('/assets/data', express.static(sharedDataDir, { maxAge: '1d' }));
+    app.use('/data', express.static(sharedDataDir, { maxAge: '1d' }));
+  }
+
   if (!isProd) {
     const { createServer } = await import('vite');
     const vite = await createServer({

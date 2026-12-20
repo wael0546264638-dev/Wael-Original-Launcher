@@ -1504,6 +1504,15 @@ html.home-lit .main-info-card .card-header-divider {
   border: 1px solid rgba(255, 255, 255, calc(var(--adhkar-alpha, 0.78) * 0.24));
   text-align: right;
   text-shadow: var(--text-shadow);
+  contain: layout style;
+  transition: background 180ms ease, border-color 180ms ease, transform 180ms var(--ease-tv);
+}
+
+.adhkar-pill.is-adhkar-transparent {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: transparent !important;
 }
 
 .adhkar-pill:hover,
@@ -1735,6 +1744,7 @@ html.home-lit .main-info-card .card-header-divider {
   font-weight: 500;
   color: var(--text-primary);
   text-shadow: var(--text-shadow);
+  contain: layout style paint;
 }
 
 .compact-info-bar.is-no-blur {
@@ -1803,6 +1813,7 @@ html.home-lit .main-info-card .card-header-divider {
   display: flex;
   align-items: center;
   overflow: hidden;
+  contain: layout style paint;
   transition:
     background-color 0.45s ease,
     height 220ms var(--ease-tv),
@@ -1824,6 +1835,7 @@ html.home-lit .main-info-card .card-header-divider {
   min-width: 0;
   overflow: hidden;
   direction: ltr;
+  contain: layout style paint;
 }
 
 .ticker-track {
@@ -6256,7 +6268,7 @@ html[data-weather-motion="float"] #main-info-card .row-icon {
 .photo-card .card-dot { background: rgba(255,255,255,0.75); box-shadow: 0 0 4px rgba(0,0,0,0.7); }
 .photo-card .card-dot.is-active { background: #ffffff; box-shadow: 0 0 8px rgba(0,0,0,0.8); }
 .photo-card .card-progress-track { background: rgba(0,0,0,0.35); height: 3px; }
-.photo-card .card-progress-fill { background: #ffffff; box-shadow: 0 0 6px rgba(0,0,0,0.6); transform: none !important; will-change: width; }
+.photo-card .card-progress-fill { background: #ffffff; box-shadow: 0 0 6px rgba(0,0,0,0.6); transform: none !important; will-change: auto; }
 #photo-card-img { width:100%; height:100%; object-fit:cover; border-radius:0; display:block; transition: opacity 220ms ease, transform 220ms ease; }
 .photo-strip img { transition: opacity 220ms ease, transform 220ms ease; }
 
@@ -6688,10 +6700,17 @@ html.is-ultra-perf.home-lit .main-info-card {
   border-color: rgba(var(--accent-rgb), 0.82) !important;
 }
 html.is-ultra-perf .top-bar-pill,
-html.is-ultra-perf .adhkar-pill,
 html.is-ultra-perf .modal-container {
   background: rgba(14, 19, 32, 0.84) !important;
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+html.is-ultra-perf .adhkar-pill {
+  background: rgba(16, 21, 32, var(--adhkar-alpha, 0.78)) !important;
+  border: 1px solid rgba(255, 255, 255, calc(var(--adhkar-alpha, 0.78) * 0.24)) !important;
+}
+html.is-ultra-perf .adhkar-pill.is-adhkar-transparent {
+  background: transparent !important;
+  border-color: transparent !important;
 }
 html.is-ultra-perf .weather-badge.weather-capsule,
 html.is-ultra-perf .screensaver-overlay .ss-weather {
@@ -6734,6 +6753,7 @@ html.is-ultra-perf .marquee-track {
 }
 
 /* Pause decorative & functional CSS animations when home screen is hidden behind screensaver */
+html.is-home-paused .ticker-track,
 html.is-home-paused *,
 html.is-home-paused *::before,
 html.is-home-paused *::after {

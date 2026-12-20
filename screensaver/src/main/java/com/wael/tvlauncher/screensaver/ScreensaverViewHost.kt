@@ -101,7 +101,7 @@ class ScreensaverSettingsBridge(private val context: Context) {
     fun getPrefs(): String {
         return try {
             val sp = SettingsStore.prefs(context)
-            val webJson = sp.getString("__web_prefs_json", "") ?: ""
+            val webJson = SettingsStore.getWebPrefsJson(context)
             val obj = try {
                 if (webJson.trim().startsWith("{")) JSONObject(webJson) else JSONObject()
             } catch (_: Throwable) {
@@ -163,7 +163,8 @@ class ScreensaverSettingsBridge(private val context: Context) {
                     else -> edit.putString(k, v.toString())
                 }
             }
-            edit.putString("__web_prefs_json", json).commit()
+            edit.commit()
+            SettingsStore.putWebPrefsJson(context, json, commitSync = true)
             try { SettingsStore.savePersistentState(context) } catch (_: Throwable) { }
             try {
                 context.sendBroadcast(

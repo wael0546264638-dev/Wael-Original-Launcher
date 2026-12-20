@@ -11,13 +11,17 @@ android {
         applicationId "com.wael.tvlauncher"
         minSdk 23
         targetSdk 34
-        versionCode 1
-        versionName "1.0-phase1"
+        def ciRunRaw = (project.findProperty('appVersionCode') ?: System.getenv('GITHUB_RUN_NUMBER') ?: '1').toString().trim()
+        def ciRunNum = ciRunRaw.isInteger() ? Math.max(1, ciRunRaw.toInteger()) : 1
+        versionCode ciRunNum
+        versionName "1.0.${ciRunNum}"
     }
 
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 

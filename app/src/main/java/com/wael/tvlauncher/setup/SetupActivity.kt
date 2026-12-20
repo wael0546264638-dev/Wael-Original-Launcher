@@ -115,6 +115,7 @@ class SetupActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        syncManualSetupCompletion()
         refreshStateHeader()
         if (!pairReceiverRegistered) {
             val filter = IntentFilter(PairService.ACTION_PAIR_RECEIVED)
@@ -127,6 +128,32 @@ class SetupActivity : Activity() {
                 pairReceiverRegistered = true
             } catch (_: Throwable) {
             }
+        }
+    }
+
+    private fun broadcastHomeSetupChanged() {
+        try {
+            sendBroadcast(
+                Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                    .setPackage(packageName)
+                    .putExtra("homeSetupChanged", true)
+            )
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun syncManualSetupCompletion() {
+        try {
+            val undoFlag = File(filesDir, "home-intercept-disabled.flag").exists()
+            val isDefault = FullSetupState.isDefaultHome(this)
+            val isAcc = FullSetupState.isAccessibilityServiceEnabled(this)
+            if (isDefault || (isAcc && !undoFlag)) {
+                if (!SettingsStore.isHomeSetupCompleted(this)) {
+                    SettingsStore.setHomeSetupCompleted(this, true)
+                    broadcastHomeSetupChanged()
+                }
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -724,6 +751,7 @@ class SetupActivity : Activity() {
                 if (!drawnOk) {
                     SettingsStore.setHomeSetupCompleted(this, false)
                     File(filesDir, "home-switch.json").delete()
+                    broadcastHomeSetupChanged()
                     setStep(5, State.FAIL, "تجاوز التحقق 25 ثانية — ظهرت شاشة الإنقاذ")
                     say("لم يكتمل رسم الواجهة خلال 25 ثانية. اختر إجراءً من شاشة الإنقاذ.")
                     runOnUiThread { showRescueDialog("تأخر تحميل ورسم الشاشة الرئيسية لأكثر من 15-25 ثانية.") }
@@ -731,18 +759,21 @@ class SetupActivity : Activity() {
                     homeVerified -> {
                         SettingsStore.setHomeSetupCompleted(this, true)
                         File(filesDir, "home-switch.json").writeText("{\"done\":true,\"mode\":\"safe-home\",\"home\":\"$homeFinal\"}")
+                        broadcastHomeSetupChanged()
                         setStep(5, State.OK, "مؤكد: $homeFinal (تم التحقق خلال 25ث ✓)")
                         say("اكتمل الإعداد الآمن 100% ✓ مِحور TV هو الشاشة الرئيسية وزر HOME فعّال.")
                     }
                     accOk -> {
                         SettingsStore.setHomeSetupCompleted(this, true)
                         File(filesDir, "home-switch.json").writeText("{\"done\":true,\"mode\":\"safe-accessibility\",\"home\":\"$homeFinal\"}")
+                        broadcastHomeSetupChanged()
                         setStep(5, State.OK, "وضع الحماية مفعّل عبر Accessibility ✓ (النظام أبقى: ${homeFinal.ifEmpty { "غير معروف" }})")
                         say("اكتمل الإعداد الآمن 100% ✓ زر HOME محوّل فوراً عبر Accessibility دون المساس بلانشر النظام.")
                     }
                     else -> {
                         SettingsStore.setHomeSetupCompleted(this, false)
                         File(filesDir, "home-switch.json").delete()
+                        broadcastHomeSetupChanged()
                         setStep(5, State.FAIL, "المُرجَع: ${homeFinal.ifEmpty { "غير معروف" }} — فعّل HomeButtonService من زر Accessibility")
                         say("حفظنا سلامة الجهاز 100%: اضغط زر «تفعيل زر الهوم الفوري بدون ومضة» لتفعيل الخدمة يدوياً.")
                     }
@@ -777,6 +808,7 @@ class SetupActivity : Activity() {
                 setStep(0, State.OK, if (c.isTls) "متصل لاسلكيًا" else "متصل محليًا")
                 restore(c, filesDir)
                 SettingsStore.setHomeSetupCompleted(this, false)
+                broadcastHomeSetupChanged()
                 setStep(2, State.OK, "أُعيدت الشاشة الرئيسية وشاشة التوقف وإمكانية الوصول")
                 for (index in 3 until steps.size) {
                     setStep(index, State.SKIP, "")
