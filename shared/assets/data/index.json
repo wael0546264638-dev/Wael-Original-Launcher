@@ -1,0 +1,389 @@
+{
+  "project": "Wael TV Launcher — native-architecture (Phase 1)",
+  "generated": "2026-12-16",
+  "referenceBranch": "main (commit bec5b8f)",
+  "root": "shared",
+  "totals": {
+    "bytes": 69448399,
+    "dataBytes": 31888069,
+    "rawBytes": 12771994,
+    "fontBytes": 4781388,
+    "imageBytes": 3925806
+  },
+  "data": {
+    "main": {
+      "path": "data/main",
+      "files": [
+        "adhan_main.json",
+        "apps.json",
+        "cities_prayer.json",
+        "countries.json",
+        "fonts_main.json",
+        "misc.json",
+        "news.json",
+        "quran_hadith_main.json",
+        "radio_main.json",
+        "sports.json"
+      ],
+      "note": "All data arrays exported from main src/data.js and src/locationsData.js"
+    },
+    "quran": {
+      "path": "data/quran",
+      "surahs": 114,
+      "ayahs": 6236,
+      "editions": {
+        "uthmani": "quran_uthmani.json",
+        "imlai": "quran_imlai.json"
+      },
+      "tafsir": [
+        {
+          "id": "muyassar",
+          "name": "التفسير الميسر",
+          "file": "tafsir_muyassar.json"
+        },
+        {
+          "id": "jalalayn",
+          "name": "تفسير الجلالين",
+          "file": "tafsir_jalalayn.json"
+        }
+      ]
+    },
+    "hadith": {
+      "path": "data/hadith",
+      "books": [
+        {
+          "id": "nawawi_40",
+          "name": "الأربعون النووية",
+          "count": 42
+        },
+        {
+          "id": "riyad_as_salihin",
+          "name": "رياض الصالحين",
+          "count": 1896
+        },
+        {
+          "id": "sahih_bukhari",
+          "name": "صحيح البخاري",
+          "count": 7277
+        },
+        {
+          "id": "sahih_muslim",
+          "name": "صحيح مسلم",
+          "count": 7459
+        }
+      ]
+    },
+    "cities": {
+      "path": "data/cities",
+      "countries": 22,
+      "places": 5346,
+      "countriesFile": "countries.json",
+      "citiesFile": "cities.json",
+      "note": "All Palestine and Jordan places, major cities of all 22 Arab countries, and famous world capitals."
+    },
+    "radio": {
+      "path": "data/radio",
+      "file": "radios.json",
+      "stations": 1286,
+      "counts": {
+        "mainCurated": 23,
+        "mp3quran": 175,
+        "radioBrowser": 1088,
+        "total": 1286
+      }
+    },
+    "adhan": {
+      "path": "data/adhan",
+      "catalog": "adhans.json",
+      "rawFiles": 15,
+      "mainCatalogEntries": 15,
+      "extras": 0
+    },
+    "fonts": {
+      "path": "data/fonts",
+      "manifest": "fonts.json",
+      "families": 9,
+      "files": 28,
+      "familyNames": [
+        "Almarai",
+        "Amiri",
+        "Cairo",
+        "IBM Plex Sans Arabic",
+        "Noto Kufi Arabic",
+        "Readex Pro",
+        "Rubik",
+        "Scheherazade New",
+        "Tajawal"
+      ]
+    },
+    "config": {
+      "imageSources": "config/image_sources.json"
+    }
+  },
+  "images": {
+    "wallpapers": [
+      {
+        "path": "shared/assets/images/wallpapers/wallpaper_alpine_dusk_1796509236632.jpg",
+        "bytes": 876108
+      },
+      {
+        "path": "shared/assets/images/wallpapers/wallpaper_desert_sunrise_1796509235907.jpg",
+        "bytes": 1032735
+      },
+      {
+        "path": "shared/assets/images/wallpapers/wallpaper_emerald_valley_1796509235868.jpg",
+        "bytes": 950613
+      },
+      {
+        "path": "shared/assets/images/wallpapers/wallpaper_twilight_coast_1796509236364.jpg",
+        "bytes": 732406
+      }
+    ],
+    "icons": [
+      {
+        "path": "shared/assets/images/icons/apple-touch-icon.png",
+        "bytes": 22304
+      },
+      {
+        "path": "shared/assets/images/icons/favicon-32.png",
+        "bytes": 2465
+      },
+      {
+        "path": "shared/assets/images/icons/icon-192.png",
+        "bytes": 24302
+      },
+      {
+        "path": "shared/assets/images/icons/icon-512.png",
+        "bytes": 72088
+      },
+      {
+        "path": "shared/assets/images/icons/icon-maskable-512.png",
+        "bytes": 64628
+      }
+    ],
+    "androidResCopy": [
+      {
+        "path": "shared/assets/images/android_res/drawable-xxxhdpi/ic_launcher_foreground.png",
+        "bytes": 22767
+      },
+      {
+        "path": "shared/assets/images/android_res/drawable-mdpi/ic_launcher_foreground.png",
+        "bytes": 4439
+      },
+      {
+        "path": "shared/assets/images/android_res/drawable-hdpi/ic_launcher_foreground.png",
+        "bytes": 7587
+      },
+      {
+        "path": "shared/assets/images/android_res/drawable/tv_banner.png",
+        "bytes": 20670
+      },
+      {
+        "path": "shared/assets/images/android_res/mipmap-mdpi/ic_launcher.png",
+        "bytes": 4411
+      },
+      {
+        "path": "shared/assets/images/android_res/mipmap-xhdpi/ic_launcher.png",
+        "bytes": 10767
+      },
+      {
+        "path": "shared/assets/images/android_res/mipmap-anydpi-v26/ic_launcher.xml",
+        "bytes": 270
+      },
+      {
+        "path": "shared/assets/images/android_res/values/colors.xml",
+        "bytes": 121
+      },
+      {
+        "path": "shared/assets/images/android_res/values/strings.xml",
+        "bytes": 211
+      },
+      {
+        "path": "shared/assets/images/android_res/mipmap-hdpi/ic_launcher.png",
+        "bytes": 7469
+      },
+      {
+        "path": "shared/assets/images/android_res/mipmap-xxhdpi/ic_launcher.png",
+        "bytes": 17526
+      },
+      {
+        "path": "shared/assets/images/android_res/xml/accessibility_service_config.xml",
+        "bytes": 398
+      },
+      {
+        "path": "shared/assets/images/android_res/xml/dream_info.xml",
+        "bytes": 171
+      },
+      {
+        "path": "shared/assets/images/android_res/drawable-xxhdpi/ic_launcher_foreground.png",
+        "bytes": 16537
+      },
+      {
+        "path": "shared/assets/images/android_res/mipmap-xxxhdpi/ic_launcher.png",
+        "bytes": 24302
+      },
+      {
+        "path": "shared/assets/images/android_res/drawable-xhdpi/ic_launcher_foreground.png",
+        "bytes": 10511
+      }
+    ]
+  },
+  "raw": [
+    "athan_abdulbasit.mp3",
+    "athan_alafasy.mp3",
+    "athan_aqsa.mp3",
+    "athan_banna.mp3",
+    "athan_dubai.mp3",
+    "athan_haddad.ogg",
+    "athan_husary.mp3",
+    "athan_madinah.mp3",
+    "athan_makkah.ogg",
+    "athan_minshawi.mp3",
+    "athan_mulla.mp3",
+    "athan_mutawalli.mp3",
+    "athan_naeine.mp3",
+    "athan_naqsbandi.mp3",
+    "athan_qatami.mp3",
+    "athan_refaat.mp3",
+    "athan_rufaat.mp3",
+    "athan_shuaisha.mp3",
+    "athan_yasser.mp3",
+    "athan_bukhari.mp3"
+  ],
+  "fontFiles": [
+    "almarai_400.ttf",
+    "almarai_700.ttf",
+    "almarai_800.ttf",
+    "amiri_400.ttf",
+    "amiri_700.ttf",
+    "cairo_400.ttf",
+    "cairo_600.ttf",
+    "cairo_700.ttf",
+    "cairo_800.ttf",
+    "ibm_plex_sans_arabic_400.ttf",
+    "ibm_plex_sans_arabic_500.ttf",
+    "ibm_plex_sans_arabic_700.ttf",
+    "noto_kufi_arabic_400.ttf",
+    "noto_kufi_arabic_600.ttf",
+    "noto_kufi_arabic_700.ttf",
+    "readex_pro_400.ttf",
+    "readex_pro_500.ttf",
+    "readex_pro_700.ttf",
+    "rubik_400.ttf",
+    "rubik_500.ttf",
+    "rubik_700.ttf",
+    "rubik_800.ttf",
+    "scheherazade_new_400.ttf",
+    "scheherazade_new_700.ttf",
+    "tajawal_400.ttf",
+    "tajawal_500.ttf",
+    "tajawal_700.ttf",
+    "tajawal_800.ttf"
+  ],
+  "dataFiles": [
+    {
+      "path": "data/adhan/adhans.json",
+      "bytes": 11665
+    },
+    {
+      "path": "data/cities/cities.json",
+      "bytes": 1264242
+    },
+    {
+      "path": "data/cities/countries.json",
+      "bytes": 6309
+    },
+    {
+      "path": "data/config/image_sources.json",
+      "bytes": 7873
+    },
+    {
+      "path": "data/fonts/fonts.json",
+      "bytes": 4651
+    },
+    {
+      "path": "data/hadith/nawawi_40.json",
+      "bytes": 44224
+    },
+    {
+      "path": "data/hadith/riyad_as_salihin.json",
+      "bytes": 1773664
+    },
+    {
+      "path": "data/hadith/sahih_bukhari.json",
+      "bytes": 10132435
+    },
+    {
+      "path": "data/hadith/sahih_muslim.json",
+      "bytes": 9574139
+    },
+    {
+      "path": "data/main/adhan_main.json",
+      "bytes": 9667
+    },
+    {
+      "path": "data/main/apps.json",
+      "bytes": 3648
+    },
+    {
+      "path": "data/main/cities_prayer.json",
+      "bytes": 17379
+    },
+    {
+      "path": "data/main/countries.json",
+      "bytes": 36061
+    },
+    {
+      "path": "data/main/fonts_main.json",
+      "bytes": 3567
+    },
+    {
+      "path": "data/main/misc.json",
+      "bytes": 11366
+    },
+    {
+      "path": "data/main/news.json",
+      "bytes": 23699
+    },
+    {
+      "path": "data/main/quran_hadith_main.json",
+      "bytes": 65289
+    },
+    {
+      "path": "data/main/radio_main.json",
+      "bytes": 7765
+    },
+    {
+      "path": "data/main/sports.json",
+      "bytes": 17655
+    },
+    {
+      "path": "data/meta/sources.json",
+      "bytes": 3333
+    },
+    {
+      "path": "data/quran/quran_imlai.json",
+      "bytes": 1336259
+    },
+    {
+      "path": "data/quran/quran_surahs.json",
+      "bytes": 10709
+    },
+    {
+      "path": "data/quran/quran_uthmani.json",
+      "bytes": 1381239
+    },
+    {
+      "path": "data/quran/tafsir_jalalayn.json",
+      "bytes": 2874891
+    },
+    {
+      "path": "data/quran/tafsir_muyassar.json",
+      "bytes": 2659927
+    },
+    {
+      "path": "data/radio/radios.json",
+      "bytes": 597220
+    }
+  ]
+}

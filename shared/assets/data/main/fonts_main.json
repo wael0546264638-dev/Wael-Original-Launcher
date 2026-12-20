@@ -1,0 +1,116 @@
+{
+  "FONT_FAMILIES_UI": [
+    {
+      "id": "tajawal",
+      "label": "تجوال (الافتراضي)",
+      "css": "'Tajawal', system-ui, -apple-system, sans-serif",
+      "sample": "مِحور TV · واجهة التلفاز الذكي"
+    },
+    {
+      "id": "cairo",
+      "label": "القاهرة (Cairo)",
+      "css": "'Cairo', system-ui, sans-serif",
+      "sample": "مِحور TV · خطوط عربية متوازنة"
+    },
+    {
+      "id": "almarai",
+      "label": "المراعي (Almarai)",
+      "css": "'Almarai', system-ui, sans-serif",
+      "sample": "مِحور TV · قراءة واضحة ومريحة"
+    },
+    {
+      "id": "readex",
+      "label": "ريديكس (Readex Pro)",
+      "css": "'Readex Pro', system-ui, sans-serif",
+      "sample": "مِحور TV · تصميم حديث عريض"
+    },
+    {
+      "id": "ibmplex",
+      "label": "آي بي إم عربي",
+      "css": "'IBM Plex Sans Arabic', system-ui, sans-serif",
+      "sample": "مِحور TV · دقة تقنية عالية"
+    },
+    {
+      "id": "notokufi",
+      "label": "نوتو كوفي (Kufi)",
+      "css": "'Noto Kufi Arabic', system-ui, sans-serif",
+      "sample": "مِحور TV · طابع كوفي معاصر"
+    },
+    {
+      "id": "rubik",
+      "label": "روبيك (Rubik)",
+      "css": "'Rubik', system-ui, sans-serif",
+      "sample": "مِحور TV · أرقام وعناوين أنيقة"
+    },
+    {
+      "id": "amiri",
+      "label": "الأميري (Amiri)",
+      "css": "'Amiri', Georgia, serif",
+      "sample": "مِحور TV · أصالة الخط النسخي"
+    }
+  ],
+  "FONT_FAMILIES_SACRED": [
+    {
+      "id": "amiri",
+      "label": "الأميري (الافتراضي)",
+      "css": "'Amiri', 'Scheherazade New', serif",
+      "sample": "﴿بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ﴾"
+    },
+    {
+      "id": "scheherazade",
+      "label": "شهرزاد القرآني",
+      "css": "'Scheherazade New', 'Amiri', serif",
+      "sample": "﴿وَمَن يَتَوَكَّلْ عَلَى اللَّهِ فَهُوَ حَسْبُهُ﴾"
+    },
+    {
+      "id": "notokufi",
+      "label": "نوتو كوفي الواضح",
+      "css": "'Noto Kufi Arabic', sans-serif",
+      "sample": "﴿إِنَّ مَعَ الْعُسْرِ يُسْرًا﴾"
+    },
+    {
+      "id": "cairo",
+      "label": "القاهرة المعاصر",
+      "css": "'Cairo', sans-serif",
+      "sample": "﴿رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً﴾"
+    },
+    {
+      "id": "tajawal",
+      "label": "تجوال المريح",
+      "css": "'Tajawal', sans-serif",
+      "sample": "﴿فَاذْكُرُونِي أَذْكُرْكُمْ﴾"
+    }
+  ],
+  "FONT_FAMILIES_CLOCK": [
+    {
+      "id": "tajawal",
+      "label": "تجوال (الافتراضي)",
+      "css": "'Tajawal', system-ui, sans-serif"
+    },
+    {
+      "id": "cairo",
+      "label": "القاهرة الهندسي",
+      "css": "'Cairo', system-ui, sans-serif"
+    },
+    {
+      "id": "rubik",
+      "label": "روبيك الرقمي",
+      "css": "'Rubik', system-ui, sans-serif"
+    },
+    {
+      "id": "readex",
+      "label": "ريديكس العريض",
+      "css": "'Readex Pro', system-ui, sans-serif"
+    },
+    {
+      "id": "ibmplex",
+      "label": "آي بي إم التقني",
+      "css": "'IBM Plex Sans Arabic', system-ui, sans-serif"
+    },
+    {
+      "id": "amiri",
+      "label": "الأميري التراثي",
+      "css": "'Amiri', Georgia, serif"
+    }
+  ]
+}

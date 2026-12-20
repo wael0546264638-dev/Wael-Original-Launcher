@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>مِحور TV — واجهة التلفاز الذكي</title>
+    <!-- Relative icon paths: the Android TV WebView serves the build from
+         /assets/www/, where a root-absolute "/icons/..." URL 404s and the launcher
+         shows no icon at all. -->
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#0a1020" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="مِحور TV" />
+    <meta name="description" content="واجهة مشغّل تلفاز ذكي عربية بتصميم زجاجي متكيّف مع ألوان الخلفية ودعم كامل للتحكم عن بُعد." />
+    <meta property="og:title" content="مِحور TV — واجهة التلفاز الذكي" />
+    <meta property="og:description" content="واجهة مشغّل تلفاز ذكي عربية بتصميم زجاجي متكيّف مع ألوان الخلفية ودعم كامل للتحكم عن بُعد." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=Noto+Kufi+Arabic:wght@400;600;700&family=Readex+Pro:wght@400;500;700&family=Rubik:wght@400;500;700;800&family=Scheherazade+New:wght@400;700&family=Tajawal:wght@400;500;700;800&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <script>
+      try {
+        var qs = window.location.search || '';
+        if (qs.indexOf('modal=') !== -1 || qs.indexOf('onboarding=1') !== -1) {
+          document.documentElement.classList.add('is-modal-only-activity');
+        }
+      } catch (e) {}
+    </script>
+    <script type="module" crossorigin src="./assets/index-bH6F_WAt.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/data-catalog-DhUBFK0g.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-B9tcxEcv.css">
+  </head>
+  <body>
+    <div id="app" class="launcher-root" data-screensaver="false">
+      <!-- Full-screen crossfading wallpaper layers -->
+      <div class="wallpaper-stage" aria-hidden="true">
+        <img id="wallpaper-a" class="wallpaper-img" alt="" />
+        <img id="wallpaper-b" class="wallpaper-img" alt="" />
+        <div class="wallpaper-scrim"></div>
+      </div>
+      <!-- Independent Top Weather Badge (kept, extracted from removed top-bar) -->
+      <button
+        type="button"
+        class="weather-badge weather-capsule focusable"
+        data-zone="hero"
+        data-action="open-weather-modal"
+        id="btn-weather"
+        aria-label="عرض تفاصيل الطقس"
+        style="position:fixed; top:10px; left:14px; z-index:6;"
+      >
+        <span class="weather-row weather-row-top">
+          <span class="weather-badge-main">
+            <span class="weather-temp" id="top-weather-temp">19°</span>
+            <span class="weather-cond" id="top-weather-cond">غائم</span>
+          </span>
+          <span id="top-weather-icon" class="weather-icon-slot weather-capsule-icon" aria-hidden="true"></span>
+        </span>
+        <span class="weather-badge-sub" id="top-weather-sub">أريحا · 19° / 14°</span>
+        <span class="weather-divider" aria-hidden="true"></span>
+      </button>
+
+
+
+      <!-- Center Split Stage: Visual Right = Adaptive Info Card | Visual Left = Clock, Date & Adhkar -->
+      <main class="center-stage" id="center-stage" role="main">
+        <!-- Visual Right (RTL First Column): Vertically Centered Adaptive Main Info Card -->
+        <section class="card-column" id="card-column" aria-label="بطاقة المعلومات الرئيسية">
+          <div
+            id="main-info-card"
+            class="main-info-card focusable"
+            tabindex="0"
+            data-zone="hero"
+            data-action="expand-active-tab"
+            role="region"
+            aria-live="polite"
+          >
+            <div class="card-header">
+              <h2 class="card-title" id="card-tab-title">مواقيت اليوم</h2>
+              <span class="card-subtitle" id="card-tab-subtitle">أريحا · اضغط OK للتفاصيل</span>
+            </div>
+            <div class="card-header-divider" aria-hidden="true"></div>
+
+            <!-- Dynamic height-adaptive content viewport -->
+            <div class="card-body-viewport" id="card-body-viewport">
+              <div class="card-body-content" id="card-body-content"></div>
+            </div>
+
+            <!-- Persistent Card Footer -->
+            <footer class="card-footer">
+              <div class="card-dots" id="card-dots" role="tablist" aria-label="تبويبات بطاقة المعلومات"></div>
+              <div class="card-progress-track" aria-hidden="true">
+                <div class="card-progress-fill" id="card-progress-fill"></div>
+              </div>
+            </footer>
+          </div>
+
+          <!-- Photo Card (trial) -->
+          <div id="photo-card" class="main-info-card photo-card" hidden tabindex="0" data-zone="hero" data-action="expand-photo-card" role="region" aria-live="polite">
+            <div class="card-body-viewport" id="photo-card-viewport">
+              <div class="card-body-content" id="photo-card-body">
+                <img id="photo-card-img" alt="" />
+              </div>
+            </div>
+            <footer class="card-footer">
+              <div class="card-dots" id="photo-card-dots" role="tablist" aria-label="صور الألبوم"></div>
+              <div class="card-progress-track" aria-hidden="true">
+                <div class="card-progress-fill" id="photo-card-progress"></div>
+              </div>
+            </footer>
+          </div>
+
+          <!-- Photo Strip (trial, used in 'both' mode) -->
+          <div id="photo-strip" class="photo-strip" hidden>
+            <img id="photo-strip-img" alt="" />
+            <div class="photo-strip-dots" id="photo-strip-dots"></div>
+            <div class="photo-strip-progress"><div class="photo-strip-progress-fill" id="photo-strip-progress"></div></div>
+          </div>
+        </section>
+
+        <!-- Visual Left (RTL Second Column): Clock, Hijri & Gregorian Date, Quick Adhkar Pill -->
+        <section class="hero-clock-column" aria-label="الساعة والتاريخ والأذكار">
+          <div class="clock-hero">
+            <div class="digital-clock" id="digital-clock">
+              <span class="clock-time" id="clock-time">2:15</span>
+              <span class="clock-period" id="clock-period">م</span>
+            </div>
+            <div class="date-stack">
+              <div class="date-hijri" id="date-hijri">الجمعة · 25 جمادى الآخرة 1448 هـ</div>
+              <div class="date-gregorian" id="date-gregorian">5 ديسمبر 2026 م</div>
+            </div>
+            <span class="screensaver-worship-status" id="screensaver-worship-status" hidden></span>
+            <button
+              type="button"
+              class="adhkar-pill focusable"
+              data-zone="hero"
+              data-action="open-adhkar"
+              id="btn-adhkar"
+            >
+              <svg class="adhkar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+              <div class="adhkar-pill-text">
+                <span class="adhkar-title" id="adhkar-label">أذكار المساء</span>
+                <span class="adhkar-meta" id="adhkar-meta">23 ذكراً · اضغط موافق</span>
+              </div>
+            </button>
+            <div class="screensaver-hint">اضغط أي زر للعودة إلى الشاشة الرئيسية</div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Bottom Section: App Dock + Compact Info Bar + Continuous Marquee Ticker -->
+      <section class="bottom-chrome" aria-label="التطبيقات وشريط المعلومات">
+        <!-- Compact Info Bar (34px) -->
+        <div class="compact-info-bar" id="compact-info-bar">
+          <div class="compact-info-item" id="info-next-prayer">
+            <svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2v2" />
+              <path d="M12 14l4-4" />
+              <circle cx="12" cy="14" r="8" />
+            </svg>
+            <span id="compact-prayer-text">العصر 2:15 م · الإقامة بعد 20 د</span>
+          </div>
+
+          <div class="compact-info-item" id="info-occasion">
+            <svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+            <span id="compact-occasion-text">رمضان بعد 65 يوم</span>
+          </div>
+
+          <div class="compact-info-item" id="info-match">
+            <svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <polygon points="12 7 16 10 14.5 15 9.5 15 8 10" />
+            </svg>
+            <span id="compact-match-text">أتلتيك بلباو × ريال مدريد · الأحد 5:15 م</span>
+          </div>
+        </div>
+
+        <!-- Continuous Bottom Marquee Ticker (36px) -->
+        <div class="ticker-bar" id="ticker-bar" aria-label="شريط الأسعار والأخبار العاجلة">
+          <div class="ticker-viewport" id="ticker-viewport">
+            <div class="ticker-track" id="ticker-track"></div>
+          </div>
+          <div class="ticker-progress" aria-hidden="true"><div class="ticker-progress-fill" id="ticker-progress-fill"></div></div>
+        </div>
+      </section>
+
+
+
+      <!-- Full-Screen Translucent Expanded Modal Backdrop -->
+      <div id="modal-overlay" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-veil"></div>
+        <div class="modal-container" id="modal-container"></div>
+      </div>
+
+      <!-- Ambient Screensaver Hint Overlay -->
+      <div id="screensaver-overlay" class="screensaver-overlay" hidden>
+        <div class="ss-weather">
+          <div class="ss-weather-main">
+            <span id="ss-weather-icon" class="ss-weather-icon-slot" aria-hidden="true"></span>
+            <span class="ss-weather-temp" id="ss-weather-temp">19°</span>
+            <span class="ss-weather-cond" id="ss-weather-cond">غائم</span>
+          </div>
+          <span class="ss-weather-sub" id="ss-weather-sub">أريحا · 19° / 14°</span>
+        </div>
+        <div class="screensaver-clock">
+          <div class="screensaver-time" id="screensaver-time">2:15 م</div>
+          <div class="screensaver-date" id="screensaver-date">الجمعة · 25 جمادى الآخرة 1448 هـ</div>
+          <div class="screensaver-worship-status" id="ss-overlay-worship-status" hidden></div>
+          <div class="screensaver-hint">اضغط أي زر للعودة إلى الشاشة الرئيسية</div>
+        </div>
+      </div>
+
+      <!-- Ambient Screensaver Bottom Bar -->
+      <div id="screensaver-bottom-ambient" class="screensaver-bottom-ambient" hidden>
+        <div class="screensaver-bottom-content">
+          <span class="screensaver-bottom-item">✨ مِحور TV المحيطي</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item" id="screensaver-bottom-prayer">الصلاة القادمة: —</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item" id="screensaver-bottom-city">المدينة: —</span>
+          <span class="screensaver-bottom-dot">·</span>
+          <span class="screensaver-bottom-item">📺 حماية OLED نشطة</span>
+        </div>
+      </div>
+
+      <!-- Adhan & Pre-Adhan Floating Alert Banner (Home + Screensaver) -->
+      <div id="adhan-banner" class="adhan-banner" hidden role="alert" aria-live="assertive"></div>
+
+
+      <!-- Restore prefs hidden input -->
+      <input type="file" id="restore-prefs-input" accept="application/json" hidden />
+
+      <!-- App Launch Toast Feedback -->
+      <div id="launch-toast" class="launch-toast" hidden role="status" aria-live="polite"></div>
+
+      <!-- Hidden Device Wallpaper & Folder Pickers -->
+      <input type="file" id="wallpaper-file-input" accept="image/*" multiple hidden />
+      <input type="file" id="wallpaper-folder-input" webkitdirectory accept="image/*" multiple hidden />
+    </div>
+
+
+  </body>
+</html>

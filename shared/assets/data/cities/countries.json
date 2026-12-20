@@ -1,0 +1,290 @@
+{
+  "countries": [
+    {
+      "code": "PS",
+      "name": "فلسطين",
+      "timeZone": "Asia/Hebron",
+      "method": 3,
+      "gl": "PS",
+      "ceid": "PS:ar",
+      "currency": {
+        "code": "ILS",
+        "name": "الشيكل",
+        "symbol": "₪"
+      }
+    },
+    {
+      "code": "JO",
+      "name": "الأردن",
+      "timeZone": "Asia/Amman",
+      "method": 23,
+      "gl": "JO",
+      "ceid": "JO:ar",
+      "currency": {
+        "code": "JOD",
+        "name": "الدينار الأردني",
+        "symbol": "د.أ"
+      }
+    },
+    {
+      "code": "SA",
+      "name": "المملكة العربية السعودية",
+      "timeZone": "Asia/Riyadh",
+      "method": 4,
+      "gl": "SA",
+      "ceid": "SA:ar",
+      "currency": {
+        "code": "SAR",
+        "name": "الريال السعودي",
+        "symbol": "ر.س"
+      }
+    },
+    {
+      "code": "EG",
+      "name": "مصر",
+      "timeZone": "Africa/Cairo",
+      "method": 5,
+      "gl": "EG",
+      "ceid": "EG:ar",
+      "currency": {
+        "code": "EGP",
+        "name": "الجنيه المصري",
+        "symbol": "ج.م"
+      }
+    },
+    {
+      "code": "AE",
+      "name": "الإمارات العربية المتحدة",
+      "timeZone": "Asia/Dubai",
+      "method": 8,
+      "gl": "AE",
+      "ceid": "AE:ar",
+      "currency": {
+        "code": "AED",
+        "name": "الدرهم الإماراتي",
+        "symbol": "د.إ"
+      }
+    },
+    {
+      "code": "QA",
+      "name": "قطر",
+      "timeZone": "Asia/Qatar",
+      "method": 10,
+      "gl": "QA",
+      "ceid": "QA:ar",
+      "currency": {
+        "code": "QAR",
+        "name": "الريال القطري",
+        "symbol": "ر.ق"
+      }
+    },
+    {
+      "code": "KW",
+      "name": "الكويت",
+      "timeZone": "Asia/Kuwait",
+      "method": 9,
+      "gl": "KW",
+      "ceid": "KW:ar",
+      "currency": {
+        "code": "KWD",
+        "name": "الدينار الكويتي",
+        "symbol": "د.ك"
+      }
+    },
+    {
+      "code": "BH",
+      "name": "البحرين",
+      "timeZone": "Asia/Bahrain",
+      "method": 8,
+      "gl": "BH",
+      "ceid": "BH:ar",
+      "currency": {
+        "code": "BHD",
+        "name": "الدينار البحريني",
+        "symbol": "د.ب"
+      }
+    },
+    {
+      "code": "OM",
+      "name": "سلطنة عُمان",
+      "timeZone": "Asia/Muscat",
+      "method": 8,
+      "gl": "OM",
+      "ceid": "OM:ar",
+      "currency": {
+        "code": "OMR",
+        "name": "الريال العُماني",
+        "symbol": "ر.ع"
+      }
+    },
+    {
+      "code": "LB",
+      "name": "لبنان",
+      "timeZone": "Asia/Beirut",
+      "method": 3,
+      "gl": "LB",
+      "ceid": "LB:ar",
+      "currency": {
+        "code": "LBP",
+        "name": "الليرة اللبنانية",
+        "symbol": "ل.ل"
+      }
+    },
+    {
+      "code": "SY",
+      "name": "سوريا",
+      "timeZone": "Asia/Damascus",
+      "method": 3,
+      "gl": "SY",
+      "ceid": "SY:ar",
+      "currency": {
+        "code": "SYP",
+        "name": "الليرة السورية",
+        "symbol": "ل.س"
+      }
+    },
+    {
+      "code": "IQ",
+      "name": "العراق",
+      "timeZone": "Asia/Baghdad",
+      "method": 3,
+      "gl": "IQ",
+      "ceid": "IQ:ar",
+      "currency": {
+        "code": "IQD",
+        "name": "الدينار العراقي",
+        "symbol": "د.ع"
+      }
+    },
+    {
+      "code": "YE",
+      "name": "اليمن",
+      "timeZone": "Asia/Aden",
+      "method": 4,
+      "gl": "YE",
+      "ceid": "YE:ar",
+      "currency": {
+        "code": "YER",
+        "name": "الريال اليمني",
+        "symbol": "ر.ي"
+      }
+    },
+    {
+      "code": "SD",
+      "name": "السودان",
+      "timeZone": "Africa/Khartoum",
+      "method": 5,
+      "gl": "SD",
+      "ceid": "SD:ar",
+      "currency": {
+        "code": "SDG",
+        "name": "الجنيه السوداني",
+        "symbol": "ج.س"
+      }
+    },
+    {
+      "code": "LY",
+      "name": "ليبيا",
+      "timeZone": "Africa/Tripoli",
+      "method": 5,
+      "gl": "LY",
+      "ceid": "LY:ar",
+      "currency": {
+        "code": "LYD",
+        "name": "الدينار الليبي",
+        "symbol": "د.ل"
+      }
+    },
+    {
+      "code": "TN",
+      "name": "تونس",
+      "timeZone": "Africa/Tunis",
+      "method": 18,
+      "gl": "TN",
+      "ceid": "TN:ar",
+      "currency": {
+        "code": "TND",
+        "name": "الدينار التونسي",
+        "symbol": "د.ت"
+      }
+    },
+    {
+      "code": "DZ",
+      "name": "الجزائر",
+      "timeZone": "Africa/Algiers",
+      "method": 19,
+      "gl": "DZ",
+      "ceid": "DZ:ar",
+      "currency": {
+        "code": "DZD",
+        "name": "الدينار الجزائري",
+        "symbol": "د.ج"
+      }
+    },
+    {
+      "code": "MA",
+      "name": "المغرب",
+      "timeZone": "Africa/Casablanca",
+      "method": 21,
+      "gl": "MA",
+      "ceid": "MA:ar",
+      "currency": {
+        "code": "MAD",
+        "name": "الدرهم المغربي",
+        "symbol": "د.م"
+      }
+    },
+    {
+      "code": "MR",
+      "name": "موريتانيا",
+      "timeZone": "Africa/Nouakchott",
+      "method": 3,
+      "gl": "MR",
+      "ceid": "MR:ar",
+      "currency": {
+        "code": "MRU",
+        "name": "الأوقية الموريتانية",
+        "symbol": "أ.م"
+      }
+    },
+    {
+      "code": "SO",
+      "name": "الصومال",
+      "timeZone": "Africa/Mogadishu",
+      "method": 3,
+      "gl": "SO",
+      "ceid": "SO:ar",
+      "currency": {
+        "code": "SOS",
+        "name": "الشلن الصومالي",
+        "symbol": "ش.ص"
+      }
+    },
+    {
+      "code": "DJ",
+      "name": "جيبوتي",
+      "timeZone": "Africa/Djibouti",
+      "method": 3,
+      "gl": "DJ",
+      "ceid": "DJ:ar",
+      "currency": {
+        "code": "DJF",
+        "name": "الفرنك الجيبوتي",
+        "symbol": "ف.ج"
+      }
+    },
+    {
+      "code": "KM",
+      "name": "جزر القمر",
+      "timeZone": "Indian/Comoro",
+      "method": 3,
+      "gl": "KM",
+      "ceid": "KM:ar",
+      "currency": {
+        "code": "KMF",
+        "name": "الفرنك القمري",
+        "symbol": "ف.ق"
+      }
+    }
+  ]
+}

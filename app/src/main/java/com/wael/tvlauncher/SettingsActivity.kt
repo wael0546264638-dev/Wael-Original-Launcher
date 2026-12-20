@@ -1,0 +1,5117 @@
+package com.wael.tvlauncher
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.role.RoleManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.DocumentsContract
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.util.LruCache
+import android.view.FocusFinder
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import com.wael.tvlauncher.athan.AdhanAudioService
+import com.wael.tvlauncher.athan.AthanScheduler
+import com.wael.tvlauncher.athan.AthanService
+import com.wael.tvlauncher.athan.OverlayDesignBuilder
+import com.wael.tvlauncher.setup.SetupActivity
+import com.wael.tvlauncher.shared.PrayerTimeCalculator
+import com.wael.tvlauncher.shared.R as SharedR
+import com.wael.tvlauncher.shared.SettingsStore
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
+
+class SettingsActivity : Activity() {
+
+    private data class SectionDef(val id: String, val icon: String, val title: String, val subtitle: String)
+
+    companion object {
+        private val SECTIONS = listOf(
+            SectionDef("appearance", "🎨", "المظهر والساعة", "الخلفيات، الإنترنت، السمة، الساعة والتاريخ والأذكار"),
+            SectionDef("location", "📍", "الموقع والمدينة", "الدولة والمدينة، GPS والبحث المباشر وحساب المواقيت"),
+            SectionDef("radioWorship", "🕌", "الإذاعة والأذان", "كتالوج 1286 محطة، المفضلة، المؤذن، التعديلات والاختبار"),
+            SectionDef("screensaver", "📺", "شاشة التوقف", "المعاينة الحية، ساعة التوقف، الحماية، الشريط والتبويبات"),
+            SectionDef("card", "🃏", "البطاقة والتبويبات", "الإضاءة، التبويبات، الرياضة، إمساكية رمضان والأخبار"),
+            SectionDef("dock", "📱", "شريط التطبيقات", "التكبير، الشكل (8 أشكال)، التوهج، المفضلة وترتيب التطبيقات"),
+            SectionDef("topbar", "🧭", "الشريط العلوي", "الشفافية، الحجم، الإخفاء والترتيب والشريط الدائري"),
+            SectionDef("infobar", "📊", "شريط المعلومات", "تخصيص الخانات الثلاث والشفافية والتصميم الزجاجي"),
+            SectionDef("ticker", "📰", "شريط الأخبار والعملات", "السرعة، الأقسام، أزواج العملات والسلع والمعادن"),
+            SectionDef("fonts", "🔤", "الخطوط والأحجام", "خط الواجهة، القرآن، الساعة، الوزن ومقياس الخط"),
+            SectionDef("modes", "⚡", "الأداء والحركة", "أوضاع السلاسة، الحزم المخصصة وحركة الأيقونات"),
+            SectionDef("modals", "🪟", "الشاشات السريعة", "فتح مباشر للشاشات الفرعية الأصلية في التطبيق"),
+            SectionDef("notifications", "🔔", "الإشعارات", "المهام، الأعياد، المناسبات، التكرار وساعات الهدوء"),
+            SectionDef("device", "⚙️", "إعدادات الجهاز", "النظام، الواي فاي، العرض، الصوت، الشاشة وعنوان الشبكة"),
+            SectionDef("setup", "🛠️", "الإعداد المتقدم", "معالج التثبيت، اللانشر الافتراضي، شاشة التوقف والأذونات"),
+            SectionDef("backup", "💾", "النسخ والتهيئة", "حفظ، تصدير واستيراد JSON، الفحص الذاتي وإعادة الضبط")
+        )
+
+        private val DEFAULT_WALLPAPERS = listOf(
+            "0" to "شروق وادي أريحا",
+            "1" to "وادي الزيتون الضبابي",
+            "2" to "شفق الساحل الأزرق",
+            "3" to "غسق البحيرة الجبلية"
+        )
+
+        private val DEFAULT_WALLPAPER_THUMBS = listOf(
+            "images/wallpapers/wallpaper_desert_sunrise_1796509235907.jpg",
+            "images/wallpapers/wallpaper_emerald_valley_1796509235868.jpg",
+            "images/wallpapers/wallpaper_twilight_coast_1796509236364.jpg",
+            "images/wallpapers/wallpaper_alpine_dusk_1796509236632.jpg"
+        )
+
+        private val ACCENT_SWATCHES = listOf(
+            "#38bdf8" to "أزرق سماوي",
+            "#10b981" to "أخضر زمردي",
+            "#f59e0b" to "عنبر دافئ",
+            "#a78bfa" to "بنفسجي هادئ",
+            "#f43f5e" to "وردي قرمزي",
+            "#e2e8f0" to "فضي لامع"
+        )
+
+        private val PAGE_BG_PRESETS = listOf(
+            "#0e1524" to "كحلي ليلي",
+            "#0b0f17" to "داكن عميق",
+            "#162032" to "أزرق رمادي",
+            "#1f162e" to "ليلكي معتم",
+            "#0c2320" to "زمردي غامق"
+        )
+
+        private val ALL_TABS = listOf(
+            "prayer" to "مواقيت الصلاة",
+            "imsakiyyah" to "إمساكية رمضان",
+            "weather" to "الطقس",
+            "news" to "الأخبار",
+            "standings" to "جدول الترتيب",
+            "matches" to "المباريات",
+            "sacred" to "قرآن وحديث",
+            "notes" to "المذكرة والمهام",
+            "birthdays" to "أعياد الميلاد",
+            "islamicEvents" to "المناسبات الإسلامية",
+            "nationalEvents" to "المناسبات الوطنية",
+            "globalEvents" to "المناسبات العالمية",
+            "worldNews" to "أخبار عالمية",
+            "localNews" to "أخبار محلية",
+            "techNews" to "أخبار تقنية"
+        )
+
+        private val SLOT_TYPE_OPTIONS = listOf(
+            "prayer" to "الصلاة القادمة",
+            "islamicEvents" to "المناسبات الدينية",
+            "match" to "المباراة القادمة",
+            "notes" to "المذكرة والمهام",
+            "birthdays" to "أعياد الميلاد",
+            "nationalEvents" to "المناسبات الوطنية",
+            "globalEvents" to "المناسبات العالمية",
+            "weather" to "الطقس"
+        )
+
+        private val PRAYER_KEYS = listOf(
+            "fajr" to "الفجر",
+            "dhuhr" to "الظهر",
+            "asr" to "العصر",
+            "maghrib" to "المغرب",
+            "isha" to "العشاء"
+        )
+
+        private val OFFSET_KEYS = listOf(
+            "fajr" to "الفجر",
+            "sunrise" to "الشروق",
+            "dhuhr" to "الظهر",
+            "asr" to "العصر",
+            "maghrib" to "المغرب",
+            "isha" to "العشاء"
+        )
+
+        private const val REQ_PICK_WALLPAPER_IMAGE = 4201
+        private const val REQ_PICK_WALLPAPER_FOLDER = 4202
+        private const val MAX_FOLDER_WALLPAPERS = 40
+
+        private val ioExecutor = Executors.newSingleThreadExecutor()
+        private val thumbExecutor = Executors.newFixedThreadPool(4)
+        private val thumbMemCache: LruCache<String, Bitmap> =
+            object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+                override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+            }
+
+        fun launchSettings(context: Context, accentColor: Int, section: String? = null) {
+            val intent = Intent(context, SettingsActivity::class.java).putExtra("accentColor", accentColor)
+            if (!section.isNullOrBlank()) intent.putExtra("section", section)
+            context.startActivity(intent)
+        }
+    }
+
+    private var accentColor: Int = Color.rgb(56, 189, 248)
+    private var pageBgColor: Int = Color.rgb(12, 17, 27)
+    private var activeSectionId: String = "appearance"
+
+    private lateinit var activityRootFrame: FrameLayout
+    private lateinit var rootLayout: LinearLayout
+    private lateinit var drawerShell: LinearLayout
+    private var livePreviewOverlay: FrameLayout? = null
+    private var livePreviewIsReminder: Boolean = false
+    private val livePreviewAnimators = ArrayList<android.animation.ObjectAnimator>()
+    private var livePreviewAutoHide: Runnable? = null
+    private lateinit var navScroll: ScrollView
+    private lateinit var navList: LinearLayout
+    private lateinit var detailTitleView: TextView
+    private lateinit var detailSubView: TextView
+    private lateinit var detailScroll: ScrollView
+    private lateinit var detailContainer: LinearLayout
+    private lateinit var closeHeaderBtn: TextView
+    private val navButtons = HashMap<String, TextView>()
+
+    // Live Ambient Preview Widgets (Left Pane)
+    private lateinit var previewCard: LinearLayout
+    private lateinit var previewPaneTitle: TextView
+    private lateinit var previewClockView: TextView
+    private lateinit var previewDateView: TextView
+    private lateinit var previewLocationView: TextView
+    private lateinit var previewWeatherCapsule: LinearLayout
+    private lateinit var previewWeatherTitle: TextView
+    private lateinit var previewWeatherSub: TextView
+    private lateinit var previewWeatherDivider: View
+    private lateinit var previewAdhkarPill: TextView
+    private lateinit var previewBgSwatchLabel: TextView
+    private lateinit var previewBgSwatchBox: LinearLayout
+
+    private lateinit var chipIdleBg: GradientDrawable
+    private lateinit var chipSelectedBg: GradientDrawable
+    private lateinit var chipFocusedBg: GradientDrawable
+    private lateinit var navSelectedIdleBg: GradientDrawable
+    private var globalFocusListener: android.view.ViewTreeObserver.OnGlobalFocusChangeListener? = null
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val pendingSliderCommits = ArrayList<Runnable>()
+    private val seekStepHandlers = java.util.WeakHashMap<SeekBar, (Int) -> Unit>()
+    private var clockRunnable: Runnable? = null
+    private var openedSectionId: String? = null
+    private var isNavLocked: Boolean = false
+    private var locationShownLimit: Int = 24
+    private var radioShownLimit: Int = 24
+
+    private var selectedCountryCode: String = "PS"
+    private var citySearchQuery: String = ""
+    private var radioSearchQuery: String = ""
+    private var radioTab: String = "general"
+    private var teamSearchQuery: String = ""
+    private var radioSubTab: String = "radio" // "radio" or "adhan"
+    private var cardSubTab: String = "card" // "card", "sports", "imsakiyyah", "news"
+    private var appearanceSubTab: String = "bg" // "bg" or "clock"
+    private var wpFetchStatus: String = ""
+    private var locSearchStatus: String = ""
+    private var onlineCities: List<JSONObject> = emptyList()
+    private var resetArmed: Boolean = false
+    private var selfCheckSummary: String = ""
+    private var backupStatusText: String = ""
+
+    private var lastMinuteKey: Long = -1L
+    private var cachedNextPrayerLine: String = ""
+    private var pendingRestoreTag: String? = null
+    private var pendingRestoreScrollY: Int = -1
+    private var suppressFocusGuard: Boolean = false
+    private var reenableCloseBtnRunnable: Runnable? = null
+    private var isRebuildingAccent: Boolean = false
+    private var lastDetailFocus: View? = null
+    private var accentReceiver: BroadcastReceiver? = null
+
+    @Volatile private var countriesCache: JSONArray? = null
+    @Volatile private var citiesCache: JSONArray? = null
+    @Volatile private var sportsCache: JSONObject? = null
+    @Volatile private var radioMainCache: JSONObject? = null
+    @Volatile private var radioAllCache: JSONArray? = null
+    @Volatile private var adhansCache: JSONObject? = null
+    @Volatile private var newsCache: JSONObject? = null
+    @Volatile private var fontsCache: JSONObject? = null
+    @Volatile private var miscCache: JSONObject? = null
+    @Volatile private var catalogsPreloaded: Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        SettingsStore.ensureDefaults(this)
+        accentColor = intent.getIntExtra("accentColor", accentColor)
+        activeSectionId = intent.getStringExtra("section")?.takeIf { sid -> SECTIONS.any { it.id == sid } } ?: "appearance"
+
+        refreshAccentFromPrefs()
+        pageBgColor = SettingsStore.resolvePageBgColor(this, accentColor)
+        window.decorView.setBackgroundColor(pageBgColor)
+        window.decorView.isSoundEffectsEnabled = false
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
+
+        val locJson = readLocationJson()
+        selectedCountryCode = locJson.optString("countryCode", "PS").ifBlank { "PS" }
+        radioTab = SettingsStore.getStringSafely(SettingsStore.prefs(this), SettingsStore.KEY_RADIOCATALOGTAB, "general")
+        if (radioTab.isBlank()) radioTab = "general"
+
+        rebuildChipDrawables()
+
+        rootLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(pageBgColor)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            isSoundEffectsEnabled = false
+        }
+
+        // Right in RTL: Drawer Shell (Nav + Section Controls)
+        drawerShell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.argb(236, 17, 23, 36))
+                setStroke(dp(1), Color.argb(105, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+        }
+
+        val drawerHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(3))
+        }
+        val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        detailTitleView = TextView(this).apply {
+            text = "الإعدادات"
+            setTextColor(accentColor)
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        detailSubView = TextView(this).apply {
+            text = ""
+            setTextColor(Color.rgb(168, 184, 208))
+            textSize = 12.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        titleCol.addView(detailTitleView)
+        titleCol.addView(detailSubView)
+
+        closeHeaderBtn = makeActionBtn("✕ إغلاق", focusTag = "hdr:close") { finish() }
+        drawerHeader.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        drawerHeader.addView(closeHeaderBtn)
+        drawerShell.addView(drawerHeader)
+
+        val splitDrawer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        navScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isSmoothScrollingEnabled = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            clipToPadding = false
+            setPadding(0, dp(2), 0, dp(36))
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        navList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusable = false
+            isFocusableInTouchMode = false
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(8))
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        for (sec in SECTIONS) {
+            val navBtn = TextView(this).apply {
+                text = "${sec.icon}  ${sec.title}"
+                textSize = 13.5f
+                typeface = Typeface.DEFAULT_BOLD
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isSoundEffectsEnabled = false
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(2) }
+                setOnFocusChangeListener { _, f ->
+                    if (isNavLocked) return@setOnFocusChangeListener
+                    if (f) {
+                        refreshNavStyles(focusedNavId = sec.id, showOpenedIdle = false)
+                        ensureChildVisibleInScroll(navScroll, navList, this)
+                    } else {
+                        val isOpenedIdle = openedSectionId != null && sec.id == openedSectionId
+                        styleNavBtn(this, focused = false, selected = isOpenedIdle)
+                    }
+                }
+                setOnClickListener {
+                    openSectionFromNav(sec.id)
+                }
+            }
+            navButtons[sec.id] = navBtn
+            navList.addView(navBtn)
+        }
+        navScroll.addView(navList)
+        splitDrawer.addView(
+            navScroll,
+            LinearLayout.LayoutParams(dp(188), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(10) }
+        )
+
+        detailScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isSmoothScrollingEnabled = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            clipToPadding = false
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.argb(215, 13, 18, 30))
+                setStroke(dp(1), Color.argb(95, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+            setPadding(dp(12), dp(6), dp(12), dp(38))
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        detailContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isSoundEffectsEnabled = false
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(16))
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        detailScroll.addView(detailContainer)
+        splitDrawer.addView(detailScroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        drawerShell.addView(splitDrawer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        previewCard = buildLivePreviewPane()
+
+        rootLayout.addView(
+            drawerShell,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.62f).apply { marginEnd = dp(10) }
+        )
+        rootLayout.addView(
+            previewCard,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.78f)
+        )
+
+        val focusListener = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+            if (suppressFocusGuard || newFocus == null) return@OnGlobalFocusChangeListener
+            if (isInsideDetail(newFocus)) {
+                lastDetailFocus = newFocus
+                ensureChildVisibleInScroll(detailScroll, detailContainer, newFocus)
+            } else if (!isNavLocked) {
+                val focusedNavEntry = navButtons.entries.firstOrNull { it.value === newFocus }
+                if (focusedNavEntry != null) {
+                    refreshNavStyles(focusedNavId = focusedNavEntry.key, showOpenedIdle = false)
+                    ensureChildVisibleInScroll(navScroll, navList, newFocus)
+                }
+            }
+        }
+        globalFocusListener = focusListener
+        rootLayout.viewTreeObserver.addOnGlobalFocusChangeListener(focusListener)
+
+        activityRootFrame = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            isSoundEffectsEnabled = false
+        }
+        activityRootFrame.addView(
+            rootLayout,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        setContentView(activityRootFrame)
+        updateLivePreview()
+        updateSectionHeader(activeSectionId)
+        showSectionPlaceholder()
+        navButtons[activeSectionId]?.post { navButtons[activeSectionId]?.requestFocus() }
+        startClockTicker()
+        preloadCatalogsAsync()
+
+        val rx = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (!isFinishing && !isDestroyed) {
+                    updateLivePreview()
+                }
+            }
+        }
+        accentReceiver = rx
+        val filter = IntentFilter().apply {
+            addAction("com.wael.tvlauncher.ACCENT_CHANGED")
+            addAction("com.wael.tvlauncher.SETTINGS_CHANGED")
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(rx, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(rx, filter)
+            }
+        } catch (_: Throwable) { }
+    }
+
+    private fun preloadCatalogsAsync() {
+        if (catalogsPreloaded) return
+        ioExecutor.execute {
+            try {
+                if (countriesCache == null) {
+                    countriesCache = try { JSONObject(readAssetText("data/cities/countries.json")).optJSONArray("countries") } catch (_: Throwable) { JSONArray() }
+                }
+                if (citiesCache == null) {
+                    citiesCache = try { JSONObject(readAssetText("data/cities/cities.json")).optJSONArray("cities") } catch (_: Throwable) { JSONArray() }
+                }
+                if (sportsCache == null) {
+                    sportsCache = try { JSONObject(readAssetText("data/main/sports.json")) } catch (_: Throwable) { JSONObject() }
+                }
+                if (radioMainCache == null) {
+                    radioMainCache = try { JSONObject(readAssetText("data/main/radio_main.json")) } catch (_: Throwable) { JSONObject() }
+                }
+                if (radioAllCache == null) {
+                    radioAllCache = try { JSONObject(readAssetText("data/radio/radios.json")).optJSONArray("stations") } catch (_: Throwable) { JSONArray() }
+                }
+                if (adhansCache == null) {
+                    adhansCache = try { JSONObject(readAssetText("data/adhan/adhans.json")) } catch (_: Throwable) { JSONObject() }
+                }
+                if (newsCache == null) {
+                    newsCache = try { JSONObject(readAssetText("data/main/news.json")) } catch (_: Throwable) { JSONObject() }
+                }
+                if (fontsCache == null) {
+                    fontsCache = try { JSONObject(readAssetText("data/main/fonts_main.json")) } catch (_: Throwable) { JSONObject() }
+                }
+                if (miscCache == null) {
+                    miscCache = try { JSONObject(readAssetText("data/main/misc.json")) } catch (_: Throwable) { JSONObject() }
+                }
+                catalogsPreloaded = true
+                if (!isFinishing && openedSectionId != null && openedSectionId == activeSectionId && activeSectionId in setOf("location", "radioWorship", "card", "ticker", "fonts", "appearance")) {
+                    runOnUiThread {
+                        if (!isFinishing && openedSectionId == activeSectionId) {
+                            if (activeSectionId == "location" || activeSectionId == "radioWorship") {
+                                // These lists were waiting for the catalog; rebuild and keep the focused control.
+                                rerenderKeepFocus()
+                            } else if (!isInsideDetail(currentFocus)) {
+                                renderSectionContent(activeSectionId, resetScroll = false)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun updateSectionHeader(secId: String) {
+        val def = SECTIONS.firstOrNull { it.id == secId } ?: SECTIONS.first()
+        detailTitleView.text = "${def.icon}  ${def.title}"
+        detailSubView.text = def.subtitle
+    }
+
+    private fun showSectionPlaceholder() {
+        detailContainer.removeAllViews()
+        detailContainer.addView(TextView(this).apply {
+            text = "تنقّل بين الأقسام في القائمة اليمنى، ثم اضغط OK لفتح إعدادات القسم."
+            setTextColor(Color.rgb(168, 184, 208))
+            textSize = 14.5f
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(18), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        })
+    }
+
+    /** Blocks the right-column section list from taking focus or flashing while editing inside a section. */
+    private fun lockNavColumn() {
+        isNavLocked = true
+        if (::navScroll.isInitialized) {
+            navScroll.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+        if (::navList.isInitialized) {
+            navList.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
+    }
+
+    /** Flushes pending section edits immediately (when requested), unlocks navList, and returns focus to the active section. */
+    private fun unlockNavColumnAndFocusActive(commitChanges: Boolean): Boolean {
+        if (commitChanges) {
+            flushPendingSliders()
+            flushDirtySettings()
+        }
+        isNavLocked = false
+        if (::navScroll.isInitialized) {
+            navScroll.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        if (::navList.isInitialized) {
+            navList.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
+        val btn = navButtons[activeSectionId] ?: navButtons[SECTIONS.first().id] ?: return false
+        suppressFocusGuard = true
+        try {
+            refreshNavStyles(focusedNavId = activeSectionId, showOpenedIdle = false)
+            btn.requestFocus()
+        } finally {
+            suppressFocusGuard = false
+        }
+        return true
+    }
+
+    /** Keeps strictly ONE highlighted item in the right-column section list (never leaves a sticky previous frame). */
+    private fun refreshNavStyles(focusedNavId: String?, showOpenedIdle: Boolean) {
+        for (sec in SECTIONS) {
+            val btn = navButtons[sec.id] ?: continue
+            val isFocused = if (focusedNavId != null) sec.id == focusedNavId else (!isNavLocked && btn.hasFocus())
+            val isOpenedIdle = showOpenedIdle && !isFocused && openedSectionId != null && sec.id == openedSectionId
+            styleNavBtn(btn, focused = isFocused, selected = isOpenedIdle)
+        }
+    }
+
+    /** OK on a right-column section: load its content in the left column, lock right column, and move focus there. */
+    private fun openSectionFromNav(secId: String) {
+        flushPendingSliders()
+        flushDirtySettings()
+        activeSectionId = secId
+        openedSectionId = secId
+        lastDetailFocus = null
+        pendingRestoreTag = null
+        pendingRestoreScrollY = -1
+        updateSectionHeader(secId)
+        lockNavColumn()
+        refreshNavStyles(focusedNavId = null, showOpenedIdle = true)
+        renderSectionContent(secId, resetScroll = true)
+        detailScroll.scrollTo(0, 0)
+        val first = firstFocusableIn(detailContainer)
+        if (first != null) {
+            detailContainer.post {
+                if (!isFinishing && openedSectionId == secId) {
+                    try { first.requestFocus() } catch (_: Throwable) { }
+                }
+            }
+        }
+    }
+
+    override fun onPause() {
+        flushPendingSliders()
+        flushDirtySettings()
+        super.onPause()
+    }
+
+    @Deprecated("Back from the left column returns to the active section in the right column.")
+    override fun onBackPressed() {
+        flushPendingSliders()
+        if (openedSectionId != null && (isNavLocked || isInsideDetail(currentFocus))) {
+            if (unlockNavColumnAndFocusActive(commitChanges = true)) {
+                return
+            }
+        }
+        flushDirtySettings()
+        super.onBackPressed()
+    }
+
+    private fun refreshAccentFromPrefs() {
+        accentColor = SettingsStore.resolveAccentColor(this)
+    }
+
+    private fun rebuildChipDrawables() {
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+        chipIdleBg = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.argb(175, 24, 31, 47))
+            setStroke(dp(1), Color.rgb(48, 59, 82))
+        }
+        chipSelectedBg = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.argb(235, 33, 45, 68))
+            setStroke(dp(1), accentColor)
+        }
+        chipFocusedBg = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(accentColor)
+            setStroke(dp(1), Color.WHITE)
+        }
+        navSelectedIdleBg = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.argb(128, (ar * 0.25f + 22).toInt(), (ag * 0.25f + 30).toInt(), (ab * 0.25f + 48).toInt()))
+        }
+    }
+
+    private fun buildLivePreviewPane(): LinearLayout {
+        val pane = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.argb(228, 14, 20, 32))
+                setStroke(dp(1), Color.argb(95, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+        }
+
+        previewPaneTitle = TextView(this).apply {
+            text = "المعاينة الحية للواجهة"
+            setTextColor(accentColor)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(14))
+        }
+        pane.addView(previewPaneTitle)
+
+        // Glass weather capsule with NO outer border stroke, matching Home & Screensaver
+        previewWeatherCapsule = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            minimumWidth = dp(164)
+            setPadding(dp(18), dp(9), dp(18), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.argb(180, 22, 31, 48))
+            }
+        }
+        previewWeatherTitle = TextView(this).apply {
+            text = "☀️  أريحا"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        previewWeatherSub = TextView(this).apply {
+            text = "معتدل"
+            setTextColor(Color.rgb(203, 213, 225))
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, 0)
+        }
+        previewWeatherDivider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { topMargin = dp(6) }
+        }
+        previewWeatherCapsule.addView(previewWeatherTitle)
+        previewWeatherCapsule.addView(previewWeatherSub)
+        previewWeatherCapsule.addView(previewWeatherDivider)
+        pane.addView(previewWeatherCapsule, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        previewClockView = TextView(this).apply {
+            text = "12:00"
+            setTextColor(Color.WHITE)
+            textSize = 44f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, dp(4))
+        }
+        pane.addView(previewClockView)
+
+        previewDateView = TextView(this).apply {
+            text = ""
+            setTextColor(Color.rgb(196, 210, 232))
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(10))
+        }
+        pane.addView(previewDateView)
+
+        previewLocationView = TextView(this).apply {
+            text = ""
+            setTextColor(accentColor)
+            textSize = 13.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(14))
+        }
+        pane.addView(previewLocationView)
+
+        previewAdhkarPill = TextView(this).apply {
+            text = "سبحان الله وبحمده، سبحان الله العظيم"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(9), dp(16), dp(9))
+        }
+        pane.addView(previewAdhkarPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(14)
+        })
+
+        previewBgSwatchBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        previewBgSwatchLabel = TextView(this).apply {
+            text = "معاينة خلفية الشاشات الفرعية"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        previewBgSwatchBox.addView(previewBgSwatchLabel)
+        pane.addView(previewBgSwatchBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        return pane
+    }
+
+    private fun updateLivePreview() {
+        val sp = SettingsStore.prefs(this)
+        val prevAccent = accentColor
+        refreshAccentFromPrefs()
+        pageBgColor = SettingsStore.resolvePageBgColor(this, accentColor)
+        window.decorView.setBackgroundColor(pageBgColor)
+        rootLayout.setBackgroundColor(pageBgColor)
+        rebuildChipDrawables()
+
+        val locObj = readLocationJson()
+        val city = locObj.optString("cityName", "أريحا")
+        val tzId = locObj.optString("timeZone", "Asia/Hebron")
+        val lat = locObj.optDouble("lat", 31.8667)
+        val lon = locObj.optDouble("lon", 35.45)
+        val method = locObj.optInt("method", 4)
+        val tz = PrayerTimeCalculator.resolveTimeZone(tzId)
+
+        val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
+        val rawClockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
+        val clockStyle = when (rawClockStyle) {
+            "accent", "amiri-royal", "kufi-arch", "gradient" -> "classic"
+            else -> rawClockStyle
+        }
+        val clockAdaptive = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CLOCKADAPTIVECOLOR, rawClockStyle == "accent")
+        val clockNum = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "en")
+        val dateFmtMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DATEFORMAT, "both")
+        val adhkarAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHKARALPHA, 0.78f).coerceIn(0f, 1f)
+        val clockTf = when (clockStyle) {
+            "ruqaa" -> loadAssetTypeface("fonts/ArefRuqaa-Bold.ttf", "amiri")
+            "kufi" -> loadAssetTypeface("fonts/ReemKufi.ttf", "kufi")
+            "diwani" -> loadAssetTypeface("fonts/Rakkas-Regular.ttf", "scheherazade")
+            "amiri" -> loadTypefaceSafe("amiri", bold = true)
+            "arabic-thin" -> loadTypefaceSafe("cairo", bold = false)
+            "digital-bold" -> loadTypefaceSafe("rubik", bold = true)
+            "classic-balanced" -> loadTypefaceSafe("tajawal", bold = false)
+            else -> loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTCLOCK, "tajawal"), bold = true)
+        }
+        val uiTf = loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = false)
+
+        previewClockView.typeface = clockTf
+        previewClockView.text = formatNativeClockText(use24, clockNum, clockStyle, tz)
+        val gradDir = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKGRADIENTDIRECTION, "to-bottom")
+        if (clockAdaptive) {
+            applyPreviewClockGradient(previewClockView, accentColor, gradDir)
+        } else {
+            previewClockView.paint.shader = null
+            previewClockView.setTextColor(Color.WHITE)
+            previewClockView.invalidate()
+        }
+
+        val gregSdf = SimpleDateFormat("EEEE d MMMM yyyy", Locale("ar")).apply { timeZone = tz }
+        val hijriStr = PrayerTimeCalculator.hijriArabicToday(tzId)
+        val gregStr = gregSdf.format(Date())
+        previewDateView.typeface = uiTf
+        previewDateView.text = when (dateFmtMode) {
+            "hijri" -> hijriStr
+            "gregorian" -> gregStr
+            else -> "$hijriStr\n$gregStr"
+        }
+
+        val offsets = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYEROFFSETS, "{}")
+        val mStr = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYERMETHOD, "auto")
+        val mResolved = mStr.toIntOrNull() ?: method
+        val prayers = PrayerTimeCalculator.calculate(lat, lon, tzId, mResolved, System.currentTimeMillis(), offsets)
+        val cal = Calendar.getInstance(tz)
+        val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        lastMinuteKey = System.currentTimeMillis() / 60_000L
+        val nextP = prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin } ?: prayers.firstOrNull { it.id == "fajr" }
+        cachedNextPrayerLine = if (nextP != null) {
+            "📍 $city  •  القادمة: ${nextP.name} (${PrayerTimeCalculator.formatArabic12h(nextP.minutes / 60, nextP.minutes % 60)})"
+        } else {
+            "📍 $city"
+        }
+        previewLocationView.text = cachedNextPrayerLine
+        previewLocationView.setTextColor(accentColor)
+
+        val weatherText = readLiveWeatherSnippet(sp)
+        previewWeatherTitle.text = weatherText.first
+        previewWeatherSub.text = "$city · ${weatherText.second}"
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+        previewWeatherDivider.background = GradientDrawable().apply {
+            orientation = GradientDrawable.Orientation.RIGHT_LEFT
+            colors = intArrayOf(Color.argb(230, ar, ag, ab), Color.argb(100, 255, 255, 255), Color.argb(0, ar, ag, ab))
+        }
+
+        val bgAlphaInt = (adhkarAlpha * 235).roundToInt().coerceIn(0, 235)
+        val borderAlphaInt = ((adhkarAlpha * 0.65f + 0.15f) * 255).roundToInt().coerceIn(30, 255)
+        previewAdhkarPill.background = GradientDrawable().apply {
+            cornerRadius = dp(999).toFloat()
+            setColor(Color.argb(bgAlphaInt, 20, 28, 44))
+            setStroke(dp(1), Color.argb(borderAlphaInt, ar, ag, ab))
+        }
+
+        previewBgSwatchBox.background = GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            setColor(pageBgColor)
+            setStroke(dp(1), accentColor)
+        }
+        val bgThemeName = when (SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")) {
+            "dark" -> "داكن ثابت"
+            "custom" -> "لون مخصص (${SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGCUSTOMHEX, "#0e1524")})"
+            else -> "تلقائي متكيف مع الخلفية"
+        }
+        previewBgSwatchLabel.text = "خلفية الصفحات: $bgThemeName"
+        detailTitleView.setTextColor(accentColor)
+        if (::previewPaneTitle.isInitialized) previewPaneTitle.setTextColor(accentColor)
+        if (::drawerShell.isInitialized) {
+            drawerShell.background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.argb(236, 17, 23, 36))
+                setStroke(dp(1), Color.argb(115, ar, ag, ab))
+            }
+        }
+        if (::detailScroll.isInitialized) {
+            detailScroll.background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.argb(215, 13, 18, 30))
+                setStroke(dp(1), Color.argb(95, ar, ag, ab))
+            }
+        }
+        if (::previewCard.isInitialized) {
+            previewCard.background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.argb(228, 14, 20, 32))
+                setStroke(dp(1), Color.argb(105, ar, ag, ab))
+            }
+        }
+        if (!isNavLocked) {
+            val focusedNavKey = navButtons.entries.firstOrNull { it.value.hasFocus() }?.key
+            refreshNavStyles(
+                focusedNavId = focusedNavKey,
+                showOpenedIdle = focusedNavKey == null && isInsideDetail(currentFocus)
+            )
+        } else if (prevAccent != accentColor) {
+            refreshNavStyles(focusedNavId = null, showOpenedIdle = true)
+        }
+        if (::closeHeaderBtn.isInitialized) {
+            styleChip(closeHeaderBtn, closeHeaderBtn.hasFocus(), false)
+        }
+        if (prevAccent != accentColor && openedSectionId != null && !isRebuildingAccent) {
+            isRebuildingAccent = true
+            try {
+                rerenderKeepFocus()
+            } finally {
+                isRebuildingAccent = false
+            }
+        }
+    }
+
+    /** Lightweight per-second update: updates ONLY clock text (never allocates drawables or recalculates layouts). */
+    private fun updateClockTickOnly() {
+        val sp = SettingsStore.prefs(this)
+        val locObj = readLocationJson()
+        val tzId = locObj.optString("timeZone", "Asia/Hebron")
+        val tz = PrayerTimeCalculator.resolveTimeZone(tzId)
+        val rawClockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
+        val clockStyle = when (rawClockStyle) {
+            "accent", "amiri-royal", "kufi-arch", "gradient" -> "classic"
+            else -> rawClockStyle
+        }
+        val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
+        val clockNum = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "en")
+        val formatted = formatNativeClockText(use24, clockNum, clockStyle, tz)
+        if (previewClockView.text != formatted) previewClockView.text = formatted
+        val minKey = System.currentTimeMillis() / 60_000L
+        if (minKey != lastMinuteKey) {
+            updateLivePreview()
+        }
+    }
+
+    private fun readLiveWeatherSnippet(sp: SharedPreferences): Pair<String, String> {
+        val cached = sp.getString("live_weather_cache", null)
+        if (!cached.isNullOrBlank()) {
+            try {
+                val cur = JSONObject(cached).optJSONObject("current")
+                val t = cur?.optDouble("temperature_2m", Double.NaN)
+                if (t != null && !t.isNaN()) {
+                    return "☀️  ${t.toInt()}°" to "طقس مباشر"
+                }
+            } catch (_: Throwable) { }
+        }
+        return "☀️  24°" to "معتدل"
+    }
+
+    private var pendingRestoreIndex: Int = -1
+    private var settingsDirty: Boolean = false
+    private fun rerenderKeepFocus(focusTag: String? = null) {
+        pendingRestoreTag = focusTag ?: findFocusedTag(detailContainer)
+        pendingRestoreScrollY = detailScroll.scrollY
+        // Remember the position of the focused control so we can fall back to it
+        // when the original view tag is no longer present (avoids jumping to top).
+        val fc = currentFocus
+        pendingRestoreIndex = if (fc != null) {
+            var idx = 0
+            var found = -1
+            val stack = java.util.ArrayDeque<View>()
+            stack.add(detailContainer)
+            // simple depth-first count of focusable views before fc
+            val all = ArrayList<View>()
+            collectAllFocusables(detailContainer, all)
+            all.indexOf(fc)
+        } else -1
+        renderSectionContent(activeSectionId, resetScroll = false)
+    }
+
+    private fun collectAllFocusables(v: View, out: ArrayList<View>) {
+        if (v.isFocusable && v !== detailContainer) out.add(v)
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) collectAllFocusables(v.getChildAt(i), out)
+        }
+    }
+
+    private fun findFocusedTag(group: ViewGroup): String? {
+        val f = currentFocus ?: return null
+        var p: Any? = f
+        while (p is View) {
+            val t = p.tag as? String
+            if (!t.isNullOrBlank()) return t
+            if (p === group) break
+            p = p.parent
+        }
+        return null
+    }
+
+    private fun renderSectionContent(secId: String, resetScroll: Boolean = true) {
+        val savedScrollY = if (resetScroll) 0 else (if (pendingRestoreScrollY >= 0) pendingRestoreScrollY else detailScroll.scrollY)
+        val restoreTag = if (resetScroll) null else (pendingRestoreTag ?: findFocusedTag(detailContainer))
+        val focusWasInDetail = isInsideDetail(currentFocus)
+        pendingRestoreTag = null
+        pendingRestoreScrollY = -1
+
+        // Guard focus WITHOUT calling clearFocus(), and temporarily disable closeHeaderBtn focusability
+        // until 100ms AFTER restoring focus on the pressed row so focus can NEVER escape to (×).
+        reenableCloseBtnRunnable?.let { handler.removeCallbacks(it) }
+        reenableCloseBtnRunnable = null
+        if (::closeHeaderBtn.isInitialized) {
+            closeHeaderBtn.isFocusable = false
+            closeHeaderBtn.isFocusableInTouchMode = false
+        }
+        detailContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        suppressFocusGuard = true
+        detailContainer.removeAllViews()
+        val sp = SettingsStore.prefs(this)
+
+        when (secId) {
+            "appearance" -> renderAppearanceSection(sp)
+            "location" -> renderLocationSection(sp)
+            "radioWorship" -> renderRadioWorshipSection(sp)
+            "screensaver" -> renderScreensaverSection(sp)
+            "card" -> renderCardSection(sp)
+            "dock" -> renderDockSection(sp)
+            "topbar" -> renderTopbarSection(sp)
+            "infobar" -> renderInfobarSection(sp)
+            "ticker" -> renderTickerSection(sp)
+            "fonts" -> renderFontsSection(sp)
+            "modes" -> renderModesSection(sp)
+            "modals" -> renderModalsSection(sp)
+            "notifications" -> renderNotificationsSection(sp)
+            "device" -> renderDeviceSection()
+            "setup" -> renderSetupSection()
+            "backup" -> renderBackupSection(sp)
+        }
+        detailContainer.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+
+        var target = if (!restoreTag.isNullOrBlank()) detailContainer.findViewWithTag<View>(restoreTag) else null
+        if (target == null && pendingRestoreIndex >= 0) {
+            val all = ArrayList<View>()
+            collectAllFocusables(detailContainer, all)
+            if (pendingRestoreIndex in all.indices) target = all[pendingRestoreIndex]
+        }
+        pendingRestoreIndex = -1
+        detailScroll.post {
+            detailScroll.scrollTo(0, savedScrollY)
+            lockDetailRightFocus()
+            if (target != null && target.isAttachedToWindow) {
+                try { target.requestFocus() } catch (_: Throwable) { }
+            } else if (focusWasInDetail || !restoreTag.isNullOrBlank()) {
+                val cur = currentFocus
+                if (cur == null || cur === closeHeaderBtn || cur.tag == "hdr:close" || !isInsideDetail(cur)) {
+                    firstFocusableIn(detailContainer)?.let { try { it.requestFocus() } catch (_: Throwable) { } }
+                }
+            }
+            val reenable = Runnable {
+                reenableCloseBtnRunnable = null
+                if (::closeHeaderBtn.isInitialized) {
+                    closeHeaderBtn.isFocusable = true
+                    closeHeaderBtn.isFocusableInTouchMode = true
+                }
+                suppressFocusGuard = false
+            }
+            reenableCloseBtnRunnable = reenable
+            handler.postDelayed(reenable, 100L)
+        }
+    }
+
+    private fun firstFocusableIn(group: ViewGroup): View? {
+        for (i in 0 until group.childCount) {
+            val v = group.getChildAt(i)
+            if (v.visibility != View.VISIBLE) continue
+            if (v is ViewGroup) {
+                val found = firstFocusableIn(v)
+                if (found != null) return found
+            }
+            if (v.isFocusable) return v
+        }
+        return null
+    }
+
+    private fun isInsideDetail(v: View?): Boolean {
+        var p: Any? = v
+        while (p is View) {
+            if (p === detailContainer) return true
+            p = p.parent
+        }
+        return false
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 1. APPEARANCE
+    // ---------------------------------------------------------------------------------------------
+    private fun renderAppearanceSection(sp: SharedPreferences) {
+        addChoiceChips(
+            "قسم المظهر",
+            listOf("bg" to "المظهر والخلفيات", "clock" to "الساعة والتاريخ"),
+            appearanceSubTab
+        ) {
+            appearanceSubTab = it
+            rerenderKeepFocus("chip:قسم المظهر:$it")
+        }
+
+        if (appearanceSubTab == "clock") {
+            renderAppearanceClockTab(sp)
+            return
+        }
+
+        addSectionTitle("الخلفية والخلفيات المحلية والإنترنت")
+        val wpOptions = ArrayList<Pair<String, String>>(DEFAULT_WALLPAPERS)
+        val customWps = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
+        val wpSourceMap = LinkedHashMap<String, String>()
+        for (i in 0 until customWps.length()) {
+            val o = customWps.optJSONObject(i) ?: continue
+            val idx = DEFAULT_WALLPAPERS.size + i
+            wpOptions.add(idx.toString() to o.optString("name", "خلفية مخصصة ${i + 1}"))
+            val thumbU = o.optString("thumbUrl", "")
+            val fullU = o.optString("url", "")
+            val pickUrl = when {
+                fullU.startsWith(SettingsStore.LOCAL_WP_URL_PREFIX) -> fullU
+                thumbU.startsWith("http") -> thumbU
+                fullU.startsWith("http") -> makeThumbUrl(fullU)
+                else -> ""
+            }
+            if (pickUrl.isNotBlank()) wpSourceMap[idx.toString()] = pickUrl
+        }
+        val curWp = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERIDX, 0).toString()
+        addSectionSubtitle("الخلفية الحالية (${wpOptions.size})")
+        val wpGrid = newFlowRow(hGapDp = 8, vGapDp = 6)
+        for ((id, name) in wpOptions) {
+            val isSel = id == curWp
+            val idxNum = id.toIntOrNull() ?: 0
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                isFocusable = true; isFocusableInTouchMode = true; isClickable = true
+                isSoundEffectsEnabled = false
+                setPadding(dp(5), dp(4), dp(5), dp(4))
+                layoutParams = ViewGroup.LayoutParams(dp(102), ViewGroup.LayoutParams.WRAP_CONTENT)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(if (isSel) Color.argb(180, 30, 70, 112) else Color.argb(115, 28, 39, 60))
+                    setStroke(dp(if (isSel) 2 else 1), if (isSel) accentColor else Color.argb(55, 148, 163, 184))
+                }
+            }
+            val thumb = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(92), dp(52))
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = makeWallpaperPlaceholder(idxNum)
+            }
+            val srcUrl = wpSourceMap[id]
+            val assetPick = if (srcUrl == null) DEFAULT_WALLPAPER_THUMBS.getOrElse(idxNum) { DEFAULT_WALLPAPER_THUMBS[0] } else null
+            bindWallpaperThumbFast(thumb, srcUrl, assetPick, dp(92), dp(52), idxNum)
+
+            card.addView(thumb)
+            card.addView(TextView(this).apply {
+                text = name
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (isSel) accentColor else Color.rgb(226, 232, 240))
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4), 0, 0)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT)
+            })
+            card.tag = "chip:الخلفية الحالية:$id"
+            card.setOnFocusChangeListener { _, f ->
+                card.background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(if (f || isSel) Color.argb(205, 30, 70, 112) else Color.argb(115, 28, 39, 60))
+                    setStroke(dp(if (f || isSel) 2 else 1), if (f || isSel) accentColor else Color.argb(55, 148, 163, 184))
+                }
+            }
+            card.setOnClickListener {
+                savePref(SettingsStore.KEY_WALLPAPERIDX, idxNum)
+                rerenderKeepFocus("chip:الخلفية الحالية:$id")
+            }
+            wpGrid.addView(card)
+        }
+        detailContainer.addView(wpGrid)
+
+        val wpActions = newFlowRow(hGapDp = 6, vGapDp = 5)
+        wpActions.addView(makeActionBtn("🖼️ صورة من الجهاز", focusTag = "wp:pickimg") {
+            openDeviceImagePicker()
+        })
+        wpActions.addView(makeActionBtn("📁 مجلد صور من الجهاز", focusTag = "wp:pickdir") {
+            openDeviceFolderPicker()
+        })
+        wpActions.addView(makeActionBtn("🌐 جلب خلفيات", focusTag = "wp:fetch") {
+            fetchOnlineWallpapers()
+        })
+        wpActions.addView(makeActionBtn("🔄 جلب المزيد", focusTag = "wp:fetchmore") {
+            fetchOnlineWallpapers()
+        })
+        wpActions.addView(makeActionBtn("➕ إضافة رابط", focusTag = "wp:addurl") {
+            promptTwoInputs("إضافة خلفية بالرابط", "اسم الخلفية", "مثال: غروب ساحر", "رابط الصورة (https://...)", "https://") { name, url ->
+                if (url.startsWith("http", ignoreCase = true)) {
+                    val trimmed = url.trim()
+                    val arr = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
+                    arr.put(JSONObject().apply {
+                        put("id", "custom-${System.currentTimeMillis()}")
+                        put("name", name.ifBlank { "خلفية مخصصة" })
+                        put("url", trimmed)
+                        put("thumbUrl", makeThumbUrl(trimmed))
+                    })
+                    savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, arr)
+                    savePref(SettingsStore.KEY_WALLPAPERIDX, DEFAULT_WALLPAPERS.size + arr.length() - 1)
+                    rerenderKeepFocus("wp:addurl")
+                }
+            }
+        })
+        if (customWps.length() > 0) {
+            wpActions.addView(makeActionBtn("🗑️ مسح المضافة (${customWps.length()})", focusTag = "wp:clear") {
+                SettingsStore.clearLocalWallpapers(this)
+                clearThumbCaches()
+                savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, JSONArray())
+                if (SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERIDX, 0) >= DEFAULT_WALLPAPERS.size) {
+                    savePref(SettingsStore.KEY_WALLPAPERIDX, 0)
+                }
+                wpFetchStatus = "✓ تم مسح جميع الخلفيات المضافة"
+                rerenderKeepFocus("wp:pickimg")
+            })
+        }
+        detailContainer.addView(wpActions)
+        if (wpFetchStatus.isNotBlank()) addInfoCard("حالة الخلفيات", wpFetchStatus)
+
+        val rotMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERROTATEMINUTES, 5).toString()
+        addChoiceChips(
+            "تبديل الخلفية تلقائياً",
+            listOf("0" to "متوقف", "1" to "1 د", "3" to "3 د", "5" to "5 د", "10" to "10 د", "15" to "15 د", "30" to "30 د"),
+            rotMin
+        ) {
+            val m = it.toIntOrNull() ?: 5
+            SettingsStore.updatePrefs(this, mapOf(
+                SettingsStore.KEY_WALLPAPERROTATEMINUTES to m,
+                SettingsStore.KEY_AUTOROTATEWALLPAPERS to (m > 0)
+            ), broadcast = true)
+            updateLivePreview()
+            rerenderKeepFocus("chip:تبديل الخلفية تلقائياً:$it")
+        }
+
+        addSectionTitle("لون السمة التكيفي")
+        val colorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")
+        addChoiceChips(
+            "وضع لون السمة",
+            listOf("adaptive" to "تلقائي من الخلفية", "custom" to "لون مخصص"),
+            colorMode
+        ) {
+            savePref(SettingsStore.KEY_THEMECOLORMODE, it)
+            rerenderKeepFocus("chip:وضع لون السمة:$it")
+        }
+        addFloatSliderRow("درجة سحب اللون التكيفي", SettingsStore.KEY_COLORPULLDEGREE, 1.0f, 0.0f, 2.0f)
+        if (colorMode == "custom") {
+            val hex = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CUSTOMCOLORHEX, "#38bdf8")
+            addChoiceChips("اختيار اللون المخصص", ACCENT_SWATCHES, hex) {
+                savePref(SettingsStore.KEY_CUSTOMCOLORHEX, it)
+                rerenderKeepFocus("chip:اختيار اللون المخصص:$it")
+            }
+            detailContainer.addView(makeRowAction("إدخال كود لون HEX مخصص", hex, focusTag = "hex:accent") {
+                promptOneInput("كود اللون (#RRGGBB)", "مثال: #38bdf8", hex) { v ->
+                    if (Regex("^#[0-9a-fA-F]{6}$").matches(v.trim())) {
+                        savePref(SettingsStore.KEY_CUSTOMCOLORHEX, v.trim())
+                        rerenderKeepFocus("hex:accent")
+                    }
+                }
+            })
+        }
+
+        addSectionTitle("الإضاءة والأذكار وخلفية الصفحات")
+        addIntSliderRow("خفت إضاءة الشاشة (Screen Dim)", SettingsStore.KEY_SCREENDIM, SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENDIM, 0), 0, 70)
+        addFloatSliderRow("شفافية كبسولة الأذكار", SettingsStore.KEY_ADHKARALPHA, 0.78f, 0.08f, 1.0f)
+
+        val pageBgTheme = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")
+        addChoiceChips(
+            "سمة خلفية الشاشات الفرعية (القرآن، الحديث، التفاصيل)",
+            listOf("adaptive" to "تلقائي متكيف", "dark" to "داكن ثابت", "custom" to "لون مخصص"),
+            pageBgTheme
+        ) {
+            savePref(SettingsStore.KEY_PAGEBGTHEME, it)
+            rerenderKeepFocus("chip:سمة خلفية الشاشات الفرعية (القرآن، الحديث، التفاصيل):$it")
+        }
+        if (pageBgTheme == "custom") {
+            val bgHex = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGCUSTOMHEX, "#0e1524")
+            addChoiceChips("درجة خلفية الصفحات المخصصة", PAGE_BG_PRESETS, bgHex) {
+                savePref(SettingsStore.KEY_PAGEBGCUSTOMHEX, it)
+                rerenderKeepFocus("chip:درجة خلفية الصفحات المخصصة:$it")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 2. LOCATION
+    // ---------------------------------------------------------------------------------------------
+    private fun renderAppearanceClockTab(sp: SharedPreferences) {
+        addSectionTitle("ساعة وتاريخ الشاشة الرئيسية")
+        val rawClockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
+        val normClockStyle = when (rawClockStyle) {
+            "accent", "amiri-royal", "kufi-arch", "gradient" -> "classic"
+            else -> rawClockStyle
+        }
+        addChoiceChips(
+            "نمط ساعة الرئيسية",
+            listOf(
+                "classic" to "كلاسيكية أنيقة",
+                "ruqaa" to "خط الرقعة المزخرف",
+                "kufi" to "كوفي ريم الحديث",
+                "amiri" to "أميري نسخي فاخر",
+                "diwani" to "رقّاص / ديواني حر",
+                "arabic-thin" to "عربي رفيع أنيق",
+                "digital-bold" to "رقمي عريض عصري",
+                "classic-balanced" to "كلاسيكي متوازن"
+            ),
+            normClockStyle
+        ) {
+            savePref(SettingsStore.KEY_CLOCKSTYLE, it)
+        }
+        addToggleRow("تلوين الساعة باللون التكيفي للخلفية", SettingsStore.KEY_CLOCKADAPTIVECOLOR, rawClockStyle == "accent")
+        addChoiceChips(
+            "أرقام الساعة",
+            listOf("en" to "12:34 إنجليزية", "ar" to "١٢:٣٤ عربية"),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "en")
+        ) {
+            savePref(SettingsStore.KEY_CLOCKNUMERALS, it)
+        }
+        addChoiceChips(
+            "تنسيق التاريخ في الرئيسية",
+            listOf("both" to "هجري + ميلادي", "hijri" to "هجري فقط", "gregorian" to "ميلادي فقط"),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_DATEFORMAT, "both")
+        ) {
+            savePref(SettingsStore.KEY_DATEFORMAT, it)
+        }
+        addToggleRow("نظام 24 ساعة", SettingsStore.KEY_USE24HOURCLOCK, false)
+
+        addSectionTitle("اتجاه تدرج لون الساعة")
+        addChoiceChips(
+            "اتجاه التدرج",
+            listOf(
+                "to-left" to "من اليمين لليسار",
+                "to-right" to "من اليسار لليمين",
+                "to-top" to "من الأسفل للأعلى",
+                "to-bottom" to "من الأعلى للأسفل"
+            ),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKGRADIENTDIRECTION, "to-bottom")
+        ) {
+            savePref(SettingsStore.KEY_CLOCKGRADIENTDIRECTION, it)
+        }
+    }
+
+    private fun renderLocationSection(sp: SharedPreferences) {
+        val loc = readLocationJson()
+        addInfoCard(
+            "الموقع النشط حالياً",
+            "${loc.optString("cityName", "أريحا")} — ${loc.optString("countryName", "فلسطين")}\n" +
+                "الإحداثيات: ${String.format(Locale.US, "%.3f, %.3f", loc.optDouble("lat", 31.8667), loc.optDouble("lon", 35.45))}  •  المنطقة: ${loc.optString("timeZone", "Asia/Hebron")}"
+        )
+
+        val gpsRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        gpsRow.addView(makeActionBtn("📡 تحديد الموقع تلقائياً (GPS)", focusTag = "loc:gps") { detectDeviceLocation() })
+        gpsRow.addView(makeActionBtn("🌐 بحث عالمي أونلاين", focusTag = "loc:online") {
+            if (citySearchQuery.isBlank()) {
+                promptOneInput("بحث مدينة عبر الإنترنت", "اكتب اسم المدينة (عربي/إنجليزي)", "") { q ->
+                    if (q.isNotBlank()) { citySearchQuery = q; searchCityOnline(q) }
+                }
+            } else searchCityOnline(citySearchQuery)
+        })
+        gpsRow.addView(makeActionBtn("📍 إدخال إحداثيات يدوياً", focusTag = "loc:manual") {
+            promptTwoInputs("تعيين إحداثيات مخصصة", "اسم المدينة", loc.optString("cityName", "مدينتي"), "خط العرض,خط الطول (مثال: 31.86,35.45)", "31.8667,35.4500") { name, coords ->
+                val pts = coords.split(",", " ").mapNotNull { it.trim().toDoubleOrNull() }
+                if (pts.size >= 2) {
+                    applyCustomCoordinates(name.ifBlank { "موقع مخصص" }, pts[0], pts[1])
+                }
+            }
+        })
+        detailContainer.addView(gpsRow)
+        if (locSearchStatus.isNotBlank()) addInfoCard("نتائج البحث والموقع", locSearchStatus)
+
+        if (countriesCache == null) {
+            countriesCache = try { JSONObject(readAssetText("data/cities/countries.json")).optJSONArray("countries") } catch (_: Throwable) { JSONArray() }
+        }
+        if (citiesCache == null) {
+            addInfoCard("قائمة المدن", "جاري تحضير كتالوج المدن...")
+            preloadCatalogsAsync()
+            return
+        }
+
+        val countries = countriesCache ?: JSONArray()
+        val countryPairs = ArrayList<Pair<String, String>>()
+        val countryMetaMap = HashMap<String, JSONObject>()
+        for (i in 0 until countries.length()) {
+            val o = countries.optJSONObject(i) ?: continue
+            val code = o.optString("code")
+            countryPairs.add(code to o.optString("name"))
+            countryMetaMap[code] = o
+        }
+        addChoiceChips("اختيار الدولة (${countryPairs.size} دولة)", countryPairs, selectedCountryCode) { cc ->
+            selectedCountryCode = cc
+            onlineCities = emptyList()
+            locationShownLimit = 24
+            rerenderKeepFocus("chip:اختيار الدولة (${countryPairs.size} دولة):$cc")
+        }
+
+        val searchBox = EditText(this).apply {
+            tag = "loc:searchbox"
+            hint = "ابحث عن أي مدينة..."
+            setText(citySearchQuery)
+            setHintTextColor(Color.rgb(138, 152, 176))
+            setTextColor(Color.WHITE)
+            textSize = 14.5f
+            isSingleLine = true
+            isSoundEffectsEnabled = false
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.argb(220, 22, 29, 44))
+                setStroke(dp(1), Color.rgb(52, 63, 84))
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    val q = s?.toString()?.trim() ?: ""
+                    if (q != citySearchQuery) {
+                        citySearchQuery = q
+                        locationShownLimit = 24
+                        rerenderKeepFocus("loc:searchbox")
+                    }
+                }
+            })
+        }
+        detailContainer.addView(searchBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(4)
+        })
+
+        for (o in onlineCities) {
+            val cid = o.optString("cityId")
+            val name = o.optString("cityName")
+            val cc = o.optString("countryCode")
+            detailContainer.addView(makeRowAction("🌐 $name (${o.optString("countryName", cc)})", "اختيار") {
+                val prevCc = readLocationJson().optString("countryCode", "PS")
+                SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_CITYID to cid, SettingsStore.KEY_LOCATION to o), broadcast = true)
+                if (cc.isNotBlank() && !prevCc.equals(cc, ignoreCase = true)) {
+                    SettingsStore.syncLocalCurrenciesForCountry(this, cc, seedCommoditiesIfReset = false, broadcast = true)
+                }
+                AthanScheduler.scheduleAll(this)
+                updateLivePreview()
+                rerenderKeepFocus("loc:gps")
+            })
+        }
+
+        val cities = citiesCache ?: JSONArray()
+        val matchedCities = ArrayList<JSONObject>()
+        for (i in 0 until cities.length()) {
+            val c = cities.optJSONObject(i) ?: continue
+            val cc = c.optString("countryCode")
+            val name = c.optString("name")
+            val nameEn = c.optString("nameEn")
+            val match = if (citySearchQuery.isNotBlank()) {
+                name.contains(citySearchQuery, true) || nameEn.contains(citySearchQuery, true)
+            } else {
+                cc == selectedCountryCode
+            }
+            if (match) matchedCities.add(c)
+        }
+        val totalCities = matchedCities.size
+        var builtCities = 0
+        for (c in matchedCities) {
+            if (builtCities >= locationShownLimit) break
+            builtCities++
+            val cc = c.optString("countryCode")
+            val name = c.optString("name")
+            val cid = c.optString("cityId")
+            val isCur = cid == SettingsStore.getStringSafely(sp, SettingsStore.KEY_CITYID, "")
+            val cMeta = countryMetaMap[cc]
+            val cName = cMeta?.optString("name", cc) ?: cc
+            detailContainer.addView(makeRowAction("$name ($cName)", if (isCur) "✓ محددة" else "اختيار", focusTag = "city:$cid") {
+                val prevCc = readLocationJson().optString("countryCode", "PS")
+                val obj = JSONObject().apply {
+                    put("cityId", cid)
+                    put("cityName", name)
+                    put("countryCode", cc)
+                    put("countryName", cName)
+                    put("lat", c.optDouble("lat", 31.8667))
+                    put("lon", c.optDouble("lon", 35.45))
+                    put("timeZone", c.optString("timezone", c.optString("timeZone", cMeta?.optString("timeZone", "Asia/Hebron") ?: "Asia/Hebron")))
+                    put("method", cMeta?.optInt("method", 4) ?: 4)
+                    put("gl", cMeta?.optString("gl", cc) ?: cc)
+                    put("ceid", cMeta?.optString("ceid", "$cc:ar") ?: "$cc:ar")
+                    put("source", "catalog")
+                }
+                SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_CITYID to cid, SettingsStore.KEY_LOCATION to obj), broadcast = true)
+                if (!prevCc.equals(cc, ignoreCase = true)) {
+                    SettingsStore.syncLocalCurrenciesForCountry(this, cc, seedCommoditiesIfReset = false, broadcast = true)
+                }
+                AthanScheduler.scheduleAll(this)
+                updateLivePreview()
+                rerenderKeepFocus("city:$cid")
+            })
+        }
+        if (totalCities > locationShownLimit) {
+            detailContainer.addView(makeRowAction(
+                "عرض المزيد (المتبقي ${totalCities - locationShownLimit} من $totalCities مدينة)",
+                "عرض",
+                focusTag = "loc:more"
+            ) {
+                locationShownLimit += 24
+                rerenderKeepFocus("loc:more")
+            })
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 3. RADIO & WORSHIP
+    // ---------------------------------------------------------------------------------------------
+    private fun renderRadioWorshipSection(sp: SharedPreferences) {
+        addChoiceChips(
+            "القسم الفرعي",
+            listOf("radio" to "📻 الإذاعات المباشرة", "adhan" to "🕌 الأذان ومواقيت الصلاة"),
+            radioSubTab
+        ) {
+            radioSubTab = it
+            radioShownLimit = 24
+            rerenderKeepFocus("chip:القسم الفرعي:$it")
+        }
+
+        if (radioSubTab == "radio") {
+            val isRadioPlaying = RadioService.isPlaying
+            val row = newFlowRow(hGapDp = 6, vGapDp = 5)
+            row.addView(makeActionBtn(if (isRadioPlaying) "⏹ إيقاف الإذاعة" else "▶ تشغيل الإذاعة الآن", focusTag = "rad:play") {
+                val intent = Intent(this, RadioService::class.java).apply { action = if (RadioService.isPlaying) "STOP" else "PLAY" }
+                if (!RadioService.isPlaying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+                handler.postDelayed({ if (!isFinishing) rerenderKeepFocus("rad:play") }, 250L)
+            })
+            row.addView(makeActionBtn("➕ إضافة محطة مخصصة", focusTag = "rad:addcustom") {
+                promptTwoInputs("محطة إذاعية مخصصة", "اسم المحطة", "إذاعتي", "رابط البث (https://...)", "https://") { name, url ->
+                    if (url.startsWith("http", ignoreCase = true)) {
+                        val arr = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMRADIOSTATIONS)
+                        val newId = "custom-radio-${System.currentTimeMillis()}"
+                        arr.put(JSONObject().apply {
+                            put("id", newId)
+                            put("name", name.ifBlank { "محطة مخصصة" })
+                            put("streamUrl", url.trim())
+                        })
+                        savePref(SettingsStore.KEY_CUSTOMRADIOSTATIONS, arr)
+                        savePref(SettingsStore.KEY_RADIOSTATIONID, newId)
+                        rerenderKeepFocus("rad:addcustom")
+                    }
+                }
+            })
+            detailContainer.addView(row)
+
+            val rawVol = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_RADIOVOLUME, 0.8f)
+            val volNorm = if (rawVol > 1.0f) (rawVol / 100f).coerceIn(0f, 1f) else rawVol.coerceIn(0f, 1f)
+            addFloatSliderRow("مستوى صوت الإذاعة", SettingsStore.KEY_RADIOVOLUME, volNorm, 0.05f, 1.0f)
+
+            addChoiceChips(
+                "نطاق تشغيل الإذاعة",
+                listOf("both" to "الرئيسية + التوقف", "screensaver" to "شاشة التوقف فقط", "main" to "الرئيسية فقط", "off" to "إيقاف"),
+                SettingsStore.getStringSafely(sp, SettingsStore.KEY_RADIOPLAYBACKSCOPE, "both")
+            ) { savePref(SettingsStore.KEY_RADIOPLAYBACKSCOPE, it); rerenderKeepFocus("chip:نطاق تشغيل الإذاعة:$it") }
+
+            addChoiceChips(
+                "تصنيف الإذاعات (1,286+ محطة)",
+                listOf("general" to "الرئيسية", "local" to "المحلية", "reciters" to "القراء", "favorites" to "★ المفضلة", "custom" to "المخصصة", "all" to "الكل"),
+                radioTab
+            ) {
+                radioTab = it
+                radioShownLimit = 24
+                savePref(SettingsStore.KEY_RADIOCATALOGTAB, it)
+                rerenderKeepFocus("chip:تصنيف الإذاعات (1,286+ محطة):$it")
+            }
+
+            val searchBox = EditText(this).apply {
+                tag = "rad:search"
+                hint = "ابحث عن قارئ أو إذاعة..."
+                setText(radioSearchQuery)
+                setHintTextColor(Color.rgb(138, 152, 176))
+                setTextColor(Color.WHITE)
+                textSize = 14f
+                isSingleLine = true
+                isSoundEffectsEnabled = false
+                setPadding(dp(12), dp(5), dp(12), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(Color.argb(220, 22, 29, 44))
+                    setStroke(dp(1), Color.rgb(52, 63, 84))
+                }
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: Editable?) {
+                        val q = s?.toString()?.trim() ?: ""
+                        if (q != radioSearchQuery) {
+                            radioSearchQuery = q
+                            radioShownLimit = 24
+                            rerenderKeepFocus("rad:search")
+                        }
+                    }
+                })
+            }
+            detailContainer.addView(searchBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+
+            val curStation = SettingsStore.getStringSafely(sp, SettingsStore.KEY_RADIOSTATIONID, "quran-cairo")
+            val favSet = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FAVORITERADIOIDS, "[]"))
+            val customStations = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMRADIOSTATIONS)
+            val mainStations = radioMainCache?.optJSONArray("RADIO_STATIONS") ?: JSONArray()
+            val fullStations = radioAllCache ?: JSONArray()
+
+            val pool = ArrayList<JSONObject>()
+            if (radioTab == "custom") {
+                for (i in 0 until customStations.length()) customStations.optJSONObject(i)?.let { pool.add(it) }
+            } else if (radioTab == "general" && radioSearchQuery.isBlank()) {
+                for (i in 0 until mainStations.length()) mainStations.optJSONObject(i)?.let { pool.add(it) }
+            } else {
+                val locCc = readLocationJson().optString("countryCode", "PS").lowercase(Locale.US)
+                for (i in 0 until customStations.length()) customStations.optJSONObject(i)?.let { pool.add(it) }
+                for (i in 0 until mainStations.length()) mainStations.optJSONObject(i)?.let { pool.add(it) }
+                for (i in 0 until fullStations.length()) {
+                    val o = fullStations.optJSONObject(i) ?: continue
+                    val id = o.optString("id")
+                    val cat = o.optString("category", "").lowercase(Locale.US)
+                    val cc = o.optString("countryCode", "").lowercase(Locale.US)
+                    val keep = when (radioTab) {
+                        "favorites" -> favSet.contains(id)
+                        "local" -> cc == locCc || cat == "local"
+                        "reciters" -> cat == "reciter" || cat == "reciters" || cat == "quran"
+                        else -> true
+                    }
+                    if (keep) pool.add(o)
+                }
+            }
+
+            val dedup = LinkedHashSet<String>()
+            val matchingStations = ArrayList<JSONObject>()
+            for (st in pool) {
+                val id = st.optString("id")
+                if (id.isBlank() || !dedup.add(id)) continue
+                val name = st.optString("name", id)
+                if (radioSearchQuery.isNotBlank() && !name.contains(radioSearchQuery, true)) continue
+                matchingStations.add(st)
+            }
+            var count = 0
+            for (st in matchingStations) {
+                if (count >= radioShownLimit) break
+                val id = st.optString("id")
+                val name = st.optString("name", id)
+                val isCur = id == curStation
+                val isFav = favSet.contains(id)
+                val rowItem = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(3) }
+                }
+                rowItem.addView(makeRowAction(name, if (isCur) "🔊 قيد الاختيار" else "تشغيل", focusTag = "rst:$id") {
+                    savePref(SettingsStore.KEY_RADIOSTATIONID, id)
+                    val i = Intent(this, RadioService::class.java).apply { action = "PLAY"; putExtra("stationId", id) }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+                    rerenderKeepFocus("rst:$id")
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+                rowItem.addView(makeActionBtn(if (isFav) "★" else "☆", focusTag = "rfav:$id") {
+                    val nextFav = LinkedHashSet(favSet)
+                    if (nextFav.contains(id)) nextFav.remove(id) else nextFav.add(id)
+                    val arr = JSONArray(); nextFav.forEach { arr.put(it) }
+                    savePref(SettingsStore.KEY_FAVORITERADIOIDS, arr)
+                    rerenderKeepFocus("rfav:$id")
+                })
+                if (id.startsWith("custom-radio-")) {
+                    rowItem.addView(makeActionBtn("🗑️", focusTag = "rdel:$id") {
+                        val nextCustom = JSONArray()
+                        for (j in 0 until customStations.length()) {
+                            val o = customStations.optJSONObject(j) ?: continue
+                            if (o.optString("id") != id) nextCustom.put(o)
+                        }
+                        savePref(SettingsStore.KEY_CUSTOMRADIOSTATIONS, nextCustom)
+                        rerenderKeepFocus("rad:addcustom")
+                    })
+                }
+                detailContainer.addView(rowItem)
+                count++
+            }
+            if (matchingStations.isEmpty()) {
+                addInfoCard("الإذاعات", "لا توجد محطات مطابقة للبحث/التصنيف الحالي")
+            } else if (matchingStations.size > radioShownLimit) {
+                detailContainer.addView(makeRowAction(
+                    "عرض المزيد (المتبقي ${matchingStations.size - radioShownLimit} من ${matchingStations.size} محطة)",
+                    "عرض",
+                    focusTag = "rst:more"
+                ) {
+                    radioShownLimit += 24
+                    rerenderKeepFocus("rst:more")
+                })
+            }
+            return
+        }
+
+        // Adhan & Prayer Tab
+        addSectionTitle("إعدادات الأذان العامة")
+        addToggleRow("تفعيل تنبيه الأذان", SettingsStore.KEY_ADHANENABLED, true)
+        addChoiceChips(
+            "نطاق تشغيل الأذان",
+            listOf("both" to "الرئيسية + التوقف", "screensaver" to "شاشة التوقف", "main" to "الرئيسية فقط", "off" to "إيقاف"),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHANSCOPE, "both")
+        ) { savePref(SettingsStore.KEY_ADHANSCOPE, it); rerenderKeepFocus("chip:نطاق تشغيل الأذان:$it") }
+
+        val curAutoPlay = SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHANAUTOPLAY, "auto")
+        addChoiceChips(
+            "التشغيل التلقائي عند دخول الوقت",
+            listOf("auto" to "تلقائي مع الصوت", "manual" to "تنبيه بصري فقط"),
+            if (curAutoPlay == "false" || curAutoPlay == "manual") "manual" else "auto"
+        ) { savePref(SettingsStore.KEY_ADHANAUTOPLAY, it); rerenderKeepFocus("chip:التشغيل التلقائي عند دخول الوقت:$it") }
+
+        addChoiceChips(
+            "نمط مدة الأذان",
+            listOf("full" to "أذان كامل", "snippet" to "مقطع مختصر"),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHANPLAYMODE, "full")
+        ) { savePref(SettingsStore.KEY_ADHANPLAYMODE, it); rerenderKeepFocus("chip:نمط مدة الأذان:$it") }
+
+        addChoiceChips(
+            "مدة المقطع المختصر",
+            listOf("15" to "15 ثانية", "25" to "25 ثانية", "40" to "40 ثانية"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_ADHANSNIPPETSECONDS, 25).toString()
+        ) { savePref(SettingsStore.KEY_ADHANSNIPPETSECONDS, it.toIntOrNull() ?: 25) }
+
+        val aVolRaw = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHANVOLUME, 0.85f)
+        val aVolNorm = if (aVolRaw > 1.0f) (aVolRaw / 100f).coerceIn(0.1f, 1.0f) else aVolRaw.coerceIn(0.1f, 1.0f)
+        addFloatSliderRow("مستوى صوت الأذان", SettingsStore.KEY_ADHANVOLUME, aVolNorm, 0.1f, 1.0f)
+        addFloatSliderRow("خفض الإذاعة أثناء الأذان (Ducking)", SettingsStore.KEY_ADHANDUCKLEVEL, SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHANDUCKLEVEL, 0.1f).coerceIn(0f, 0.5f), 0.0f, 0.5f)
+        addToggleRow("تشغيل الدعاء بعد الأذان", SettingsStore.KEY_ADHANDUAENABLED, false)
+
+        addSectionTitle("الأصوات وطريقة الحساب")
+        val adhanRoot = adhansCache ?: try { JSONObject(readAssetText("data/adhan/adhans.json")).also { adhansCache = it } } catch (_: Throwable) { null }
+        val famous = adhanRoot?.optJSONArray("famous") ?: JSONArray()
+        val adhanPairs = (0 until famous.length()).mapNotNull { i -> famous.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
+        if (adhanPairs.isNotEmpty()) {
+            addChoiceChips("صوت المؤذن العام", adhanPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram"), compact = true) {
+                savePref(SettingsStore.KEY_SELECTEDADHANID, it)
+                AthanScheduler.scheduleAll(this)
+            }
+        }
+        val fajrList = adhanRoot?.optJSONArray("fajr") ?: JSONArray()
+        val fajrPairs = (0 until fajrList.length()).mapNotNull { i -> fajrList.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
+        if (fajrPairs.isNotEmpty()) {
+            addChoiceChips("صوت مؤذن الفجر", fajrPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDFAJRADHANID, "fajr-same"), compact = true) {
+                savePref(SettingsStore.KEY_SELECTEDFAJRADHANID, it)
+                AthanScheduler.scheduleAll(this)
+            }
+        }
+
+        val methodsArr = adhanRoot?.optJSONArray("prayerCalculationMethods") ?: JSONArray()
+        val methodPairs = if (methodsArr.length() > 0) {
+            (0 until methodsArr.length()).mapNotNull { i -> methodsArr.optJSONObject(i)?.let { it.optString("id") to it.optString("label") } }
+        } else {
+            listOf("auto" to "تلقائي حسب البلد", "4" to "أم القرى", "3" to "رابطة العالم الإسلامي", "5" to "الهيئة المصرية")
+        }
+        addChoiceChips("طريقة حساب المواقيت", methodPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYERMETHOD, "auto")) {
+            savePref(SettingsStore.KEY_PRAYERMETHOD, it)
+            AthanScheduler.scheduleAll(this)
+        }
+
+        addSectionTitle("نمط كل صلاة وفروقات الدقائق")
+        val pModesObj = parseJsonObjectPref(sp, SettingsStore.KEY_ADHANPRAYERMODES)
+        val pBoolObj = parseJsonObjectPref(sp, SettingsStore.KEY_ADHANPRAYERS)
+        val modeLabels = listOf("full" to "كامل", "snippet" to "مختصر", "silent" to "صامت", "off" to "مغلق")
+        for ((pk, pLabel) in PRAYER_KEYS) {
+            val cur = pModesObj.optString(pk, if (pBoolObj.optBoolean(pk, true)) "full" else "off")
+            addChoiceChips("صلاة $pLabel", modeLabels, cur) { nextM ->
+                pModesObj.put(pk, nextM)
+                pBoolObj.put(pk, nextM != "off")
+                savePref(SettingsStore.KEY_ADHANPRAYERMODES, pModesObj)
+                savePref(SettingsStore.KEY_ADHANPRAYERS, pBoolObj)
+                AthanScheduler.scheduleAll(this)
+            }
+        }
+
+        val offsetsObj = parseJsonObjectPref(sp, SettingsStore.KEY_PRAYEROFFSETS)
+        for ((ok, oLabel) in OFFSET_KEYS) {
+            val curOff = offsetsObj.optInt(ok, 0).coerceIn(-15, 15)
+            addCustomStepper("تعديل $oLabel (دقيقة)", curOff, -15, 15, 1, "off:$ok") { next ->
+                offsetsObj.put(ok, next)
+                savePref(SettingsStore.KEY_PRAYEROFFSETS, offsetsObj)
+                AthanScheduler.scheduleAll(this)
+            }
+        }
+
+        addSectionTitle("التنبيه قبل الصلاة والاختبار والسجل")
+        addToggleRow("تنبيه قبل دخول وقت الصلاة", SettingsStore.KEY_ADHANREMINDERENABLED, true)
+        addChoiceChips(
+            "التنبيه قبل الصلاة بـ",
+            listOf("5" to "5 د", "10" to "10 د", "15" to "15 د", "20" to "20 د", "30" to "30 د"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_ADHANREMINDERMINUTES, 10).toString()
+        ) { savePref(SettingsStore.KEY_ADHANREMINDERMINUTES, it.toIntOrNull() ?: 10); AthanScheduler.scheduleAll(this) }
+        addToggleRow("صوت تنبيه ما قبل الأذان", SettingsStore.KEY_ADHANREMINDERSOUND, false)
+
+        val curAdhanOverlayStyle = OverlayDesignBuilder.getSelectedAdhanStyle(this)
+        addChoiceChips(
+            "تصميم الإشعار العائم للأذان (4 أشكال)",
+            OverlayDesignBuilder.ADHAN_STYLES,
+            curAdhanOverlayStyle
+        ) {
+            savePref(SettingsStore.KEY_ADHANOVERLAYSTYLE, it)
+        }
+
+        val testRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        testRow.addView(makeActionBtn("🔔 تجربة الإشعار العائم للأذان", focusTag = "adh:preview") {
+            showLiveOverlayPreview(isReminder = false)
+        })
+        testRow.addView(makeActionBtn("🔊 اختبار الأذان الكامل", focusTag = "adh:test") {
+            val svc = Intent(this, AthanService::class.java).apply {
+                action = AthanService.ACTION_START
+                putExtra(AthanService.EXTRA_PRAYER, "dhuhr")
+                putExtra(AthanService.EXTRA_TIME, "تجربة الأذان")
+                putExtra(AthanService.EXTRA_CITY, readLocationJson().optString("cityName", ""))
+                putExtra(AthanService.EXTRA_SHORT, true)
+                putExtra(AthanService.EXTRA_TEST, true)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+            startActivity(Intent(this, AthanActivity::class.java).apply {
+                putExtra(AthanService.EXTRA_PRAYER, "dhuhr")
+                putExtra(AthanService.EXTRA_TIME, "تجربة الأذان")
+                putExtra(AthanService.EXTRA_CITY, readLocationJson().optString("cityName", ""))
+                putExtra("accentColor", accentColor)
+            })
+        })
+        testRow.addView(makeActionBtn("⏹ إيقاف الأذان", focusTag = "adh:stop") {
+            startService(Intent(this, AthanService::class.java).setAction(AthanService.ACTION_STOP))
+            startService(Intent(this, AdhanAudioService::class.java).setAction("STOP"))
+        })
+        testRow.addView(makeActionBtn("↻ جدولة المواعيد", focusTag = "adh:resched") {
+            AthanScheduler.scheduleAll(this)
+            Toast.makeText(this, "تم تحديث جدول الأذان", Toast.LENGTH_SHORT).show()
+        })
+        detailContainer.addView(testRow)
+
+        val histArr = parseJsonArrayPref(sp, SettingsStore.KEY_ADHANHISTORYLOG)
+        if (histArr.length() > 0) {
+            val sb = StringBuilder()
+            for (i in 0 until minOf(histArr.length(), 5)) {
+                val h = histArr.optJSONObject(i) ?: continue
+                sb.append("• ").append(h.optString("prayer", "")).append(" — ").append(h.optString("time", "")).append("\n")
+            }
+            addInfoCard("سجل الأذان الأخير", sb.toString().trim())
+            detailContainer.addView(makeRowAction("مسح سجل الأذان", "مسح", focusTag = "adh:clearlog") {
+                savePref(SettingsStore.KEY_ADHANHISTORYLOG, JSONArray())
+                rerenderKeepFocus("adh:test")
+            })
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 4. SCREENSAVER
+    // ---------------------------------------------------------------------------------------------
+    private fun renderScreensaverSection(sp: SharedPreferences) {
+        val dreamActive = ScreensaverLauncher.isDreamActive(this)
+        addInfoCard(
+            "شاشة توقف النظام (Android TV Dream)",
+            if (dreamActive) "✓ مِحور TV مفعّل كشاشة توقف النظام — ستعمل المعاينة الحية عبر النظام مباشرة"
+            else "لم يُعيّن مِحور TV كشاشة توقف افتراضية بعد — المعاينة ستعمل بمحرك شاشة التوقف المباشر المشترك"
+        )
+        val previewRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        previewRow.addView(makeActionBtn("👁️ معاينة شاشة التوقف الحية الآن", focusTag = "ss:preview") {
+            ScreensaverLauncher.launchLivePreview(this, accentColor)
+        })
+        previewRow.addView(makeActionBtn("📺 إعدادات شاشة توقف النظام", focusTag = "ss:dreamsys") {
+            ScreensaverLauncher.openDreamSettings(this)
+        })
+        detailContainer.addView(previewRow)
+
+        addToggleRow("تفعيل شاشة التوقف", SettingsStore.KEY_SCREENSAVERENABLED, true)
+        addToggleRow("حماية OLED بتحريك العناصر", SettingsStore.KEY_SCREENSAVEROLEDPROTECTION, true)
+        addChoiceChips(
+            "سرعة تبديل البطاقة (ثوانٍ)",
+            listOf("5" to "5 ث", "10" to "10 ث", "15" to "15 ث", "20" to "20 ث", "30" to "30 ث"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERROTATESECONDS, 10).toString()
+        ) { savePref(SettingsStore.KEY_SCREENSAVERROTATESECONDS, it.toIntOrNull() ?: 10) }
+
+        addSectionTitle("الساعة والخط والشفافية")
+        val curSsClock = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, "analog-simple")
+            .let { if (it == "digital" || it == "digital-gradient") "digital-modern" else it }
+        addChoiceChips(
+            "نمط ساعة شاشة التوقف",
+            listOf(
+                "analog-simple" to "عقارب بسيطة",
+                "analog-classic" to "عقارب بأرقام عربية",
+                "digital-modern" to "رقمية حديثة",
+                "digital-wide" to "رقمية عريضة",
+                "digital-arabic" to "رقمية بأرقام عربية",
+                "ruqaa" to "خط الرقعة المزخرف",
+                "kufi" to "كوفي ريم الحديث",
+                "amiri" to "أميري نسخي فاخر",
+                "diwani" to "رقّاص / ديواني حر",
+                "arabic-thin" to "عربي رفيع أنيق",
+                "digital-bold" to "رقمي عريض عصري",
+                "classic-balanced" to "كلاسيكي متوازن"
+            ),
+            curSsClock
+        ) { savePref(SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, it) }
+
+        addFloatSliderRow("حجم ساعة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.1f, 0.7f, 1.4f)
+        addFloatSliderRow("تعتيم ساعة التوقف", SettingsStore.KEY_SCREENSAVERCLOCKALPHA, 0.0f, 0.0f, 0.85f)
+
+        addSectionTitle("اتجاه تدرج لون ساعة شاشة التوقف")
+        addChoiceChips(
+            "اتجاه التدرج",
+            listOf(
+                "to-left" to "من اليمين لليسار",
+                "to-right" to "من اليسار لليمين",
+                "to-top" to "من الأسفل للأعلى",
+                "to-bottom" to "من الأعلى للأسفل"
+            ),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_SSCLOCKGRADIENTDIRECTION, "to-bottom")
+        ) {
+            savePref(SettingsStore.KEY_SSCLOCKGRADIENTDIRECTION, it)
+        }
+
+        val curFontSz = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERFONTSIZE, 1.0f)
+        val closestFontKey = listOf("0.85" to 0.85f, "1" to 1.0f, "1.15" to 1.15f, "1.3" to 1.3f)
+            .minByOrNull { kotlin.math.abs(it.second - curFontSz) }?.first ?: "1"
+        addChoiceChips(
+            "حجم خط بطاقة التوقف",
+            listOf("0.85" to "صغير", "1" to "عادي", "1.15" to "كبير", "1.3" to "ضخم"),
+            closestFontKey
+        ) { savePref(SettingsStore.KEY_SCREENSAVERFONTSIZE, it.toFloatOrNull() ?: 1.0f) }
+
+        addChoiceChips(
+            "تاريخ شاشة التوقف",
+            listOf("both" to "هجري + ميلادي", "hijri" to "هجري فقط", "gregorian" to "ميلادي فقط"),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERDATEFORMAT, "both")
+        ) { savePref(SettingsStore.KEY_SCREENSAVERDATEFORMAT, it) }
+
+        addFloatSliderRow("شفافية أذكار شاشة التوقف", SettingsStore.KEY_SCREENSAVERADHKARALPHA, 0.78f, 0.0f, 1.0f)
+        addFloatSliderRow("شفافية بطاقة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f, 0.0f, 1.0f)
+
+        addSectionTitle("كبسولة الطقس في شاشة التوقف")
+        addFloatPxSliderRow("سمك إطار كبسولة الطقس", SettingsStore.KEY_SSWEATHERBORDERWIDTH, 1.5f, 0.0f, 3.0f)
+        addFloatSliderRow("شفافية خلفية كبسولة الطقس", SettingsStore.KEY_SSWEATHERBGALPHA, 0.62f, 0.0f, 1.0f)
+
+        addSectionTitle("العناصر والشريط السفلي")
+        addChoiceChips(
+            "شريط التوقف المتحرك",
+            listOf("all" to "الكل (ذكر + أخبار + أسواق)", "news" to "أخبار فقط", "markets" to "أسواق فقط", "hidden" to "مخفي"),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERMODE, "all")
+        ) { savePref(SettingsStore.KEY_SCREENSAVERTICKERMODE, it) }
+
+        addToggleRow("عكس موضع الساعة والبطاقة", SettingsStore.KEY_SCREENSAVERSWAPLAYOUT, false)
+        addToggleRow("إظهار سطر الصلاة القادمة", SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE, true)
+        addToggleRow("إظهار شريط المعلومات السفلي", SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
+
+        val infoSrc = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERINFOSOURCE, "main")
+        addChoiceChips(
+            "مصدر شريط معلومات شاشة التوقف",
+            listOf("main" to "مطابق للشاشة الرئيسية", "custom" to "تخصيص مستقل (3 خانات)"),
+            infoSrc
+        ) { savePref(SettingsStore.KEY_SCREENSAVERINFOSOURCE, it); rerenderKeepFocus("chip:مصدر شريط معلومات شاشة التوقف:$it") }
+
+        if (infoSrc == "custom") {
+            renderSlotsEditor(sp, SettingsStore.KEY_SCREENSAVERSLOTS, "ssslot")
+        }
+
+        addSectionTitle("تبويبات شاشة التوقف الدوارة (15 تبويباً)")
+        renderTabToggleChips(sp, SettingsStore.KEY_SCREENSAVERTABS)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 5. CARD & TABS (4 Sub-tabs)
+    // ---------------------------------------------------------------------------------------------
+    private fun renderCardSection(sp: SharedPreferences) {
+        addChoiceChips(
+            "أقسام البطاقة والتبويبات",
+            listOf(
+                "card" to "🃏 البطاقة والتبويبات",
+                "sports" to "⚽ الرياضة",
+                "imsakiyyah" to "🌙 إمساكية رمضان",
+                "news" to "📰 الأخبار"
+            ),
+            cardSubTab
+        ) {
+            cardSubTab = it
+            rerenderKeepFocus("chip:أقسام البطاقة والتبويبات:$it")
+        }
+
+        when (cardSubTab) {
+            "sports" -> {
+                addSectionTitle("الدوري والفريق المفضل")
+                val sports = sportsCache ?: try { JSONObject(readAssetText("data/main/sports.json")).also { sportsCache = it } } catch (_: Throwable) { null }
+                val leaguesArr = sports?.optJSONArray("FAMOUS_LEAGUES_CATALOG") ?: JSONArray()
+                val lPairs = (0 until leaguesArr.length()).mapNotNull { i -> leaguesArr.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
+                if (lPairs.isNotEmpty()) {
+                    addChoiceChips("الدوري المعروض", lPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_LEAGUEID, "laliga")) {
+                        savePref(SettingsStore.KEY_LEAGUEID, it)
+                        rerenderKeepFocus("chip:الدوري المعروض:$it")
+                    }
+                    val leagueRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+                    leagueRow.addView(makeActionBtn("☑ اختيار الدوريات المتابعة (قائمة متعددة)", focusTag = "sports:multileagues") {
+                        val curLeague = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LEAGUEID, "laliga")
+                        val names = lPairs.map { it.second }.toTypedArray()
+                        val checked = BooleanArray(lPairs.size) { i -> lPairs[i].first == curLeague }
+                        AlertDialog.Builder(this)
+                            .setTitle("اختيار الدوريات المتابعة")
+                            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                                checked[which] = isChecked
+                            }
+                            .setPositiveButton("تم / حفظ") { _, _ ->
+                                val picked = lPairs.indices.filter { checked[it] }.map { lPairs[it].first }
+                                if (picked.isNotEmpty()) {
+                                    savePref(SettingsStore.KEY_LEAGUEID, picked.first())
+                                    rerenderKeepFocus("sports:multileagues")
+                                }
+                            }
+                            .setNegativeButton("إلغاء", null)
+                            .show()
+                    })
+                    detailContainer.addView(leagueRow)
+                }
+                val locCc = readLocationJson().optString("countryCode", "PS")
+                val teamsSet = LinkedHashSet<String>()
+                val localObj = sports?.optJSONObject("LOCAL_SPORTS_TEAMS_BY_COUNTRY")?.optJSONObject(locCc)
+                localObj?.optJSONObject("national")?.optString("name")?.takeIf { it.isNotBlank() }?.let { teamsSet.add(it) }
+                localObj?.optJSONArray("clubs")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { teamsSet.add(it) } }
+                sports?.optJSONArray("INTERNATIONAL_CLUBS")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { teamsSet.add(it) } }
+                sports?.optJSONArray("WORLD_CUP_TEAMS")?.let { arr -> for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { teamsSet.add(it) } }
+
+                val teamSearch = EditText(this).apply {
+                    tag = "team:search"
+                    hint = "تصفية الفرق والمنتخبات..."
+                    setText(teamSearchQuery)
+                    setHintTextColor(Color.rgb(138, 152, 176))
+                    setTextColor(Color.WHITE)
+                    textSize = 14f
+                    isSingleLine = true
+                    isSoundEffectsEnabled = false
+                    setPadding(dp(12), dp(5), dp(12), dp(5))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(Color.argb(220, 22, 29, 44))
+                        setStroke(dp(1), Color.rgb(52, 63, 84))
+                    }
+                    addTextChangedListener(object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                        override fun afterTextChanged(s: Editable?) {
+                            val q = s?.toString()?.trim() ?: ""
+                            if (q != teamSearchQuery) { teamSearchQuery = q; rerenderKeepFocus("team:search") }
+                        }
+                    })
+                }
+                detailContainer.addView(teamSearch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+                val tPairs = teamsSet.filter { teamSearchQuery.isBlank() || it.contains(teamSearchQuery, true) }.map { it to it }
+                if (tPairs.isNotEmpty()) {
+                    addChoiceChips("الفريق المفضل", tPairs.take(30), SettingsStore.getStringSafely(sp, SettingsStore.KEY_FAVORITETEAM, "برشلونة")) {
+                        savePref(SettingsStore.KEY_FAVORITETEAM, it)
+                        rerenderKeepFocus("chip:الفريق المفضل:$it")
+                    }
+                }
+            }
+            "imsakiyyah" -> {
+                addSectionTitle("إعدادات إمساكية رمضان والصيام")
+                addChoiceChips(
+                    "ظهور إمساكية رمضان في البطاقة",
+                    listOf("always" to "دائم طوال العام (افتراضي)", "auto" to "تلقائي في شعبان ورمضان"),
+                    SettingsStore.getStringSafely(sp, SettingsStore.KEY_IMSAKIYYAHMODE, "always")
+                ) { savePref(SettingsStore.KEY_IMSAKIYYAHMODE, it); rerenderKeepFocus("chip:ظهور إمساكية رمضان في البطاقة:$it") }
+
+                addChoiceChips(
+                    "تعديل بداية الشهر الهجري (أيام)",
+                    listOf("-2" to "-2 يوم", "-1" to "-1 يوم", "0" to "الرؤية الأصلية", "1" to "+1 يوم", "2" to "+2 يوم"),
+                    SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0).toString()
+                ) { savePref(SettingsStore.KEY_HIJRIOFFSETDAYS, it.toIntOrNull() ?: 0); rerenderKeepFocus("chip:تعديل بداية الشهر الهجري (أيام):$it") }
+
+                addChoiceChips(
+                    "موعد الإمساك قبل الفجر (دقائق)",
+                    listOf("5" to "5 د", "10" to "10 د", "15" to "15 د", "20" to "20 د"),
+                    SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKOFFSETMINUTES, 10).toString()
+                ) { savePref(SettingsStore.KEY_IMSAKOFFSETMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:موعد الإمساك قبل الفجر (دقائق):$it") }
+
+                addToggleRow("تنبيه السحور والإمساك", SettingsStore.KEY_SUHOORREMINDERENABLED, false)
+                addToggleRow("تنبيه صوتي/بصري عند الإمساك", SettingsStore.KEY_IMSAKALERTENABLED, false)
+                addChoiceChips(
+                    "وقت التنبيه قبل الإمساك (دقائق)",
+                    listOf("5" to "5 د", "10" to "10 د", "15" to "15 د", "30" to "30 د"),
+                    SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKALERTMINUTES, 10).toString()
+                ) { savePref(SettingsStore.KEY_IMSAKALERTMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:وقت التنبيه قبل الإمساك (دقائق):$it") }
+
+                detailContainer.addView(makeRowAction("📅 فتح جدول إمساكية رمضان (30 يوماً)", "فتح الجدول", focusTag = "imsak:open") {
+                    startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "imsakiyyah").putExtra("accentColor", accentColor))
+                })
+            }
+            "news" -> {
+                addSectionTitle("مصادر الأخبار المعروضة")
+                val newsRoot = newsCache ?: try { JSONObject(readAssetText("data/main/news.json")).also { newsCache = it } } catch (_: Throwable) { JSONObject() }
+                val cat = newsRoot.optJSONObject("NEWS_SOURCES_CATALOG")
+                val selSrc = parseJsonObjectPref(sp, SettingsStore.KEY_SELECTEDNEWSSOURCES)
+                val groupTitles = listOf("worldNews" to "🌍 العالمية", "localNews" to "📍 المحلية", "techNews" to "💻 التقنية")
+                for ((gKey, gLabel) in groupTitles) {
+                    val arr = cat?.optJSONArray(gKey) ?: continue
+                    val opts = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
+                    val activeArr = selSrc.optJSONArray(gKey)
+                    val activeSet = LinkedHashSet<String>()
+                    if (activeArr != null) {
+                        for (j in 0 until activeArr.length()) activeArr.optString(j).takeIf { it.isNotBlank() }?.let { activeSet.add(it) }
+                    } else {
+                        opts.forEach { activeSet.add(it.first) }
+                    }
+                    addSectionSubtitle(gLabel)
+                    val newsBtnRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+                    newsBtnRow.addView(makeActionBtn("☑ اختيار متعدد لمصادر $gLabel", focusTag = "nsbtn:$gKey") {
+                        val labels = opts.map { it.second }.toTypedArray()
+                        val checked = BooleanArray(opts.size) { i -> activeSet.contains(opts[i].first) }
+                        AlertDialog.Builder(this)
+                            .setTitle("اختيار مصادر $gLabel")
+                            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                                checked[which] = isChecked
+                            }
+                            .setPositiveButton("تم / حفظ") { _, _ ->
+                                val nextIds = opts.indices.filter { checked[it] }.map { opts[it].first }
+                                if (nextIds.isNotEmpty()) {
+                                    val ja = JSONArray(); nextIds.forEach { ja.put(it) }
+                                    selSrc.put(gKey, ja)
+                                    savePref(SettingsStore.KEY_SELECTEDNEWSSOURCES, selSrc)
+                                    rerenderKeepFocus("nsbtn:$gKey")
+                                }
+                            }
+                            .setNegativeButton("إلغاء", null)
+                            .show()
+                    })
+                    detailContainer.addView(newsBtnRow)
+                    addMultiToggleChips(opts, activeSet, "ns:$gKey") { next ->
+                        if (next.isNotEmpty()) {
+                            val ja = JSONArray(); next.forEach { ja.put(it) }
+                            selSrc.put(gKey, ja)
+                            savePref(SettingsStore.KEY_SELECTEDNEWSSOURCES, selSrc)
+                            rerenderKeepFocus("ns:$gKey")
+                        }
+                    }
+                }
+            }
+            else -> {
+                addSectionTitle("إعدادات البطاقة وإضاءتها")
+                addToggleRow("إظهار البطاقة الرئيسية", SettingsStore.KEY_SHOWMAINCARD, true)
+                addToggleRow("عكس موضع البطاقة والساعة", SettingsStore.KEY_SWAPCENTERSTAGE, false)
+                addFloatSliderRow("حجم البطاقة", SettingsStore.KEY_CARDSCALE, 1.0f, 0.75f, 1.25f)
+                addFloatSliderRow("شفافية البطاقة", SettingsStore.KEY_CARDALPHA, 0.78f, 0.20f, 1.0f)
+                addToggleRow("إضاءة وتوهج البطاقة عند التمرير", SettingsStore.KEY_CARDFOCUSGLOW, true)
+                addFloatSliderRow("توهج إطار البطاقة", SettingsStore.KEY_CARDGLOW, readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f), 0.0f, 1.5f)
+                addFloatSliderRow("إضاءة زجاج البطاقة", SettingsStore.KEY_CARDLIGHT, readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f), 0.5f, 1.5f)
+                addFloatSliderRow("سُمك إطار البطاقة", SettingsStore.KEY_CARDFRAME, readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f), 0.5f, 3.0f)
+                addToggleRow("إلغاء الضبابية للبطاقة (NoBlur)", SettingsStore.KEY_CARDNOBLUR, false)
+                addToggleRow("تبديل تلقائي للتبويبات", SettingsStore.KEY_AUTOROTATE, true)
+                addChoiceChips(
+                    "سرعة تبديل التبويبات (ثانية)",
+                    listOf("5" to "5 ث", "8" to "8 ث", "10" to "10 ث", "15" to "15 ث", "20" to "20 ث", "30" to "30 ث"),
+                    SettingsStore.getIntSafely(sp, SettingsStore.KEY_CARDROTATESECONDS, 10).toString()
+                ) { savePref(SettingsStore.KEY_CARDROTATESECONDS, it.toIntOrNull() ?: 10) }
+
+                addSectionTitle("التبويبات المفعّلة وترتيبها (15 تبويباً)")
+                renderTabToggleChips(sp, SettingsStore.KEY_ENABLEDTABS)
+                renderOrderListEditor(
+                    title = "إعادة ترتيب التبويبات",
+                    items = ALL_TABS,
+                    currentOrder = parseStringListPref(sp, SettingsStore.KEY_TABORDER, ALL_TABS.map { it.first }),
+                    prefKey = SettingsStore.KEY_TABORDER,
+                    tagPrefix = "tabord"
+                )
+
+                addSectionTitle("بطاقة الصور (Photo Card)")
+                addChoiceChips(
+                    "عرض الصور في الشاشة الرئيسية",
+                    listOf("off" to "مغلق", "replace" to "استبدال البطاقة بالصور"),
+                    SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODEHOME, "off")
+                ) { savePref(SettingsStore.KEY_PHOTOCARDMODEHOME, it) }
+                addChoiceChips(
+                    "عرض الصور في شاشة التوقف",
+                    listOf("off" to "مغلق", "replace" to "استبدال البطاقة بالصور"),
+                    SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODESS, "off")
+                ) { savePref(SettingsStore.KEY_PHOTOCARDMODESS, it) }
+                addChoiceChips(
+                    "مدة عرض كل صورة (ثوانٍ)",
+                    listOf("3" to "3 ث", "5" to "5 ث", "10" to "10 ث", "15" to "15 ث", "30" to "30 ث"),
+                    SettingsStore.getIntSafely(sp, SettingsStore.KEY_PHOTOCARDINTERVALSEC, 5).toString()
+                ) { savePref(SettingsStore.KEY_PHOTOCARDINTERVALSEC, it.toIntOrNull() ?: 5) }
+                addChoiceChips(
+                    "ملاءمة وتأثير انتقال الصور",
+                    listOf("cover" to "ملء (Cover)", "contain" to "احتواء كامل"),
+                    SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDFIT, "cover")
+                ) { savePref(SettingsStore.KEY_PHOTOCARDFIT, it) }
+                addChoiceChips(
+                    "انتقال الصور",
+                    listOf("fade" to "تلاشي", "slide" to "انزلاق", "zoom" to "تكبير", "none" to "فوري"),
+                    SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDTRANSITION, "fade")
+                ) { savePref(SettingsStore.KEY_PHOTOCARDTRANSITION, it) }
+                addToggleRow("نقاط التقدم أسفل الصورة", SettingsStore.KEY_PHOTOCARDSHOWDOTS, true)
+                addToggleRow("شريط التقدم المتحرك للصور", SettingsStore.KEY_PHOTOCARDSHOWPROGRESS, true)
+                val photoImgs = parseJsonArrayPref(sp, SettingsStore.KEY_PHOTOCARDIMAGES)
+                detailContainer.addView(makeRowAction("➕ إضافة رابط صورة لبطاقة الصور (الحالية: ${photoImgs.length()})", "إضافة", focusTag = "pc:add") {
+                    promptOneInput("رابط صورة لبطاقة الصور", "https://...", "https://") { url ->
+                        if (url.startsWith("http", ignoreCase = true)) {
+                            photoImgs.put(url.trim())
+                            savePref(SettingsStore.KEY_PHOTOCARDIMAGES, photoImgs)
+                            rerenderKeepFocus("pc:add")
+                        }
+                    }
+                })
+
+                addSectionTitle("المذكرة وأعياد الميلاد")
+                val notesRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+                notesRow.addView(makeActionBtn("➕ إضافة مهمة/ملاحظة", focusTag = "note:add") {
+                    promptOneInput("إضافة مهمة أو ملاحظة سريعة", "اكتب النص...", "") { text ->
+                        if (text.isNotBlank()) {
+                            val arr = parseJsonArrayPref(sp, SettingsStore.KEY_NOTESTASKS)
+                            arr.put(JSONObject().apply {
+                                put("id", "n-${System.currentTimeMillis()}")
+                                put("text", text.trim())
+                                put("kind", "task")
+                                put("done", false)
+                            })
+                            savePref(SettingsStore.KEY_NOTESTASKS, arr)
+                            rerenderKeepFocus("note:add")
+                        }
+                    }
+                })
+                notesRow.addView(makeActionBtn("🎂 إضافة عيد ميلاد", focusTag = "bd:add") {
+                    promptTwoInputs("إضافة تاريخ ميلاد", "الاسم", "أحمد", "اليوم/الشهر (مثال: 15/4)", "15/4") { name, dm ->
+                        val p = dm.split("/", "-", " ").mapNotNull { it.trim().toIntOrNull() }
+                        if (name.isNotBlank() && p.size >= 2) {
+                            val arr = parseJsonArrayPref(sp, SettingsStore.KEY_BIRTHDAYS)
+                            arr.put(JSONObject().apply {
+                                put("id", "bd-${System.currentTimeMillis()}")
+                                put("name", name.trim())
+                                put("day", p[0].coerceIn(1, 31))
+                                put("month", p[1].coerceIn(1, 12))
+                            })
+                            savePref(SettingsStore.KEY_BIRTHDAYS, arr)
+                            rerenderKeepFocus("bd:add")
+                        }
+                    }
+                })
+                detailContainer.addView(notesRow)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 6. DOCK
+    // ---------------------------------------------------------------------------------------------
+    private fun renderDockSection(sp: SharedPreferences) {
+        addToggleRow("إظهار شريط التطبيقات (Dock)", SettingsStore.KEY_SHOWAPPDOCK, true)
+        addToggleRow("فتح شبكة التطبيقات بالسهم لأسفل من Dock", SettingsStore.KEY_OPENAPPSGRIDONDOCKDOWN, true)
+        addFloatSliderRow("مقياس شريط التطبيقات", SettingsStore.KEY_DOCKSCALE, 1.0f, 0.8f, 1.25f)
+        addFloatSliderRow("تكبير الأيقونة عند التركيز", SettingsStore.KEY_DOCKFOCUSSCALE, 1.05f, 1.0f, 1.18f)
+
+        val curGlowDp = SettingsStore.resolveDockGlowDp(sp, 8.0f).coerceIn(2f, 14f)
+        addDpSliderRow("حجم توهج إطار Dock (2dp–14dp)", SettingsStore.KEY_DOCKGLOW, curGlowDp, 2f, 14f)
+        val curBorderW = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBORDERWIDTH, 2.2f).coerceIn(0f, 5f)
+        addFloatDpSliderRow("سمك ورفع الإطار المضيء لبطاقات Dock (0dp–5dp)", SettingsStore.KEY_DOCKBORDERWIDTH, curBorderW, 0.0f, 5.0f)
+        val curGlowIntensity = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.72f).coerceIn(0f, 1f)
+        addFloatSliderRow("شدة توهج أيقونة التركيز في Dock", SettingsStore.KEY_DOCKGLOWINTENSITY, curGlowIntensity, 0.0f, 1.0f)
+        val curDockBgAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.0f).coerceIn(0f, 1f)
+        addFloatSliderRow("شفافية خلفية بطاقة Dock", SettingsStore.KEY_DOCKBGALPHA, curDockBgAlpha, 0.0f, 1.0f)
+
+        val glowColorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "white")
+        addChoiceChips(
+            "لون توهج أيقونات Dock",
+            listOf("white" to "أبيض زجاجي نقي (Projectivy)", "adaptive" to "تكيفي من الخلفية", "app" to "من لون كل تطبيق", "custom" to "لون مخصص"),
+            glowColorMode
+        ) { savePref(SettingsStore.KEY_DOCKGLOWCOLORMODE, it); rerenderKeepFocus("chip:لون توهج أيقونات Dock:$it") }
+        if (glowColorMode == "custom") {
+            addChoiceChips("لون توهج Dock المخصص", ACCENT_SWATCHES, SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#38bdf8")) {
+                savePref(SettingsStore.KEY_DOCKGLOWCOLORHEX, it)
+            }
+        }
+        val glowStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "shine")
+        addChoiceChips(
+            "تأثير تركيز Dock",
+            listOf(
+                "shine" to "1. لمعان متحرك (Shine)",
+                "pulse" to "2. نبض متوهج (Pulse)",
+                "halo" to "3. هالة ثابتة (Halo)",
+                "shadow" to "4. ظل ثلاثي الأبعاد (Drop Shadow)",
+                "double-ring" to "5. إطار مزدوج مضيء",
+                "bottom-ray" to "6. إشعاع سفلي متدرج"
+            ),
+            glowStyle
+        ) {
+            savePref(SettingsStore.KEY_DOCKGLOWSTYLE, it)
+        }
+        addToggleRow("تعطيل وميض الضغط (Ripple)", SettingsStore.KEY_DOCKRIPPLE, false)
+
+        val curShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
+        addChoiceChips(
+            "شكل حاوية شريط التطبيقات (8 أشكال)",
+            listOf(
+                "rounded" to "دائرية الزوايا",
+                "pill" to "كبسولة",
+                "circle" to "دائرية كاملة",
+                "chamfer" to "مشطوفة",
+                "hexagon" to "سداسية",
+                "leaf" to "ورقية",
+                "sharp" to "حادة",
+                "custom" to "مخصصة"
+            ),
+            curShape
+        ) { savePref(SettingsStore.KEY_DOCKSHAPE, it); rerenderKeepFocus("chip:شكل حاوية شريط التطبيقات (8 أشكال):$it") }
+        if (curShape == "custom") {
+            addStepperRow("درجة الاستدارة (0–100)", SettingsStore.KEY_DOCKROUNDNESS, 25, 0, 100, 5)
+        }
+
+        addSectionTitle("المفضلة الذكية وتطبيقات الشريط")
+        addToggleRow("المفضلة الذكية حسب الاستخدام", SettingsStore.KEY_SMARTFAVORITESENABLED, true)
+        addToggleRow("ترتيب Dock تلقائياً حسب الأكثر استخداماً", SettingsStore.KEY_DOCKSORTBYUSAGE, true)
+
+        val dockActs = newFlowRow(hGapDp = 6, vGapDp = 5)
+        dockActs.addView(makeActionBtn("📱 فتح شبكة التطبيقات والمفضلة", focusTag = "dock:grid") {
+            startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        dockActs.addView(makeActionBtn("➕ إضافة تطبيق للشريط", focusTag = "dock:addapp") {
+            val pm = packageManager
+            val curSet = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKORDER, "")
+                .split(",").map { it.trim().removePrefix("device:") }.filter { it.isNotBlank() }.toMutableList()
+            val candidates = LinkedHashMap<String, String>()
+            val leanIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+            val stdIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            for (ri in (pm.queryIntentActivities(leanIntent, 0) + pm.queryIntentActivities(stdIntent, 0))) {
+                val p = ri.activityInfo?.packageName ?: continue
+                if (p == packageName || curSet.contains(p) || candidates.containsKey(p)) continue
+                val lbl = try { ri.loadLabel(pm).toString() } catch (_: Throwable) { p }
+                candidates[p] = lbl
+            }
+            if (candidates.isEmpty()) {
+                Toast.makeText(this, "كل التطبيقات المتاحة مضافة بالفعل", Toast.LENGTH_SHORT).show()
+            } else {
+                val entries = candidates.entries.sortedBy { it.value }
+                val labels = entries.map { it.value }.toTypedArray()
+                val checked = BooleanArray(entries.size) { false }
+                AlertDialog.Builder(this)
+                    .setTitle("إضافة تطبيقات إلى شريط Dock")
+                    .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                        checked[which] = isChecked
+                    }
+                    .setPositiveButton("تم / حفظ") { _, _ ->
+                        var added = false
+                        entries.indices.forEach { i ->
+                            if (checked[i]) {
+                                val pkgToAdd = entries[i].key
+                                if (!curSet.contains(pkgToAdd)) {
+                                    curSet.add(pkgToAdd)
+                                    added = true
+                                }
+                            }
+                        }
+                        if (added) {
+                            savePref(SettingsStore.KEY_DOCKORDER, curSet.joinToString(","))
+                            rerenderKeepFocus("dock:addapp")
+                        }
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+        })
+        dockActs.addView(makeActionBtn("🧹 تصفير عداد الاستخدام", focusTag = "dock:clearstats") {
+            savePref(SettingsStore.KEY_APPLAUNCHCOUNTS, JSONObject())
+            Toast.makeText(this, "تم تصفير إحصاءات الفتح", Toast.LENGTH_SHORT).show()
+        })
+        detailContainer.addView(dockActs)
+
+        val curOrderStr = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKORDER, "")
+        val curPkgs = curOrderStr.split(",").map { it.trim().removePrefix("device:") }.filter { it.isNotBlank() }
+        if (curPkgs.isNotEmpty()) {
+            addSectionSubtitle("ترتيب تطبيقات الشريط الحالية")
+            val pm = packageManager
+            curPkgs.forEachIndexed { idx, pkg ->
+                val appLabel = try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (_: Throwable) { pkg }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(3) }
+                }
+                row.addView(TextView(this).apply {
+                    text = "${idx + 1}. $appLabel"
+                    setTextColor(Color.WHITE)
+                    textSize = 13.5f
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                row.addView(makeActionBtn("▲", focusTag = "dkup:$pkg") {
+                    if (idx > 0) {
+                        val mut = curPkgs.toMutableList()
+                        val item = mut.removeAt(idx)
+                        mut.add(idx - 1, item)
+                        savePref(SettingsStore.KEY_DOCKORDER, mut.joinToString(","))
+                        rerenderKeepFocus("dkup:$pkg")
+                    }
+                })
+                row.addView(makeActionBtn("▼", focusTag = "dkdn:$pkg") {
+                    if (idx < curPkgs.lastIndex) {
+                        val mut = curPkgs.toMutableList()
+                        val item = mut.removeAt(idx)
+                        mut.add(idx + 1, item)
+                        savePref(SettingsStore.KEY_DOCKORDER, mut.joinToString(","))
+                        rerenderKeepFocus("dkdn:$pkg")
+                    }
+                })
+                row.addView(makeActionBtn("✕ إزالة", focusTag = "dkrm:$pkg") {
+                    val mut = curPkgs.toMutableList()
+                    mut.removeAt(idx)
+                    savePref(SettingsStore.KEY_DOCKORDER, mut.joinToString(","))
+                    rerenderKeepFocus("dock:addapp")
+                })
+                detailContainer.addView(row)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 7. TOPBAR
+    // ---------------------------------------------------------------------------------------------
+    private fun renderTopbarSection(sp: SharedPreferences) {
+        addFloatSliderRow("شفافية الشريط العلوي", SettingsStore.KEY_TOPBARALPHA, 0.78f, 0.20f, 1.0f)
+        addFloatSliderRow("حجم الشريط العلوي", SettingsStore.KEY_TOPBARSCALE, 1.0f, 0.80f, 1.08f)
+        addToggleRow("النمط الدائري للأزرار", SettingsStore.KEY_TOPBARCIRCULARMODE, false)
+        addToggleRow("إبقاء شريط الأدوات مفتوحاً", SettingsStore.KEY_TOOLSPINNEDOPEN, false)
+
+        addSectionTitle("كبسولة الطقس العلوية")
+        addFloatPxSliderRow("سمك إطار كبسولة الطقس", SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f, 0.0f, 3.0f)
+        addFloatSliderRow("شفافية خلفية كبسولة الطقس", SettingsStore.KEY_WEATHERBGALPHA, 0.62f, 0.0f, 1.0f)
+
+        val hiddenSet = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_HIDDENTOPIDS, "[]"))
+        addSectionTitle("إظهار أو إخفاء عناصر الشريط العلوي")
+        val topItems = listOf(
+            "apps" to "التطبيقات",
+            "tools" to "زر الأدوات",
+            "weather" to "كبسولة الطقس",
+            "wifi" to "شارة الواي فاي",
+            "mushaf" to "أداة المصحف",
+            "hadith" to "أداة الحديث",
+            "radio" to "أداة الإذاعة",
+            "device" to "أداة الواي فاي/الجهاز"
+        )
+        val visibleSet = LinkedHashSet(topItems.map { it.first }.filter { !hiddenSet.contains(it) })
+        addMultiToggleChips(topItems, visibleSet, "topvis") { nextVisible ->
+            val nextHidden = topItems.map { it.first }.filter { !nextVisible.contains(it) }
+            val arr = JSONArray(); nextHidden.forEach { arr.put(it) }
+            savePref(SettingsStore.KEY_HIDDENTOPIDS, arr)
+            savePref(SettingsStore.KEY_SHOWTOPWEATHER, nextVisible.contains("weather"))
+            savePref(SettingsStore.KEY_SHOWWIFIBADGE, nextVisible.contains("wifi"))
+        }
+
+        renderOrderListEditor(
+            title = "ترتيب عناصر الأدوات السريعة",
+            items = listOf("mushaf" to "المصحف", "hadith" to "الحديث", "radio" to "الإذاعة", "device" to "الجهاز / الواي فاي"),
+            currentOrder = parseStringListPref(sp, SettingsStore.KEY_TOOLSORDER, listOf("mushaf", "hadith", "radio", "device")),
+            prefKey = SettingsStore.KEY_TOOLSORDER,
+            tagPrefix = "tord"
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 8. INFOBAR
+    // ---------------------------------------------------------------------------------------------
+    private fun renderInfobarSection(sp: SharedPreferences) {
+        addToggleRow("إظهار شريط المعلومات السفلي", SettingsStore.KEY_SHOWCOMPACTBAR, true)
+        addFloatSliderRow("شفافية شريط المعلومات", SettingsStore.KEY_COMPACTBARALPHA, 0.78f, 0.20f, 1.0f)
+        addToggleRow("النمط الزجاجي لشريط المعلومات", SettingsStore.KEY_COMPACTBARGLASS, true)
+        addToggleRow("إيقاف الضبابية (NoBlur)", SettingsStore.KEY_COMPACTBARNOBLUR, false)
+
+        addSectionTitle("تخصيص الخانات الثلاث لشريط المعلومات")
+        renderSlotsEditor(sp, SettingsStore.KEY_COMPACTBARSLOTS, "cbSlot", alsoSyncLegacyFlags = true)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 9. TICKER
+    // ---------------------------------------------------------------------------------------------
+    private fun renderTickerSection(sp: SharedPreferences) {
+        addToggleRow("إظهار شريط الأخبار والعملات المتحرك", SettingsStore.KEY_SHOWTICKERBAR, true)
+        addChoiceChips(
+            "سرعة حركة الشريط",
+            listOf("30" to "هادئة", "45" to "قياسية", "65" to "سريعة"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 45).toString()
+        ) { savePref(SettingsStore.KEY_TICKERSPEED, it.toIntOrNull() ?: 45) }
+        addFloatSliderRow("شفافية شريط الأخبار", SettingsStore.KEY_TICKERALPHA, 0.76f, 0.20f, 1.0f)
+        addFloatSliderRow("حجم نص شريط الأخبار", SettingsStore.KEY_TICKERSCALE, 1.0f, 0.80f, 1.30f)
+        addToggleRow("إيقاف الضبابية (NoBlur)", SettingsStore.KEY_TICKERNOBLUR, false)
+        addToggleRow("تلوين الشريط بلون السمة التكيفي", SettingsStore.KEY_TICKERADAPTIVECOLOR, true)
+
+        addSectionTitle("الأقسام المعروضة في الشريط")
+        val secDefs = listOf(
+            "markets" to "العملات والمعادن",
+            "localNews" to "أخبار محلية",
+            "worldNews" to "أخبار عالمية",
+            "techNews" to "التقنية",
+            "sportsNews" to "الرياضة"
+        )
+        // Store and read tickerSections as a dictionary JSONObject {markets: true, ...} matching src/main.js
+        val rawSec = SettingsStore.getStringSafely(sp, SettingsStore.KEY_TICKERSECTIONS, "")
+        val activeSections = LinkedHashSet<String>()
+        val parsedObj = try { if (rawSec.trim().startsWith("{")) JSONObject(rawSec) else null } catch (_: Throwable) { null }
+        if (parsedObj != null) {
+            for ((k, _) in secDefs) if (parsedObj.optBoolean(k, true)) activeSections.add(k)
+        } else {
+            val arrSet = parseStringSet(rawSec)
+            if (arrSet.isNotEmpty()) activeSections.addAll(arrSet) else secDefs.forEach { activeSections.add(it.first) }
+        }
+        addMultiToggleChips(secDefs, activeSections, "tsec") { nextSet ->
+            val obj = JSONObject()
+            for ((k, _) in secDefs) obj.put(k, nextSet.contains(k))
+            savePref(SettingsStore.KEY_TICKERSECTIONS, obj)
+        }
+
+        addSectionTitle("أسعار العملات والسلع والمعادن")
+        val misc = miscCache ?: try { JSONObject(readAssetText("data/main/misc.json")).also { miscCache = it } } catch (_: Throwable) { JSONObject() }
+        val curCountry = readLocationJson().optString("countryCode", "PS").ifBlank { "PS" }
+        val curForex = parseJsonArrayPref(sp, SettingsStore.KEY_FOREXITEMS).let { arr ->
+            if (arr.length() > 0) arr
+            else {
+                val seeded = SettingsStore.buildLocalCurrencyForexArray(this, curCountry)
+                for (c in SettingsStore.buildDefaultCommodities(this)) seeded.put(c)
+                seeded
+            }
+        }
+
+        val addRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        addRow.addView(makeActionBtn("➕ إضافة زوج عملات", focusTag = "fx:addpair") {
+            val currencies = misc.optJSONArray("FOREX_CURRENCIES_AR") ?: JSONArray()
+            val cLabels = (0 until currencies.length()).mapNotNull { i ->
+                currencies.optJSONObject(i)?.let { "${it.optString("code")} — ${it.optString("name")}" to it.optString("code") }
+            }
+            if (cLabels.isNotEmpty()) {
+                val names = cLabels.map { it.first }.toTypedArray()
+                AlertDialog.Builder(this).setTitle("اختر العملة الأولى (Base)").setItems(names) { _, bIdx ->
+                    val base = cLabels[bIdx].second
+                    val bName = currencies.optJSONObject(bIdx)?.optString("shortName", base) ?: base
+                    val existingIds = HashSet<String>()
+                    for (j in 0 until curForex.length()) {
+                        curForex.optJSONObject(j)?.optString("id")?.let { existingIds.add(it) }
+                    }
+                    val quoteChecked = BooleanArray(cLabels.size) { qIdx ->
+                        existingIds.contains("fx-$base-${cLabels[qIdx].second}")
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("اختر العملات المقابلة لـ $bName (متعدد)")
+                        .setMultiChoiceItems(names, quoteChecked) { _, qIdx, isChecked ->
+                            quoteChecked[qIdx] = isChecked
+                        }
+                        .setPositiveButton("تم / حفظ") { _, _ ->
+                            val nextArr = cloneJsonArray(curForex)
+                            var changed = false
+                            for (qIdx in cLabels.indices) {
+                                if (!quoteChecked[qIdx]) continue
+                                val quote = cLabels[qIdx].second
+                                val id = "fx-$base-$quote"
+                                if (base == quote || existingIds.contains(id)) continue
+                                val qObj = currencies.optJSONObject(qIdx)
+                                val qName = qObj?.optString("shortName", quote) ?: quote
+                                val qSym = qObj?.optString("symbol", quote) ?: quote
+                                nextArr.put(JSONObject().apply {
+                                    put("id", id)
+                                    put("kind", "forex")
+                                    put("base", base)
+                                    put("quote", quote)
+                                    put("label", "$bName / $qName")
+                                    put("symbol", qSym)
+                                    put("value", "تحديث...")
+                                    put("delta", "مباشر")
+                                    put("trend", "up")
+                                })
+                                existingIds.add(id)
+                                changed = true
+                            }
+                            if (changed) {
+                                savePref(SettingsStore.KEY_FOREXITEMS, nextArr)
+                                rerenderKeepFocus("fx:addpair")
+                            }
+                        }
+                        .setNegativeButton("إلغاء", null)
+                        .show()
+                }.show()
+            }
+        })
+        addRow.addView(makeActionBtn("🪙 إضافة سلعة/مؤشر", focusTag = "fx:addcmd") {
+            val cmds = misc.optJSONArray("FOREX_COMMODITIES_CATALOG") ?: JSONArray()
+            val cmdList = (0 until cmds.length()).mapNotNull { i -> cmds.optJSONObject(i) }
+            if (cmdList.isNotEmpty()) {
+                val cmdNames = cmdList.map { it.optString("label") }.toTypedArray()
+                val existingIds = HashSet<String>()
+                for (j in 0 until curForex.length()) {
+                    curForex.optJSONObject(j)?.optString("id")?.let { existingIds.add(it) }
+                }
+                val checked = BooleanArray(cmdList.size) { i -> existingIds.contains(cmdList[i].optString("id")) }
+                AlertDialog.Builder(this)
+                    .setTitle("اختيار السلع والمعادن والمؤشرات")
+                    .setMultiChoiceItems(cmdNames, checked) { _, idx, isChecked ->
+                        checked[idx] = isChecked
+                    }
+                    .setPositiveButton("تم / حفظ") { _, _ ->
+                        val nextArr = cloneJsonArray(curForex)
+                        var changed = false
+                        cmdList.indices.forEach { i ->
+                            val c = cmdList[i]
+                            val id = c.optString("id")
+                            if (checked[i] && !existingIds.contains(id)) {
+                                nextArr.put(c)
+                                existingIds.add(id)
+                                changed = true
+                            }
+                        }
+                        if (changed) {
+                            savePref(SettingsStore.KEY_FOREXITEMS, nextArr)
+                            rerenderKeepFocus("fx:addcmd")
+                        }
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+        })
+        addRow.addView(makeActionBtn("↺ أزواج البلد والافتراضي", focusTag = "fx:reset") {
+            SettingsStore.syncLocalCurrenciesForCountry(this, curCountry, seedCommoditiesIfReset = true, broadcast = true)
+            updateLivePreview()
+            rerenderKeepFocus("fx:addpair")
+        })
+        detailContainer.addView(addRow)
+
+        for (i in 0 until curForex.length()) {
+            val item = curForex.optJSONObject(i) ?: continue
+            val fid = item.optString("id")
+            val lbl = item.optString("label", fid)
+            val valStr = item.optString("value", "")
+            val autoTag = if (item.optBoolean("isAutoLocal", false)) " • تلقائي" else ""
+            val infoText = if (valStr.isNotBlank()) "$lbl  ($valStr$autoTag)" else "$lbl$autoTag"
+            detailContainer.addView(makeRowAction(infoText, "حذف ✕", focusTag = "fxrm:$fid") {
+                val nextArr = JSONArray()
+                for (j in 0 until curForex.length()) {
+                    val o = curForex.optJSONObject(j) ?: continue
+                    if (o.optString("id") != fid) nextArr.put(o)
+                }
+                savePref(SettingsStore.KEY_FOREXITEMS, nextArr)
+                rerenderKeepFocus("fx:addpair")
+            })
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 10. FONTS
+    // ---------------------------------------------------------------------------------------------
+    private fun renderFontsSection(sp: SharedPreferences) {
+        val fRoot = fontsCache ?: try { JSONObject(readAssetText("data/main/fonts_main.json")).also { fontsCache = it } } catch (_: Throwable) { JSONObject() }
+        fun readFontPairs(arrKey: String, fallback: List<Pair<String, String>>): List<Pair<String, String>> {
+            val arr = fRoot.optJSONArray(arrKey) ?: return fallback
+            if (arr.length() == 0) return fallback
+            return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { it.optString("id") to it.optString("label") } }
+        }
+        val uiFonts = readFontPairs("FONT_FAMILIES_UI", listOf("tajawal" to "تجوال", "cairo" to "القاهرة", "almarai" to "المراعي", "readex" to "ريديكس", "ibmplex" to "آي بي إم", "notokufi" to "نوتو كوفي", "rubik" to "روبيك", "amiri" to "الأميري"))
+        val clockFonts = readFontPairs("FONT_FAMILIES_CLOCK", listOf("tajawal" to "تجوال", "cairo" to "القاهرة", "rubik" to "روبيك", "readex" to "ريديكس", "ibmplex" to "آي بي إم", "amiri" to "الأميري"))
+        val sacredFonts = readFontPairs("FONT_FAMILIES_SACRED", listOf("amiri" to "الأميري", "scheherazade" to "شهرزاد", "notokufi" to "نوتو كوفي", "cairo" to "القاهرة", "tajawal" to "تجوال"))
+
+        val curUi = normalizeFontKey(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"))
+        val curClock = normalizeFontKey(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTCLOCK, "tajawal"))
+        val curSacred = normalizeFontKey(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTSACRED, "amiri"))
+
+        addChoiceChips("خط الواجهة العام", uiFonts, curUi) {
+            savePref(SettingsStore.KEY_FONTUI, it)
+        }
+        addChoiceChips("خط الساعة الرقمية", clockFonts, curClock) {
+            savePref(SettingsStore.KEY_FONTCLOCK, it)
+        }
+        addChoiceChips("خط القرآن والحديث والأذكار", sacredFonts, curSacred) {
+            savePref(SettingsStore.KEY_FONTSACRED, it)
+        }
+
+        addFloatSliderRow("مقياس حجم الخط العام", SettingsStore.KEY_FONTSCALE, 1.0f, 0.85f, 1.25f)
+        addChoiceChips(
+            "سُمك الخط العام",
+            listOf("400" to "عادي (400)", "500" to "متوسط (500)", "700" to "عريض (700)"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_FONTWEIGHTMODE, 400).toString()
+        ) { savePref(SettingsStore.KEY_FONTWEIGHTMODE, it.toIntOrNull() ?: 400) }
+
+        val sampleBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(180, 22, 31, 48))
+                setStroke(dp(1), accentColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) }
+        }
+        sampleBox.addView(TextView(this).apply {
+            text = "نموذج النص القرآني: ﴿ بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ﴾"
+            typeface = loadTypefaceSafe(curSacred, bold = false)
+            textSize = 18f
+            setTextColor(accentColor)
+        })
+        sampleBox.addView(TextView(this).apply {
+            text = "نموذج خط الواجهة: مِحور TV · قراءة مريحة للتلفاز"
+            typeface = loadTypefaceSafe(curUi, bold = false)
+            textSize = 14.5f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(2), 0, 0)
+        })
+        detailContainer.addView(sampleBox)
+
+        detailContainer.addView(makeActionBtn("↺ استعادة الخطوط الافتراضية", focusTag = "fnt:reset") {
+            SettingsStore.updatePrefs(this, mapOf(
+                SettingsStore.KEY_FONTUI to "tajawal",
+                SettingsStore.KEY_FONTCLOCK to "tajawal",
+                SettingsStore.KEY_FONTSACRED to "amiri",
+                SettingsStore.KEY_FONTSCALE to 1.0f,
+                SettingsStore.KEY_FONTWEIGHTMODE to 400
+            ), broadcast = true)
+            updateLivePreview()
+            rerenderKeepFocus("fnt:reset")
+        })
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 11. MODES & PERFORMANCE
+    // ---------------------------------------------------------------------------------------------
+    private fun renderModesSection(sp: SharedPreferences) {
+        addSectionTitle("أوضاع السلاسة والأداء")
+        val lowRamDefault = SettingsStore.isLowRamDevice(this)
+        addToggleRow(
+            if (lowRamDefault) "وضع الأداء الفائق (Ultra Performance Mode) — مفعّل تلقائياً للأجهزة ≤ 2GB"
+            else "وضع الأداء الفائق (Ultra Performance Mode)",
+            SettingsStore.KEY_ULTRAPERFMODE,
+            lowRamDefault
+        )
+        addToggleRow("الوضع فائق السلاسة (Ultra Smooth)", SettingsStore.KEY_ULTRASMOOTHMODE, true)
+        addToggleRow("وضع السلاسة المتوازنة", SettingsStore.KEY_BALANCEDSMOOTHMODE, false)
+        addToggleRow("وضع التلفاز السلس (TV Smooth)", SettingsStore.KEY_TVSMOOTHMODE, true)
+
+        addSectionTitle("الوضع المخصص للأداء (Custom Mode)")
+        val customOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMODE, false)
+        addToggleRow("تفعيل التحكم المخصص للأداء", SettingsStore.KEY_CUSTOMMODE, false) {
+            rerenderKeepFocus("tog:${SettingsStore.KEY_CUSTOMMODE}")
+        }
+        if (customOn) {
+            addToggleRow("تفعيل الظلال", SettingsStore.KEY_CUSTOMSHADOWS, true)
+            addToggleRow("تفعيل الوهج", SettingsStore.KEY_CUSTOMGLOW, true)
+            addToggleRow("تفعيل الضبابية (Blur)", SettingsStore.KEY_CUSTOMBLUR, true)
+            addToggleRow("تفعيل الانتقالات الحركية", SettingsStore.KEY_CUSTOMMOTION, true)
+        }
+
+        addSectionTitle("حركة أيقونة الطقس والأيقونات")
+        val curWeatherMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
+            .let { if (it in listOf("default", "static", "pulse", "float")) it else "default" }
+        addChoiceChips(
+            "حركة أيقونة الطقس",
+            listOf(
+                "default" to "افتراضي / بدون تأثير إضافي",
+                "static" to "ثابت",
+                "pulse" to "نبض هادئ",
+                "float" to "طفو عائم"
+            ),
+            curWeatherMotion
+        ) {
+            savePref(SettingsStore.KEY_WEATHERICONMOTION, it)
+        }
+        addToggleRow("حركة الأيقونات في الرئيسية", SettingsStore.KEY_ICONMOTIONHOME, true)
+        addToggleRow("حركة الأيقونات في البطاقة", SettingsStore.KEY_ICONMOTIONCARD, true)
+        addToggleRow("حركة الأيقونات في شاشة التوقف", SettingsStore.KEY_ICONMOTIONSS, true)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 12. QUICK NATIVE SCREENS
+    // ---------------------------------------------------------------------------------------------
+    private fun renderModalsSection(sp: SharedPreferences) {
+        addSectionTitle("فتح سريع للشاشات الأصلية (100% Native)")
+        val grid = newFlowRow(hGapDp = 6, vGapDp = 6)
+        grid.addView(makeActionBtn("📖 المصحف الشريف", focusTag = "qm:quran") {
+            startActivity(Intent(this, QuranActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        grid.addView(makeActionBtn("📜 الحديث الشريف", focusTag = "qm:hadith") {
+            startActivity(Intent(this, HadithActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        grid.addView(makeActionBtn("🤲 حصن المسلم", focusTag = "qm:adhkar") {
+            startActivity(Intent(this, AdhkarActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        grid.addView(makeActionBtn("🌙 إمساكية رمضان", focusTag = "qm:imsakiyyah") {
+            startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "imsakiyyah").putExtra("accentColor", accentColor))
+        })
+        grid.addView(makeActionBtn("☁️ الطقس التفصيلي", focusTag = "qm:weather") {
+            startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "weather").putExtra("accentColor", accentColor))
+        })
+        grid.addView(makeActionBtn("🕌 مواقيت الصلاة", focusTag = "qm:prayer") {
+            startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "prayer").putExtra("accentColor", accentColor))
+        })
+        grid.addView(makeActionBtn("📻 الإذاعات المباشرة", focusTag = "qm:radio") {
+            startActivity(Intent(this, RadioActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        grid.addView(makeActionBtn("📱 كل التطبيقات", focusTag = "qm:apps") {
+            startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        grid.addView(makeActionBtn("🔍 البحث الشامل", focusTag = "qm:search") {
+            startActivity(Intent(this, SearchActivity::class.java).putExtra("accentColor", accentColor))
+        })
+        detailContainer.addView(grid)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 13. NOTIFICATIONS
+    // ---------------------------------------------------------------------------------------------
+    private fun renderNotificationsSection(sp: SharedPreferences) {
+        addSectionTitle("شكل إشعارات التذكير وتجربتها الحية")
+        val curRemStyle = OverlayDesignBuilder.getSelectedReminderStyle(this)
+        addChoiceChips(
+            "تصميم إشعارات التذكير (3 أشكال — بدون أزرار)",
+            OverlayDesignBuilder.REMINDER_STYLES,
+            curRemStyle
+        ) {
+            savePref(SettingsStore.KEY_REMINDEROVERLAYSTYLE, it)
+        }
+        val remPreviewRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        remPreviewRow.addView(makeActionBtn("✨ تجربة إشعارات التذكير", focusTag = "ntf:preview") {
+            showLiveOverlayPreview(isReminder = true)
+        })
+        detailContainer.addView(remPreviewRow)
+
+        addSectionTitle("فئات الإشعارات")
+        addToggleRow("تفعيل الإشعارات الذكية", SettingsStore.KEY_NOTIFICATIONSENABLED, true)
+        addToggleRow("تذكير الملاحظات والمهام", SettingsStore.KEY_NOTIFTASKS, true)
+        addToggleRow("تنبيه أعياد الميلاد والذكريات", SettingsStore.KEY_NOTIFBIRTHDAYS, true)
+        addToggleRow("تنبيه المناسبات الإسلامية", SettingsStore.KEY_NOTIFISLAMIC, true)
+        addToggleRow("تنبيه المناسبات الوطنية", SettingsStore.KEY_NOTIFNATIONAL, true)
+        addToggleRow("تنبيه المناسبات العالمية", SettingsStore.KEY_NOTIFGLOBAL, true)
+
+        addSectionTitle("التوقيت والتكرار")
+        addChoiceChips(
+            "التذكير المسبق بالأيام",
+            listOf("0" to "نفس اليوم", "1" to "يوم واحد", "2" to "يومان", "3" to "3 أيام", "5" to "5 أيام", "7" to "أسبوع", "14" to "أسبوعان"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_NOTIFLEADDAYS, 1).toString()
+        ) { savePref(SettingsStore.KEY_NOTIFLEADDAYS, it.toIntOrNull() ?: 1) }
+
+        addChoiceChips(
+            "التذكير المسبق بالساعات",
+            listOf("0" to "بدون", "1" to "1 س", "2" to "2 س", "3" to "3 س", "6" to "6 س", "12" to "12 س"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_NOTIFLEADHOURS, 0).toString()
+        ) { savePref(SettingsStore.KEY_NOTIFLEADHOURS, it.toIntOrNull() ?: 0) }
+
+        addStepperRow("عدد مرات التكرار", SettingsStore.KEY_NOTIFREPEATCOUNT, 2, 1, 5, 1)
+        addChoiceChips(
+            "الفاصل بين التكرارات (دقيقة)",
+            listOf("10" to "10 د", "15" to "15 د", "30" to "30 د", "60" to "ساعة", "120" to "ساعتان"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_NOTIFREPEATEVERYMINUTES, 30).toString()
+        ) { savePref(SettingsStore.KEY_NOTIFREPEATEVERYMINUTES, it.toIntOrNull() ?: 30) }
+
+        addStepperRow("ساعة التذكير اليومي للمهام (0–23)", SettingsStore.KEY_NOTIFTASKSREMINDERHOUR, 20, 0, 23, 1)
+
+        addSectionTitle("ساعات الهدوء والصوت")
+        addToggleRow("تفعيل ساعات الهدوء الليلية", SettingsStore.KEY_NOTIFQUIETENABLED, false)
+        addStepperRow("بداية ساعات الهدوء (ساعة 0–23)", SettingsStore.KEY_NOTIFQUIETSTART, 23, 0, 23, 1)
+        addStepperRow("نهاية ساعات الهدوء (ساعة 0–23)", SettingsStore.KEY_NOTIFQUIETEND, 7, 0, 23, 1)
+        addToggleRow("صوت تنبيه الإشعارات", SettingsStore.KEY_NOTIFSOUND, true)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 14. DEVICE SETTINGS
+    // ---------------------------------------------------------------------------------------------
+    private fun renderDeviceSection() {
+        val ip = resolveDeviceIp().ifBlank { "غير متصل" }
+        val netType = resolveNetworkType()
+        val dm = resources.displayMetrics
+        addInfoCard(
+            "معلومات الجهاز والشبكة",
+            "الطراز: ${Build.MANUFACTURER} ${Build.MODEL}  •  Android ${Build.VERSION.RELEASE}\n" +
+                "الدقة: ${dm.widthPixels}×${dm.heightPixels}  •  الشبكة: $netType  •  IP: $ip"
+        )
+
+        detailContainer.addView(makeRowAction("إعدادات النظام الكاملة", "فتح", focusTag = "dev:sys") {
+            launchFirst(
+                Intent(Settings.ACTION_SETTINGS),
+                Intent("android.settings.SETTINGS"),
+                Intent(Settings.ACTION_SETTINGS).setComponent(ComponentName("com.android.tv.settings", "com.android.tv.settings.MainSettings")),
+                Intent(Settings.ACTION_SETTINGS).setComponent(ComponentName("com.google.android.tv.settings", "com.google.android.tv.settings.MainSettings"))
+            )
+        })
+        detailContainer.addView(makeRowAction("إعدادات الواي فاي والشبكة", "فتح", focusTag = "dev:wifi") {
+            launchFirst(Intent(Settings.ACTION_WIFI_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        })
+        detailContainer.addView(makeRowAction("إعدادات الشاشة والعرض", "فتح", focusTag = "dev:disp") {
+            launchFirst(Intent(Settings.ACTION_DISPLAY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+        })
+        detailContainer.addView(makeRowAction("إعدادات الصوت والوسائط", "فتح", focusTag = "dev:snd") {
+            launchFirst(Intent(Settings.ACTION_SOUND_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+        })
+        detailContainer.addView(makeRowAction("إعدادات الموقع (GPS)", "فتح", focusTag = "dev:loc") {
+            launchFirst(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+        })
+        detailContainer.addView(makeRowAction("إعدادات شاشة التوقف في النظام", "فتح", focusTag = "dev:drm") {
+            ScreensaverLauncher.openDreamSettings(this)
+        })
+        detailContainer.addView(makeRowAction("إدارة التطبيقات المثبتة", "فتح", focusTag = "dev:apps") {
+            launchFirst(Intent(Settings.ACTION_APPLICATION_SETTINGS))
+        })
+        detailContainer.addView(makeRowAction("معلومات تطبيق مِحور TV في النظام", "فتح", focusTag = "dev:own") {
+            launchFirst(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        })
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 15. ADVANCED SETUP
+    // ---------------------------------------------------------------------------------------------
+    private fun renderSetupSection() {
+        val currentHome = try {
+            packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        } catch (_: Throwable) { null }
+        val isHome = currentHome == packageName
+        val dreamOk = ScreensaverLauncher.isDreamActive(this)
+        val accOk = com.wael.tvlauncher.setup.FullSetupState.isAccessibilityServiceEnabled(this)
+        val canOverlay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(this) else true
+
+        addInfoCard(
+            "حالة التكامل مع نظام التلفاز",
+            "الشاشة الرئيسية الافتراضية: " + (if (isHome) "✓ مِحور TV" else "غير معيّن بعد") + "\n" +
+                "خدمة زر الرئيسية السريع (Accessibility): " + (if (accOk) "✓ مفعّلة" else "غير مفعّلة بعد") + "\n" +
+                "شاشة توقف النظام (Dream): " + (if (dreamOk) "✓ مِحور TV" else "غير معيّن بعد") + "\n" +
+                "إذن الظهور فوق التطبيقات: " + (if (canOverlay) "✓ مفعّل" else "غير مفعّل")
+        )
+
+        detailContainer.addView(makeRowAction("تعيين كتطبيق شاشة رئيسية (Home Launcher)", if (isHome) "✓ نشط" else "طلب التعيين", focusTag = "stp:home") {
+            requestDefaultHomeRole()
+        })
+        detailContainer.addView(makeRowAction("تعيين / مراجعة شاشة التوقف في النظام", if (dreamOk) "✓ نشط" else "فتح الإعدادات", focusTag = "stp:dream") {
+            ScreensaverLauncher.openDreamSettings(this)
+        })
+        detailContainer.addView(makeRowAction("معالج الإعداد الكامل الآمن (بدون تعطيل لانشر النظام)", "تشغيل المعالج", focusTag = "stp:adb") {
+            startActivity(Intent(this, SetupActivity::class.java).putExtra("undo", false))
+        })
+        detailContainer.addView(makeRowAction("التراجع واستعادة إعدادات اللانشر السابقة (Undo)", "تراجع ↺", focusTag = "stp:undo") {
+            startActivity(Intent(this, SetupActivity::class.java).putExtra("undo", true))
+        })
+        detailContainer.addView(makeRowAction("إذن الظهور فوق التطبيقات (Overlay)", if (canOverlay) "✓ مفعّل" else "فتح الإذن", focusTag = "stp:overlay") {
+            launchFirst(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+        })
+        detailContainer.addView(makeRowAction("تفعيل زر الرئيسية السريع (Accessibility — آمن 100%)", if (accOk) "✓ مفعّل" else "فتح الإعدادات", focusTag = "stp:acc") {
+            launchFirst(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+        })
+        detailContainer.addView(makeRowAction("إعادة تشغيل جولة الترحيب (Onboarding)", "تشغيل", focusTag = "stp:onb") {
+            startActivity(Intent(this, OnboardingActivity::class.java).putExtra("accentColor", accentColor))
+            finish()
+        })
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 16. BACKUP & MAINTENANCE
+    // ---------------------------------------------------------------------------------------------
+    private fun renderBackupSection(sp: SharedPreferences) {
+        val file = File(filesDir, "launcher_state.json")
+        val sizeKb = if (file.exists()) (file.length() / 1024.0).let { String.format(Locale.US, "%.1f KB", it) } else "غير منشأ"
+        addInfoCard("ملف الذاكرة الدائمة (launcher_state.json)", "الحجم: $sizeKb   •   عدد الإعدادات المحفوظة: ${sp.all.size}")
+
+        if (backupStatusText.isNotBlank()) addInfoCard("حالة النسخ والاستيراد", backupStatusText)
+        if (selfCheckSummary.isNotBlank()) addInfoCard("نتيجة الفحص الذاتي", selfCheckSummary)
+
+        detailContainer.addView(makeRowAction("حفظ فوري للذاكرة الدائمة الآن", "حفظ الآن", focusTag = "bkp:save") {
+            SettingsStore.savePersistentState(this)
+            backupStatusText = "✓ تم حفظ كافة الإعدادات في الذاكرة الدائمة بنجاح"
+            rerenderKeepFocus("bkp:save")
+        })
+        detailContainer.addView(makeRowAction("تصدير نسخة احتياطية JSON خارجية", "تصدير", focusTag = "bkp:export") {
+            try {
+                SettingsStore.savePersistentState(this)
+                val extDir = getExternalFilesDir(null) ?: filesDir
+                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                val outFile = File(extDir, "mihwar_backup_$stamp.json")
+                if (file.exists()) file.copyTo(outFile, overwrite = true)
+                backupStatusText = "✓ تم التصدير إلى:\n${outFile.absolutePath}"
+            } catch (e: Throwable) {
+                backupStatusText = "تعذر التصدير: ${e.message}"
+            }
+            rerenderKeepFocus("bkp:export")
+        })
+        detailContainer.addView(makeRowAction("استيراد نسخة احتياطية (لصق JSON أو آخر ملف)", "استيراد", focusTag = "bkp:import") {
+            val extDir = getExternalFilesDir(null) ?: filesDir
+            val latest = extDir.listFiles { _, name -> name.startsWith("mihwar_backup_") && name.endsWith(".json") }
+                ?.maxByOrNull { it.lastModified() }
+            if (latest != null && latest.exists()) {
+                AlertDialog.Builder(this)
+                    .setTitle("استيراد نسخة احتياطية")
+                    .setMessage("تم العثور على:\n${latest.name}\nهل تريد استعادتها أو لصق نص JSON؟")
+                    .setPositiveButton("استعادة الملف") { _, _ -> importStateJson(latest.readText(StandardCharsets.UTF_8)) }
+                    .setNeutralButton("لصق JSON") { _, _ -> promptImportJsonDialog() }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            } else {
+                promptImportJsonDialog()
+            }
+        })
+        detailContainer.addView(makeRowAction("تشغيل الفحص الذاتي للنظام والأصول", "فحص", focusTag = "bkp:check") {
+            selfCheckSummary = runQuickSelfCheck()
+            rerenderKeepFocus("bkp:check")
+        })
+        detailContainer.addView(
+            makeRowAction(
+                if (resetArmed) "اضغط مجدداً لتأكيد إعادة ضبط جميع الإعدادات!" else "إعادة ضبط الإعدادات الافتراضية",
+                if (resetArmed) "تأكيد نهائي ⚠️" else "إعادة ضبط",
+                focusTag = "bkp:reset"
+            ) {
+                if (!resetArmed) {
+                    resetArmed = true
+                    rerenderKeepFocus("bkp:reset")
+                } else {
+                    resetArmed = false
+                    sp.edit().clear().commit()
+                    File(filesDir, "launcher_state.json").delete()
+                    SettingsStore.ensureDefaults(this)
+                    sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName))
+                    updateLivePreview()
+                    backupStatusText = "✓ تمت استعادة الإعدادات الافتراضية"
+                    rerenderKeepFocus("bkp:save")
+                }
+            }
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Complex Reusable Editors (Slots / Tabs / Reorder / Dialogs)
+    // ---------------------------------------------------------------------------------------------
+
+    private fun renderTabToggleChips(sp: SharedPreferences, prefKey: String) {
+        val curTabs = parseStringSet(SettingsStore.getStringSafely(sp, prefKey, "[\"prayer\",\"weather\",\"news\",\"standings\",\"matches\",\"sacred\",\"notes\"]"))
+        val btnRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        btnRow.addView(makeActionBtn("☑ اختيار التبويبات (قائمة متعددة)", focusTag = "tabsdlg:$prefKey") {
+            val labels = ALL_TABS.map { it.second }.toTypedArray()
+            val checked = BooleanArray(ALL_TABS.size) { i -> curTabs.contains(ALL_TABS[i].first) }
+            AlertDialog.Builder(this)
+                .setTitle("اختيار التبويبات المعروضة")
+                .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                    checked[which] = isChecked
+                }
+                .setPositiveButton("تم / حفظ") { _, _ ->
+                    val picked = ALL_TABS.indices.filter { checked[it] }.map { ALL_TABS[it].first }
+                    if (picked.isNotEmpty()) {
+                        val arr = JSONArray()
+                        picked.forEach { arr.put(it) }
+                        savePref(prefKey, arr)
+                        rerenderKeepFocus("tabsdlg:$prefKey")
+                    }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        })
+        detailContainer.addView(btnRow)
+        addMultiToggleChips(ALL_TABS, curTabs, "tabs:$prefKey") { nextSet ->
+            if (nextSet.isNotEmpty()) {
+                val arr = JSONArray()
+                nextSet.forEach { arr.put(it) }
+                savePref(prefKey, arr)
+                rerenderKeepFocus("tabs:$prefKey")
+            }
+        }
+    }
+
+    private fun renderSlotsEditor(sp: SharedPreferences, prefKey: String, tagPrefix: String, alsoSyncLegacyFlags: Boolean = false) {
+        val defaults = listOf("prayer", "islamicEvents", "match")
+        val raw = SettingsStore.getStringSafely(sp, prefKey, "")
+        val arr = try { if (raw.isNotBlank()) JSONArray(raw) else null } catch (_: Throwable) { null }
+        val slots = ArrayList<JSONObject>()
+        for (i in 0 until 3) {
+            val o = arr?.optJSONObject(i)
+            slots.add(
+                if (o != null) JSONObject(o.toString())
+                else JSONObject().apply {
+                    put("id", "slot-${i + 1}")
+                    put("type", defaults[i])
+                    put("visible", true)
+                }
+            )
+        }
+        fun saveSlots() {
+            val out = JSONArray()
+            slots.forEach { out.put(it) }
+            val map = linkedMapOf<String, Any?>(prefKey to out)
+            if (alsoSyncLegacyFlags) {
+                map[SettingsStore.KEY_SHOWCOMPACTPRAYER] = slots[0].optBoolean("visible", true)
+                map[SettingsStore.KEY_SHOWCOMPACTOCCASION] = slots[1].optBoolean("visible", true)
+                map[SettingsStore.KEY_SHOWCOMPACTMATCH] = slots[2].optBoolean("visible", true)
+            }
+            SettingsStore.updatePrefs(this, map, broadcast = true)
+            updateLivePreview()
+        }
+
+        for (i in 0 until 3) {
+            val slot = slots[i]
+            val rawType = slot.optString("type", defaults[i])
+            val curType = when (rawType) {
+                "occasion", "countdown" -> "islamicEvents"
+                "note" -> "notes"
+                else -> rawType
+            }
+            val vis = slot.optBoolean("visible", true)
+            val typeLabel = SLOT_TYPE_OPTIONS.firstOrNull { it.first == curType }?.second ?: curType
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
+            }
+            row.addView(makeActionBtn("خانة ${i + 1}: $typeLabel", focusTag = "$tagPrefix:type:$i") {
+                val labels = SLOT_TYPE_OPTIONS.map { it.second }.toTypedArray()
+                AlertDialog.Builder(this).setTitle("نوع محتوى الخانة ${i + 1}").setItems(labels) { _, idx ->
+                    slot.put("type", SLOT_TYPE_OPTIONS[idx].first)
+                    saveSlots()
+                    rerenderKeepFocus("$tagPrefix:type:$i")
+                }.show()
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+            row.addView(makeActionBtn(if (vis) "ظاهر ✓" else "مخفي", focusTag = "$tagPrefix:vis:$i") {
+                slot.put("visible", !vis)
+                saveSlots()
+                rerenderKeepFocus("$tagPrefix:vis:$i")
+            })
+            if (i > 0) {
+                row.addView(makeActionBtn("⇄", focusTag = "$tagPrefix:sw:$i") {
+                    val tmp = slots[i]
+                    slots[i] = slots[i - 1]
+                    slots[i - 1] = tmp
+                    saveSlots()
+                    rerenderKeepFocus("$tagPrefix:sw:$i")
+                })
+            }
+            detailContainer.addView(row)
+        }
+    }
+
+    private fun renderOrderListEditor(
+        title: String,
+        items: List<Pair<String, String>>,
+        currentOrder: List<String>,
+        prefKey: String,
+        tagPrefix: String
+    ) {
+        addSectionSubtitle(title)
+        val map = items.toMap()
+        val fullOrder = ArrayList<String>()
+        for (id in currentOrder) if (map.containsKey(id) && !fullOrder.contains(id)) fullOrder.add(id)
+        for ((id, _) in items) if (!fullOrder.contains(id)) fullOrder.add(id)
+
+        fullOrder.forEachIndexed { idx, id ->
+            val label = map[id] ?: id
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(3) }
+            }
+            row.addView(TextView(this).apply {
+                text = "${idx + 1}. $label"
+                setTextColor(Color.rgb(218, 228, 242))
+                textSize = 13.5f
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(makeActionBtn("▲", focusTag = "$tagPrefix:up:$id") {
+                if (idx > 0) {
+                    val next = fullOrder.toMutableList()
+                    val x = next.removeAt(idx); next.add(idx - 1, x)
+                    savePref(prefKey, JSONArray(next))
+                    rerenderKeepFocus("$tagPrefix:up:$id")
+                }
+            })
+            row.addView(makeActionBtn("▼", focusTag = "$tagPrefix:dn:$id") {
+                if (idx < fullOrder.lastIndex) {
+                    val next = fullOrder.toMutableList()
+                    val x = next.removeAt(idx); next.add(idx + 1, x)
+                    savePref(prefKey, JSONArray(next))
+                    rerenderKeepFocus("$tagPrefix:dn:$id")
+                }
+            })
+            detailContainer.addView(row)
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Background Network & Device Actions
+    // ---------------------------------------------------------------------------------------------
+
+    // ---------------------------------------------------------------------------------------------
+    // Fast Wallpaper Thumbnails (Memory LRU + Disk Cache + 4-Thread Pool + 5s Timeout)
+    // ---------------------------------------------------------------------------------------------
+
+    private fun makeThumbUrl(rawUrl: String): String {
+        val u = rawUrl.trim()
+        return when {
+            u.contains("picsum.photos") -> u.replace(Regex("/\\d+/\\d+$"), "/320/180")
+            u.contains("images.unsplash.com") -> {
+                val base = u.substringBefore("?")
+                "$base?w=320&h=180&q=70&fit=crop&auto=format"
+            }
+            u.contains("upload.wikimedia.org") && u.contains("/thumb/") ->
+                u.replace(Regex("/\\d+px-"), "/320px-")
+            else -> u
+        }
+    }
+
+    private fun makeWallpaperPlaceholder(seed: Int): GradientDrawable {
+        val palettes = arrayOf(
+            intArrayOf(Color.rgb(26, 41, 66), Color.rgb(16, 24, 42)),
+            intArrayOf(Color.rgb(22, 50, 48), Color.rgb(12, 26, 32)),
+            intArrayOf(Color.rgb(52, 38, 28), Color.rgb(22, 20, 32)),
+            intArrayOf(Color.rgb(38, 30, 58), Color.rgb(16, 19, 34))
+        )
+        val p = palettes[kotlin.math.abs(seed) % palettes.size]
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, p).apply {
+            cornerRadius = dp(8).toFloat()
+        }
+    }
+
+    private fun thumbDiskDir(): File {
+        val d = File(cacheDir, "wp_thumbs")
+        if (!d.exists()) try { d.mkdirs() } catch (_: Throwable) { }
+        return d
+    }
+
+    private fun thumbDiskFile(key: String): File {
+        val md = MessageDigest.getInstance("MD5").digest(key.toByteArray(StandardCharsets.UTF_8))
+        val hex = md.joinToString("") { "%02x".format(it) }
+        return File(thumbDiskDir(), "$hex.jpg")
+    }
+
+    private fun clearThumbCaches() {
+        try { thumbMemCache.evictAll() } catch (_: Throwable) { }
+        try { thumbDiskDir().listFiles()?.forEach { try { it.delete() } catch (_: Throwable) { } } } catch (_: Throwable) { }
+    }
+
+    private fun bindWallpaperThumbFast(
+        thumb: ImageView,
+        srcUrl: String?,
+        assetPick: String?,
+        reqW: Int,
+        reqH: Int,
+        seed: Int
+    ) {
+        val key = srcUrl ?: "asset:${assetPick ?: ""}"
+        thumb.tag = key
+        thumbMemCache.get(key)?.let { cached ->
+            if (!cached.isRecycled) {
+                thumb.setImageBitmap(cached)
+                return
+            }
+        }
+        thumb.setImageDrawable(null)
+        thumb.background = makeWallpaperPlaceholder(seed)
+        thumbExecutor.execute {
+            try {
+                var bmp: Bitmap? = null
+                when {
+                    srcUrl != null && srcUrl.startsWith(SettingsStore.LOCAL_WP_URL_PREFIX) -> {
+                        val rel = srcUrl.removePrefix(SettingsStore.LOCAL_WP_URL_PREFIX)
+                        val f = SettingsStore.resolveLocalWallpaperFile(this, rel)
+                        if (f != null && f.exists()) {
+                            bmp = decodeSampledBitmap(f.readBytes(), reqW, reqH)
+                        }
+                    }
+                    srcUrl != null && srcUrl.startsWith("http") -> {
+                        val disk = thumbDiskFile(key)
+                        if (disk.exists() && disk.length() > 256L) {
+                            bmp = decodeSampledBitmap(disk.readBytes(), reqW, reqH)
+                        }
+                        if (bmp == null) {
+                            val conn = URL(srcUrl).openConnection() as HttpURLConnection
+                            conn.instanceFollowRedirects = true
+                            conn.connectTimeout = 5000
+                            conn.readTimeout = 5000
+                            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android TV) AppleWebKit/537.36 Chrome/120.0")
+                            conn.setRequestProperty("Accept", "image/*,*/*;q=0.8")
+                            val bytes = conn.inputStream.use { it.readBytes() }
+                            conn.disconnect()
+                            if (bytes.size > 256) {
+                                bmp = decodeSampledBitmap(bytes, reqW, reqH)
+                                bmp?.let { b ->
+                                    try {
+                                        FileOutputStream(disk).use { out ->
+                                            val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                                Bitmap.CompressFormat.WEBP_LOSSY
+                                            } else {
+                                                @Suppress("DEPRECATION")
+                                                Bitmap.CompressFormat.WEBP
+                                            }
+                                            b.compress(fmt, 76, out)
+                                        }
+                                    } catch (_: Throwable) { }
+                                }
+                            }
+                        }
+                    }
+                    !assetPick.isNullOrBlank() -> {
+                        assets.open(assetPick).use { ins ->
+                            bmp = decodeSampledBitmap(ins.readBytes(), reqW, reqH)
+                        }
+                    }
+                }
+                val result = bmp
+                if (result != null) {
+                    thumbMemCache.put(key, result)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && thumb.tag == key && thumb.parent != null) {
+                            thumb.setImageBitmap(result)
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Keep clean gradient placeholder instead of black square.
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Local Device Image & Folder Pickers (Persistable + Copied into App Storage)
+    // ---------------------------------------------------------------------------------------------
+
+    private fun openDeviceImagePicker() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_PICK_WALLPAPER_IMAGE)
+        } catch (_: Throwable) {
+            try {
+                val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent.createChooser(fallback, "اختر صورة خلفية"), REQ_PICK_WALLPAPER_IMAGE)
+            } catch (_: Throwable) {
+                wpFetchStatus = "لا يوجد متصفح ملفات أو معرض صور متاح على هذا التلفاز"
+                rerenderKeepFocus("wp:pickimg")
+            }
+        }
+    }
+
+    private fun openDeviceFolderPicker() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_PICK_WALLPAPER_FOLDER)
+        } catch (_: Throwable) {
+            wpFetchStatus = "لا يدعم هذا الجهاز اختيار مجلد الصور مباشرة — جرّب «صورة من الجهاز»"
+            rerenderKeepFocus("wp:pickdir")
+        }
+    }
+
+    @Deprecated("Handles local wallpaper image & folder picker results")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != Activity.RESULT_OK || data == null) return
+        val uri = data.data ?: return
+        try {
+            val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            if (flags != 0) {
+                contentResolver.takePersistableUriPermission(uri, flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } catch (_: Throwable) { }
+
+        when (requestCode) {
+            REQ_PICK_WALLPAPER_IMAGE -> importSingleDeviceImage(uri)
+            REQ_PICK_WALLPAPER_FOLDER -> importDeviceFolderImages(uri)
+        }
+    }
+
+    private fun copyScaledImageToLocalWallpapers(uri: Uri, labelHint: String): JSONObject? {
+        return try {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            if (bytes.size < 256) return null
+            val maxW = if (SettingsStore.isLowRamDevice(this)) 1280 else 1920
+            val maxH = if (SettingsStore.isLowRamDevice(this)) 720 else 1080
+            val bmp = decodeSampledBitmap(bytes, maxW, maxH) ?: return null
+            val fileName = "local_${System.currentTimeMillis()}_${(Math.random() * 9999).toInt()}.webp"
+            val outFile = File(SettingsStore.localWallpapersDir(this), fileName)
+            FileOutputStream(outFile).use { out ->
+                val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Bitmap.CompressFormat.WEBP_LOSSY
+                } else {
+                    @Suppress("DEPRECATION")
+                    Bitmap.CompressFormat.WEBP
+                }
+                bmp.compress(fmt, 82, out)
+            }
+            val url = "${SettingsStore.LOCAL_WP_URL_PREFIX}$fileName"
+            val cleanName = labelHint.substringBeforeLast('.').trim().ifBlank { "صورة محلية" }.take(28)
+            val thumbBmp = decodeSampledBitmap(outFile.readBytes(), dp(92), dp(52))
+            if (thumbBmp != null) thumbMemCache.put(url, thumbBmp)
+            bmp.recycle()
+            JSONObject().apply {
+                put("id", "local-${outFile.nameWithoutExtension}")
+                put("name", cleanName)
+                put("url", url)
+                put("thumbUrl", url)
+                put("isLocal", true)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun importSingleDeviceImage(uri: Uri) {
+        wpFetchStatus = "جاري استيراد الصورة وحفظها كخلفية دائمة..."
+        rerenderKeepFocus("wp:pickimg")
+        ioExecutor.execute {
+            var label = "صورة محلية"
+            try {
+                contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) label = c.getString(0) ?: label
+                }
+            } catch (_: Throwable) { }
+            val obj = copyScaledImageToLocalWallpapers(uri, label)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (obj != null) {
+                    val sp = SettingsStore.prefs(this)
+                    val cur = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
+                    cur.put(obj)
+                    savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, cur)
+                    savePref(SettingsStore.KEY_WALLPAPERIDX, DEFAULT_WALLPAPERS.size + cur.length() - 1)
+                    wpFetchStatus = "✓ تم حفظ الخلفية «${obj.optString("name")}» وتطبيقها بنجاح!"
+                } else {
+                    wpFetchStatus = "تعذّر قراءة الصورة المختارة — تأكد أنها صورة صالحة"
+                }
+                if (activeSectionId == "appearance" && openedSectionId == "appearance") {
+                    rerenderKeepFocus("wp:pickimg")
+                }
+            }
+        }
+    }
+
+    private fun importDeviceFolderImages(treeUri: Uri) {
+        wpFetchStatus = "جاري قراءة صور المجلد وحفظها في اللانشر..."
+        rerenderKeepFocus("wp:pickdir")
+        ioExecutor.execute {
+            val imported = ArrayList<JSONObject>()
+            try {
+                val docId = DocumentsContract.getTreeDocumentId(treeUri)
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+                val proj = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                )
+                contentResolver.query(childrenUri, proj, null, null, null)?.use { cursor ->
+                    while (cursor.moveToNext() && imported.size < MAX_FOLDER_WALLPAPERS) {
+                        val childId = cursor.getString(0) ?: continue
+                        val name = cursor.getString(1) ?: "خلفية"
+                        val mime = cursor.getString(2) ?: ""
+                        if (!mime.startsWith("image/")) continue
+                        val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                        copyScaledImageToLocalWallpapers(childUri, name)?.let { imported.add(it) }
+                    }
+                }
+            } catch (_: Throwable) { }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (imported.isNotEmpty()) {
+                    val sp = SettingsStore.prefs(this)
+                    val cur = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
+                    imported.forEach { cur.put(it) }
+                    savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, cur)
+                    wpFetchStatus = "✓ تم استيراد ${imported.size} صورة من المجلد بنجاح!"
+                } else {
+                    wpFetchStatus = "لم يتم العثور على صور مدعومة داخل المجلد المختار"
+                }
+                if (activeSectionId == "appearance" && openedSectionId == "appearance") {
+                    rerenderKeepFocus("wp:pickdir")
+                }
+            }
+        }
+    }
+
+    private fun fetchOnlineWallpapers() {
+        wpFetchStatus = "جاري جلب خلفيات سريعة عالية الدقة..."
+        rerenderKeepFocus("wp:fetch")
+        val prefsNow = SettingsStore.prefs(this)
+        val existing = parseJsonArrayPref(prefsNow, SettingsStore.KEY_CUSTOMWALLPAPERS)
+        val seenUrls = HashSet<String>()
+        for (i in 0 until existing.length()) {
+            existing.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() }?.let { seenUrls.add(it) }
+        }
+        val seedOffset = existing.length()
+        ioExecutor.execute {
+            val found = ArrayList<JSONObject>()
+            fun add(name: String, url: String, thumbUrl: String = makeThumbUrl(url)) {
+                if (!url.startsWith("http")) return
+                if (!seenUrls.add(url)) return
+                found.add(JSONObject().apply {
+                    put("id", "wp-${System.currentTimeMillis()}-${found.size}")
+                    put("name", name.take(30))
+                    put("url", url)
+                    put("thumbUrl", thumbUrl)
+                })
+            }
+            // Fast direct Unsplash CDN photos (lightweight 320x180 thumbnails + crisp 1280px wallpaper)
+            val unsplashIds = listOf(
+                "photo-1506744038136-46273834b3fb" to "جبال وبحيرة",
+                "photo-1469474968028-56623f02e42e" to "وادي الشمس",
+                "photo-1470071459604-3b5ec3a7fe05" to "ضباب القمم",
+                "photo-1441974231531-c6227db76b6e" to "غابة مضيئة",
+                "photo-1501785888041-af3ef285b470" to "ساحل هادئ",
+                "photo-1519681393784-d120267933ba" to "ليل النجوم",
+                "photo-1507525428034-b723cf961d3e" to "شاطئ ذهبي",
+                "photo-1472214103451-9374bd1c798e" to "مروج خضراء",
+                "photo-1464822759023-fed622ff2c3b" to "قمم ثلجية",
+                "photo-1433086966358-54859d0ed716" to "شلال طبيعي"
+            )
+            unsplashIds.forEach { (id, title) ->
+                add(
+                    title,
+                    "https://images.unsplash.com/$id?w=1280&q=80&auto=format&fit=crop",
+                    "https://images.unsplash.com/$id?w=320&h=180&q=70&auto=format&fit=crop"
+                )
+            }
+            // Picsum Photos CDN (320x180 fast thumbnail + 1280x720 full wallpaper)
+            for (i in 0 until 12) {
+                val seed = "mihwar${seedOffset + i}"
+                add(
+                    "منظر ${seedOffset + i + 1}",
+                    "https://picsum.photos/seed/$seed/1280/720",
+                    "https://picsum.photos/seed/$seed/320/180"
+                )
+            }
+            // Wikimedia Commons scaled thumbnails (5s fast timeout)
+            try {
+                val q = URLEncoder.encode("islamic mosque architecture sunset", "UTF-8")
+                val wmConn = URL("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrnamespace=6&gsrlimit=4&prop=imageinfo&iiprop=url&iiurlwidth=1280&format=json").openConnection() as HttpURLConnection
+                wmConn.setRequestProperty("User-Agent", "MihwarTVLauncher/1.0")
+                wmConn.connectTimeout = 5000; wmConn.readTimeout = 5000
+                val pages = JSONObject(wmConn.inputStream.bufferedReader().use { it.readText() }).optJSONObject("query")?.optJSONObject("pages")
+                pages?.keys()?.forEach { k ->
+                    val ii = pages.optJSONObject(k)?.optJSONArray("imageinfo")?.optJSONObject(0)
+                    val rawThumb = ii?.optString("thumburl", "") ?: ""
+                    val u = if (rawThumb.isNotBlank()) rawThumb else (ii?.optString("url", "") ?: "")
+                    if (u.startsWith("http")) {
+                        val title = pages.optJSONObject(k)?.optString("title", "معلم")?.replace("File:", "")?.substringBeforeLast('.')?.take(22) ?: "معلم"
+                        add(title, u, makeThumbUrl(u))
+                    }
+                }
+            } catch (_: Throwable) { }
+
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                var added = 0
+                if (found.isNotEmpty()) {
+                    val sp = SettingsStore.prefs(this)
+                    val cur = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
+                    val curUrls = HashSet<String>()
+                    for (i in 0 until cur.length()) {
+                        cur.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() }?.let { curUrls.add(it) }
+                    }
+                    found.forEach { o ->
+                        val u = o.optString("url")
+                        if (u.isNotBlank() && curUrls.add(u)) {
+                            cur.put(o)
+                            added++
+                        }
+                    }
+                    if (added > 0) savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, cur)
+                    wpFetchStatus = if (added > 0) "✓ تمت إضافة $added خلفية جديدة بنجاح!"
+                    else "كل الخلفيات المتاحة مضافة مسبقاً"
+                } else {
+                    wpFetchStatus = "تعذر الاتصال بخوادم الخلفيات حالياً — تحقق من الإنترنت"
+                }
+                if (activeSectionId == "appearance" && openedSectionId == "appearance") rerenderKeepFocus("wp:fetch")
+            }
+        }
+    }
+
+    private fun searchCityOnline(query: String) {
+        locSearchStatus = "جاري البحث عبر Nominatim عن \"$query\"..."
+        rerenderKeepFocus("loc:online")
+        ioExecutor.execute {
+            val found = ArrayList<JSONObject>()
+            try {
+                val url = "https://nominatim.openstreetmap.org/search?format=json&limit=8&accept-language=ar&q=${URLEncoder.encode(query, "UTF-8")}"
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.setRequestProperty("User-Agent", "MihwarTVLauncher/1.0")
+                conn.connectTimeout = 7000; conn.readTimeout = 7000
+                val arr = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val lat = o.optString("lat").toDoubleOrNull() ?: continue
+                    val lon = o.optString("lon").toDoubleOrNull() ?: continue
+                    val name = o.optString("name", "").ifBlank { o.optString("display_name", "").substringBefore(",") }
+                    found.add(JSONObject().apply {
+                        put("cityId", "nom-${o.optString("place_id", "$i")}")
+                        put("cityName", name)
+                        put("countryCode", "")
+                        put("countryName", o.optString("display_name", "").substringAfterLast(",").trim())
+                        put("lat", lat)
+                        put("lon", lon)
+                        put("timeZone", "auto")
+                        put("method", 3)
+                        put("source", "nominatim")
+                    })
+                }
+            } catch (_: Throwable) { }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                onlineCities = found
+                locSearchStatus = if (found.isNotEmpty()) "تم العثور على ${found.size} نتيجة:" else "لم يتم العثور على نتائج"
+                if (activeSectionId == "location") rerenderKeepFocus("loc:online")
+            }
+        }
+    }
+
+    private fun detectDeviceLocation() {
+        val fine = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 4102)
+            locSearchStatus = "يرجى منح إذن الموقع من النافذة المنبثقة ثم الضغط مجدداً"
+            rerenderKeepFocus("loc:gps")
+            return
+        }
+        try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            val best = lm?.getProviders(true)?.mapNotNull { try { lm.getLastKnownLocation(it) } catch (_: Throwable) { null } }?.maxByOrNull { it.time }
+            if (best != null) {
+                applyCustomCoordinates("موقعي الحالي (GPS)", best.latitude, best.longitude)
+            } else {
+                locSearchStatus = "لم يتوفر موقع GPS مسجّل على الجهاز — يمكنك اختيار المدينة من القائمة أو البحث"
+                rerenderKeepFocus("loc:gps")
+            }
+        } catch (_: Throwable) {
+            locSearchStatus = "تعذر قراءة مستشعر الموقع على هذا التلفاز"
+            rerenderKeepFocus("loc:gps")
+        }
+    }
+
+    private fun applyCustomCoordinates(cityName: String, lat: Double, lon: Double) {
+        val prevCc = readLocationJson().optString("countryCode", "PS")
+        val obj = JSONObject().apply {
+            put("cityId", "custom-${System.currentTimeMillis()}")
+            put("cityName", cityName)
+            put("countryCode", selectedCountryCode)
+            put("countryName", "موقع مخصص")
+            put("lat", lat)
+            put("lon", lon)
+            put("timeZone", "auto")
+            put("method", 4)
+            put("source", "manual")
+        }
+        SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_CITYID to obj.optString("cityId"), SettingsStore.KEY_LOCATION to obj), broadcast = true)
+        if (!prevCc.equals(selectedCountryCode, ignoreCase = true)) {
+            SettingsStore.syncLocalCurrenciesForCountry(this, selectedCountryCode, seedCommoditiesIfReset = false, broadcast = true)
+        }
+        AthanScheduler.scheduleAll(this)
+        updateLivePreview()
+        locSearchStatus = "✓ تم حفظ الإحداثيات: $cityName"
+        rerenderKeepFocus("loc:manual")
+    }
+
+    private fun promptImportJsonDialog() {
+        val et = EditText(this).apply { hint = "الصق محتوى النسخة الاحتياطية JSON هنا..." }
+        AlertDialog.Builder(this)
+            .setTitle("استيراد نسخة JSON")
+            .setView(et)
+            .setPositiveButton("استيراد") { _, _ -> importStateJson(et.text?.toString() ?: "") }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun importStateJson(raw: String) {
+        try {
+            val root = JSONObject(raw)
+            val pObj = root.optJSONObject("prefs") ?: root
+            val map = LinkedHashMap<String, Any?>()
+            val keys = pObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = pObj.opt(k)
+            }
+            if (map.isNotEmpty()) {
+                SettingsStore.updatePrefs(this, map, broadcast = true)
+                AthanScheduler.scheduleAll(this)
+                updateLivePreview()
+                backupStatusText = "✓ تم استيراد ${map.size} إعداداً بنجاح!"
+            } else {
+                backupStatusText = "لم يتم العثور على إعدادات صالحة في الملف"
+            }
+        } catch (e: Throwable) {
+            backupStatusText = "خطأ في صيغة JSON: ${e.message}"
+        }
+        rerenderKeepFocus("bkp:import")
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Reusable TV UI Controls
+    // ---------------------------------------------------------------------------------------------
+
+    private fun addSectionTitle(label: String) {
+        detailContainer.addView(TextView(this).apply {
+            text = label
+            setTextColor(accentColor)
+            textSize = 14.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(5), 0, dp(2))
+        })
+    }
+
+    private fun addSectionSubtitle(label: String) {
+        detailContainer.addView(TextView(this).apply {
+            text = label
+            setTextColor(Color.rgb(206, 218, 236))
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(2), 0, dp(2))
+        })
+    }
+
+    private fun addInfoCard(title: String, body: String) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(190, 22, 31, 48))
+                setStroke(dp(1), Color.rgb(48, 60, 84))
+            }
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(3) }
+        }
+        card.addView(TextView(this).apply {
+            text = title
+            setTextColor(accentColor)
+            textSize = 13.5f
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        card.addView(TextView(this).apply {
+            text = body
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setPadding(0, dp(1), 0, 0)
+        })
+        detailContainer.addView(card)
+    }
+
+    private fun addToggleRow(label: String, key: String, defVal: Boolean, onChanged: ((Boolean) -> Unit)? = null) {
+        val sp = SettingsStore.prefs(this)
+        var cur = SettingsStore.getBooleanSafely(sp, key, defVal)
+        val fTag = "tog:$key"
+        lateinit var rowRef: LinearLayout
+        rowRef = makeRowAction(label, if (cur) "مفعّل ✓" else "معطّل", focusTag = fTag) {
+            cur = !cur
+            // In-place view update: mutate ONLY the badge TextView without rebuilding rows or losing focus.
+            (rowRef.getChildAt(1) as? TextView)?.text = if (cur) "مفعّل ✓" else "معطّل"
+            savePref(key, cur)
+            onChanged?.invoke(cur)
+        }
+        detailContainer.addView(rowRef)
+    }
+
+    private fun addStepperRow(label: String, key: String, defVal: Int, minVal: Int, maxVal: Int, step: Int) {
+        val sp = SettingsStore.prefs(this)
+        val cur = SettingsStore.getIntSafely(sp, key, defVal).coerceIn(minVal, maxVal)
+        addCustomStepper(label, cur, minVal, maxVal, step, "stp:$key") { next ->
+            savePref(key, next)
+        }
+    }
+
+    private fun addCustomStepper(label: String, cur: Int, minVal: Int, maxVal: Int, step: Int, tagBase: String, onChanged: (Int) -> Unit) {
+        var currentVal = cur.coerceIn(minVal, maxVal)
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(180, 22, 30, 46))
+                setStroke(dp(1), Color.rgb(46, 56, 77))
+            }
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(3) }
+        }
+        val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
+        val valTv = TextView(this).apply {
+            text = "  $currentVal  "
+            setTextColor(accentColor)
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        val minusBtn = makeActionBtn("−", focusTag = "$tagBase:-") {
+            val next = (currentVal - step).coerceAtLeast(minVal)
+            if (next != currentVal) {
+                currentVal = next
+                valTv.text = "  $currentVal  "
+                onChanged(currentVal)
+            }
+        }
+        val plusBtn = makeActionBtn("＋", focusTag = "$tagBase:+") {
+            val next = (currentVal + step).coerceAtMost(maxVal)
+            if (next != currentVal) {
+                currentVal = next
+                valTv.text = "  $currentVal  "
+                onChanged(currentVal)
+            }
+        }
+        wrap.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        wrap.addView(minusBtn)
+        wrap.addView(valTv)
+        wrap.addView(plusBtn)
+        detailContainer.addView(wrap)
+    }
+
+    private fun addFloatSliderRow(label: String, key: String, defVal: Float, minVal: Float, maxVal: Float, step: Int = 1) {
+        val sp = SettingsStore.prefs(this)
+        val cur = SettingsStore.getFloatSafely(sp, key, defVal).coerceIn(minVal, maxVal)
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(180, 22, 30, 46))
+                setStroke(dp(1), Color.rgb(46, 56, 77))
+            }
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(2) }
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
+        val pctTv = TextView(this).apply { text = "${(cur * 100).roundToInt()}%"; setTextColor(accentColor); textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
+        top.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(pctTv)
+        wrap.addView(top)
+
+        val seek = SeekBar(this).apply {
+            tag = "fsl:$key"
+            max = 100
+            progress = (((cur - minVal) / (maxVal - minVal).coerceAtLeast(0.01f)) * 100f).roundToInt().coerceIn(0, 100)
+            keyProgressIncrement = step.coerceAtLeast(1)
+            isSoundEffectsEnabled = false
+            var latestVal = cur
+            val commit = object : Runnable {
+                override fun run() {
+                    pendingSliderCommits.remove(this)
+                    savePref(key, latestVal, useApply = true)
+                }
+            }
+            fun applyProgress(p: Int) {
+                val snapped = if (step > 1) ((p + step / 2) / step) * step else p
+                val clamped = snapped.coerceIn(0, max)
+                val v = minVal + (clamped / 100f) * (maxVal - minVal)
+                pctTv.text = "${(v * 100).roundToInt()}%"
+                latestVal = v
+                handler.removeCallbacks(commit)
+                pendingSliderCommits.remove(commit)
+                pendingSliderCommits.add(commit)
+                handler.postDelayed(commit, 150L)
+            }
+            seekStepHandlers[this] = { delta ->
+                val stepSize = step.coerceAtLeast(1)
+                val next = (progress + delta * stepSize).coerceIn(0, max)
+                if (next != progress) progress = next
+                applyProgress(next)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    applyProgress(p)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                    pendingSliderCommits.remove(commit)
+                    savePref(key, latestVal, useApply = true)
+                }
+            })
+        }
+        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+        detailContainer.addView(wrap)
+    }
+
+    private fun addDpSliderRow(label: String, key: String, curDp: Float, minDp: Float, maxDp: Float) {
+        val clampedInit = curDp.coerceIn(minDp, maxDp).roundToInt()
+        val minInt = minDp.roundToInt()
+        val maxInt = maxDp.roundToInt()
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(180, 22, 30, 46))
+                setStroke(dp(1), Color.rgb(46, 56, 77))
+            }
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(2) }
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
+        val valTv = TextView(this).apply { text = "${clampedInit}dp"; setTextColor(accentColor); textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
+        top.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(valTv)
+        wrap.addView(top)
+
+        val seek = SeekBar(this).apply {
+            tag = "dsl:$key"
+            max = (maxInt - minInt).coerceAtLeast(1)
+            progress = (clampedInit - minInt).coerceIn(0, max)
+            keyProgressIncrement = 1
+            isSoundEffectsEnabled = false
+            var latestVal = clampedInit.toFloat()
+            val commit = object : Runnable {
+                override fun run() {
+                    pendingSliderCommits.remove(this)
+                    savePref(key, latestVal, useApply = true)
+                }
+            }
+            fun applyProgress(p: Int) {
+                val vInt = (minInt + p).coerceIn(minInt, maxInt)
+                valTv.text = "${vInt}dp"
+                latestVal = vInt.toFloat()
+                handler.removeCallbacks(commit)
+                pendingSliderCommits.remove(commit)
+                pendingSliderCommits.add(commit)
+                handler.postDelayed(commit, 150L)
+            }
+            seekStepHandlers[this] = { delta ->
+                val next = (progress + delta).coerceIn(0, max)
+                if (next != progress) progress = next
+                applyProgress(next)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    applyProgress(p)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                    pendingSliderCommits.remove(commit)
+                    savePref(key, latestVal, useApply = true)
+                }
+            })
+        }
+        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+        detailContainer.addView(wrap)
+    }
+
+    /** Half-dp precision slider (e.g. 0.0dp..5.0dp for outer glowing dock frame thickness). */
+    private fun addFloatDpSliderRow(label: String, key: String, initialDp: Float, minDp: Float, maxDp: Float, stepDp: Float = 0.5f) {
+        val clampedInit = initialDp.coerceIn(minDp, maxDp)
+        val totalSteps = (((maxDp - minDp) / stepDp).roundToInt()).coerceAtLeast(1)
+        val initStep = (((clampedInit - minDp) / stepDp).roundToInt()).coerceIn(0, totalSteps)
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(180, 22, 30, 46))
+                setStroke(dp(1), Color.rgb(46, 56, 77))
+            }
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(2) }
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
+        val valTv = TextView(this).apply {
+            text = String.format(Locale.US, "%.1fdp", clampedInit)
+            setTextColor(accentColor)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        top.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(valTv)
+        wrap.addView(top)
+
+        val seek = SeekBar(this).apply {
+            tag = "fdsl:$key"
+            max = totalSteps
+            progress = initStep
+            keyProgressIncrement = 1
+            isSoundEffectsEnabled = false
+            var latestVal = clampedInit
+            val commit = object : Runnable {
+                override fun run() {
+                    pendingSliderCommits.remove(this)
+                    savePref(key, latestVal, useApply = true)
+                }
+            }
+            fun applyProgress(p: Int) {
+                val v = (minDp + p * stepDp).coerceIn(minDp, maxDp)
+                val rounded = ((v * 10f).roundToInt()) / 10f
+                valTv.text = String.format(Locale.US, "%.1fdp", rounded)
+                latestVal = rounded
+                handler.removeCallbacks(commit)
+                pendingSliderCommits.remove(commit)
+                pendingSliderCommits.add(commit)
+                handler.postDelayed(commit, 150L)
+            }
+            seekStepHandlers[this] = { delta ->
+                val next = (progress + delta).coerceIn(0, max)
+                if (next != progress) progress = next
+                applyProgress(next)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    applyProgress(p)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                    pendingSliderCommits.remove(commit)
+                    savePref(key, latestVal, useApply = true)
+                }
+            })
+        }
+        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+        detailContainer.addView(wrap)
+    }
+
+    private fun addFloatPxSliderRow(label: String, key: String, defVal: Float, minVal: Float, maxVal: Float) {
+        val sp = SettingsStore.prefs(this)
+        val cur = SettingsStore.getFloatSafely(sp, key, defVal).coerceIn(minVal, maxVal)
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(180, 22, 30, 46))
+                setStroke(dp(1), Color.rgb(46, 56, 77))
+            }
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(2) }
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
+        val valTv = TextView(this).apply { text = String.format(Locale.US, "%.1f px", cur); setTextColor(accentColor); textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
+        top.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(valTv)
+        wrap.addView(top)
+
+        val seek = SeekBar(this).apply {
+            tag = "fpx:$key"
+            max = 30
+            progress = (((cur - minVal) / (maxVal - minVal).coerceAtLeast(0.01f)) * 30f).roundToInt().coerceIn(0, 30)
+            keyProgressIncrement = 1
+            isSoundEffectsEnabled = false
+            var latestVal = cur
+            val commit = object : Runnable {
+                override fun run() {
+                    pendingSliderCommits.remove(this)
+                    savePref(key, latestVal, useApply = true)
+                }
+            }
+            fun applyProgress(p: Int) {
+                val clamped = p.coerceIn(0, max)
+                val v = minVal + (clamped / 30f) * (maxVal - minVal)
+                valTv.text = String.format(Locale.US, "%.1f px", v)
+                latestVal = v
+                handler.removeCallbacks(commit)
+                pendingSliderCommits.remove(commit)
+                pendingSliderCommits.add(commit)
+                handler.postDelayed(commit, 150L)
+            }
+            seekStepHandlers[this] = { delta ->
+                val next = (progress + delta).coerceIn(0, max)
+                if (next != progress) progress = next
+                applyProgress(next)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    applyProgress(p)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                    pendingSliderCommits.remove(commit)
+                    savePref(key, latestVal, useApply = true)
+                }
+            })
+        }
+        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+        detailContainer.addView(wrap)
+    }
+
+    private fun addIntSliderRow(label: String, key: String, curVal: Int, minVal: Int, maxVal: Int) {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(180, 22, 30, 46))
+                setStroke(dp(1), Color.rgb(46, 56, 77))
+            }
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(2) }
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val titleTv = TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 14f }
+        val valTv = TextView(this).apply { text = "$curVal%"; setTextColor(accentColor); textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
+        top.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(valTv)
+        wrap.addView(top)
+
+        val seek = SeekBar(this).apply {
+            tag = "isl:$key"
+            max = (maxVal - minVal).coerceAtLeast(1)
+            progress = (curVal - minVal).coerceIn(0, max)
+            keyProgressIncrement = 1
+            isSoundEffectsEnabled = false
+            var latestVal = curVal
+            val commit = object : Runnable {
+                override fun run() {
+                    pendingSliderCommits.remove(this)
+                    savePref(key, latestVal, useApply = true)
+                }
+            }
+            fun applyProgress(p: Int) {
+                val v = (minVal + p).coerceIn(minVal, maxVal)
+                valTv.text = "$v%"
+                latestVal = v
+                handler.removeCallbacks(commit)
+                pendingSliderCommits.remove(commit)
+                pendingSliderCommits.add(commit)
+                handler.postDelayed(commit, 150L)
+            }
+            seekStepHandlers[this] = { delta ->
+                val next = (progress + delta).coerceIn(0, max)
+                if (next != progress) progress = next
+                applyProgress(next)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    applyProgress(p)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    handler.removeCallbacks(commit)
+                    pendingSliderCommits.remove(commit)
+                    savePref(key, latestVal, useApply = true)
+                }
+            })
+        }
+        wrap.addView(seek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+        detailContainer.addView(wrap)
+    }
+
+    /** RTL-aware wrapping horizontal flow layout preventing crushed vertical text and random gaps. */
+    private inner class RtlFlowLayout(
+        context: Context,
+        private val hGapPx: Int,
+        private val vGapPx: Int
+    ) : ViewGroup(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val maxW = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+                Int.MAX_VALUE
+            } else {
+                MeasureSpec.getSize(widthMeasureSpec)
+            }
+            val innerW = (maxW - paddingLeft - paddingRight).coerceAtLeast(1)
+            var rowW = 0
+            var rowH = 0
+            var totalH = paddingTop + paddingBottom
+            var maxLineW = 0
+
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == View.GONE) continue
+                val lp = child.layoutParams
+                val cwSpec = if (lp != null && lp.width > 0) {
+                    MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY)
+                } else {
+                    MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.AT_MOST)
+                }
+                val chSpec = if (lp != null && lp.height > 0) {
+                    MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)
+                } else {
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                }
+                child.measure(cwSpec, chSpec)
+                val cw = child.measuredWidth
+                val ch = child.measuredHeight
+
+                if (rowW > 0 && rowW + hGapPx + cw > innerW) {
+                    totalH += rowH + vGapPx
+                    if (rowW > maxLineW) maxLineW = rowW
+                    rowW = cw
+                    rowH = ch
+                } else {
+                    if (rowW > 0) rowW += hGapPx
+                    rowW += cw
+                    if (ch > rowH) rowH = ch
+                }
+            }
+            if (rowH > 0) {
+                totalH += rowH
+                if (rowW > maxLineW) maxLineW = rowW
+            }
+            val resolvedW = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) maxW else (maxLineW + paddingLeft + paddingRight)
+            setMeasuredDimension(resolvedW, totalH)
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val width = r - l
+            val innerLeft = paddingLeft
+            val innerRight = width - paddingRight
+            val innerW = (innerRight - innerLeft).coerceAtLeast(1)
+            var curRight = innerRight
+            var curTop = paddingTop
+            var rowH = 0
+            var rowCount = 0
+
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == View.GONE) continue
+                val cw = child.measuredWidth
+                val ch = child.measuredHeight
+                if (rowCount > 0 && curRight - cw < innerLeft) {
+                    curTop += rowH + vGapPx
+                    curRight = innerRight
+                    rowH = 0
+                    rowCount = 0
+                }
+                val childRight = curRight.coerceAtMost(innerRight)
+                val childLeft = (childRight - cw).coerceAtLeast(innerLeft)
+                child.layout(childLeft, curTop, childLeft + cw.coerceAtMost(innerW), curTop + ch)
+                curRight = childLeft - hGapPx
+                if (ch > rowH) rowH = ch
+                rowCount++
+            }
+        }
+    }
+
+    private fun newFlowRow(hGapDp: Int = 6, vGapDp: Int = 5): RtlFlowLayout {
+        return RtlFlowLayout(this, dp(hGapDp), dp(vGapDp)).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(4) }
+        }
+    }
+
+    private fun addChoiceChips(
+        label: String,
+        options: List<Pair<String, String>>,
+        selectedId: String,
+        compact: Boolean = false,
+        onSelect: (String) -> Unit
+    ) {
+        addSectionSubtitle(label)
+        val flow = newFlowRow(hGapDp = if (compact) 4 else 6, vGapDp = if (compact) 4 else 5)
+        var currentSelectedId = selectedId
+        val chipRefs = ArrayList<Pair<String, TextView>>(options.size)
+        for ((id, textLabel) in options) {
+            val chip = TextView(this).apply {
+                tag = "chip:$label:$id"
+                text = textLabel
+                textSize = if (compact) 11.5f else 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isSoundEffectsEnabled = false
+                minHeight = 0
+                minimumHeight = 0
+                minWidth = dp(52)
+                setPadding(
+                    if (compact) dp(8) else dp(11),
+                    if (compact) dp(4) else dp(5),
+                    if (compact) dp(8) else dp(11),
+                    if (compact) dp(4) else dp(5)
+                )
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                styleChip(this, focused = false, selected = (id == currentSelectedId))
+                setOnFocusChangeListener { _, f -> styleChip(this, f, id == currentSelectedId) }
+                setOnClickListener {
+                    // In-place selection highlight update without rebuilding detailContainer.
+                    currentSelectedId = id
+                    for ((cid, cv) in chipRefs) {
+                        styleChip(cv, cv.hasFocus(), cid == currentSelectedId)
+                    }
+                    onSelect(id)
+                }
+            }
+            chipRefs.add(id to chip)
+            flow.addView(chip)
+        }
+        detailContainer.addView(flow)
+    }
+
+    private fun addMultiToggleChips(
+        options: List<Pair<String, String>>,
+        activeSet: Set<String>,
+        tagPrefix: String,
+        onChange: (LinkedHashSet<String>) -> Unit
+    ) {
+        val flow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        val currentSet = LinkedHashSet(activeSet)
+        for ((id, textLabel) in options) {
+            val chip = TextView(this).apply {
+                tag = "$tagPrefix:$id"
+                text = (if (currentSet.contains(id)) "✓ " else "") + textLabel
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isSoundEffectsEnabled = false
+                minWidth = dp(58)
+                setPadding(dp(11), dp(5), dp(11), dp(5))
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                styleChip(this, focused = false, selected = currentSet.contains(id))
+                setOnFocusChangeListener { _, f -> styleChip(this, f, currentSet.contains(id)) }
+                setOnClickListener {
+                    val nowSel = if (currentSet.contains(id)) {
+                        currentSet.remove(id)
+                        false
+                    } else {
+                        currentSet.add(id)
+                        true
+                    }
+                    text = (if (nowSel) "✓ " else "") + textLabel
+                    styleChip(this, hasFocus(), nowSel)
+                    onChange(LinkedHashSet(currentSet))
+                }
+            }
+            flow.addView(chip)
+        }
+        detailContainer.addView(flow)
+    }
+
+    private fun makeRowAction(label: String, badgeText: String, focusTag: String? = null, onClick: () -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            tag = focusTag ?: "row:$label"
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            isSoundEffectsEnabled = false
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(2) }
+        }
+        val left = TextView(this).apply { text = label; textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
+        val right = TextView(this).apply { text = badgeText; textSize = 13f; typeface = Typeface.DEFAULT_BOLD }
+        row.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
+        row.addView(right)
+
+        fun applyStyle(f: Boolean) {
+            row.background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(if (f) accentColor else Color.argb(185, 23, 31, 48))
+                setStroke(dp(1), if (f) Color.WHITE else Color.rgb(48, 59, 82))
+            }
+            left.setTextColor(if (f) Color.rgb(18, 24, 38) else Color.WHITE)
+            right.setTextColor(if (f) Color.rgb(18, 24, 38) else accentColor)
+        }
+        applyStyle(false)
+        row.setOnFocusChangeListener { _, f -> applyStyle(f) }
+        row.setOnClickListener { onClick() }
+        return row
+    }
+
+    private fun makeActionBtn(label: String, focusTag: String? = null, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            tag = focusTag ?: "btn:$label"
+            text = label
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER
+            minWidth = if (label.length <= 3) dp(40) else dp(72)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            isSoundEffectsEnabled = false
+            setPadding(if (label.length <= 3) dp(10) else dp(12), dp(5), if (label.length <= 3) dp(10) else dp(12), dp(5))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(5) }
+            styleChip(this, focused = false, selected = false)
+            setOnFocusChangeListener { _, f -> styleChip(this, f, false) }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun styleNavBtn(tv: TextView, focused: Boolean, selected: Boolean) {
+        val bg = when {
+            focused -> chipFocusedBg
+            selected -> navSelectedIdleBg
+            else -> chipIdleBg
+        }
+        tv.background = bg.constantState?.newDrawable()?.mutate() ?: bg
+        tv.setTextColor(if (focused) Color.rgb(18, 24, 38) else if (selected) accentColor else Color.WHITE)
+    }
+
+    private fun styleChip(tv: TextView, focused: Boolean, selected: Boolean) {
+        val bg = when {
+            focused -> chipFocusedBg
+            selected -> chipSelectedBg
+            else -> chipIdleBg
+        }
+        tv.background = bg.constantState?.newDrawable()?.mutate() ?: bg
+        tv.setTextColor(if (focused) Color.rgb(18, 24, 38) else if (selected) accentColor else Color.WHITE)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Helpers & Dialogs
+    // ---------------------------------------------------------------------------------------------
+
+    private fun promptOneInput(title: String, hint: String, initial: String, onDone: (String) -> Unit) {
+        val et = EditText(this).apply {
+            this.hint = hint
+            setText(initial)
+            isSingleLine = true
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(et)
+            .setPositiveButton("حفظ") { _, _ -> onDone(et.text?.toString() ?: "") }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun promptTwoInputs(title: String, hint1: String, init1: String, hint2: String, init2: String, onDone: (String, String) -> Unit) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(6), dp(18), dp(2)) }
+        val e1 = EditText(this).apply { hint = hint1; setText(init1); isSingleLine = true }
+        val e2 = EditText(this).apply { hint = hint2; setText(init2); isSingleLine = true }
+        box.addView(e1)
+        box.addView(e2)
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton("حفظ") { _, _ -> onDone(e1.text?.toString() ?: "", e2.text?.toString() ?: "") }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun savePref(key: String, value: Any?, useApply: Boolean = true) {
+        val updates = LinkedHashMap<String, Any?>()
+        updates[key] = value
+        if (key == SettingsStore.KEY_WALLPAPERIDX ||
+            key == SettingsStore.KEY_THEMECOLORMODE ||
+            key == SettingsStore.KEY_COLORPULLDEGREE
+        ) {
+            updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
+        }
+        // Always buffer writes in memory (apply, zero immediate broadcast, zero disk JSON write).
+        // All accumulated changes are persisted & broadcast ONCE in flushDirtySettings() on section exit / Back / Pause / Close.
+        SettingsStore.updatePrefs(this, updates, broadcast = false, useApply = true, persist = false)
+        settingsDirty = true
+    }
+
+    private fun flushPendingSliders() {
+        if (pendingSliderCommits.isEmpty()) return
+        for (r in ArrayList(pendingSliderCommits)) {
+            try {
+                handler.removeCallbacks(r)
+                r.run()
+            } catch (_: Throwable) { }
+        }
+        pendingSliderCommits.clear()
+    }
+
+    /** Decode an image scaled down to roughly reqW x reqH (inSampleSize) to avoid full-size bitmaps. */
+    private fun decodeSampledBitmap(bytes: ByteArray, reqW: Int, reqH: Int): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val w = bounds.outWidth.coerceAtLeast(1)
+            val h = bounds.outHeight.coerceAtLeast(1)
+            var sample = 1
+            while (w / (sample * 2) >= reqW.coerceAtLeast(1) && h / (sample * 2) >= reqH.coerceAtLeast(1)) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun flushDirtySettings() {
+        if (!settingsDirty) return
+        settingsDirty = false
+        try { SettingsStore.savePersistentState(this) } catch (_: Throwable) { }
+        try { sendBroadcast(android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName)) } catch (_: Throwable) { }
+    }
+
+    private fun readCompatFloat(sp: SharedPreferences, key: String, def: Float): Float {
+        return try {
+            val raw = sp.all[key]
+            when (raw) {
+                is Boolean -> if (raw) def else 0.0f
+                is Number -> raw.toFloat()
+                is String -> raw.trim().toFloatOrNull() ?: def
+                else -> def
+            }
+        } catch (_: Throwable) {
+            def
+        }
+    }
+
+    private fun parseJsonArrayPref(sp: SharedPreferences, key: String): JSONArray {
+        val raw = SettingsStore.getStringSafely(sp, key, "[]")
+        return try { if (raw.trim().startsWith("[")) JSONArray(raw) else JSONArray() } catch (_: Throwable) { JSONArray() }
+    }
+
+    private fun parseJsonObjectPref(sp: SharedPreferences, key: String): JSONObject {
+        val raw = SettingsStore.getStringSafely(sp, key, "{}")
+        return try { if (raw.trim().startsWith("{")) JSONObject(raw) else JSONObject() } catch (_: Throwable) { JSONObject() }
+    }
+
+    private fun cloneJsonArray(arr: JSONArray): JSONArray =
+        try { JSONArray(arr.toString()) } catch (_: Throwable) { JSONArray() }
+
+    private fun parseStringListPref(sp: SharedPreferences, key: String, fallback: List<String>): List<String> {
+        val arr = parseJsonArrayPref(sp, key)
+        if (arr.length() == 0) return fallback
+        val list = ArrayList<String>()
+        for (i in 0 until arr.length()) arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let { list.add(it) }
+        return if (list.isEmpty()) fallback else list
+    }
+
+    private fun parseStringSet(raw: String): LinkedHashSet<String> {
+        val set = LinkedHashSet<String>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let { set.add(it) }
+        } catch (_: Throwable) { }
+        return set
+    }
+
+    private fun normalizeFontKey(k: String): String = when (k.lowercase(Locale.US)) {
+        "ibm" -> "ibmplex"
+        "kufi" -> "notokufi"
+        else -> k
+    }
+
+    private fun loadTypefaceSafe(fontKey: String, bold: Boolean): Typeface {
+        val resId = when (fontKey.lowercase(Locale.US)) {
+            "tajawal" -> if (bold) SharedR.font.tajawal_700 else SharedR.font.tajawal_400
+            "amiri" -> if (bold) SharedR.font.amiri_700 else SharedR.font.amiri_400
+            "almarai" -> if (bold) SharedR.font.almarai_700 else SharedR.font.almarai_400
+            "rubik" -> if (bold) SharedR.font.rubik_700 else SharedR.font.rubik_400
+            "readex", "readex_pro" -> if (bold) SharedR.font.readex_pro_700 else SharedR.font.readex_pro_400
+            "ibm", "ibmplex", "ibm_plex_sans_arabic" -> if (bold) SharedR.font.ibm_plex_sans_arabic_700 else SharedR.font.ibm_plex_sans_arabic_400
+            "kufi", "notokufi", "noto_kufi_arabic" -> if (bold) SharedR.font.noto_kufi_arabic_700 else SharedR.font.noto_kufi_arabic_400
+            "scheherazade", "scheherazade_new" -> if (bold) SharedR.font.scheherazade_new_700 else SharedR.font.scheherazade_new_400
+            else -> if (bold) SharedR.font.cairo_700 else SharedR.font.cairo_400
+        }
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) resources.getFont(resId)
+            else if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        } catch (_: Throwable) {
+            if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+    }
+
+    private fun loadAssetTypeface(assetPath: String, fallbackFontKey: String): Typeface {
+        return try {
+            Typeface.createFromAsset(assets, assetPath)
+        } catch (_: Throwable) {
+            loadTypefaceSafe(fallbackFontKey, bold = true)
+        }
+    }
+
+    private fun applyPreviewClockGradient(tv: TextView, accent: Int, dir: String) {
+        tv.post {
+            val w = tv.width.toFloat().coerceAtLeast(1f)
+            val h = tv.height.toFloat().coerceAtLeast(1f)
+            val ar = Color.red(accent); val ag = Color.green(accent); val ab = Color.blue(accent)
+            val light = Color.rgb(
+                (ar + (255 - ar) * 0.45f).toInt().coerceIn(0, 255),
+                (ag + (255 - ag) * 0.45f).toInt().coerceIn(0, 255),
+                (ab + (255 - ab) * 0.45f).toInt().coerceIn(0, 255)
+            )
+            val (x0, y0, x1, y1) = when (dir) {
+                "to-left" -> floatArrayOf(w, 0f, 0f, 0f)
+                "to-right" -> floatArrayOf(0f, 0f, w, 0f)
+                "to-top" -> floatArrayOf(0f, h, 0f, 0f)
+                else -> floatArrayOf(0f, 0f, 0f, h) // to-bottom
+            }
+            tv.paint.shader = android.graphics.LinearGradient(
+                x0, y0, x1, y1,
+                intArrayOf(Color.WHITE, Color.WHITE, light, accent, accent),
+                floatArrayOf(0f, 0.30f, 0.46f, 0.72f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            tv.invalidate()
+        }
+    }
+
+    private fun isCalligraphyClockStyle(style: String): Boolean =
+        style == "ruqaa" || style == "kufi" || style == "amiri" || style == "diwani" || style == "arabic-thin"
+
+    /** Native preview clock string with Arabic period (ص/م) and no Latin AM/PM leakage. */
+    private fun formatNativeClockText(use24: Boolean, clockNum: String, clockStyle: String, tz: java.util.TimeZone): String {
+        val cal = Calendar.getInstance(tz).apply { time = Date() }
+        val h24 = cal.get(Calendar.HOUR_OF_DAY)
+        val mm = cal.get(Calendar.MINUTE)
+        val mmStr = if (mm < 10) "0$mm" else mm.toString()
+        val timePart = if (use24) {
+            val hh = if (h24 < 10) "0$h24" else h24.toString()
+            "$hh:$mmStr"
+        } else {
+            val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+            "$h12:$mmStr"
+        }
+        val period = if (use24) "" else if (h24 >= 12) " م" else " ص"
+        val raw = timePart + period
+        return if (clockNum in setOf("ar", "arab") || isCalligraphyClockStyle(clockStyle)) toArabicDigits(raw) else raw
+    }
+
+    private fun toArabicDigits(s: String): String {
+        val arab = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
+        val sb = StringBuilder(s.length)
+        for (ch in s) if (ch in '0'..'9') sb.append(arab[ch - '0']) else sb.append(ch)
+        return sb.toString()
+    }
+
+    private fun readLocationJson(): JSONObject {
+        val raw = SettingsStore.getStringSafely(SettingsStore.prefs(this), SettingsStore.KEY_LOCATION, "")
+        return try { JSONObject(raw) } catch (_: Throwable) { JSONObject() }
+    }
+
+    private fun readAssetText(path: String): String {
+        return try { assets.open(path).bufferedReader(StandardCharsets.UTF_8).use { it.readText() } } catch (_: Throwable) { "" }
+    }
+
+    private fun launchFirst(vararg intents: Intent) {
+        for (i in intents) {
+            try {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+                return
+            } catch (_: Throwable) { }
+        }
+    }
+
+    private fun requestDefaultHomeRole() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val rm = getSystemService(Context.ROLE_SERVICE) as? RoleManager
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                    startActivity(rm.createRequestRoleIntent(RoleManager.ROLE_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    return
+                }
+            } catch (_: Throwable) { }
+        }
+        launchFirst(Intent(Settings.ACTION_HOME_SETTINGS), Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+    }
+
+    private fun resolveNetworkType(): String {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return "غير محدد"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "غير متصل"
+                when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "كابل Ethernet"
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                    else -> "متصل"
+                }
+            } else "متصل"
+        } catch (_: Throwable) { "متصل" }
+    }
+
+    private fun resolveDeviceIp(): String {
+        try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            @Suppress("DEPRECATION")
+            val ip = wm?.connectionInfo?.ipAddress ?: 0
+            if (ip != 0) return "${ip and 0xff}.${(ip shr 8) and 0xff}.${(ip shr 16) and 0xff}.${(ip shr 24) and 0xff}"
+        } catch (_: Throwable) { }
+        try {
+            val ifaces = NetworkInterface.getNetworkInterfaces()
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (!addr.isLoopbackAddress && addr is Inet4Address) addr.hostAddress?.let { if (it.isNotBlank()) return it }
+                }
+            }
+        } catch (_: Throwable) { }
+        return ""
+    }
+
+    private fun runQuickSelfCheck(): String {
+        val checks = listOf(
+            "المدن" to "data/cities/cities.json",
+            "المصحف" to "quran/pages.txt",
+            "الحديث" to "hadith/index.txt",
+            "الأذكار" to "adhkar/adhkar.txt",
+            "الأذان" to "data/adhan/adhans.json",
+            "الإذاعات" to "data/radio/radios.json",
+            "الخطوط" to "data/main/fonts_main.json",
+            "الأخبار" to "data/main/news.json"
+        )
+        val ok = checks.count { (_, p) -> try { assets.open(p).close(); true } catch (_: Throwable) { false } }
+        return "سليم ($ok / ${checks.size} حزمة أصول نشطة)  •  16 قسماً أصلياً جاهزاً (100% Native)"
+    }
+
+    private fun startClockTicker() {
+        val r = object : Runnable {
+            override fun run() {
+                if (!isFinishing) {
+                    updateClockTickOnly()
+                    handler.postDelayed(this, 1000L)
+                }
+            }
+        }
+        clockRunnable = r
+        handler.postDelayed(r, 1000L)
+    }
+
+    private fun ensureChildVisibleInScroll(sv: ScrollView, container: ViewGroup, target: View) {
+        sv.post {
+            if (isFinishing || !target.isAttachedToWindow) return@post
+            val r = android.graphics.Rect(0, 0, target.width, target.height)
+            try { container.offsetDescendantRectToMyCoords(target, r) } catch (_: Throwable) { return@post }
+            val viewH = sv.height
+            if (viewH <= 0) return@post
+            val padTop = dp(24)
+            val padBot = dp(38)
+            val curY = sv.scrollY
+            if (r.top - padTop < curY) {
+                sv.smoothScrollTo(0, (r.top - padTop).coerceAtLeast(0))
+            } else if (r.bottom + padBot > curY + viewH) {
+                sv.smoothScrollTo(0, (r.bottom + padBot - viewH).coerceAtLeast(0))
+            }
+        }
+    }
+
+    private fun collectFocusables(group: ViewGroup, out: MutableList<View>) {
+        for (i in 0 until group.childCount) {
+            val v = group.getChildAt(i)
+            if (v.visibility != View.VISIBLE) continue
+            if (v.isFocusable) out.add(v)
+            if (v is ViewGroup && v.descendantFocusability != ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
+                collectFocusables(v, out)
+            }
+        }
+    }
+
+    private fun findVerticalRowFallback(cur: View, down: Boolean): View? {
+        val list = ArrayList<View>()
+        collectFocusables(detailContainer, list)
+        if (list.isEmpty()) return null
+        val curRect = android.graphics.Rect(0, 0, cur.width, cur.height)
+        try { detailContainer.offsetDescendantRectToMyCoords(cur, curRect) } catch (_: Throwable) { return null }
+        val curCx = curRect.centerX()
+
+        var bestBandY: Int? = null
+        val candidates = ArrayList<Pair<View, android.graphics.Rect>>()
+        for (v in list) {
+            if (v === cur) continue
+            val r = android.graphics.Rect(0, 0, v.width, v.height)
+            try { detailContainer.offsetDescendantRectToMyCoords(v, r) } catch (_: Throwable) { continue }
+            if (down && r.top > curRect.bottom - dp(4)) {
+                candidates.add(v to r)
+                if (bestBandY == null || r.top < bestBandY) bestBandY = r.top
+            } else if (!down && r.bottom < curRect.top + dp(4)) {
+                candidates.add(v to r)
+                if (bestBandY == null || r.bottom > bestBandY) bestBandY = r.bottom
+            }
+        }
+        val bandY = bestBandY ?: return null
+        val tolerance = dp(18)
+        val band = candidates.filter { (_, r) ->
+            if (down) kotlin.math.abs(r.top - bandY) <= tolerance else kotlin.math.abs(r.bottom - bandY) <= tolerance
+        }
+        return band.minByOrNull { (_, r) -> kotlin.math.abs(r.centerX() - curCx) }?.first
+    }
+
+    /** Show a live in-Activity floating preview of the chosen Adhan (4 styles) or Reminder (3 button-free styles). */
+    private fun showLiveOverlayPreview(isReminder: Boolean) {
+        dismissLiveOverlayPreview()
+        val prevFocus = currentFocus
+        livePreviewIsReminder = isReminder
+        val styleId = if (isReminder) {
+            OverlayDesignBuilder.getSelectedReminderStyle(this)
+        } else {
+            OverlayDesignBuilder.getSelectedAdhanStyle(this)
+        }
+        val city = readLocationJson().optString("cityName", "أريحا")
+        val backdrop = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(if (isReminder) Color.argb(65, 4, 8, 16) else Color.argb(128, 4, 8, 16))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            isSoundEffectsEnabled = false
+            tag = prevFocus
+        }
+        val card = if (isReminder) {
+            OverlayDesignBuilder.buildReminderCard(
+                context = this,
+                styleId = styleId,
+                title = "تذكير تجريبي",
+                body = "تبقى 10 دقائق على صلاة العصر",
+                meta = city,
+                accentColor = accentColor
+            )
+        } else {
+            OverlayDesignBuilder.buildAdhanCard(
+                context = this,
+                styleId = styleId,
+                prayer = "dhuhr",
+                time = "12:15 م · معاينة",
+                city = city,
+                accentColor = accentColor,
+                animOut = livePreviewAnimators
+            )
+        }
+        val gravity = if (isReminder) {
+            OverlayDesignBuilder.windowGravityForReminder(styleId)
+        } else {
+            OverlayDesignBuilder.windowGravityForAdhan(styleId)
+        }
+        val topMargin = dp(
+            if (isReminder) OverlayDesignBuilder.windowTopOffsetDpForReminder(styleId)
+            else OverlayDesignBuilder.windowTopOffsetDpForAdhan(styleId)
+        )
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            this.gravity = gravity
+            this.topMargin = topMargin
+            if (isReminder && styleId == "side-card") marginEnd = dp(24)
+        }
+        backdrop.addView(card, lp)
+        if (!isReminder) {
+            backdrop.setOnClickListener { dismissLiveOverlayPreview() }
+        }
+        livePreviewOverlay = backdrop
+        activityRootFrame.addView(
+            backdrop,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        card.alpha = 0f
+        card.animate().alpha(1f).setDuration(200L).start()
+        backdrop.post { backdrop.requestFocus() }
+        val autoHide = Runnable { dismissLiveOverlayPreview() }
+        livePreviewAutoHide = autoHide
+        backdrop.postDelayed(autoHide, if (isReminder) 9000L else 14000L)
+    }
+
+    private fun dismissLiveOverlayPreview() {
+        livePreviewAutoHide?.let { r -> livePreviewOverlay?.removeCallbacks(r) }
+        livePreviewAutoHide = null
+        livePreviewAnimators.forEach { try { it.cancel() } catch (_: Throwable) { } }
+        livePreviewAnimators.clear()
+        val ov = livePreviewOverlay ?: return
+        livePreviewOverlay = null
+        val restore = ov.tag as? View
+        try {
+            ov.animate().cancel()
+            activityRootFrame.removeView(ov)
+        } catch (_: Throwable) { }
+        if (restore != null && restore.isAttachedToWindow) {
+            try { restore.requestFocus() } catch (_: Throwable) { }
+        } else {
+            lastDetailFocus?.takeIf { it.isAttachedToWindow && isInsideDetail(it) }?.let {
+                try { it.requestFocus() } catch (_: Throwable) { }
+            }
+        }
+    }
+
+    /**
+     * Lock nextFocusRight on every focusable child inside detailContainer so pressing RIGHT
+     * from the rightmost column edge can NEVER escape to the main sections nav list.
+     * Only KEYCODE_BACK returns focus from detail content to the sections nav list.
+     */
+    private fun lockDetailRightFocus() {
+        val list = ArrayList<View>()
+        collectFocusables(detailContainer, list)
+        if (list.isEmpty()) return
+        val items = ArrayList<Pair<View, android.graphics.Rect>>()
+        for (v in list) {
+            if (v.id == View.NO_ID) v.id = View.generateViewId()
+            val r = android.graphics.Rect(0, 0, v.width, v.height)
+            try { detailContainer.offsetDescendantRectToMyCoords(v, r) } catch (_: Throwable) { continue }
+            items.add(v to r)
+        }
+        if (items.isEmpty()) return
+        val visited = BooleanArray(items.size)
+        val bandTol = dp(18)
+        for (i in items.indices) {
+            if (visited[i]) continue
+            val band = ArrayList<Pair<View, android.graphics.Rect>>()
+            val baseCy = items[i].second.centerY()
+            for (j in items.indices) {
+                if (!visited[j] && kotlin.math.abs(items[j].second.centerY() - baseCy) <= bandTol) {
+                    visited[j] = true
+                    band.add(items[j])
+                }
+            }
+            // Sort strictly right-to-left (highest right edge first)
+            band.sortByDescending { it.second.right }
+            band.forEachIndexed { idx, (view, _) ->
+                view.nextFocusRightId = if (idx == 0) view.id else band[idx - 1].first.id
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (livePreviewOverlay != null) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                    dismissLiveOverlayPreview()
+                    return true
+                }
+                if (!livePreviewIsReminder && (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER)) {
+                    dismissLiveOverlayPreview()
+                    return true
+                }
+            }
+            return true
+        }
+        val isDpadDir = event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+        // Consume ACTION_UP for D-pad directions so ScrollView / FocusFinder never double-step on release.
+        if (event.action == KeyEvent.ACTION_UP && isDpadDir) {
+            val cur = currentFocus
+            val isHoriz = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+            if (isHoriz && cur is EditText) return super.dispatchKeyEvent(event)
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val cur = currentFocus
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (openedSectionId != null && (isNavLocked || isInsideDetail(cur))) {
+                    if (unlockNavColumnAndFocusActive(commitChanges = true)) {
+                        return true
+                    }
+                }
+                return super.dispatchKeyEvent(event)
+            }
+            val dir = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP
+                KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
+                KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+                KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
+                else -> 0
+            }
+            if (dir != 0 && cur != null) {
+                val horizontal = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                // Guard against D-pad bounce / multi-step jumps (keep repeats working only for SeekBar horizontal & EditText cursor).
+                val allowRepeat = (horizontal && (cur is SeekBar || cur is EditText))
+                if (event.repeatCount > 0 && !allowRepeat) {
+                    return true
+                }
+                if (cur === closeHeaderBtn) {
+                    if (dir == View.FOCUS_DOWN) {
+                        val detailTarget = if (openedSectionId != null) {
+                            lastDetailFocus?.takeIf { it.isAttachedToWindow && isInsideDetail(it) }
+                                ?: firstFocusableIn(detailContainer)
+                        } else null
+                        if (detailTarget != null) {
+                            lockNavColumn()
+                            detailTarget.requestFocus()
+                        } else {
+                            unlockNavColumnAndFocusActive(commitChanges = false)
+                        }
+                    }
+                    return true
+                }
+                if (openedSectionId != null && isInsideDetail(cur)) {
+                    if (horizontal && cur is SeekBar) {
+                        // RTL-aware explicit step control so SeekBar NEVER freezes at 0 or max
+                        // and never leaks focus to navButtons or closeHeaderBtn.
+                        val isRtl = cur.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                        val delta = if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                            if (isRtl) 1 else -1
+                        } else {
+                            if (isRtl) -1 else 1
+                        }
+                        val stepFn = seekStepHandlers[cur]
+                        if (stepFn != null) {
+                            stepFn(delta)
+                        } else {
+                            cur.progress = (cur.progress + delta * cur.keyProgressIncrement.coerceAtLeast(1)).coerceIn(0, cur.max)
+                        }
+                        return true
+                    }
+                    if (horizontal && cur is EditText) {
+                        // Keep EditText cursor movement inside field without leaking RIGHT to navButtons.
+                        val len = cur.text?.length ?: 0
+                        val atEdge = cur.selectionStart <= 0 || cur.selectionEnd >= len
+                        if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && atEdge &&
+                            (cur.nextFocusRightId == View.NO_ID || cur.nextFocusRightId == cur.id)
+                        ) {
+                            return true
+                        }
+                        return super.dispatchKeyEvent(event)
+                    }
+                    var next = FocusFinder.getInstance().findNextFocus(detailContainer, cur, dir)
+                    if (next == null || next === detailContainer || !isInsideDetail(next)) {
+                        if (dir == View.FOCUS_DOWN || dir == View.FOCUS_UP) {
+                            next = findVerticalRowFallback(cur, down = (dir == View.FOCUS_DOWN))
+                        }
+                    }
+                    if (next != null && next !== detailContainer && isInsideDetail(next)) {
+                        next.requestFocus(dir)
+                        lastDetailFocus = next
+                        return true
+                    }
+                    if (dir == View.FOCUS_DOWN && detailScroll.canScrollVertically(1)) {
+                        detailScroll.smoothScrollBy(0, dp(140))
+                        return true
+                    }
+                    if (dir == View.FOCUS_UP) {
+                        if (detailScroll.canScrollVertically(-1)) {
+                            detailScroll.smoothScrollBy(0, -dp(140))
+                        } else if (closeHeaderBtn.isFocusable) {
+                            closeHeaderBtn.requestFocus()
+                        }
+                        return true
+                    }
+                    // Strictly block RIGHT (and LEFT) from leaving detailContainer; ONLY BACK returns to nav list.
+                    return true
+                }
+                if (navButtons.containsValue(cur)) {
+                    if (dir == View.FOCUS_LEFT && openedSectionId == activeSectionId) {
+                        val target = lastDetailFocus?.takeIf { it.isAttachedToWindow && isInsideDetail(it) } ?: firstFocusableIn(detailContainer)
+                        if (target != null) {
+                            lockNavColumn()
+                            refreshNavStyles(focusedNavId = null, showOpenedIdle = true)
+                            target.requestFocus()
+                            return true
+                        }
+                    }
+                    if (dir == View.FOCUS_UP || dir == View.FOCUS_DOWN) {
+                        val idx = SECTIONS.indexOfFirst { navButtons[it.id] === cur }
+                        if (idx >= 0) {
+                            if (dir == View.FOCUS_UP && idx == 0) {
+                                if (closeHeaderBtn.isFocusable) closeHeaderBtn.requestFocus()
+                                return true
+                            }
+                            val nextIdx = (idx + if (dir == View.FOCUS_DOWN) 1 else -1)
+                            if (nextIdx in SECTIONS.indices) {
+                                navButtons[SECTIONS[nextIdx].id]?.requestFocus()
+                            }
+                        }
+                        return true
+                    }
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onDestroy() {
+        dismissLiveOverlayPreview()
+        accentReceiver?.let { rx ->
+            try { unregisterReceiver(rx) } catch (_: Throwable) { }
+        }
+        accentReceiver = null
+        clockRunnable?.let { handler.removeCallbacks(it) }
+        clockRunnable = null
+        reenableCloseBtnRunnable?.let { handler.removeCallbacks(it) }
+        reenableCloseBtnRunnable = null
+        globalFocusListener?.let { l ->
+            try { rootLayout.viewTreeObserver.removeOnGlobalFocusChangeListener(l) } catch (_: Throwable) { }
+        }
+        globalFocusListener = null
+        flushPendingSliders()
+        seekStepHandlers.clear()
+        flushDirtySettings()
+        SettingsStore.savePersistentState(this)
+        super.onDestroy()
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    override fun finish() {
+        super.finish()
+        try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
+    }
+}

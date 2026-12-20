@@ -1,0 +1,965 @@
+package com.wael.tvlauncher.shared
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/**
+ * Unified settings store (Config / SharedPreferences) for the 17 settings sections.
+ * Holds every preference key extracted from the web layer with its default value,
+ * plus type-safe readers that never crash on Int/Float/Long/String mismatches.
+ */
+object SettingsStore {
+    const val PREFS_NAME = "mihwar_settings"
+
+    // Preference keys (mirroring the web defaults in src/main.js loadPreferences).
+    const val KEY_CITYID = "cityId"
+    const val KEY_LOCATION = "location"
+    const val KEY_DRAFTCOUNTRYCODE = "draftCountryCode"
+    const val KEY_LOCATIONSEARCHQUERY = "locationSearchQuery"
+    const val KEY_LOCATIONSEARCHRESULTS = "locationSearchResults"
+    const val KEY_LOCATIONSEARCHING = "locationSearching"
+    const val KEY_LOCATIONSEARCHDONE = "locationSearchDone"
+    const val KEY_LOCATIONDETECTING = "locationDetecting"
+    const val KEY_LOCATIONSTATUSTEXT = "locationStatusText"
+    const val KEY_WALLPAPERIDX = "wallpaperIdx"
+    const val KEY_WALLPAPERROTATEMINUTES = "wallpaperRotateMinutes"
+    const val KEY_AUTOROTATEWALLPAPERS = "autoRotateWallpapers"
+    const val KEY_CUSTOMWALLPAPERS = "customWallpapers"
+    const val KEY_THEMECOLORMODE = "themeColorMode"
+    const val KEY_TICKERADAPTIVECOLOR = "tickerAdaptiveColor"
+    const val KEY_COLORPULLDEGREE = "colorPullDegree"
+    const val KEY_CUSTOMCOLORHEX = "customColorHex"
+    const val KEY_CLOCKNUMERALS = "clockNumerals"
+    const val KEY_CLOCKSTYLE = "clockStyle"
+    const val KEY_CLOCKADAPTIVECOLOR = "clockAdaptiveColor"
+    const val KEY_CLOCKGRADIENTDIRECTION = "clockGradientDirection"
+    const val KEY_ACTIVETABIDX = "activeTabIdx"
+    const val KEY_TABORDER = "tabOrder"
+    const val KEY_ENABLEDTABS = "enabledTabs"
+    const val KEY_CARDROTATESECONDS = "cardRotateSeconds"
+    const val KEY_CARDSCALE = "cardScale"
+    const val KEY_CARDALPHA = "cardAlpha"
+    const val KEY_CARDNOBLUR = "cardNoBlur"
+    const val KEY_TVSMOOTHMODE = "tvSmoothMode"
+    const val KEY_ULTRASMOOTHMODE = "ultraSmoothMode"
+    const val KEY_ULTRAPERFMODE = "ultraPerformanceMode"
+    const val KEY_BALANCEDSMOOTHMODE = "balancedSmoothMode"
+    const val KEY_SAFEPACKMODE = "safePackMode"
+    const val KEY_BALANCEDPACKMODE = "balancedPackMode"
+    const val KEY_PERFPACKMODE = "perfPackMode"
+    const val KEY_PROMODE = "proMode"
+    const val KEY_CUSTOMMODE = "customMode"
+    const val KEY_EXPERIMENTALMODE = "experimentalMode"
+    const val KEY_SIMPLELISTMODE = "simpleListMode"
+    const val KEY_GRIDLISTMODE = "gridListMode"
+    const val KEY_ICONMOTIONHOME = "iconMotionHome"
+    const val KEY_ICONMOTIONCARD = "iconMotionCard"
+    const val KEY_ICONMOTIONSS = "iconMotionSs"
+    const val KEY_PROLISTMODE = "proListMode"
+    const val KEY_EXPSHOWAPPNAMES = "expShowAppNames"
+    const val KEY_EXPCARDSCALE = "expCardScale"
+    const val KEY_EXPCARDGAP = "expCardGap"
+    const val KEY_EXPCARDRADIUS = "expCardRadius"
+    const val KEY_EXPCARDALPHA = "expCardAlpha"
+    const val KEY_EXPFOCUSEFFECT = "expFocusEffect"
+    const val KEY_EXPGLOWSHAPE = "expGlowShape"
+    const val KEY_EXPGLOWSPREAD = "expGlowSpread"
+    const val KEY_EXPGLOWCOLORMODE = "expGlowColorMode"
+    const val KEY_EXPGLOWOPACITY = "expGlowOpacity"
+    const val KEY_EXPAPPHIDDEN = "expAppHidden"
+    const val KEY_CUSTOMSHADOWS = "customShadows"
+    const val KEY_CUSTOMGLOW = "customGlow"
+    const val KEY_CUSTOMBLUR = "customBlur"
+    const val KEY_CUSTOMMOTION = "customMotion"
+    const val KEY_CUSTOMTICKERFAST = "customTickerFast"
+    const val KEY_CUSTOMPERF = "customPerf"
+    const val KEY_PERFLABMODE = "perfLabMode"
+    const val KEY_PERFLABHUD = "perfLabHud"
+    const val KEY_PERFLABPREVMODES = "perfLabPrevModes"
+    const val KEY_LABNOBLUR = "labNoBlur"
+    const val KEY_LABNOSHADOW = "labNoShadow"
+    const val KEY_LABNOFOCUSSHADOWANIM = "labNoFocusShadowAnim"
+    const val KEY_LABNOFILTER = "labNoFilter"
+    const val KEY_LABNOMOTION = "labNoMotion"
+    const val KEY_LABNOANIM = "labNoAnim"
+    const val KEY_CARDGLOW = "cardGlow"
+    const val KEY_CARDLIGHT = "cardLight"
+    const val KEY_CARDFRAME = "cardFrame"
+    const val KEY_SHOWMAINCARD = "showMainCard"
+    const val KEY_PHOTOCARDMODEHOME = "photoCardModeHome"
+    const val KEY_PHOTOCARDMODESS = "photoCardModeSs"
+    const val KEY_PHOTOCARDINTERVALSEC = "photoCardIntervalSec"
+    const val KEY_PHOTOCARDSHOWDOTS = "photoCardShowDots"
+    const val KEY_PHOTOCARDSHOWPROGRESS = "photoCardShowProgress"
+    const val KEY_PHOTOCARDFIT = "photoCardFit"
+    const val KEY_PHOTOCARDTRANSITION = "photoCardTransition"
+    const val KEY_PHOTOCARDIMAGES = "photoCardImages"
+    const val KEY_PHOTOCARDINDEX = "photoCardIndex"
+    const val KEY_UISOUNDSENABLED = "uiSoundsEnabled"
+    const val KEY_UISOUNDSMENU = "uiSoundsMenu"
+    const val KEY_UISOUNDSTOPBAR = "uiSoundsTopbar"
+    const val KEY_UISOUNDSAPPS = "uiSoundsApps"
+    const val KEY_SWAPCENTERSTAGE = "swapCenterStage"
+    const val KEY_NOTESTASKS = "notesTasks"
+    const val KEY_BIRTHDAYS = "birthdays"
+    const val KEY_SELECTEDNEWSSOURCES = "selectedNewsSources"
+    const val KEY_SHOWADDNOTEFORM = "showAddNoteForm"
+    const val KEY_SHOWADDBIRTHDAYFORM = "showAddBirthdayForm"
+    const val KEY_DRAFTNOTETEXT = "draftNoteText"
+    const val KEY_DRAFTNOTEKIND = "draftNoteKind"
+    const val KEY_DRAFTBDNAME = "draftBdName"
+    const val KEY_DRAFTBDDAY = "draftBdDay"
+    const val KEY_DRAFTBDMONTH = "draftBdMonth"
+    const val KEY_NEWSCATEGORYIDX = "newsCategoryIdx"
+    const val KEY_NEWSARTICLEIDX = "newsArticleIdx"
+    const val KEY_LEAGUEID = "leagueId"
+    const val KEY_FAVORITETEAM = "favoriteTeam"
+    const val KEY_SACREDIDX = "sacredIdx"
+    const val KEY_HADITHMODALIDX = "hadithModalIdx"
+    const val KEY_HADITHTOPICFILTER = "hadithTopicFilter"
+    const val KEY_HADITHSOURCEFILTER = "hadithSourceFilter"
+    const val KEY_HADITHFAVORITESONLY = "hadithFavoritesOnly"
+    const val KEY_HADITHSEARCHOPEN = "hadithSearchOpen"
+    const val KEY_HADITHSEARCHQUERY = "hadithSearchQuery"
+    const val KEY_SELECTEDHADITHID = "selectedHadithId"
+    const val KEY_FAVORITEHADITHIDS = "favoriteHadithIds"
+    const val KEY_ACTIVESURAHNUM = "activeSurahNum"
+    const val KEY_MUSHAFBOOKMARKSURAH = "mushafBookmarkSurah"
+    const val KEY_MUSHAFBOOKMARKAYAH = "mushafBookmarkAyah"
+    const val KEY_MUSHAFSIDEBARMODE = "mushafSidebarMode"
+    const val KEY_MUSHAFFULLSCREEN = "mushafFullscreen"
+    const val KEY_MUSHAFSEARCHOPEN = "mushafSearchOpen"
+    const val KEY_MUSHAFSEARCHQUERY = "mushafSearchQuery"
+    const val KEY_MUSHAFRECITERID = "mushafReciterId"
+    const val KEY_MUSHAFAUTONEXT = "mushafAutoNext"
+    const val KEY_FONTUI = "fontUi"
+    const val KEY_FONTSACRED = "fontSacred"
+    const val KEY_FONTCLOCK = "fontClock"
+    const val KEY_FONTSCALE = "fontScale"
+    const val KEY_FONTWEIGHTMODE = "fontWeightMode"
+    const val KEY_RADIOSTATIONID = "radioStationId"
+    const val KEY_RADIOPLAYING = "radioPlaying"
+    const val KEY_RADIOVOLUME = "radioVolume"
+    const val KEY_RADIOPLAYBACKSCOPE = "radioPlaybackScope"
+    const val KEY_RADIOCATALOGTAB = "radioCatalogTab"
+    const val KEY_RADIOSEARCHQUERY = "radioSearchQuery"
+    const val KEY_FAVORITERADIOIDS = "favoriteRadioIds"
+    const val KEY_CUSTOMRADIOSTATIONS = "customRadioStations"
+    const val KEY_DRAFTCUSTOMRADIONAME = "draftCustomRadioName"
+    const val KEY_DRAFTCUSTOMRADIOURL = "draftCustomRadioUrl"
+    const val KEY_ADHANENABLED = "adhanEnabled"
+    const val KEY_ADHANSCOPE = "adhanScope"
+    const val KEY_ADHANAUTOPLAY = "adhanAutoPlay"
+    const val KEY_ADHANPLAYMODE = "adhanPlayMode"
+    const val KEY_ADHANSNIPPETSECONDS = "adhanSnippetSeconds"
+    const val KEY_ADHANREMINDERENABLED = "adhanReminderEnabled"
+    const val KEY_ADHANREMINDERMINUTES = "adhanReminderMinutes"
+    const val KEY_ADHANREMINDERSOUND = "adhanReminderSound"
+    const val KEY_ADHANDUAENABLED = "adhanDuaEnabled"
+    const val KEY_ADHANVOLUME = "adhanVolume"
+    const val KEY_ADHANDUCKLEVEL = "adhanDuckLevel"
+    const val KEY_SELECTEDADHANID = "selectedAdhanId"
+    const val KEY_SELECTEDFAJRADHANID = "selectedFajrAdhanId"
+    const val KEY_PRAYERMETHOD = "prayerMethod"
+    const val KEY_PRAYEROFFSETS = "prayerOffsets"
+    const val KEY_ADHANPRAYERS = "adhanPrayers"
+    const val KEY_ADHANPRAYERMODES = "adhanPrayerModes"
+    const val KEY_ADHANHISTORYLOG = "adhanHistoryLog"
+    const val KEY_ADHANSUBPANEL = "adhanSubPanel"
+    const val KEY_SCREENDIM = "screenDim"
+    const val KEY_USE24HOURCLOCK = "use24HourClock"
+    const val KEY_SHOWWIFIBADGE = "showWifiBadge"
+    const val KEY_SHOWTOPWEATHER = "showTopWeather"
+    const val KEY_TOPBARALPHA = "topbarAlpha"
+    const val KEY_TOPBARSCALE = "topbarScale"
+    const val KEY_TOOLSPINNEDOPEN = "toolsPinnedOpen"
+    const val KEY_TOPBARCIRCULARMODE = "topbarCircularMode"
+    const val KEY_TOPBARSWAPPEDSIDES = "topbarSwappedSides"
+    const val KEY_TOPBARORDER = "topBarOrder"
+    const val KEY_TOOLSORDER = "toolsOrder"
+    const val KEY_HIDDENTOPIDS = "hiddenTopIds"
+    const val KEY_MODALVEILMODE = "modalVeilMode"
+    const val KEY_MODALAUTOROTATE = "modalAutoRotate"
+    const val KEY_MODALROTATESECONDS = "modalRotateSeconds"
+    const val KEY_MODALORDER = "modalOrder"
+    const val KEY_HIDDENMODALIDS = "hiddenModalIds"
+    const val KEY_SHOWNAVHINTS = "showNavHints"
+    const val KEY_SHOWAPPDOCK = "showAppDock"
+    const val KEY_OPENAPPSGRIDONDOCKDOWN = "openAppsGridOnDockDown"
+    const val KEY_APPSGRIDVISIBLE = "appsGridVisible"
+    const val KEY_APPSSEARCHQUERY = "appsSearchQuery"
+    const val KEY_CUSTOMAPPS = "customApps"
+    const val KEY_APPOPTIONSID = "appOptionsId"
+    const val KEY_ENABLEDAPPIDS = "enabledAppIds"
+    const val KEY_DOCKORDER = "dockOrder"
+    const val KEY_DOCKSCALE = "dockScale"
+    const val KEY_DOCKFOCUSSCALE = "dockFocusScale"
+    const val KEY_DOCKGLOW = "dockGlow"
+    const val KEY_DOCKGLOWINTENSITY = "dockGlowIntensity"
+    const val KEY_DOCKGLOWCOLORMODE = "dockGlowColorMode"
+    const val KEY_DOCKGLOWCOLORHEX = "dockGlowColorHex"
+    const val KEY_DOCKGLOWSTYLE = "dockGlowStyle"
+    const val KEY_DOCKBORDERWIDTH = "dockBorderWidth"
+    const val KEY_DOCKRIPPLE = "dockRipple"
+    const val KEY_WEATHERADAPTIVEBORDER = "weatherAdaptiveBorder"
+    const val KEY_WEATHERBORDERTHICKNESS = "weatherBorderThickness"
+    const val KEY_WEATHERBGALPHA = "weatherBgAlpha"
+    const val KEY_SSWEATHERBORDERWIDTH = "ssWeatherBorderWidth"
+    const val KEY_SSWEATHERBGALPHA = "ssWeatherBgAlpha"
+    const val KEY_SSCLOCKGRADIENTDIRECTION = "ssClockGradientDirection"
+    const val KEY_WEATHERICONMOTION = "weatherIconMotion"
+    const val KEY_DOCKBGALPHA = "dockBgAlpha"
+    const val KEY_DOCKSHAPE = "dockShape"
+    const val KEY_DOCKROUNDNESS = "dockRoundness"
+    const val KEY_DOCKSORTBYUSAGE = "dockSortByUsage"
+    const val KEY_DRAFTCUSTOMAPPNAME = "draftCustomAppName"
+    const val KEY_DRAFTCUSTOMAPPICON = "draftCustomAppIcon"
+    const val KEY_DRAFTCUSTOMAPPCOLOR = "draftCustomAppColor"
+    const val KEY_SHOWCOMPACTBAR = "showCompactBar"
+    const val KEY_COMPACTBARALPHA = "compactBarAlpha"
+    const val KEY_COMPACTBARNOBLUR = "compactBarNoBlur"
+    const val KEY_COMPACTBARGLASS = "compactBarGlass"
+    const val KEY_COMPACTBARSLOTS = "compactBarSlots"
+    const val KEY_SHOWCOMPACTPRAYER = "showCompactPrayer"
+    const val KEY_SHOWCOMPACTOCCASION = "showCompactOccasion"
+    const val KEY_SHOWCOMPACTMATCH = "showCompactMatch"
+    const val KEY_SHOWTICKERBAR = "showTickerBar"
+    const val KEY_TICKERSPEED = "tickerSpeed"
+    const val KEY_TICKERALPHA = "tickerAlpha"
+    const val KEY_TICKERSCALE = "tickerScale"
+    const val KEY_TICKERNOBLUR = "tickerNoBlur"
+    const val KEY_TICKERSECTIONS = "tickerSections"
+    const val KEY_FOREXITEMS = "forexItems"
+    const val KEY_DRAFTFOREXBASE = "draftForexBase"
+    const val KEY_DRAFTFOREXQUOTE = "draftForexQuote"
+    const val KEY_SETTINGSSECTIONIDX = "settingsSectionIdx"
+    const val KEY_SETTINGSVIEW = "settingsView"
+    const val KEY_SETTINGSGROUPIDX = "settingsGroupIdx"
+    const val KEY_SETTINGSGROUPSEC = "settingsGroupSec"
+    const val KEY_SETTINGSLASTGROUP = "settingsLastGroup"
+    const val KEY_ONBOARDINGDONE = "onboardingDone"
+    const val KEY_ONBOARDINGSTEP = "onboardingStep"
+    const val KEY_NOTIFICATIONSENABLED = "notificationsEnabled"
+    const val KEY_NOTIFTASKS = "notifTasks"
+    const val KEY_NOTIFBIRTHDAYS = "notifBirthdays"
+    const val KEY_NOTIFNATIONAL = "notifNational"
+    const val KEY_NOTIFGLOBAL = "notifGlobal"
+    const val KEY_NOTIFISLAMIC = "notifIslamic"
+    const val KEY_NOTIFLEADDAYS = "notifLeadDays"
+    const val KEY_NOTIFLEADHOURS = "notifLeadHours"
+    const val KEY_NOTIFREPEATCOUNT = "notifRepeatCount"
+    const val KEY_NOTIFREPEATEVERYMINUTES = "notifRepeatEveryMinutes"
+    const val KEY_NOTIFTASKSREMINDERHOUR = "notifTasksReminderHour"
+    const val KEY_NOTIFQUIETENABLED = "notifQuietEnabled"
+    const val KEY_NOTIFQUIETSTART = "notifQuietStart"
+    const val KEY_NOTIFQUIETEND = "notifQuietEnd"
+    const val KEY_NOTIFSOUND = "notifSound"
+    const val KEY_AUTOROTATE = "autoRotate"
+    const val KEY_TICKERMODE = "tickerMode"
+    const val KEY_MODALTYPE = "modalType"
+    const val KEY_SCREENSAVER = "screensaver"
+    const val KEY_SCREENSAVERENABLED = "screensaverEnabled"
+    const val KEY_SCREENSAVERTIMEOUT = "screensaverTimeout"
+    const val KEY_SCREENSAVERSLEEPTIMEOUT = "screensaverSleepTimeout"
+    const val KEY_SCREENSAVEROLEDPROTECTION = "screensaverOledProtection"
+    const val KEY_SCREENSAVERROTATESECONDS = "screensaverRotateSeconds"
+    const val KEY_SCREENSAVERFONTSIZE = "screensaverFontSize"
+    const val KEY_SCREENSAVERCARDALPHA = "screensaverCardAlpha"
+    const val KEY_SCREENSAVERCLOCKSTYLE = "screensaverClockStyle"
+    const val KEY_SCREENSAVERCLOCKSCALE = "screensaverClockScale"
+    const val KEY_SCREENSAVERCLOCKALPHA = "screensaverClockAlpha"
+    const val KEY_SCREENSAVERTICKERMODE = "screensaverTickerMode"
+    const val KEY_SCREENSAVERSHOWINFOBAR = "screensaverShowInfobar"
+    const val KEY_SCREENSAVERSWAPLAYOUT = "screensaverSwapLayout"
+    const val KEY_SCREENSAVERTABS = "screensaverTabs"
+    const val KEY_SCREENSAVERINFOSOURCE = "screensaverInfoSource"
+    const val KEY_SCREENSAVERSLOTS = "screensaverSlots"
+    const val KEY_SCREENSAVERSHOWPRAYERLINE = "screensaverShowPrayerLine"
+    const val KEY_SMARTFAVORITESENABLED = "smartFavoritesEnabled"
+    const val KEY_APPLAUNCHCOUNTS = "appLaunchCounts"
+    const val KEY_SEARCHOPEN = "searchOpen"
+    const val KEY_SEARCHQUERY = "searchQuery"
+    const val KEY_SEARCHINDEX = "searchIndex"
+    const val KEY_PERFHINTSHOWN = "perfHintShown"
+    const val KEY_RESETARMED = "resetArmed"
+    const val KEY_SELFCHECKRESULTS = "selfCheckResults"
+    const val KEY_MUSHAFSELECTEDAYAH = "mushafSelectedAyah"
+    const val KEY_MATCHESFILTERMODE = "matchesFilterMode"
+    const val KEY_TOOLSOPEN = "toolsOpen"
+    const val KEY_ADHKARREMAINING = "adhkarRemaining"
+    const val KEY_DOCKFAVORITES = "dockFavorites"
+    const val KEY_DATEFORMAT = "dateFormat"
+    const val KEY_ADHKARALPHA = "adhkarAlpha"
+    const val KEY_SCREENSAVERADHKARALPHA = "screensaverAdhkarAlpha"
+    const val KEY_SCREENSAVERDATEFORMAT = "screensaverDateFormat"
+    const val KEY_PAGEBGTHEME = "pageBgTheme"
+    const val KEY_PAGEBGCUSTOMHEX = "pageBgCustomHex"
+    const val KEY_CARDFOCUSGLOW = "cardFocusGlow"
+    const val KEY_IMSAKIYYAHMODE = "imsakiyyahMode"
+    const val KEY_HIJRIOFFSETDAYS = "hijriOffsetDays"
+    const val KEY_IMSAKOFFSETMINUTES = "imsakOffsetMinutes"
+    const val KEY_SUHOORREMINDERENABLED = "suhoorReminderEnabled"
+    const val KEY_SUHOORREMINDERMINUTES = "suhoorReminderMinutes"
+    const val KEY_IMSAKALERTENABLED = "imsakAlertEnabled"
+    const val KEY_IMSAKALERTMINUTES = "imsakAlertMinutes"
+    const val KEY_ADHANOVERLAYSTYLE = "adhanOverlayStyle"
+    const val KEY_REMINDEROVERLAYSTYLE = "reminderOverlayStyle"
+    const val KEY_RESOLVEDACCENTRGB = "__resolved_accent_rgb"
+    const val KEY_HOME_SETUP_COMPLETED = "isHomeSetupCompleted"
+    const val LOCAL_WP_URL_PREFIX = "https://appassets.androidplatform.net/local-wp/"
+
+    fun isHomeSetupCompleted(context: Context): Boolean {
+        return try {
+            getBooleanSafely(prefs(context), KEY_HOME_SETUP_COMPLETED, false)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun setHomeSetupCompleted(context: Context, completed: Boolean) {
+        try {
+            val sp = prefs(context)
+            sp.edit().putBoolean(KEY_HOME_SETUP_COMPLETED, completed).apply()
+            savePersistentState(context)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun prefs(context: Context): SharedPreferences {
+        restorePersistentStateIfNeeded(context)
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    @Volatile
+    private var restoreChecked = false
+
+    fun getIntSafely(sp: SharedPreferences, key: String, def: Int): Int {
+        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        return when (raw) {
+            is Int -> raw
+            is Long -> raw.toInt()
+            is Float -> raw.toInt()
+            is Double -> raw.toInt()
+            is String -> raw.trim().toDoubleOrNull()?.toInt() ?: def
+            else -> def
+        }
+    }
+
+    fun getFloatSafely(sp: SharedPreferences, key: String, def: Float): Float {
+        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        return when (raw) {
+            is Float -> raw
+            is Int -> raw.toFloat()
+            is Long -> raw.toFloat()
+            is Double -> raw.toFloat()
+            is String -> raw.trim().toFloatOrNull() ?: def
+            else -> def
+        }
+    }
+
+    fun getBooleanSafely(sp: SharedPreferences, key: String, def: Boolean): Boolean {
+        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        return when (raw) {
+            is Boolean -> raw
+            is Number -> raw.toDouble() != 0.0
+            is String -> raw.equals("true", true) || raw == "1" || (raw.toDoubleOrNull()?.let { it != 0.0 } == true)
+            else -> def
+        }
+    }
+
+    fun getStringSafely(sp: SharedPreferences, key: String, def: String = ""): String {
+        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        return raw.toString()
+    }
+
+    /**
+     * Resolve dock glow spread size in realistic dp (2dp..14dp).
+     * Automatically converts legacy 0.0..1.5 normalized floats to dp for seamless upgrades.
+     */
+    fun resolveDockGlowDp(sp: SharedPreferences, defaultDp: Float = 8.0f): Float {
+        return try {
+            val raw = sp.all[KEY_DOCKGLOW] ?: return defaultDp
+            when (raw) {
+                is Boolean -> if (raw) defaultDp else 0f
+                is Number -> {
+                    val v = raw.toFloat()
+                    if (!v.isFinite()) defaultDp
+                    else if (v <= 0.01f) 0f
+                    else if (v <= 1.55f) (2f + (v / 1.5f) * 12f).coerceIn(2f, 14f)
+                    else v.coerceIn(2f, 14f)
+                }
+                is String -> {
+                    val v = raw.trim().toFloatOrNull() ?: return defaultDp
+                    if (v <= 0.01f) 0f
+                    else if (v <= 1.55f) (2f + (v / 1.5f) * 12f).coerceIn(2f, 14f)
+                    else v.coerceIn(2f, 14f)
+                }
+                else -> defaultDp
+            }
+        } catch (_: Throwable) {
+            defaultDp
+        }
+    }
+
+    /** Restore persisted launcher_state.json into SharedPreferences if prefs are empty/reset. */
+    @Synchronized
+    fun restorePersistentStateIfNeeded(context: Context) {
+        if (restoreChecked) return
+        restoreChecked = true
+        try {
+            val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val hasPrefs = sp.contains("__web_prefs_json") || sp.getBoolean("__defaults_seeded_v2", false)
+            if (hasPrefs) return
+            val file = java.io.File(context.filesDir, "launcher_state.json")
+            if (!file.exists() || file.length() == 0L) return
+            val raw = file.readText(Charsets.UTF_8)
+            val root = org.json.JSONObject(raw)
+            val edit = sp.edit()
+            val webJson = root.optString("webPrefsJson", "")
+            if (webJson.isNotBlank()) {
+                edit.putString("__web_prefs_json", webJson)
+            }
+            val pObj = root.optJSONObject("prefs")
+            if (pObj != null) {
+                val keys = pObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = pObj.opt(k) ?: continue
+                    when (v) {
+                        is Boolean -> edit.putBoolean(k, v)
+                        is Int -> edit.putInt(k, v)
+                        is Long -> {
+                            if (v in Int.MIN_VALUE..Int.MAX_VALUE) edit.putInt(k, v.toInt())
+                            else edit.putLong(k, v)
+                        }
+                        is Double -> {
+                            if (v.isFinite() && v == kotlin.math.floor(v) && v >= Int.MIN_VALUE && v <= Int.MAX_VALUE) {
+                                edit.putInt(k, v.toInt())
+                            } else {
+                                edit.putFloat(k, v.toFloat())
+                            }
+                        }
+                        is Float -> edit.putFloat(k, v)
+                        is String -> edit.putString(k, v)
+                        else -> if (v !== org.json.JSONObject.NULL) edit.putString(k, v.toString())
+                    }
+                }
+            }
+            edit.apply()
+
+            val dockCsv = root.optString("dockApps", "")
+            if (dockCsv.isNotBlank()) {
+                context.getSharedPreferences("dock", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("dock_apps", dockCsv)
+                    .apply()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Atomically save SharedPreferences + Dock snapshot to filesDir/launcher_state.json. */
+    @Synchronized
+    fun savePersistentState(context: Context) {
+        try {
+            val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val dockSp = context.getSharedPreferences("dock", Context.MODE_PRIVATE)
+            val pObj = org.json.JSONObject()
+            for ((k, v) in sp.all) {
+                if (k == "__web_prefs_json" || v == null) continue
+                when (v) {
+                    is Boolean, is Int, is Long, is Double, is String -> pObj.put(k, v)
+                    is Float -> pObj.put(k, v.toDouble())
+                    else -> pObj.put(k, v.toString())
+                }
+            }
+            val root = org.json.JSONObject().apply {
+                put("version", 2)
+                put("updatedAt", System.currentTimeMillis())
+                put("webPrefsJson", sp.getString("__web_prefs_json", "") ?: "")
+                put("dockApps", dockSp.getString("dock_apps", "") ?: "")
+                put("prefs", pObj)
+            }
+            val tmp = java.io.File(context.filesDir, "launcher_state.json.tmp")
+            val target = java.io.File(context.filesDir, "launcher_state.json")
+            java.io.FileOutputStream(tmp).use { fos ->
+                fos.write(root.toString().toByteArray(Charsets.UTF_8))
+                fos.fd.sync()
+            }
+            if (!tmp.renameTo(target)) {
+                target.writeText(root.toString(), Charsets.UTF_8)
+                tmp.delete()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Write defaults for any key that is not yet present, restoring backup first if present. */
+    fun ensureDefaults(context: Context) {
+        restorePersistentStateIfNeeded(context)
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (sp.getBoolean("__defaults_seeded_v2", false)) return
+        val e = sp.edit()
+        if (!sp.contains(KEY_CITYID)) e.putString(KEY_CITYID, "jericho")
+        if (!sp.contains(KEY_LOCATION)) {
+            e.putString(
+                KEY_LOCATION,
+                """{"cityId":"jericho","cityName":"أريحا","countryCode":"PS","countryName":"فلسطين","lat":31.8667,"lon":35.45,"timeZone":"Asia/Hebron","method":4}"""
+            )
+        }
+        if (!sp.contains(KEY_TABORDER)) {
+            e.putString(KEY_TABORDER, """["prayer","imsakiyyah","weather","news","standings","matches","sacred","notes"]""")
+        }
+        if (!sp.contains(KEY_ENABLEDTABS)) {
+            e.putString(KEY_ENABLEDTABS, """["prayer","imsakiyyah","weather","news","standings","matches","sacred","notes"]""")
+        }
+        if (!sp.contains(KEY_PRAYERMETHOD)) e.putString(KEY_PRAYERMETHOD, "auto")
+        if (!sp.contains(KEY_TOPBARALPHA)) e.putFloat(KEY_TOPBARALPHA, 0.78f)
+        if (!sp.contains(KEY_TOPBARSCALE)) e.putFloat(KEY_TOPBARSCALE, 1.0f)
+        if (!sp.contains(KEY_CARDALPHA)) e.putFloat(KEY_CARDALPHA, 0.66f)
+        if (!sp.contains(KEY_CARDFOCUSGLOW)) e.putBoolean(KEY_CARDFOCUSGLOW, true)
+        if (!sp.contains(KEY_DOCKSCALE)) e.putFloat(KEY_DOCKSCALE, 1.0f)
+        if (!sp.contains(KEY_DOCKFOCUSSCALE)) e.putFloat(KEY_DOCKFOCUSSCALE, 1.05f)
+        if (!sp.contains(KEY_DOCKGLOW)) e.putFloat(KEY_DOCKGLOW, 8.0f)
+        if (!sp.contains(KEY_DOCKGLOWINTENSITY)) e.putFloat(KEY_DOCKGLOWINTENSITY, 0.72f)
+        if (!sp.contains(KEY_DOCKGLOWCOLORMODE)) e.putString(KEY_DOCKGLOWCOLORMODE, "white")
+        if (!sp.contains(KEY_DOCKGLOWSTYLE)) e.putString(KEY_DOCKGLOWSTYLE, "shine")
+        if (!sp.contains(KEY_DOCKBORDERWIDTH)) e.putFloat(KEY_DOCKBORDERWIDTH, 2.2f)
+        if (!sp.contains(KEY_DOCKBGALPHA)) e.putFloat(KEY_DOCKBGALPHA, 0.0f)
+        if (!sp.contains(KEY_DOCKRIPPLE)) e.putBoolean(KEY_DOCKRIPPLE, false)
+        if (!sp.contains(KEY_WEATHERADAPTIVEBORDER)) e.putBoolean(KEY_WEATHERADAPTIVEBORDER, true)
+        if (!sp.contains(KEY_WEATHERBORDERTHICKNESS)) e.putFloat(KEY_WEATHERBORDERTHICKNESS, 1.5f)
+        if (!sp.contains(KEY_WEATHERBGALPHA)) e.putFloat(KEY_WEATHERBGALPHA, 0.62f)
+        if (!sp.contains(KEY_SSWEATHERBORDERWIDTH)) e.putFloat(KEY_SSWEATHERBORDERWIDTH, 1.5f)
+        if (!sp.contains(KEY_SSWEATHERBGALPHA)) e.putFloat(KEY_SSWEATHERBGALPHA, 0.62f)
+        if (!sp.contains(KEY_SSCLOCKGRADIENTDIRECTION)) e.putString(KEY_SSCLOCKGRADIENTDIRECTION, "to-bottom")
+        if (!sp.contains(KEY_WEATHERICONMOTION)) e.putString(KEY_WEATHERICONMOTION, "default")
+        if (!sp.contains(KEY_OPENAPPSGRIDONDOCKDOWN)) e.putBoolean(KEY_OPENAPPSGRIDONDOCKDOWN, true)
+        if (!sp.contains(KEY_ADHANENABLED)) e.putBoolean(KEY_ADHANENABLED, true)
+        if (!sp.contains(KEY_ADHANSCOPE)) e.putString(KEY_ADHANSCOPE, "both")
+        if (!sp.contains(KEY_ADHANAUTOPLAY)) e.putString(KEY_ADHANAUTOPLAY, "auto")
+        if (!sp.contains(KEY_ADHANPLAYMODE)) e.putString(KEY_ADHANPLAYMODE, "full")
+        if (!sp.contains(KEY_ADHANSNIPPETSECONDS)) e.putInt(KEY_ADHANSNIPPETSECONDS, 25)
+        if (!sp.contains(KEY_ADHANVOLUME)) e.putFloat(KEY_ADHANVOLUME, 0.85f)
+        if (!sp.contains(KEY_ADHANDUCKLEVEL)) e.putFloat(KEY_ADHANDUCKLEVEL, 0.1f)
+        if (!sp.contains(KEY_SELECTEDADHANID)) e.putString(KEY_SELECTEDADHANID, "adhan-makkah-haram")
+        if (!sp.contains(KEY_SELECTEDFAJRADHANID)) e.putString(KEY_SELECTEDFAJRADHANID, "fajr-same")
+        if (!sp.contains(KEY_ADHANREMINDERENABLED)) e.putBoolean(KEY_ADHANREMINDERENABLED, true)
+        if (!sp.contains(KEY_ADHANREMINDERMINUTES)) e.putInt(KEY_ADHANREMINDERMINUTES, 10)
+        if (!sp.contains(KEY_IMSAKIYYAHMODE)) e.putString(KEY_IMSAKIYYAHMODE, "always")
+        if (!sp.contains(KEY_HIJRIOFFSETDAYS)) e.putInt(KEY_HIJRIOFFSETDAYS, 0)
+        if (!sp.contains(KEY_IMSAKOFFSETMINUTES)) e.putInt(KEY_IMSAKOFFSETMINUTES, 10)
+        if (!sp.contains(KEY_SUHOORREMINDERENABLED)) e.putBoolean(KEY_SUHOORREMINDERENABLED, false)
+        if (!sp.contains(KEY_SUHOORREMINDERMINUTES)) e.putInt(KEY_SUHOORREMINDERMINUTES, 30)
+        if (!sp.contains(KEY_IMSAKALERTENABLED)) e.putBoolean(KEY_IMSAKALERTENABLED, false)
+        if (!sp.contains(KEY_IMSAKALERTMINUTES)) e.putInt(KEY_IMSAKALERTMINUTES, 10)
+        if (!sp.contains(KEY_RADIOVOLUME)) e.putFloat(KEY_RADIOVOLUME, 0.8f)
+        if (!sp.contains(KEY_SCREENSAVERENABLED)) e.putBoolean(KEY_SCREENSAVERENABLED, true)
+        if (!sp.contains(KEY_SCREENSAVERTIMEOUT)) e.putInt(KEY_SCREENSAVERTIMEOUT, 5)
+        if (!sp.contains(KEY_SCREENSAVERSLEEPTIMEOUT)) e.putInt(KEY_SCREENSAVERSLEEPTIMEOUT, 0)
+        if (!sp.contains(KEY_SCREENSAVEROLEDPROTECTION)) e.putBoolean(KEY_SCREENSAVEROLEDPROTECTION, true)
+        if (!sp.contains(KEY_SCREENSAVERROTATESECONDS)) e.putInt(KEY_SCREENSAVERROTATESECONDS, 10)
+        if (!sp.contains(KEY_SCREENSAVERCLOCKSTYLE)) e.putString(KEY_SCREENSAVERCLOCKSTYLE, "analog-simple")
+        if (!sp.contains(KEY_SCREENSAVERFONTSIZE)) e.putFloat(KEY_SCREENSAVERFONTSIZE, 1.0f)
+        if (!sp.contains(KEY_FONTCLOCK)) e.putString(KEY_FONTCLOCK, "tajawal")
+        if (!sp.contains(KEY_CLOCKADAPTIVECOLOR)) e.putBoolean(KEY_CLOCKADAPTIVECOLOR, false)
+        if (!sp.contains(KEY_CLOCKGRADIENTDIRECTION)) e.putString(KEY_CLOCKGRADIENTDIRECTION, "to-bottom")
+        if (!sp.contains(KEY_FONTUI)) e.putString(KEY_FONTUI, "tajawal")
+        if (!sp.contains(KEY_FONTSACRED)) e.putString(KEY_FONTSACRED, "amiri")
+        if (!sp.contains(KEY_DATEFORMAT)) e.putString(KEY_DATEFORMAT, "both")
+        if (!sp.contains(KEY_ADHKARALPHA)) e.putFloat(KEY_ADHKARALPHA, 0.78f)
+        if (!sp.contains(KEY_SCREENSAVERADHKARALPHA)) e.putFloat(KEY_SCREENSAVERADHKARALPHA, 0.78f)
+        if (!sp.contains(KEY_SCREENSAVERDATEFORMAT)) e.putString(KEY_SCREENSAVERDATEFORMAT, "both")
+        if (!sp.contains(KEY_PAGEBGTHEME)) e.putString(KEY_PAGEBGTHEME, "adaptive")
+        if (!sp.contains(KEY_PAGEBGCUSTOMHEX)) e.putString(KEY_PAGEBGCUSTOMHEX, "#0e1524")
+        if (!sp.contains(KEY_ADHANOVERLAYSTYLE)) e.putString(KEY_ADHANOVERLAYSTYLE, "islamic-glass")
+        if (!sp.contains(KEY_REMINDEROVERLAYSTYLE)) e.putString(KEY_REMINDEROVERLAYSTYLE, "top-capsule")
+        if (!sp.contains(KEY_ULTRAPERFMODE)) e.putBoolean(KEY_ULTRAPERFMODE, isLowRamDevice(context))
+        e.putBoolean("__defaults_seeded_v2", true)
+        e.putBoolean("__defaults_seeded", true)
+        e.apply()
+        savePersistentState(context)
+    }
+
+    /** Atomically merge native updates into SharedPreferences + __web_prefs_json, persist to disk, and broadcast. */
+    @Synchronized
+    fun updatePrefs(context: Context, updates: Map<String, Any?>, broadcast: Boolean = true, useApply: Boolean = false, persist: Boolean = true) {
+        try {
+            val sp = prefs(context)
+            val edit = sp.edit()
+            val rawWeb = sp.getString("__web_prefs_json", "") ?: ""
+            val webObj = try {
+                if (rawWeb.trim().startsWith("{")) org.json.JSONObject(rawWeb) else org.json.JSONObject()
+            } catch (_: Throwable) {
+                org.json.JSONObject()
+            }
+            for ((k, v) in updates) {
+                when (v) {
+                    null -> {
+                        edit.remove(k)
+                        webObj.remove(k)
+                    }
+                    is Boolean -> {
+                        edit.putBoolean(k, v)
+                        webObj.put(k, v)
+                    }
+                    is Int -> {
+                        edit.putInt(k, v)
+                        webObj.put(k, v)
+                    }
+                    is Long -> {
+                        if (v in Int.MIN_VALUE..Int.MAX_VALUE) edit.putInt(k, v.toInt())
+                        else edit.putLong(k, v)
+                        webObj.put(k, v)
+                    }
+                    is Float -> {
+                        edit.putFloat(k, v)
+                        webObj.put(k, v.toDouble())
+                    }
+                    is Double -> {
+                        edit.putFloat(k, v.toFloat())
+                        webObj.put(k, v)
+                    }
+                    is org.json.JSONArray, is org.json.JSONObject -> {
+                        edit.putString(k, v.toString())
+                        webObj.put(k, v)
+                    }
+                    is String -> {
+                        edit.putString(k, v)
+                        val trimmed = v.trim()
+                        if ((trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+                            try { webObj.put(k, org.json.JSONArray(trimmed)) } catch (_: Throwable) { webObj.put(k, v) }
+                        } else if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                            try { webObj.put(k, org.json.JSONObject(trimmed)) } catch (_: Throwable) { webObj.put(k, v) }
+                        } else {
+                            webObj.put(k, v)
+                        }
+                    }
+                    else -> {
+                        edit.putString(k, v.toString())
+                        webObj.put(k, v.toString())
+                    }
+                }
+            }
+            edit.putString("__web_prefs_json", webObj.toString())
+            edit.putLong("__last_updated_ms", System.currentTimeMillis())
+            // Always flush asynchronously via apply() to avoid blocking the TV UI thread.
+            edit.apply()
+            if (persist) {
+                if (useApply) {
+                    Thread { try { savePersistentState(context) } catch (_: Throwable) { } }.start()
+                } else {
+                    savePersistentState(context)
+                }
+            }
+            if (broadcast) {
+                context.sendBroadcast(
+                    android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(context.packageName)
+                )
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Resolve consistent dark glass page background across Quran, Hadith, Adhkar, and Detail screens. */
+    fun resolvePageBgColor(context: Context, accentColor: Int): Int {
+        val sp = prefs(context)
+        val mode = getStringSafely(sp, KEY_PAGEBGTHEME, "adaptive")
+        return when (mode) {
+            "dark" -> android.graphics.Color.rgb(11, 15, 23)
+            "custom" -> {
+                val hex = getStringSafely(sp, KEY_PAGEBGCUSTOMHEX, "#0e1524")
+                try {
+                    android.graphics.Color.parseColor(hex)
+                } catch (_: Throwable) {
+                    android.graphics.Color.rgb(14, 21, 36)
+                }
+            }
+            else -> {
+                val r = (12 * 0.80f + android.graphics.Color.red(accentColor) * 0.20f).toInt().coerceIn(8, 52)
+                val g = (17 * 0.80f + android.graphics.Color.green(accentColor) * 0.20f).toInt().coerceIn(10, 56)
+                val b = (28 * 0.80f + android.graphics.Color.blue(accentColor) * 0.20f).toInt().coerceIn(16, 68)
+                android.graphics.Color.rgb(r, g, b)
+            }
+        }
+    }
+
+    /** Resolve active adaptive accent color from live resolved RGB, custom color mode, or wallpaper index. */
+    fun resolveAccentColor(context: Context): Int {
+        val sp = prefs(context)
+        val mode = getStringSafely(sp, KEY_THEMECOLORMODE, "adaptive")
+        if (mode == "custom") {
+            val hex = getStringSafely(sp, KEY_CUSTOMCOLORHEX, "#38bdf8").trim()
+            try { return android.graphics.Color.parseColor(hex) } catch (_: Throwable) { }
+        }
+        val cachedRgb = getStringSafely(sp, KEY_RESOLVEDACCENTRGB, "").trim()
+        if (cachedRgb.isNotBlank()) {
+            val parts = cachedRgb.split(",")
+            if (parts.size == 3) {
+                try {
+                    return android.graphics.Color.rgb(
+                        parts[0].trim().toInt().coerceIn(0, 255),
+                        parts[1].trim().toInt().coerceIn(0, 255),
+                        parts[2].trim().toInt().coerceIn(0, 255)
+                    )
+                } catch (_: Throwable) { }
+            }
+        }
+        val idx = getIntSafely(sp, KEY_WALLPAPERIDX, 0)
+        return when (idx % 4) {
+            0 -> android.graphics.Color.rgb(224, 158, 72)
+            1 -> android.graphics.Color.rgb(74, 222, 128)
+            2 -> android.graphics.Color.rgb(56, 189, 248)
+            else -> android.graphics.Color.rgb(167, 139, 250)
+        }
+    }
+
+    /** Persist extracted accent RGB cleanly without bumping __last_updated_ms or triggering WebView reload loops. */
+    fun persistResolvedAccentRgb(context: Context, rgb: String, resolvedColor: Int) {
+        try {
+            val clean = rgb.trim()
+            if (clean.isBlank()) return
+            val sp = prefs(context)
+            val prev = getStringSafely(sp, KEY_RESOLVEDACCENTRGB, "").trim()
+            if (prev == clean) return
+            sp.edit().putString(KEY_RESOLVEDACCENTRGB, clean).apply()
+            context.sendBroadcast(
+                android.content.Intent("com.wael.tvlauncher.ACCENT_CHANGED")
+                    .setPackage(context.packageName)
+                    .putExtra("accentColor", resolvedColor)
+                    .putExtra("rgb", clean)
+            )
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** App-private folder storing permanently copied local device wallpapers. */
+    fun localWallpapersDir(context: Context): java.io.File {
+        val dir = java.io.File(context.filesDir, "custom_wallpapers")
+        if (!dir.exists()) {
+            try { dir.mkdirs() } catch (_: Throwable) { }
+        }
+        return dir
+    }
+
+    /** Resolve a /local-wp/<name> WebView path safely against custom_wallpapers (no traversal). */
+    fun resolveLocalWallpaperFile(context: Context, relativePath: String): java.io.File? {
+        val cleanName = relativePath.trimStart('/').substringAfterLast('/')
+        if (cleanName.isBlank() || cleanName.contains("..") || cleanName.contains("/") || cleanName.contains("\\")) {
+            return null
+        }
+        val f = java.io.File(localWallpapersDir(context), cleanName)
+        return if (f.exists() && f.isFile) f else null
+    }
+
+    /** Detect MIME type for a local wallpaper file extension. */
+    fun mimeForImageFile(file: java.io.File): String = when (file.extension.lowercase(java.util.Locale.US)) {
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "bmp" -> "image/bmp"
+        else -> "image/jpeg"
+    }
+
+    /** Delete all copied local wallpapers inside custom_wallpapers. */
+    fun clearLocalWallpapers(context: Context) {
+        try {
+            val dir = java.io.File(context.filesDir, "custom_wallpapers")
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) { } }
+            }
+        } catch (_: Throwable) { }
+    }
+
+    /** Increment launch count for an app package to support usage-based dock sorting. */
+    fun recordAppLaunch(context: Context, pkg: String) {
+        try {
+            if (pkg.isBlank()) return
+            val sp = prefs(context)
+            val raw = getStringSafely(sp, KEY_APPLAUNCHCOUNTS, "{}").trim()
+            val obj = try {
+                if (raw.startsWith("{")) org.json.JSONObject(raw) else org.json.JSONObject()
+            } catch (_: Throwable) {
+                org.json.JSONObject()
+            }
+            val next = obj.optInt(pkg, 0) + 1
+            obj.put(pkg, next)
+            updatePrefs(context, mapOf(KEY_APPLAUNCHCOUNTS to obj), broadcast = false)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Build smart local currency pairs (USD, JOD, EUR, SAR, EGP, AED, KWD, QAR, TRY -> quote)
+     * plus Gold / Silver / Oil commodities when resetting or seeding from scratch.
+     */
+    fun buildLocalCurrencyForexArray(
+        context: Context,
+        countryCode: String
+    ): org.json.JSONArray {
+        val out = org.json.JSONArray()
+        try {
+            val countriesJson = context.assets.open("data/cities/countries.json").bufferedReader(Charsets.UTF_8).use {
+                org.json.JSONObject(it.readText())
+            }
+            val miscJson = context.assets.open("data/main/misc.json").bufferedReader(Charsets.UTF_8).use {
+                org.json.JSONObject(it.readText())
+            }
+            val countriesArr = countriesJson.optJSONArray("countries") ?: org.json.JSONArray()
+            var qCode = "ILS"
+            var qShort = "شيكل"
+            var qSymbol = "₪"
+            val cc = countryCode.trim().uppercase(java.util.Locale.US).ifBlank { "PS" }
+            for (i in 0 until countriesArr.length()) {
+                val cObj = countriesArr.optJSONObject(i) ?: continue
+                if (cObj.optString("code", "").equals(cc, ignoreCase = true)) {
+                    val curObj = cObj.optJSONObject("currency")
+                    if (curObj != null) {
+                        qCode = curObj.optString("code", qCode).ifBlank { qCode }
+                        qSymbol = curObj.optString("symbol", qCode).ifBlank { qCode }
+                        qShort = curObj.optString("name", qCode).ifBlank { qCode }
+                    }
+                    break
+                }
+            }
+            val currenciesArr = miscJson.optJSONArray("FOREX_CURRENCIES_AR") ?: org.json.JSONArray()
+            val curMap = LinkedHashMap<String, org.json.JSONObject>()
+            for (i in 0 until currenciesArr.length()) {
+                val c = currenciesArr.optJSONObject(i) ?: continue
+                val code = c.optString("code", "")
+                if (code.isNotBlank()) curMap[code] = c
+            }
+            curMap[qCode]?.let { meta ->
+                qShort = meta.optString("shortName", qShort).ifBlank { qShort }
+                qSymbol = meta.optString("symbol", qSymbol).ifBlank { qSymbol }
+            }
+            val baseCodes = listOf("USD", "JOD", "EUR", "SAR", "EGP", "AED", "KWD", "QAR", "TRY")
+            for (bCode in baseCodes) {
+                if (bCode.equals(qCode, ignoreCase = true)) continue
+                val bMeta = curMap[bCode]
+                val bName = bMeta?.optString("shortName", bCode)?.ifBlank { bCode } ?: bCode
+                out.put(org.json.JSONObject().apply {
+                    put("id", "fx-$bCode-$qCode")
+                    put("kind", "forex")
+                    put("base", bCode)
+                    put("quote", qCode)
+                    put("label", "$bName / $qShort")
+                    put("symbol", qSymbol)
+                    put("value", "تحديث...")
+                    put("delta", "مباشر")
+                    put("trend", "up")
+                    put("isAutoLocal", true)
+                })
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    /** Return Gold, Silver, and Brent Oil commodity items from misc.json catalog (with fallback). */
+    fun buildDefaultCommodities(context: Context): List<org.json.JSONObject> {
+        val out = ArrayList<org.json.JSONObject>()
+        try {
+            val miscJson = context.assets.open("data/main/misc.json").bufferedReader(Charsets.UTF_8).use {
+                org.json.JSONObject(it.readText())
+            }
+            val cmds = miscJson.optJSONArray("FOREX_COMMODITIES_CATALOG") ?: org.json.JSONArray()
+            val wanted = setOf("cmd-gold", "cmd-silver", "cmd-brent")
+            for (i in 0 until cmds.length()) {
+                val o = cmds.optJSONObject(i) ?: continue
+                if (o.optString("id") in wanted) out.add(org.json.JSONObject(o.toString()))
+            }
+        } catch (_: Throwable) {
+        }
+        if (out.none { it.optString("id") == "cmd-gold" }) {
+            out.add(org.json.JSONObject().apply {
+                put("id", "cmd-gold"); put("kind", "commodity"); put("symbolKey", "gold")
+                put("label", "الذهب (أونصة)"); put("value", "$2,648"); put("delta", "+0.62%"); put("trend", "up")
+            })
+        }
+        if (out.none { it.optString("id") == "cmd-silver" }) {
+            out.add(org.json.JSONObject().apply {
+                put("id", "cmd-silver"); put("kind", "commodity"); put("symbolKey", "silver")
+                put("label", "الفضة (أونصة)"); put("value", "$31.40"); put("delta", "+0.48%"); put("trend", "up")
+            })
+        }
+        if (out.none { it.optString("id") == "cmd-brent" }) {
+            out.add(org.json.JSONObject().apply {
+                put("id", "cmd-brent"); put("kind", "commodity"); put("symbolKey", "brent")
+                put("label", "نفط برنت"); put("value", "$72.40"); put("delta", "-0.45%"); put("trend", "down")
+            })
+        }
+        return out
+    }
+
+    /**
+     * Sync smart local currency pairs whenever country changes or user restores defaults.
+     * Preserves custom user-added pairs (items without isAutoLocal) and adds default commodities if resetting/empty.
+     */
+    fun syncLocalCurrenciesForCountry(
+        context: Context,
+        countryCode: String,
+        seedCommoditiesIfReset: Boolean = false,
+        broadcast: Boolean = true
+    ) {
+        try {
+            val sp = prefs(context)
+            val localPairs = buildLocalCurrencyForexArray(context, countryCode)
+            val merged = org.json.JSONArray()
+            val seenIds = HashSet<String>()
+            for (i in 0 until localPairs.length()) {
+                val o = localPairs.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (seenIds.add(id)) merged.put(o)
+            }
+            if (seedCommoditiesIfReset) {
+                for (c in buildDefaultCommodities(context)) {
+                    val id = c.optString("id")
+                    if (seenIds.add(id)) merged.put(c)
+                }
+            } else {
+                val raw = getStringSafely(sp, KEY_FOREXITEMS, "[]")
+                val existing = try { if (raw.trim().startsWith("[")) org.json.JSONArray(raw) else org.json.JSONArray() } catch (_: Throwable) { org.json.JSONArray() }
+                if (existing.length() == 0) {
+                    for (c in buildDefaultCommodities(context)) {
+                        val id = c.optString("id")
+                        if (seenIds.add(id)) merged.put(c)
+                    }
+                } else {
+                    for (i in 0 until existing.length()) {
+                        val item = existing.optJSONObject(i) ?: continue
+                        val isAuto = item.optBoolean("isAutoLocal", false)
+                        val id = item.optString("id")
+                        if (!isAuto && seenIds.add(id)) {
+                            merged.put(item)
+                        }
+                    }
+                }
+            }
+            updatePrefs(context, mapOf(KEY_FOREXITEMS to merged), broadcast = broadcast)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Returns true on low-RAM Android TV devices (<= 2GB physical RAM or ActivityManager.isLowRamDevice). */
+    fun isLowRamDevice(context: Context): Boolean {
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            if (am != null) {
+                if (am.isLowRamDevice) return true
+                val info = android.app.ActivityManager.MemoryInfo()
+                am.getMemoryInfo(info)
+                if (info.totalMem > 0L && info.totalMem <= 2_600_000_000L) return true
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** Reads Ultra Performance Mode preference, defaulting to true on low-RAM devices (<= 2GB). */
+    fun isUltraPerfMode(context: Context): Boolean {
+        val sp = prefs(context)
+        return getBooleanSafely(sp, KEY_ULTRAPERFMODE, isLowRamDevice(context))
+    }
+}
