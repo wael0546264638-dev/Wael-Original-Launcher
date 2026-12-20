@@ -15,6 +15,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.wael.tvlauncher.shared.SettingsStore
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
@@ -35,6 +36,7 @@ object CompactAppMenu {
         val accentColor: Int,
         val onSelect: (Int) -> Unit,
         val onDismiss: (() -> Unit)?,
+        val anchorRef: WeakReference<View>,
         val openedAtMs: Long = SystemClock.uptimeMillis()
     ) {
         var selectedIdx: Int = 0
@@ -58,15 +60,21 @@ object CompactAppMenu {
             session.blockedTarget?.descendantFocusability = session.prevFocusability
         } catch (_: Throwable) {
         }
-        try {
-            session.hostParent.removeView(session.overlayView)
-        } catch (_: Throwable) {
+        // Restore focus onto the original anchor BEFORE detaching overlayView so Android
+        // never briefly drops focus and snaps to the first focusable header button.
+        val anchor = session.anchorRef.get()
+        if (anchor != null && anchor.isAttachedToWindow && anchor.visibility == View.VISIBLE) {
+            try { anchor.requestFocus() } catch (_: Throwable) { }
         }
         if (invokeDismissCallback) {
             try {
                 session.onDismiss?.invoke()
             } catch (_: Throwable) {
             }
+        }
+        try {
+            session.hostParent.removeView(session.overlayView)
+        } catch (_: Throwable) {
         }
     }
 
@@ -312,7 +320,8 @@ object CompactAppMenu {
             density = density,
             accentColor = accentColor,
             onSelect = onSelect,
-            onDismiss = onDismiss
+            onDismiss = onDismiss,
+            anchorRef = WeakReference(anchor)
         )
         sessionRef = session
         activeSessions[activity] = session

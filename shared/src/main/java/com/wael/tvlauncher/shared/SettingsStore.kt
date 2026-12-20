@@ -12,6 +12,23 @@ object SettingsStore {
     const val PREFS_NAME = "mihwar_settings"
     const val WEB_PREFS_NAME = "mihwar_web_prefs"
     const val KEY_WEB_PREFS_JSON = "__web_prefs_json"
+    const val KEY_DOCK_CONFIGURED = "__dock_configured"
+
+    private val NATIVE_PROTECTED_WEB_KEYS = setOf(
+        "dockOrder",
+        "dockFavorites",
+        "dockSortByUsage",
+        "appLaunchCounts",
+        "isHomeSetupCompleted",
+        "autoUpdateCheck",
+        "lastUpdateCheckMs",
+        "updateAvailableVersion",
+        "updateAvailableUrl",
+        "updateAvailableName",
+        "updateAvailableNotes",
+        KEY_DOCK_CONFIGURED,
+        KEY_WEB_PREFS_JSON
+    )
 
     // Preference keys (mirroring the web defaults in src/main.js loadPreferences).
     const val KEY_CITYID = "cityId"
@@ -635,9 +652,16 @@ object SettingsStore {
         savePersistentState(context)
     }
 
-    /** Atomically merge native updates into SharedPreferences + __web_prefs_json, persist to disk, and broadcast. */
+    /** Atomically merge native updates into SharedPreferences + dedicated web prefs, persist to disk, and broadcast. */
     @Synchronized
-    fun updatePrefs(context: Context, updates: Map<String, Any?>, broadcast: Boolean = true, useApply: Boolean = false, persist: Boolean = true) {
+    fun updatePrefs(
+        context: Context,
+        updates: Map<String, Any?>,
+        broadcast: Boolean = true,
+        useApply: Boolean = false,
+        persist: Boolean = true,
+        commitSync: Boolean = false
+    ) {
         try {
             val sp = prefs(context)
             val edit = sp.edit()
@@ -695,23 +719,103 @@ object SettingsStore {
                     }
                 }
             }
-            putWebPrefsJson(context, webObj.toString())
+            if (updates.containsKey(KEY_DOCKORDER)) {
+                edit.putBoolean(KEY_DOCK_CONFIGURED, true)
+                webObj.put(KEY_DOCK_CONFIGURED, true)
+            }
             edit.putLong("__last_updated_ms", System.currentTimeMillis())
-            // Always flush asynchronously via apply() to avoid blocking the TV UI thread.
-            edit.apply()
+            putWebPrefsJson(context, webObj.toString(), commitSync = commitSync)
+            if (commitSync) edit.commit() else edit.apply()
             if (persist) {
-                if (useApply) {
+                if (useApply && !commitSync) {
                     Thread { try { savePersistentState(context) } catch (_: Throwable) { } }.start()
                 } else {
                     savePersistentState(context)
                 }
             }
             if (broadcast) {
-                context.sendBroadcast(
-                    android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(context.packageName)
-                )
+                val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                    .setPackage(context.packageName)
+                val changedKeys = ArrayList(updates.keys)
+                if (changedKeys.isNotEmpty()) {
+                    intent.putStringArrayListExtra("changedKeys", changedKeys)
+                }
+                context.sendBroadcast(intent)
             }
         } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * Safely merge incoming WebView prefs JSON into native SharedPreferences without
+     * overwriting native-owned keys (dockOrder, dockFavorites, dockName_*, updater, etc.).
+     * Returns true if at least one key changed.
+     */
+    @Synchronized
+    fun mergeWebPrefsJson(context: Context, json: String): Boolean {
+        return try {
+            val trimmed = json.trim()
+            if (!trimmed.startsWith("{")) return false
+            val incoming = org.json.JSONObject(trimmed)
+            val sp = prefs(context)
+            val currentRaw = getWebPrefsJson(context)
+            val mergedWeb = try {
+                if (currentRaw.trim().startsWith("{")) org.json.JSONObject(currentRaw) else org.json.JSONObject()
+            } catch (_: Throwable) {
+                org.json.JSONObject()
+            }
+            val edit = sp.edit()
+            var changed = false
+            val keys = incoming.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                if (k in NATIVE_PROTECTED_WEB_KEYS || k.startsWith("dockName_") || k.startsWith("__")) {
+                    continue
+                }
+                val v = incoming.get(k)
+                val prev = mergedWeb.opt(k)
+                val same = when {
+                    prev == null && v === org.json.JSONObject.NULL -> true
+                    prev != null && prev.toString() == v.toString() -> true
+                    else -> false
+                }
+                if (same && (sp.contains(k) || v === org.json.JSONObject.NULL)) continue
+                changed = true
+                when (v) {
+                    is Boolean -> { edit.putBoolean(k, v); mergedWeb.put(k, v) }
+                    is Int -> { edit.putInt(k, v); mergedWeb.put(k, v) }
+                    is Long -> {
+                        if (v in Int.MIN_VALUE..Int.MAX_VALUE) edit.putInt(k, v.toInt())
+                        else edit.putLong(k, v)
+                        mergedWeb.put(k, v)
+                    }
+                    is Double -> {
+                        if (v.isFinite() && v == kotlin.math.floor(v) && v >= Int.MIN_VALUE && v <= Int.MAX_VALUE) {
+                            edit.putInt(k, v.toInt())
+                        } else {
+                            edit.putFloat(k, v.toFloat())
+                        }
+                        mergedWeb.put(k, v)
+                    }
+                    is Float -> { edit.putFloat(k, v); mergedWeb.put(k, v.toDouble()) }
+                    is Number -> { edit.putFloat(k, v.toFloat()); mergedWeb.put(k, v) }
+                    is org.json.JSONObject, is org.json.JSONArray -> { edit.putString(k, v.toString()); mergedWeb.put(k, v) }
+                    org.json.JSONObject.NULL -> { edit.remove(k); mergedWeb.remove(k) }
+                    is String -> { edit.putString(k, v); mergedWeb.put(k, v) }
+                    else -> { edit.putString(k, v.toString()); mergedWeb.put(k, v.toString()) }
+                }
+            }
+            if (!changed) return false
+            // Always keep authoritative native dock values mirrored inside web prefs JSON.
+            if (sp.contains(KEY_DOCKORDER)) mergedWeb.put(KEY_DOCKORDER, getStringSafely(sp, KEY_DOCKORDER, ""))
+            if (sp.contains(KEY_DOCKFAVORITES)) mergedWeb.put(KEY_DOCKFAVORITES, getStringSafely(sp, KEY_DOCKFAVORITES, ""))
+            if (sp.contains(KEY_DOCK_CONFIGURED)) mergedWeb.put(KEY_DOCK_CONFIGURED, getBooleanSafely(sp, KEY_DOCK_CONFIGURED, false))
+            edit.putLong("__last_updated_ms", System.currentTimeMillis())
+            putWebPrefsJson(context, mergedWeb.toString(), commitSync = false)
+            edit.apply()
+            true
+        } catch (_: Throwable) {
+            false
         }
     }
 

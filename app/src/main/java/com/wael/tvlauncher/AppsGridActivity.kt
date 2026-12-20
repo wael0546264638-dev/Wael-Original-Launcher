@@ -42,6 +42,11 @@ class AppsGridActivity : Activity() {
 
     private var accentColor: Int = Color.rgb(56, 189, 248)
     private var favoritesOnly = false
+    private var lastFocusedPkg: String? = null
+    private var lastFocusedIndex: Int = 0
+    private var pendingRestorePkg: String? = null
+    private var pendingRestoreIndex: Int = -1
+    private var pendingRestoreScrollY: Int = -1
     private lateinit var countBadge: TextView
     private lateinit var filterBtn: TextView
     private lateinit var gridScroll: ScrollView
@@ -227,6 +232,13 @@ class AppsGridActivity : Activity() {
     }
 
     private fun rebuildGrid() {
+        val restorePkg = pendingRestorePkg
+        val restoreIdx = pendingRestoreIndex
+        val restoreScrollY = pendingRestoreScrollY
+        pendingRestorePkg = null
+        pendingRestoreIndex = -1
+        pendingRestoreScrollY = -1
+
         rowsHost.removeAllViews()
         tileViews.clear()
         if (shownApps.isEmpty()) {
@@ -270,6 +282,7 @@ class AppsGridActivity : Activity() {
 
             val tile = LinearLayout(this).apply {
                 id = View.generateViewId()
+                tag = pkg
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 isFocusable = true
@@ -333,6 +346,8 @@ class AppsGridActivity : Activity() {
                     .setDuration(90L)
                     .start()
                 if (focused) {
+                    lastFocusedPkg = pkg
+                    lastFocusedIndex = index
                     ensureTileVisible(v)
                 }
             }
@@ -421,9 +436,32 @@ class AppsGridActivity : Activity() {
         filterBtn.nextFocusLeftId = filterBtn.id
         filterBtn.nextFocusRightId = filterBtn.id
 
+        val targetIdx = if (!restorePkg.isNullOrBlank()) {
+            val found = shownApps.indexOfFirst { it.activityInfo.packageName == restorePkg }
+            if (found >= 0) found else if (restoreIdx >= 0) restoreIdx.coerceIn(0, tileViews.lastIndex) else 0
+        } else if (restoreIdx >= 0) {
+            restoreIdx.coerceIn(0, tileViews.lastIndex)
+        } else {
+            0
+        }
+        val targetTile = tileViews.getOrNull(targetIdx)
+
+        // Request synchronously first when preserving focus to eliminate any header focus flash.
+        if (restoreScrollY >= 0 && targetTile != null) {
+            targetTile.requestFocus()
+        }
         gridScroll.post {
-            gridScroll.scrollTo(0, 0)
-            tileViews.firstOrNull()?.requestFocus()
+            if (restoreScrollY >= 0) {
+                gridScroll.scrollTo(0, restoreScrollY.coerceAtLeast(0))
+            } else {
+                gridScroll.scrollTo(0, 0)
+            }
+            targetTile?.let { t ->
+                if (t.isAttachedToWindow) {
+                    t.requestFocus()
+                    if (restoreScrollY >= 0) ensureTileVisible(t)
+                }
+            }
         }
     }
 
@@ -455,14 +493,39 @@ class AppsGridActivity : Activity() {
         }
     }
 
+    private fun restoreFocusToTile(pkg: String, fallbackIdx: Int, anchor: View?) {
+        val target = (anchor?.takeIf { it.isAttachedToWindow && it.visibility == View.VISIBLE })
+            ?: tileViews.firstOrNull { it.tag == pkg }
+            ?: tileViews.getOrNull(fallbackIdx.coerceIn(0, (tileViews.size - 1).coerceAtLeast(0)))
+        if (target != null) {
+            try { target.requestFocus() } catch (_: Throwable) { }
+            try {
+                target.post {
+                    if (target.isAttachedToWindow && target.visibility == View.VISIBLE && currentFocus !== target) {
+                        target.requestFocus()
+                    }
+                }
+            } catch (_: Throwable) { }
+        } else if (shownApps.isEmpty()) {
+            try { filterBtn.requestFocus() } catch (_: Throwable) { }
+        }
+    }
+
     private fun showAppMenu(ri: ResolveInfo, anchor: View) {
         val pm = packageManager
         val pkg = ri.activityInfo.packageName
+        val tileIdx = shownApps.indexOfFirst { it.activityInfo.packageName == pkg }.let {
+            if (it >= 0) it else lastFocusedIndex
+        }
+        val savedScrollY = gridScroll.scrollY
+        lastFocusedPkg = pkg
+        lastFocusedIndex = tileIdx
+
         val prefs = SettingsStore.prefs(this)
         val favs = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKFAVORITES, "")
-            .split(",").filter { it.isNotBlank() }.toMutableSet()
+            .split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
         val dockOrder = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKORDER, "")
-            .split(",").filter { it.isNotBlank() }.toMutableList()
+            .split(",").map { it.trim().removePrefix("device:") }.filter { it.isNotBlank() }.toMutableList()
 
         val inDock = dockOrder.contains(pkg)
         val isFav = favs.contains(pkg)
@@ -478,18 +541,38 @@ class AppsGridActivity : Activity() {
             when (which) {
                 0 -> launchApp(ri)
                 1 -> {
-                    if (inDock) dockOrder.remove(pkg) else dockOrder.add(0, pkg)
-                    prefs.edit().putString(SettingsStore.KEY_DOCKORDER, dockOrder.joinToString(",")).commit()
-                    SettingsStore.savePersistentState(this)
-                    sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName))
+                    if (inDock) {
+                        dockOrder.removeAll { it == pkg }
+                    } else {
+                        dockOrder.removeAll { it == pkg }
+                        dockOrder.add(0, pkg)
+                    }
+                    SettingsStore.updatePrefs(
+                        this,
+                        mapOf(
+                            SettingsStore.KEY_DOCKORDER to dockOrder.joinToString(","),
+                            SettingsStore.KEY_DOCK_CONFIGURED to true
+                        ),
+                        broadcast = true,
+                        persist = true,
+                        commitSync = true
+                    )
                     Toast.makeText(this, if (inDock) "أُزيل من الشريط" else "ثُبّت في الشريط", Toast.LENGTH_SHORT).show()
+                    restoreFocusToTile(pkg, tileIdx, anchor)
                 }
                 2 -> {
                     if (isFav) favs.remove(pkg) else favs.add(pkg)
-                    prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favs.joinToString(",")).commit()
-                    SettingsStore.savePersistentState(this)
+                    SettingsStore.updatePrefs(
+                        this,
+                        mapOf(SettingsStore.KEY_DOCKFAVORITES to favs.joinToString(",")),
+                        broadcast = true,
+                        persist = true,
+                        commitSync = true
+                    )
+                    pendingRestorePkg = pkg
+                    pendingRestoreIndex = tileIdx
+                    pendingRestoreScrollY = savedScrollY
                     applyFilter()
-                    sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName))
                 }
                 3 -> {
                     try {
@@ -505,7 +588,7 @@ class AppsGridActivity : Activity() {
                 }
             }
         }, {
-            try { anchor.post { if (anchor.isAttachedToWindow) anchor.requestFocus() } } catch (_: Throwable) { }
+            restoreFocusToTile(pkg, tileIdx, anchor)
         })
     }
 

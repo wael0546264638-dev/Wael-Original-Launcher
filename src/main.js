@@ -755,10 +755,13 @@ function loadPreferences() {
           allAppsCatalog.some((a) => a.id === id)
         )
       : defaults.enabledAppIds;
-    const savedDockOrder = normalizeOrderList(
-      saved.dockOrder,
-      allAppsCatalog.map((a) => a.id)
-    );
+    const isNativeAndroid = Boolean(window.AndroidHome || window.AndroidSettings);
+    const savedDockOrder = isNativeAndroid && Array.isArray(saved.dockOrder)
+      ? saved.dockOrder.filter((/** @type {any} */ id) => typeof id === 'string' && id.trim().length > 0)
+      : normalizeOrderList(
+          saved.dockOrder,
+          allAppsCatalog.map((a) => a.id)
+        );
     const allowedHideIds = ['apps', 'tools', 'wifi', 'weather', ...TOOLS_DEFAULT_ORDER];
     /** @type {string[]} */
     let hiddenTopIds = Array.isArray(saved.hiddenTopIds)
@@ -1521,8 +1524,16 @@ function savePreferences() {
       })
     );
     try {
-      if (window.AndroidSettings && typeof window.AndroidSettings.setPrefs === 'function') {
-        window.AndroidSettings.setPrefs(localStorage.getItem(STORAGE_KEY) || '{}');
+      if (
+        !IS_DREAM &&
+        !window.AndroidHome &&
+        window.AndroidSettings &&
+        typeof window.AndroidSettings.setPrefs === 'function'
+      ) {
+        const serialized = localStorage.getItem(STORAGE_KEY) || '';
+        if (serialized.trim().startsWith('{')) {
+          window.AndroidSettings.setPrefs(serialized);
+        }
       }
     } catch (e) { }
   } catch {
@@ -1647,7 +1658,9 @@ function ensureDeviceDockDefaults(deviceApps) {
     .map((a) => 'device:' + a.packageName);
   if (first.length === 0) return;
   state.enabledAppIds = first;
-  state.dockOrder = [...first];
+  if (!window.AndroidHome) {
+    state.dockOrder = [...first];
+  }
   renderAppDock();
   savePreferences();
 }

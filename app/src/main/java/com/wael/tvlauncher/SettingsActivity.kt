@@ -4571,20 +4571,31 @@ class SettingsActivity : Activity() {
         settingsDirty = false
         val appCtx = applicationContext
         val sectionTag = openedSectionId ?: activeSectionId
+        val pkgName = packageName
         try {
             persistExecutor.execute {
                 try { SettingsStore.savePersistentState(appCtx) } catch (_: Throwable) { }
+                try {
+                    val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                        .setPackage(pkgName)
+                        .putExtra("changedSection", sectionTag)
+                    if (changedList.isNotEmpty()) {
+                        intent.putStringArrayListExtra("changedKeys", changedList)
+                    }
+                    appCtx.sendBroadcast(intent)
+                } catch (_: Throwable) { }
             }
-        } catch (_: Throwable) { }
-        try {
-            val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
-                .setPackage(packageName)
-                .putExtra("changedSection", sectionTag)
-            if (changedList.isNotEmpty()) {
-                intent.putStringArrayListExtra("changedKeys", changedList)
-            }
-            sendBroadcast(intent)
-        } catch (_: Throwable) { }
+        } catch (_: Throwable) {
+            try {
+                val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                    .setPackage(pkgName)
+                    .putExtra("changedSection", sectionTag)
+                if (changedList.isNotEmpty()) {
+                    intent.putStringArrayListExtra("changedKeys", changedList)
+                }
+                appCtx.sendBroadcast(intent)
+            } catch (_: Throwable) { }
+        }
     }
 
     private fun readCompatFloat(sp: SharedPreferences, key: String, def: Float): Float {
@@ -5033,7 +5044,7 @@ class SettingsActivity : Activity() {
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
             val cur = currentFocus
-            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
                 if (openedSectionId != null && (isNavLocked || isInsideDetail(cur))) {
                     if (unlockNavColumnAndFocusActive(commitChanges = true)) {
                         return true
@@ -5065,7 +5076,7 @@ class SettingsActivity : Activity() {
                             lockNavColumn()
                             detailTarget.requestFocus()
                         } else {
-                            unlockNavColumnAndFocusActive(commitChanges = false)
+                            unlockNavColumnAndFocusActive(commitChanges = true)
                         }
                     }
                     return true

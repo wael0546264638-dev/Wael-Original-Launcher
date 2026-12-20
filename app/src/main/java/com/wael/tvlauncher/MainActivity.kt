@@ -144,6 +144,7 @@ class MainActivity : Activity() {
     private var updateReceiverRegistered = false
     private var isActivityResumed = false
     private var prefsDirtyForResume = false
+    private var pendingWebSyncOnResume = false
     private var lastPrefsStamp = 0L
     private var lastWeatherSyncMs = 0L
     private var lastCardRectKey = ""
@@ -192,8 +193,9 @@ class MainActivity : Activity() {
             }
             val changedKeys = intent?.getStringArrayListExtra("changedKeys")
             if (changedKeys != null && changedKeys.isNotEmpty() && !isActivityResumed) {
-                // Apply subsection changes incrementally in the background right on BACK from the left column,
-                // so exiting Settings completely causes zero freeze or deferred dock rebuild.
+                // Apply native subsection changes immediately in the background on BACK from the left column,
+                // and mark WebView to re-sync lightly on resume since WebView is paused while Settings is open.
+                pendingWebSyncOnResume = true
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         applyIncrementalPrefsToHome(changedKeys.toSet())
@@ -211,6 +213,7 @@ class MainActivity : Activity() {
                             applyFreshPrefsToHome()
                         }
                         prefsDirtyForResume = false
+                        pendingWebSyncOnResume = false
                     }
                 }
             }
@@ -224,11 +227,13 @@ class MainActivity : Activity() {
         val needsDock = keys.any {
             it.startsWith("dock") || it == SettingsStore.KEY_ENABLEDAPPIDS ||
                 it == SettingsStore.KEY_CUSTOMAPPS || it == SettingsStore.KEY_SHOWAPPDOCK ||
-                it == SettingsStore.KEY_SMARTFAVORITESENABLED || it == SettingsStore.KEY_EXPAPPHIDDEN
+                it == SettingsStore.KEY_SMARTFAVORITESENABLED || it == SettingsStore.KEY_EXPAPPHIDDEN ||
+                it == SettingsStore.KEY_DOCK_CONFIGURED
         }
         val needsTopBar = keys.any {
             it.startsWith("topBar") || it.startsWith("topbar") || it == SettingsStore.KEY_TOOLSPINNEDOPEN ||
-                it == SettingsStore.KEY_HIDDENTOPIDS || it == SettingsStore.KEY_THEMECOLORMODE ||
+                it == SettingsStore.KEY_HIDDENTOPIDS || it == SettingsStore.KEY_SHOWTOPWEATHER ||
+                it == SettingsStore.KEY_SHOWWIFIBADGE || it == SettingsStore.KEY_THEMECOLORMODE ||
                 it == SettingsStore.KEY_CUSTOMCOLORHEX || it == SettingsStore.KEY_WALLPAPERIDX ||
                 it == SettingsStore.KEY_COLORPULLDEGREE || it == SettingsStore.KEY_AUTO_UPDATE_CHECK
         }
@@ -241,7 +246,12 @@ class MainActivity : Activity() {
         }
         val needsWeather = keys.contains(SettingsStore.KEY_CITYID) || keys.contains(SettingsStore.KEY_LOCATION)
 
-        evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+        if (isActivityResumed) {
+            evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+            pendingWebSyncOnResume = false
+        } else {
+            pendingWebSyncOnResume = true
+        }
         if (needsTopBar) {
             try { applyTopBarPrefs() } catch (_: Throwable) { }
             try { ColorEngine.applyTopBar(topBar, sp, accentColor) } catch (_: Throwable) { }
@@ -893,7 +903,11 @@ class MainActivity : Activity() {
             val stamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
             if (prefsDirtyForResume || stamp != lastPrefsStamp) {
                 prefsDirtyForResume = false
+                pendingWebSyncOnResume = false
                 applyFreshPrefsToHome()
+            } else if (pendingWebSyncOnResume) {
+                pendingWebSyncOnResume = false
+                evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
             }
             AppUpdater.clearIfUpToDate(this)
             updateHomeSetupButtonVisibility()
@@ -1921,6 +1935,7 @@ class MainActivity : Activity() {
         val self = packageName
         val filteredList = list.filter { it.activityInfo?.packageName != self }
 
+        val dockConfigured = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_DOCK_CONFIGURED, false)
         val orderStr = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKORDER, "")
         val order = orderStr.split(",").map { it.trim().removePrefix("device:") }.filter { it.isNotBlank() }
         val chosen = mutableListOf<ResolveInfo>()
@@ -1930,14 +1945,18 @@ class MainActivity : Activity() {
                 if (ri != null && chosen.none { it.activityInfo.packageName == pkg }) chosen.add(ri)
             }
         }
-        for (ri in filteredList) {
-            if (chosen.size >= 8) break
-            val pkg = ri.activityInfo.packageName
-            if (chosen.none { it.activityInfo.packageName == pkg }) chosen.add(ri)
+        // Only auto-fill up to 8 installed apps before the user has customized the dock;
+        // once customized (add/remove/reorder), strictly respect the user's explicit list.
+        if (!dockConfigured && order.isEmpty()) {
+            for (ri in filteredList) {
+                if (chosen.size >= 8) break
+                val pkg = ri.activityInfo.packageName
+                if (chosen.none { it.activityInfo.packageName == pkg }) chosen.add(ri)
+            }
         }
 
         val sortByUsage = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_DOCKSORTBYUSAGE, true)
-        if (sortByUsage && movingDockPkg == null) {
+        if (sortByUsage && !dockConfigured && movingDockPkg == null) {
             val countsJson = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_APPLAUNCHCOUNTS, "{}").trim()
             val countsObj = try {
                 if (countsJson.startsWith("{")) JSONObject(countsJson) else null
@@ -2447,8 +2466,13 @@ class MainActivity : Activity() {
                 4 -> {
                     suppressDockDismissRefocus = true
                     if (isFav) favorites.remove(pkg) else favorites.add(pkg)
-                    prefs.edit().putString(SettingsStore.KEY_DOCKFAVORITES, favorites.joinToString(",")).apply()
-                    SettingsStore.savePersistentState(this)
+                    SettingsStore.updatePrefs(
+                        this,
+                        mapOf(SettingsStore.KEY_DOCKFAVORITES to favorites.joinToString(",")),
+                        broadcast = false,
+                        persist = true,
+                        commitSync = true
+                    )
                     Toast.makeText(this, if (isFav) "أُزيل من المفضلة" else "أُضيف للمفضلة", Toast.LENGTH_SHORT).show()
                     dock.post {
                         val target = dock.findViewWithTag<View>(pkg)
@@ -2481,10 +2505,12 @@ class MainActivity : Activity() {
                         val v = dock.getChildAt(i)
                         if (v.tag == pkg) {
                             removedIdx = i
+                            cancelDockPulse(v)
                             dock.removeViewAt(i)
                             break
                         }
                     }
+                    dockTileHolders.remove(pkg)
                     dockApps.removeAll { it.activityInfo.packageName == pkg }
                     if (movingDockPkg == pkg) movingDockPkg = null
                     saveDockOrder()
@@ -2532,9 +2558,17 @@ class MainActivity : Activity() {
     }
 
     private fun saveDockOrder() {
-        val prefs = SettingsStore.prefs(this)
-        prefs.edit().putString(SettingsStore.KEY_DOCKORDER, dockApps.joinToString(",") { it.activityInfo.packageName }).apply()
-        SettingsStore.savePersistentState(this)
+        SettingsStore.updatePrefs(
+            this,
+            mapOf(
+                SettingsStore.KEY_DOCKORDER to dockApps.joinToString(",") { it.activityInfo.packageName },
+                SettingsStore.KEY_DOCK_CONFIGURED to true
+            ),
+            broadcast = false,
+            persist = true,
+            commitSync = true
+        )
+        lastPrefsStamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
     }
 
     private fun renameDockItem(pkg: String, defaultLabel: String, fallbackIdx: Int = 0) {
@@ -2548,9 +2582,15 @@ class MainActivity : Activity() {
             .setPositiveButton("حفظ") { _, _ ->
                 saved = true
                 val name = input.text.toString().trim()
-                if (name.isBlank() || name == defaultLabel) prefs.edit().remove("dockName_$pkg").apply()
-                else prefs.edit().putString("dockName_$pkg", name).apply()
-                SettingsStore.savePersistentState(this)
+                val nextVal: Any? = if (name.isBlank() || name == defaultLabel) null else name
+                SettingsStore.updatePrefs(
+                    this,
+                    mapOf("dockName_$pkg" to nextVal),
+                    broadcast = false,
+                    persist = true,
+                    commitSync = true
+                )
+                lastPrefsStamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
                 pendingDockFocusPkg = pkg
                 pendingDockFocusIdx = fallbackIdx
                 buildDock()
