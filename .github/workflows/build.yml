@@ -1,15 +1,15 @@
-name: Build native-architecture TV APK
+name: Build Wael Original Launcher APK
 
 on:
   push:
-    branches: [ native-architecture ]
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-native-architecture-${{ github.ref }}
+  group: build-main-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -67,15 +67,15 @@ jobs:
 
       - name: Name APK with run number
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk "Wael-TV-Launcher-${GITHUB_RUN_NUMBER}.apk"
-          ls -la "Wael-TV-Launcher-${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "Wael-Original-${GITHUB_RUN_NUMBER}.apk"
+          ls -la "Wael-Original-${GITHUB_RUN_NUMBER}.apk"
 
       - name: Publish APK to GitHub Release (latest-preview)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest-preview --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest-preview "Wael-TV-Launcher-${GITHUB_RUN_NUMBER}.apk" \
-            --title "Wael TV Launcher (native-architecture preview #${GITHUB_RUN_NUMBER})" \
+          gh release create latest-preview "Wael-Original-${GITHUB_RUN_NUMBER}.apk" \
+            --title "Wael Original Launcher (preview #${GITHUB_RUN_NUMBER})" \
             --notes "Auto-built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME} (run ${GITHUB_RUN_NUMBER})" \
             --prerelease
