@@ -48,7 +48,7 @@ object AppUpdater {
 
     private const val RELEASES_API_URL =
         "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=10"
-    private const val CHECK_INTERVAL_MS = 4L * 60L * 60L * 1000L // 4 hours
+    private const val CHECK_INTERVAL_MS = 2L * 60L * 1000L // 2 minutes
     private const val MIN_VALID_APK_BYTES = 1_000_000L
     private const val MAX_REDIRECTS = 5
 
@@ -62,6 +62,7 @@ object AppUpdater {
 
     private val APK_NAME_REGEX = Regex("""Wael-Original-(\d+)\.apk""", RegexOption.IGNORE_CASE)
     private val TITLE_NUM_REGEX = Regex("""#(\d+)""")
+    private val TAG_NUM_REGEX = Regex("""(?:^|[._-])(\d+)$""")
     private val SAFE_APK_FILE_REGEX = Regex("""^[A-Za-z0-9._-]+\.apk$""")
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -235,8 +236,8 @@ object AppUpdater {
         throw IllegalStateException("Too many redirects")
     }
 
-    /** Smart throttled check executed in the background when Home opens or resumes. */
-    fun checkIfDue(context: Context) {
+    /** Smart throttled check (2-minute cache) executed in the background when Home opens or resumes. */
+    fun checkIfDue(context: Context, onUpdateFound: ((UpdateInfo) -> Unit)? = null) {
         val appCtx = context.applicationContext
         clearIfUpToDate(appCtx)
         if (!isAutoCheckEnabled(appCtx)) return
@@ -246,15 +247,16 @@ object AppUpdater {
             0L
         }
         val now = System.currentTimeMillis()
-        if (now - lastMs < CHECK_INTERVAL_MS) return
-        checkNow(appCtx, manual = false, onComplete = null)
+        if (lastMs > 0L && now >= lastMs && (now - lastMs) < CHECK_INTERVAL_MS) return
+        checkNow(appCtx, manual = false, onComplete = null, onUpdateFound = onUpdateFound)
     }
 
     /** Checks GitHub Releases API asynchronously for a newer Wael-Original-XX.apk build. */
     fun checkNow(
         context: Context,
         manual: Boolean = false,
-        onComplete: ((UpdateInfo?, String) -> Unit)? = null
+        onComplete: ((UpdateInfo?, String) -> Unit)? = null,
+        onUpdateFound: ((UpdateInfo) -> Unit)? = null
     ) {
         val appCtx = context.applicationContext
         if (!checkInFlight.compareAndSet(false, true)) {
@@ -286,6 +288,7 @@ object AppUpdater {
                             val rel = releases.optJSONObject(i) ?: continue
                             if (rel.optBoolean("draft", false)) continue
                             val title = rel.optString("name", "")
+                            val tagName = rel.optString("tag_name", "")
                             val notes = rel.optString("body", "").take(600)
                             val assets = rel.optJSONArray("assets") ?: continue
                             for (j in 0 until assets.length()) {
@@ -297,6 +300,7 @@ object AppUpdater {
                                 }
                                 val matchNum = APK_NAME_REGEX.find(assetName)?.groupValues?.getOrNull(1)?.toIntOrNull()
                                     ?: TITLE_NUM_REGEX.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                    ?: TAG_NUM_REGEX.find(tagName)?.groupValues?.getOrNull(1)?.toIntOrNull()
                                     ?: continue
                                 if (best == null || matchNum > best.buildNumber) {
                                     best = UpdateInfo(
@@ -326,10 +330,14 @@ object AppUpdater {
                                     SettingsStore.KEY_UPDATE_AVAILABLE_NOTES to best.notes
                                 ),
                                 broadcast = false,
-                                useApply = true,
+                                useApply = false,
                                 persist = false
                             )
                             message = "يوجد تحديث جديد: الإصدار #${best.buildNumber}"
+                            val cbInfo = best
+                            if (onUpdateFound != null) {
+                                mainHandler.post { onUpdateFound(cbInfo) }
+                            }
                         } else {
                             clearCachedUpdate(appCtx)
                             cleanOldApks(appCtx)
@@ -563,6 +571,8 @@ object AppUpdater {
 
     private fun launchInstaller(activity: Activity, apkFile: File) {
         try {
+            // Take a fresh silent backup in internal + app-external storage before upgrade starts.
+            SettingsStore.saveSilentBackup(activity.applicationContext)
             val uri = ApkFileProvider.contentUriFor(activity.packageName, apkFile)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")

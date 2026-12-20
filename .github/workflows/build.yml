@@ -62,12 +62,44 @@ jobs:
       - name: Verify shared sources
         run: python3 scripts/verify_shared_sources.py
 
-      - name: Build debug APK
+      - name: Prepare fixed signing keystore
+        id: keystore
+        env:
+          WAEL_KEYSTORE_BASE64: ${{ secrets.WAEL_KEYSTORE_BASE64 }}
+          WAEL_STORE_PASSWORD: ${{ secrets.WAEL_STORE_PASSWORD }}
+          WAEL_KEY_ALIAS: ${{ secrets.WAEL_KEY_ALIAS }}
+          WAEL_KEY_PASSWORD: ${{ secrets.WAEL_KEY_PASSWORD }}
+        run: |
+          if [ -n "$WAEL_KEYSTORE_BASE64" ]; then
+            echo "Using keystore from GitHub Actions secret"
+            echo "$WAEL_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/wael-release.jks"
+            echo "WAEL_KEYSTORE_PATH=${RUNNER_TEMP}/wael-release.jks" >> "$GITHUB_ENV"
+            echo "WAEL_STORE_PASSWORD=${WAEL_STORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "WAEL_KEY_ALIAS=${WAEL_KEY_ALIAS:-wael_release}" >> "$GITHUB_ENV"
+            echo "WAEL_KEY_PASSWORD=${WAEL_KEY_PASSWORD:-$WAEL_STORE_PASSWORD}" >> "$GITHUB_ENV"
+            KS_FILE="${RUNNER_TEMP}/wael-release.jks"
+            KS_PASS="${WAEL_STORE_PASSWORD}"
+            KS_ALIAS="${WAEL_KEY_ALIAS:-wael_release}"
+          else
+            echo "Using committed fixed keystore app/wael-release.jks"
+            KS_FILE="app/wael-release.jks"
+            KS_PASS="wael2026release"
+            KS_ALIAS="wael_release"
+            if [ ! -f "$KS_FILE" ]; then
+              echo "Fixed keystore $KS_FILE is missing!" >&2
+              exit 1
+            fi
+            echo "WAEL_KEYSTORE_PATH=${GITHUB_WORKSPACE}/app/wael-release.jks" >> "$GITHUB_ENV"
+          fi
+          keytool -list -v -keystore "$KS_FILE" -storepass "$KS_PASS" -alias "$KS_ALIAS" | grep -E "Alias name:|Valid from:|SHA256:"
+
+      - name: Build signed APK
         run: gradle :app:assembleDebug -PappVersionCode=${GITHUB_RUN_NUMBER} --no-daemon --stacktrace
 
-      - name: Name APK with run number
+      - name: Name APK and verify SHA-256 signature
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk "Wael-Original-${GITHUB_RUN_NUMBER}.apk"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "Wael-Original-${GITHUB_RUN_NUMBER}.apk"
           ls -la "Wael-Original-${GITHUB_RUN_NUMBER}.apk"
 
       - name: Publish APK to GitHub Release (latest-preview)

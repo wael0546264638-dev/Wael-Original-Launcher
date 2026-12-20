@@ -462,7 +462,50 @@ object SettingsStore {
         }
     }
 
-    /** Restore persisted launcher_state.json into SharedPreferences if prefs are empty/reset. */
+    private fun externalSilentBackupFile(context: Context): java.io.File? {
+        return try {
+            val base = context.getExternalFilesDir(null) ?: return null
+            val dir = java.io.File(base, "wael_backup")
+            if (!dir.exists()) dir.mkdirs()
+            java.io.File(dir, "launcher_state_backup.json")
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun readBestBackupFile(context: Context): java.io.File? {
+        val internal = java.io.File(context.filesDir, "launcher_state.json")
+        if (internal.exists() && internal.length() > 2L) return internal
+        val external = externalSilentBackupFile(context)
+        if (external != null && external.exists() && external.length() > 2L) return external
+        return null
+    }
+
+    /** Returns true when user already completed setup (persisted flag, configured dock, or saved backup). */
+    fun hasCompletedSetupBefore(context: Context): Boolean {
+        return try {
+            restorePersistentStateIfNeeded(context)
+            val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (getBooleanSafely(sp, KEY_ONBOARDINGDONE, false)) return true
+            if (getBooleanSafely(sp, KEY_DOCK_CONFIGURED, false)) return true
+            val wp = webPrefs(context)
+            val webRaw = wp.getString(KEY_WEB_PREFS_JSON, "") ?: ""
+            if (webRaw.trim().length > 2) return true
+            val backup = readBestBackupFile(context)
+            if (backup != null) {
+                val root = org.json.JSONObject(backup.readText(Charsets.UTF_8))
+                val pObj = root.optJSONObject("prefs")
+                if (pObj != null && (pObj.optBoolean(KEY_ONBOARDINGDONE, false) || pObj.optBoolean(KEY_DOCK_CONFIGURED, false))) {
+                    return true
+                }
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** Restore persisted launcher_state.json (internal or silent external backup) into SharedPreferences if prefs are empty/reset. */
     @Synchronized
     fun restorePersistentStateIfNeeded(context: Context) {
         if (restoreChecked) return
@@ -479,15 +522,24 @@ object SettingsStore {
                 sp.edit().remove(KEY_WEB_PREFS_JSON).apply()
             }
             val hasPrefs = wp.contains(KEY_WEB_PREFS_JSON) || sp.getBoolean("__defaults_seeded_v2", false)
-            if (hasPrefs) return
-            val file = java.io.File(context.filesDir, "launcher_state.json")
-            if (!file.exists() || file.length() == 0L) return
+            if (hasPrefs) {
+                // Guard onboarding flag against accidental reset on upgrades when user data is intact.
+                if (!getBooleanSafely(sp, KEY_ONBOARDINGDONE, false) &&
+                    (getBooleanSafely(sp, KEY_DOCK_CONFIGURED, false) || (wp.getString(KEY_WEB_PREFS_JSON, "")?.trim()?.length ?: 0) > 2)
+                ) {
+                    sp.edit().putBoolean(KEY_ONBOARDINGDONE, true).commit()
+                }
+                return
+            }
+            val file = readBestBackupFile(context) ?: return
             val raw = file.readText(Charsets.UTF_8)
             val root = org.json.JSONObject(raw)
             val edit = sp.edit()
             val webJson = root.optString("webPrefsJson", "")
+            var restoredAnyUserData = false
             if (webJson.isNotBlank()) {
                 putWebPrefsJson(context, webJson)
+                restoredAnyUserData = true
             }
             val pObj = root.optJSONObject("prefs")
             if (pObj != null) {
@@ -495,6 +547,7 @@ object SettingsStore {
                 while (keys.hasNext()) {
                     val k = keys.next()
                     val v = pObj.opt(k) ?: continue
+                    restoredAnyUserData = true
                     when (v) {
                         is Boolean -> edit.putBoolean(k, v)
                         is Int -> edit.putInt(k, v)
@@ -515,20 +568,31 @@ object SettingsStore {
                     }
                 }
             }
-            edit.apply()
+            if (restoredAnyUserData) {
+                edit.putBoolean("__defaults_seeded_v2", true)
+                if (pObj?.has(KEY_ONBOARDINGDONE) != true) {
+                    edit.putBoolean(KEY_ONBOARDINGDONE, true)
+                }
+            }
+            edit.commit()
 
             val dockCsv = root.optString("dockApps", "")
             if (dockCsv.isNotBlank()) {
                 context.getSharedPreferences("dock", Context.MODE_PRIVATE)
                     .edit()
                     .putString("dock_apps", dockCsv)
-                    .apply()
+                    .commit()
             }
         } catch (_: Throwable) {
         }
     }
 
-    /** Atomically save SharedPreferences + Dock snapshot to filesDir/launcher_state.json. */
+    /** Public helper to force a synchronous silent backup (internal + app-external) right before APK upgrade. */
+    fun saveSilentBackup(context: Context) {
+        savePersistentState(context.applicationContext)
+    }
+
+    /** Atomically save SharedPreferences + Dock snapshot to internal filesDir AND app-external silent backup. */
     @Synchronized
     fun savePersistentState(context: Context) {
         try {
@@ -550,15 +614,32 @@ object SettingsStore {
                 put("dockApps", dockSp.getString("dock_apps", "") ?: "")
                 put("prefs", pObj)
             }
+            val bytes = root.toString().toByteArray(Charsets.UTF_8)
             val tmp = java.io.File(context.filesDir, "launcher_state.json.tmp")
             val target = java.io.File(context.filesDir, "launcher_state.json")
             java.io.FileOutputStream(tmp).use { fos ->
-                fos.write(root.toString().toByteArray(Charsets.UTF_8))
+                fos.write(bytes)
                 fos.fd.sync()
             }
             if (!tmp.renameTo(target)) {
-                target.writeText(root.toString(), Charsets.UTF_8)
+                target.writeBytes(bytes)
                 tmp.delete()
+            }
+            // Mirror silent backup into app-specific external storage (survives internal reset, zero extra permissions).
+            val extTarget = externalSilentBackupFile(context)
+            if (extTarget != null) {
+                try {
+                    val extTmp = java.io.File(extTarget.parentFile, "launcher_state_backup.json.tmp")
+                    java.io.FileOutputStream(extTmp).use { fos ->
+                        fos.write(bytes)
+                        fos.fd.sync()
+                    }
+                    if (!extTmp.renameTo(extTarget)) {
+                        extTarget.writeBytes(bytes)
+                        extTmp.delete()
+                    }
+                } catch (_: Throwable) {
+                }
             }
         } catch (_: Throwable) {
         }

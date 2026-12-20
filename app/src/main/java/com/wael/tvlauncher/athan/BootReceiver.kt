@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.wael.tvlauncher.LiveDataSyncService
+import com.wael.tvlauncher.shared.SettingsStore
+import com.wael.tvlauncher.updater.AppUpdater
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -14,6 +16,12 @@ class BootReceiver : BroadcastReceiver() {
             action != Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
             return
+        }
+        if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            try { SettingsStore.restorePersistentStateIfNeeded(context) } catch (_: Throwable) { }
+            try { SettingsStore.ensureDefaults(context) } catch (_: Throwable) { }
+            try { AppUpdater.clearIfUpToDate(context) } catch (_: Throwable) { }
+            try { SettingsStore.saveSilentBackup(context) } catch (_: Throwable) { }
         }
         try { AthanScheduler.scheduleAll(context) } catch (_: Throwable) { }
         try {

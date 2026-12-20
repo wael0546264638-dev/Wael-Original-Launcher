@@ -326,10 +326,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         // First line: block the home UI until onboarding is complete, so the wizard
         // is the very first screen with no flash of the launcher behind it.
-        val onboardingPrefs = SettingsStore.prefs(this)
+        SettingsStore.restorePersistentStateIfNeeded(this)
         val skipOnce = intent?.getBooleanExtra(EXTRA_SKIP_ONBOARDING_ONCE, false) == true
         if (skipOnce) { try { intent?.removeExtra(EXTRA_SKIP_ONBOARDING_ONCE) } catch (_: Throwable) { } }
-        val onboardingDonePersisted = onboardingDoneInMemory || SettingsStore.getBooleanSafely(onboardingPrefs, SettingsStore.KEY_ONBOARDINGDONE, false)
+        val onboardingDonePersisted = onboardingDoneInMemory || SettingsStore.hasCompletedSetupBefore(this)
         if (!skipOnce && !onboardingDonePersisted) {
             try {
                 startActivity(Intent(this, OnboardingActivity::class.java))
@@ -341,6 +341,9 @@ class MainActivity : Activity() {
         }
         SettingsStore.ensureDefaults(this)
         onboardingDoneInMemory = true
+        if (!SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_ONBOARDINGDONE, false)) {
+            SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_ONBOARDINGDONE to true), broadcast = false, useApply = false, persist = false)
+        }
         applyImmersiveFullscreen()
         // Keep the launcher screen awake so the TV does not blank it (black flash on idle).
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -728,7 +731,13 @@ class MainActivity : Activity() {
         updateRadioButton()
         updateUpdateButtonVisibility()
         updateFocusChains()
-        AppUpdater.checkIfDue(this)
+        AppUpdater.checkIfDue(this) {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+                }
+            }
+        }
 
         // Initial focus on first visible top-bar pill.
         topBar.post { firstTopPill()?.requestFocus() }
@@ -935,7 +944,13 @@ class MainActivity : Activity() {
             updateHomeSetupButtonVisibility()
             updateUpdateButtonVisibility()
             updateRadioButton()
-            AppUpdater.checkIfDue(this)
+            AppUpdater.checkIfDue(this) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+                    }
+                }
+            }
             ensureNativeFocus()
         }
     }
@@ -1222,7 +1237,8 @@ class MainActivity : Activity() {
         val hadFocus = btn.hasFocus()
         btn.visibility = want
         if (info != null) {
-            ColorEngine.registerPill(btn, "\u2B06\uFE0F", "تحديث جديد #${info.buildNumber}")
+            ColorEngine.registerPill(btn, "\u2B06\uFE0F", "تحديث جديد")
+            btn.contentDescription = "تحديث جديد #${info.buildNumber}"
             val sp = SettingsStore.prefs(this)
             val curScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
             val curCircular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
