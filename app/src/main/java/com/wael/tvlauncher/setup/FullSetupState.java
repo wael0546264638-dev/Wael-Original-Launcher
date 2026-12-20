@@ -124,6 +124,32 @@ public final class FullSetupState {
         }
     }
 
+    /** Returns package names of other enabled Accessibility services (excluding this launcher). */
+    public static java.util.List<String> getOtherEnabledAccessibilityPackages(Context context) {
+        java.util.List<String> others = new java.util.ArrayList<>();
+        try {
+            int enabled = Settings.Secure.getInt(
+                    context.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0);
+            if (enabled != 1) return others;
+            String list = Settings.Secure.getString(
+                    context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (list == null || list.isEmpty()) return others;
+            String myPkg = context.getPackageName();
+            java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+            for (String item : list.split(":")) {
+                String trimmed = item.trim();
+                if (trimmed.isEmpty() || "null".equals(trimmed)) continue;
+                int slash = trimmed.indexOf('/');
+                String otherPkg = slash > 0 ? trimmed.substring(0, slash) : trimmed;
+                if (!otherPkg.isEmpty() && !otherPkg.equals(myPkg) && seen.add(otherPkg)) {
+                    others.add(otherPkg);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return others;
+    }
+
     public static boolean isDefaultHome(Context context) {
         try {
             Intent homeIntent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);

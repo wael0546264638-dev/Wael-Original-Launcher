@@ -6371,24 +6371,24 @@ html.is-modal-only-activity .wallpaper-stage {
   border-radius: 16px;
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.28)),
+    rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.14)),
     rgba(16, 22, 36, var(--weather-bg-alpha, 0.62))
   );
   border: none;
   box-shadow: none;
-  backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 18px)) saturate(1.22);
-  -webkit-backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 18px)) saturate(1.22);
+  backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 16px)) saturate(1.18);
+  -webkit-backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 16px)) saturate(1.18);
   white-space: nowrap;
   overflow: visible;
   transition: transform 140ms var(--ease-tv), background-color 140ms ease, border-color 140ms ease;
 }
 .weather-badge.weather-capsule.has-adaptive-border,
 .screensaver-overlay .ss-weather.has-adaptive-border {
-  border: var(--weather-border-thickness, 1.5px) solid rgba(var(--accent-rgb), 0.72) !important;
+  border: var(--weather-border-thickness, 1.5px) solid rgba(var(--accent-rgb), calc(var(--weather-bg-alpha, 0.62) * 0.72)) !important;
   box-shadow:
-    0 0 14px rgba(var(--accent-rgb), 0.26),
-    0 10px 26px rgba(0, 0, 0, calc(var(--weather-bg-alpha, 0.62) * 0.45)),
-    inset 0 1px 0 rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.30)) !important;
+    0 0 14px rgba(var(--accent-rgb), calc(var(--weather-bg-alpha, 0.62) * 0.28)),
+    0 10px 26px rgba(0, 0, 0, calc(var(--weather-bg-alpha, 0.62) * 0.42)),
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.24)) !important;
 }
 .weather-badge.weather-capsule.no-adaptive-border,
 .screensaver-overlay .ss-weather.no-adaptive-border,
@@ -6415,8 +6415,8 @@ html.is-modal-only-activity .wallpaper-stage {
 .weather-badge.weather-capsule.is-focused:not(.is-weather-transparent):not(.no-adaptive-border) {
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, calc(max(var(--weather-bg-alpha, 0.62), 0.25) * 0.36)),
-    rgba(16, 22, 36, max(var(--weather-bg-alpha, 0.62), 0.35))
+    rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.18)),
+    rgba(16, 22, 36, min(1, calc(var(--weather-bg-alpha, 0.62) + 0.06)))
   );
   border-color: transparent !important;
   box-shadow:
@@ -6516,7 +6516,7 @@ html.is-modal-only-activity .wallpaper-stage {
   border-radius: 16px;
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.28)),
+    rgba(255, 255, 255, calc(var(--weather-bg-alpha, 0.62) * 0.14)),
     rgba(16, 22, 36, var(--weather-bg-alpha, 0.62))
   );
   border: none;
@@ -6688,11 +6688,24 @@ html.is-ultra-perf.home-lit .main-info-card {
   border-color: rgba(var(--accent-rgb), 0.82) !important;
 }
 html.is-ultra-perf .top-bar-pill,
-html.is-ultra-perf .weather-capsule,
 html.is-ultra-perf .adhkar-pill,
 html.is-ultra-perf .modal-container {
   background: rgba(14, 19, 32, 0.84) !important;
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+html.is-ultra-perf .weather-badge.weather-capsule,
+html.is-ultra-perf .screensaver-overlay .ss-weather {
+  background: rgba(14, 19, 32, var(--weather-bg-alpha, 0.62)) !important;
+  border-color: rgba(var(--accent-rgb), calc(var(--weather-bg-alpha, 0.62) * 0.72)) !important;
+}
+html.is-ultra-perf .weather-badge.weather-capsule.no-adaptive-border,
+html.is-ultra-perf .screensaver-overlay .ss-weather.no-adaptive-border {
+  border: 0 !important;
+}
+html.is-ultra-perf .weather-badge.weather-capsule.is-weather-transparent,
+html.is-ultra-perf .screensaver-overlay .ss-weather.is-weather-transparent {
+  background: transparent !important;
+  border: 0 !important;
 }
 html.is-ultra-perf .compact-info-bar {
   background: rgba(10, 14, 26, max(0.78, var(--compact-bar-bg-alpha, 0.86))) !important;

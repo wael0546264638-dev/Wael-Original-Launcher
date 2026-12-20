@@ -162,12 +162,12 @@ class MainActivity : Activity() {
         try { buildDock() } catch (_: Throwable) { }
         try { ColorEngine.applyTopBar(topBar, sp, accentColor) } catch (_: Throwable) { }
         try { updateRadioButton() } catch (_: Throwable) { }
-        try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
-        try { LiveDataSyncService.schedule(this) } catch (_: Throwable) { }
-        val now = System.currentTimeMillis()
-        if (now - lastWeatherSyncMs > 15_000L) {
-            lastWeatherSyncMs = now
-            ioExecutor.execute {
+        ioExecutor.execute {
+            try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
+            try { LiveDataSyncService.schedule(this) } catch (_: Throwable) { }
+            val now = System.currentTimeMillis()
+            if (now - lastWeatherSyncMs > 15_000L) {
+                lastWeatherSyncMs = now
                 try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
             }
         }
@@ -729,9 +729,8 @@ class MainActivity : Activity() {
         if (intent?.getBooleanExtra(EXTRA_SKIP_ONBOARDING_ONCE, false) == true) {
             try { intent.removeExtra(EXTRA_SKIP_ONBOARDING_ONCE) } catch (_: Throwable) { }
         }
-        // Never reload WebView or rebuild the UI when already loaded (instant 0ms HOME return).
+        // Never reload WebView or force a full dock/prefs rebuild on HOME return (instant 0ms).
         if (homeInitialized) {
-            prefsDirtyForResume = true
             updateHomeSetupButtonVisibility()
         }
     }
@@ -739,6 +738,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
+        com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = true
         applyImmersiveFullscreen()
         try { webView?.onResume() } catch (_: Throwable) { }
         evalHomeJs("window.__setHomePaused && window.__setHomePaused(false);")
@@ -756,6 +756,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         isActivityResumed = false
+        com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = false
         CompactAppMenu.dismiss(this, invokeDismissCallback = false)
         // Pause only this Activity's WebView & dock animators (do NOT call pauseTimers() globally
         // so ScreensaverDreamService stays completely unaffected if sharing the process).
@@ -770,14 +771,16 @@ class MainActivity : Activity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
-            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            evalHomeJs("window.__setHomePaused && window.__setHomePaused(true);")
+        }
+        // Keep dock icon & color caches warm during normal app switches (UI_HIDDEN)
+        // so pressing HOME never stalls re-decoding icons; evict only under real pressure.
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE
         ) {
             try { dominantColorCache.evictAll() } catch (_: Throwable) { }
             try { dockDrawableCache.evictAll() } catch (_: Throwable) { }
-            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-                evalHomeJs("window.__setHomePaused && window.__setHomePaused(true);")
-            }
         }
     }
 

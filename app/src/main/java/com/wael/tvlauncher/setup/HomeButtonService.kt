@@ -22,7 +22,13 @@ import java.io.File
  */
 class HomeButtonService : AccessibilityService() {
 
+    companion object {
+        @Volatile
+        var isMainForeground: Boolean = false
+    }
+
     private var lastRedirectMs: Long = 0L
+    private var lastKeyHomeMs: Long = 0L
     private var cachedStockPkg: String = ""
     private var stockPkgCheckedAtMs: Long = 0L
     private var discoveredHomePkgs: Set<String> = emptySet()
@@ -77,7 +83,10 @@ class HomeButtonService : AccessibilityService() {
         return when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (event.repeatCount == 0 && !event.isCanceled) {
-                    launchMainInstant()
+                    lastKeyHomeMs = SystemClock.uptimeMillis()
+                    if (!isMainForeground) {
+                        launchMainInstant()
+                    }
                 }
                 true
             }
@@ -108,8 +117,9 @@ class HomeButtonService : AccessibilityService() {
                 dynamicLaunchers.contains(pkg)
         if (!isStockLauncher) return
 
+        if (isMainForeground) return
         val now = SystemClock.uptimeMillis()
-        if (now - lastRedirectMs < 280L) return
+        if (now - lastRedirectMs < 450L || now - lastKeyHomeMs < 600L) return
         launchMainInstant()
     }
 

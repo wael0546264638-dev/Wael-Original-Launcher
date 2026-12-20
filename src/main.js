@@ -2068,11 +2068,20 @@ function applyLayoutVisibilityPrefs() {
   const wMotion = ['default', 'static', 'pulse', 'float'].includes(state.weatherIconMotion) ? state.weatherIconMotion : 'default';
   document.documentElement.setAttribute('data-weather-motion', wMotion);
   const isSs = Boolean(state.screensaver);
-  const rawWAlpha = isSs ? state.ssWeatherBgAlpha : state.weatherBgAlpha;
-  const rawWThickness = isSs ? state.ssWeatherBorderWidth : state.weatherBorderThickness;
-  const wAlpha = Math.max(0, Math.min(1, rawWAlpha !== undefined && rawWAlpha !== null && Number.isFinite(Number(rawWAlpha)) ? Number(rawWAlpha) : 0.62));
-  const wThickness = Math.max(0, Math.min(3, rawWThickness !== undefined && rawWThickness !== null && Number.isFinite(Number(rawWThickness)) ? Number(rawWThickness) : 1.5));
+  const clampAlpha = (raw, def = 0.62) =>
+    Math.max(0, Math.min(1, raw !== undefined && raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : def));
+  const clampThick = (raw, def = 1.5) =>
+    Math.max(0, Math.min(3, raw !== undefined && raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : def));
+
+  const homeWAlpha = clampAlpha(state.weatherBgAlpha);
+  const homeWThickness = clampThick(state.weatherBorderThickness);
+  const ssWAlpha = clampAlpha(state.ssWeatherBgAlpha);
+  const ssWThickness = clampThick(state.ssWeatherBorderWidth);
+
+  const wAlpha = isSs ? ssWAlpha : homeWAlpha;
+  const wThickness = isSs ? ssWThickness : homeWThickness;
   const wBorder = wThickness > 0.01 && wAlpha > 0.01;
+
   const clockGradDirMap = { 'to-left': '270deg', 'to-right': '90deg', 'to-top': '0deg', 'to-bottom': '180deg' };
   const activeClockGradDir = isSs
     ? (state.ssClockGradientDirection ?? state.screensaverClockGradientDirection ?? 'to-bottom')
@@ -2083,15 +2092,19 @@ function applyLayoutVisibilityPrefs() {
   );
   document.documentElement.style.setProperty('--weather-bg-alpha', String(wAlpha));
   document.documentElement.style.setProperty('--weather-border-thickness', wBorder ? (wThickness + 'px') : '0px');
+
   const wEl = document.getElementById('btn-weather');
   const ssWEl = document.querySelector('#screensaver-overlay .ss-weather');
-  for (const el of [wEl, ssWEl]) {
-    if (!el) continue;
-    const isTransparent = wAlpha <= 0.01;
-    el.classList.toggle('has-adaptive-border', wBorder);
-    el.classList.toggle('no-adaptive-border', !wBorder);
+  const applyCapsuleStyle = (el, alpha, thick) => {
+    if (!el) return;
+    const isTransparent = alpha <= 0.005;
+    const showBorder = thick > 0.01 && !isTransparent;
+    el.style.setProperty('--weather-bg-alpha', alpha.toFixed(3));
+    el.style.setProperty('--weather-border-thickness', showBorder ? (thick + 'px') : '0px');
+    el.classList.toggle('has-adaptive-border', showBorder);
+    el.classList.toggle('no-adaptive-border', !showBorder);
     el.classList.toggle('is-weather-transparent', isTransparent);
-    if (!wBorder) {
+    if (!showBorder) {
       el.style.border = 'none';
       el.style.boxShadow = 'none';
       el.style.outline = 'none';
@@ -2100,12 +2113,10 @@ function applyLayoutVisibilityPrefs() {
       el.style.boxShadow = '';
       el.style.outline = '';
     }
-    if (isTransparent) {
-      el.style.background = 'transparent';
-    } else {
-      el.style.background = '';
-    }
-  }
+    el.style.background = isTransparent ? 'transparent' : '';
+  };
+  applyCapsuleStyle(wEl, homeWAlpha, homeWThickness);
+  applyCapsuleStyle(ssWEl, ssWAlpha, ssWThickness);
   applyScreensaverLayout();
   const topBar = document.getElementById('top-bar');
   const topActions = document.getElementById('top-actions');

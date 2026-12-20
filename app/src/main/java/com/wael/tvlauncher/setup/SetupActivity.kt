@@ -468,7 +468,12 @@ class SetupActivity : Activity() {
         val accTxt = if (st.isAccessibilityActive) "مفعّلة ✓" else "غير مفعّلة"
         val secTxt = if (st.hasWriteSecureSettings) "ممنوح ✓" else "معلّق"
         val ovlTxt = if (st.hasOverlayPermission) "ممنوح ✓" else "معلّق"
-        stateSummary.text = "الرئيسية: $homeTxt  •  زر Home (Accessibility): $accTxt  •  شاشة التوقف: $dreamTxt  •  WRITE_SECURE: $secTxt  •  Overlay: $ovlTxt"
+        val otherAcc = FullSetupState.getOtherEnabledAccessibilityPackages(this)
+        val conflictWarn = if (otherAcc.isNotEmpty()) {
+            "\n⚠️ تنبيه تعارض: توجد خدمة Accessibility أخرى مفعّلة (${otherAcc.joinToString(", ")}) قد تتنافس على زر HOME أو تسبب تجمداً — عطّلها من إعدادات إمكانية الوصول إن كانت للانشر آخر."
+        } else ""
+        stateSummary.text = "الرئيسية: $homeTxt  •  زر Home (Accessibility): $accTxt  •  شاشة التوقف: $dreamTxt  •  WRITE_SECURE: $secTxt  •  Overlay: $ovlTxt$conflictWarn"
+        stateSummary.setTextColor(Color.parseColor(if (otherAcc.isNotEmpty()) "#FBBF24" else "#CBD5E1"))
     }
 
     private fun refreshQr() {
