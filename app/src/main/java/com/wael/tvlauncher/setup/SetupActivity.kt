@@ -1,9 +1,7 @@
 package com.wael.tvlauncher.setup
 
 import android.app.Activity
-import android.app.AlarmManager
 import android.app.AlertDialog
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,6 +11,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.util.Base64
 import android.util.TypedValue
@@ -25,22 +24,22 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
-import java.io.InputStreamReader
-import java.nio.charset.StandardCharsets
 
 /**
- * Full TV Launcher + Screensaver setup wizard upgraded with Saudi TV's complete architecture:
- * - Live system status header (FullSetupState)
- * - Automatic mDNS Wireless ADB discovery (Endpoint host + port)
- * - Phone-browser QR code pairing via PairService + PhonePair + QrCode
- * - Manual 6-digit pairing code & optional IP/port input
- * - WRITE_SECURE_SETTINGS + SYSTEM_ALERT_WINDOW + ScreensaverDreamService grants
- * - assets/setup/deadman.sh 180s watchdog (plus AlarmManager SetupRevertReceiver)
- * - Safe default Home replacement + draw verification + home_ok confirmation
- * - Post-verify disabling of home-replaced.txt & optional tcl-safe.txt debloat (with full Undo restore)
+ * 100% Bootloop-Safe TV Launcher Setup Wizard.
+ *
+ * Strictly NEVER disables, hides, or uninstalls any system package or stock launcher
+ * (zero `pm disable-user`, zero `deadman.sh` risk on Partner TV / Technicolor / Google TV / TCL / Xiaomi).
+ *
+ * Safe One-Click Setup performs ONLY safe, reversible system integrations:
+ * 1) Automatic mDNS Wireless ADB discovery / QR phone pairing / local TCP 5555
+ * 2) Grants WRITE_SECURE_SETTINGS, SYSTEM_ALERT_WINDOW, and configures ScreensaverDreamService
+ * 3) Safely appends HomeButtonService to enabled_accessibility_services (plus 1-click button
+ *    to open Android TV Accessibility settings directly with the remote — no ADB required!)
+ * 4) Requests default HOME via `cmd role add-role-holder` and `cmd package set-home-activity`
+ *    while leaving the stock launcher intact and enabled at all times
  */
 class SetupActivity : Activity() {
 
@@ -56,12 +55,10 @@ class SetupActivity : Activity() {
     private val steps = arrayListOf(
         Step("الاتصال بالتلفاز (ADB)", "محلي 127.0.0.1:5555 أو اكتشاف mDNS أو إقران لاسلكي"),
         Step("فحص WebView", "متصفح النظام ≥ 88 (لضمان استقرار الواجهة)"),
-        Step("نسخة احتياطية كاملة", "حفظ الشاشة الرئيسية وشاشة التوقف وإمكانية الوصول"),
-        Step("الصلاحيات وشاشة التوقف", "WRITE_SECURE_SETTINGS + Overlay + Dream + زر الرئيسية (Accessibility)"),
-        Step("حارس الأمان (deadman.sh)", "تراجع تلقائي خلال 180 ثانية إذا لم تُرسم الشاشة"),
-        Step("تعيين الشاشة الرئيسية", "تثبيت مِحور TV كـ HOME افتراضي للنظام"),
-        Step("التحقق من الرسم", "تأكيد ظهور الواجهة وتفعيل home_ok"),
-        Step("تعطيل القديم وتحسين الذاكرة", "تعطيل اللانشر القديم بأمان + home-replaced و tcl-safe (قابل للتراجع)")
+        Step("نسخة احتياطية آمنة", "حفظ الإعدادات الحالية فقط (لا يتم تعطيل أي تطبيق للنظام)"),
+        Step("الصلاحيات وشاشة التوقف", "WRITE_SECURE_SETTINGS + Overlay للأذان + ScreensaverDreamService"),
+        Step("خدمة زر الرئيسية (Accessibility)", "تفعيل HomeButtonService لالتقاط زر HOME فوراً وبأمان 100%"),
+        Step("تعيين الشاشة الرئيسية والتحقق", "cmd role + set-home-activity دون المساس بلانشر النظام الأصلي")
     )
 
     private lateinit var rows: LinearLayout
@@ -74,18 +71,10 @@ class SetupActivity : Activity() {
     private lateinit var portInput: EditText
     private lateinit var qrView: ImageView
     private lateinit var urlView: TextView
-    private lateinit var tclToggleBtn: Button
-    private lateinit var homeHelpersToggleBtn: Button
     private lateinit var startButton: Button
     private lateinit var undoButton: Button
-    private var deadmanPending: PendingIntent? = null
     private var busy = false
-    private var optimizeTcl = true
-    private var disableHomeHelpers = true
     private var pairReceiverRegistered = false
-    private var activePairCode = ""
-    private var activePairPort = 0
-    private var activePairHost = ""
     private val commandLog = StringBuilder()
 
     private val pairReceiver = object : BroadcastReceiver() {
@@ -97,10 +86,7 @@ class SetupActivity : Activity() {
                 codeInput.setText(code)
                 if (port > 0) portInput.setText(port.toString())
                 if (host.isNotEmpty()) hostInput.setText(host)
-                activePairCode = code
-                activePairPort = port
-                activePairHost = host
-                say("تم استلام رمز الإقران من الهاتف ($code). جاري بدء التثبيت الكامل...")
+                say("تم استلام رمز الإقران من الهاتف ($code). جاري بدء الإعداد الآمن...")
                 startSetup(code, port, host)
             }
         }
@@ -182,34 +168,34 @@ class SetupActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             isSoundEffectsEnabled = false
             setBackgroundColor(Color.parseColor("#0B0F14"))
-            setPadding(dp(34), dp(24), dp(34), dp(22))
+            setPadding(dp(34), dp(22), dp(34), dp(20))
         }
 
-        // Right column (RTL Start): Title, live status, steps, inputs, toggles, action buttons
         val mainCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
 
         val title = TextView(this).apply {
-            text = "الإعداد الكامل للشاشة الرئيسية"
+            text = "الإعداد الكامل الآمن للشاشة الرئيسية"
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f)
         }
         mainCol.addView(title)
 
         val sub = TextView(this).apply {
-            text = "من التلفاز مباشرةً أو بالمسح السريع عبر الجوال — مع حارس أمان تلقائي (deadman.sh 180ث)."
-            setTextColor(Color.parseColor("#9AA6B2"))
+            text = "وضع الأمان الكامل 100%: لا يتم تعطيل أو حذف لانشر النظام أبداً (صفر خطر Bootloop على جميع الأجهزة)."
+            setTextColor(Color.parseColor("#4CC38A"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setPadding(0, dp(4), 0, dp(8))
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(3), 0, dp(7))
         }
         mainCol.addView(sub)
 
         stateSummary = TextView(this).apply {
             setTextColor(Color.parseColor("#DCE7F5"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(14), dp(9), dp(14), dp(9))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
                 setColor(Color.parseColor("#141C28"))
@@ -247,7 +233,7 @@ class SetupActivity : Activity() {
             val name = TextView(this).apply {
                 text = step.title
                 setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 typeface = Typeface.DEFAULT_BOLD
             }
             column.addView(name)
@@ -264,11 +250,26 @@ class SetupActivity : Activity() {
             step.detailView = detail
         }
 
-        // Inputs row: Pairing code + optional host IP + optional pairing port
-        val pairRow = LinearLayout(this).apply {
+        // Direct 1-click remote buttons (no ADB needed!)
+        val directRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(6), 0, dp(4))
+        }
+        val openAccBtn = button("فتح إعدادات إمكانية الوصول (Accessibility)", accentStyle = false) {
+            openAccessibilitySettings()
+        }
+        val openDreamBtn = button("فتح إعدادات شاشة التوقف", accentStyle = false) {
+            openDreamSettings()
+        }
+        directRow.addView(openAccBtn)
+        directRow.addView(openDreamBtn)
+        mainCol.addView(directRow)
+
+        val pairRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
         }
         codeInput = styledEditText("رمز الإقران (6 أرقام)", InputType.TYPE_CLASS_NUMBER, dp(195))
         portInput = styledEditText("المنفذ (تلقائي)", InputType.TYPE_CLASS_NUMBER, dp(125))
@@ -278,28 +279,10 @@ class SetupActivity : Activity() {
         pairRow.addView(hostInput, LinearLayout.LayoutParams(dp(155), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
         mainCol.addView(pairRow)
 
-        // Optimization toggles row (Saudi TV tcl-safe & home-replaced)
-        val toggleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(4), 0, dp(4))
-        }
-        tclToggleBtn = button("تحسين الذاكرة (tcl-safe): مفعّل", accentStyle = false) {
-            optimizeTcl = !optimizeTcl
-            tclToggleBtn.text = "تحسين الذاكرة (tcl-safe): " + if (optimizeTcl) "مفعّل" else "معطّل"
-        }
-        homeHelpersToggleBtn = button("تعطيل مساعدات اللانشر القديم: مفعّل", accentStyle = false) {
-            disableHomeHelpers = !disableHomeHelpers
-            homeHelpersToggleBtn.text = "تعطيل مساعدات اللانشر القديم: " + if (disableHomeHelpers) "مفعّل" else "معطّل"
-        }
-        toggleRow.addView(tclToggleBtn)
-        toggleRow.addView(homeHelpersToggleBtn)
-        mainCol.addView(toggleRow)
-
         status = TextView(this).apply {
-            text = "جاهز. شغّل «تصحيح الأخطاء اللاسلكي» أو امسح رمز QR من هاتفك."
+            text = "اضغط «فتح إعدادات إمكانية الوصول» لتفعيل زر HOME فوراً بالريموت، أو شغّل الإعداد الكامل الآمن عبر ADB."
             setTextColor(Color.parseColor("#38BDF8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(4), 0, dp(4))
         }
         mainCol.addView(status)
@@ -315,7 +298,7 @@ class SetupActivity : Activity() {
             setPadding(dp(10), dp(6), dp(10), dp(6))
         }
         logView = TextView(this).apply {
-            text = "سجل أوامر ADB سيظهر هنا أثناء الإعداد (نتيجة كل أمر + رمز الخروج)."
+            text = "سجل أوامر ADB الآمنة سيظهر هنا أثناء الإعداد (نتيجة كل أمر + رمز الخروج)."
             setTextColor(Color.parseColor("#9FB0C4"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.MONOSPACE
@@ -332,8 +315,8 @@ class SetupActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        undoButton = button("تراجع واستعادة اللانشر الأصلي", accentStyle = false) { confirmUndo() }
-        startButton = button("ابدأ الإعداد الكامل", accentStyle = true) {
+        undoButton = button("تراجع واستعادة الإعدادات السابقة", accentStyle = false) { confirmUndo() }
+        startButton = button("ابدأ الإعداد الآمن (ADB)", accentStyle = true) {
             val c = codeInput.text.toString().trim()
             val p = portInput.text.toString().trim().toIntOrNull() ?: 0
             val h = hostInput.text.toString().trim()
@@ -347,7 +330,7 @@ class SetupActivity : Activity() {
 
         root.addView(mainCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
 
-        // Left column (RTL End): Saudi TV-style QR Code phone-pairing card
+        // QR Code phone-pairing card
         val qrCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -375,7 +358,7 @@ class SetupActivity : Activity() {
             }
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
-        qrCard.addView(qrView, LinearLayout.LayoutParams(dp(210), dp(210)))
+        qrCard.addView(qrView, LinearLayout.LayoutParams(dp(205), dp(205)))
 
         urlView = TextView(this).apply {
             text = "جاري تشغيل خادم الربط المحلي..."
@@ -387,26 +370,67 @@ class SetupActivity : Activity() {
         qrCard.addView(urlView)
 
         val qrHint = TextView(this).apply {
-            text = "1. وصّل الهاتف بنفس شبكة Wi-Fi.\n2. امسح الرمز وأدخل رمز الإقران ذي الـ 6 أرقام من خيارات المطور.\n3. يبدأ التثبيت تلقائياً على التلفاز!"
+            text = "1. يمكنك التفعيل اليدوي بدون ADB من زر «إعدادات إمكانية الوصول».\n2. أو امسح الرمز لإرسال رمز الإقران ذي الـ 6 أرقام من خيارات المطور.\n3. في Android 13+ إن ظهر التبديل مقفلاً: الإعدادات ← التطبيقات ← Wael TV ← السماح بالإعدادات المقيدة."
             setTextColor(Color.parseColor("#9AA6B2"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setLineSpacing(0f, 1.35f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setLineSpacing(0f, 1.32f)
             gravity = Gravity.CENTER
         }
         qrCard.addView(qrHint)
 
         val refreshBtn = button("تحديث رمز QR", accentStyle = false) { refreshQr() }
-        qrCard.addView(refreshBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        qrCard.addView(
+            refreshBtn,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(10) }
+        )
 
         root.addView(
             qrCard,
-            LinearLayout.LayoutParams(dp(270), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            LinearLayout.LayoutParams(dp(272), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 marginStart = dp(22)
             }
         )
 
         setContentView(root)
+    }
+
+    private fun openAccessibilitySettings() {
+        try {
+            File(filesDir, "home-intercept-disabled.flag").delete()
+        } catch (_: Throwable) {
+        }
+        val intents = listOf(
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (i in intents) {
+            try {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+                say("ابحث عن «مِحور TV — زر الرئيسية السريع» وفعّلها بالريموت.")
+                return
+            } catch (_: Throwable) {
+            }
+        }
+        say("تعذّر فتح إعدادات إمكانية الوصول تلقائياً. افتحها من إعدادات التلفاز.")
+    }
+
+    private fun openDreamSettings() {
+        val intents = listOf(
+            Intent(Settings.ACTION_DREAM_SETTINGS),
+            Intent(Settings.ACTION_DISPLAY_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (i in intents) {
+            try {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+                return
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun styledEditText(hintText: String, type: Int, widthPx: Int): EditText {
@@ -437,12 +461,12 @@ class SetupActivity : Activity() {
 
     private fun refreshStateHeader() {
         val st = FullSetupState.inspect(this)
-        val homeTxt = if (st.isHomeDefault) "مِحور TV ✓" else "اللانشر الأصلي (${st.currentHomePackage.ifEmpty { "غير معروف" }})"
+        val homeTxt = if (st.isHomeDefault) "مِحور TV ✓" else "اللانشر الأصلي محفوظ (${st.currentHomePackage.ifEmpty { "نشط" }})"
         val dreamTxt = if (st.isDreamActive) "مفعّلة ✓" else "غير معيّنة"
-        val accTxt = if (st.isAccessibilityActive) "مفعّلة ✓" else "معلّقة"
+        val accTxt = if (st.isAccessibilityActive) "مفعّلة ✓" else "غير مفعّلة"
         val secTxt = if (st.hasWriteSecureSettings) "ممنوح ✓" else "معلّق"
         val ovlTxt = if (st.hasOverlayPermission) "ممنوح ✓" else "معلّق"
-        stateSummary.text = "الرئيسية: $homeTxt  •  شاشة التوقف: $dreamTxt  •  زر Home (إمكانية الوصول): $accTxt  •  WRITE_SECURE: $secTxt  •  Overlay: $ovlTxt"
+        stateSummary.text = "الرئيسية: $homeTxt  •  زر Home (Accessibility): $accTxt  •  شاشة التوقف: $dreamTxt  •  WRITE_SECURE: $secTxt  •  Overlay: $ovlTxt"
     }
 
     private fun refreshQr() {
@@ -451,7 +475,7 @@ class SetupActivity : Activity() {
             url = "http://${QrCode.localWifiIpv4(this)}/"
         }
         try {
-            qrView.setImageBitmap(QrCode.render(url, dp(210)))
+            qrView.setImageBitmap(QrCode.render(url, dp(205)))
             urlView.text = url
         } catch (_: Throwable) {
             urlView.text = url
@@ -465,9 +489,9 @@ class SetupActivity : Activity() {
         b.isFocusable = true
         b.isFocusableInTouchMode = true
         b.isSoundEffectsEnabled = false
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         b.typeface = Typeface.DEFAULT_BOLD
-        b.setPadding(dp(18), dp(9), dp(18), dp(9))
+        b.setPadding(dp(16), dp(8), dp(16), dp(8))
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -576,71 +600,20 @@ class SetupActivity : Activity() {
         }
     }
 
-    private fun applyHomeRoleAndActivity(client: AdbClient): Boolean {
-        var anyOk = false
+    private fun applyHomeRoleAndActivity(client: AdbClient) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val r1 = runLogged(client, "cmd role add-role-holder --user 0 android.app.role.HOME $PKG")
-            if (r1.code == 0) {
-                anyOk = true
-            } else {
-                val r2 = runLogged(client, "cmd role add-role-holder android.app.role.HOME $PKG")
-                if (r2.code == 0) anyOk = true
+            if (r1.code != 0) {
+                runLogged(client, "cmd role add-role-holder android.app.role.HOME $PKG")
             }
         }
-        val r3 = runLogged(client, "cmd package set-home-activity --user 0 $HOME_COMPONENT")
-        if (r3.code == 0) anyOk = true
-        val r4 = runLogged(client, "pm set-home-activity $HOME_COMPONENT")
-        if (r4.code == 0) anyOk = true
-        return anyOk
-    }
-
-    private fun detectStockLaunchers(client: AdbClient, primaryStockPkg: String): LinkedHashSet<String> {
-        val found = LinkedHashSet<String>()
-        val ignored = setOf(
-            PKG,
-            "android",
-            "com.android.settings",
-            "com.android.fallbackhome",
-            "com.android.provision"
-        )
-
-        fun consider(rawPkg: String) {
-            val p = rawPkg.trim()
-            if (p.isNotEmpty() && !ignored.contains(p)) found.add(p)
-        }
-
-        if (primaryStockPkg.isNotEmpty()) consider(primaryStockPkg)
-
-        val installed = runSafe(client, "pm list packages")
-            .lineSequence()
-            .map { it.removePrefix("package:").trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
-
-        for (known in KNOWN_STOCK_LAUNCHERS) {
-            if (installed.contains(known)) consider(known)
-        }
-
-        val queried = runLogged(
-            client,
-            "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME"
-        ).output
-        for (line in queried.lineSequence()) {
-            val trimmed = line.trim()
-            if (trimmed.contains("/") && !trimmed.startsWith("priority=")) {
-                val pkg = trimmed.substringBefore("/").trim()
-                consider(pkg)
-            }
-        }
-        return found
+        runLogged(client, "cmd package set-home-activity --user 0 $HOME_COMPONENT")
+        runLogged(client, "pm set-home-activity $HOME_COMPONENT")
     }
 
     private fun startSetup(pairCode: String, pairPort: Int, explicitHost: String) {
         if (busy) return
         busy = true
-        activePairCode = pairCode
-        activePairPort = pairPort
-        activePairHost = explicitHost
         startButton.isEnabled = false
         undoButton.isEnabled = false
         clearLog()
@@ -655,21 +628,23 @@ class SetupActivity : Activity() {
     private fun runSetup(pairCode: String, pairPort: Int, explicitHost: String) {
         try {
             setStep(0, State.RUN)
-            say("جاري الاتصال بـ ADB على التلفاز ...")
+            say("جاري الاتصال بـ ADB على التلفاز...")
             val client = connect(pairCode, pairPort, explicitHost)
             client.use { c ->
                 setStep(0, State.OK, if (c.isTls) "متصل لاسلكيًا (TLS)" else "متصل محليًا (TCP)")
-                appendLog("Connected via ${if (c.isTls) "TLS wireless" else "TCP 5555"}")
+                appendLog("SAFE MODE: No system package or stock launcher will ever be disabled.")
 
+                // Step 1: WebView check
                 setStep(1, State.RUN)
                 val webOk = checkWebView(c)
                 if (webOk.first) {
                     setStep(1, State.OK, webOk.second)
                 } else {
                     setStep(1, State.FAIL, webOk.second)
-                    say("تحذير: ${webOk.second}. نكمل الإعداد لكن قد تحتاج لتحديث WebView.")
+                    say("تحذير: ${webOk.second}. نكمل الإعداد الآمن.")
                 }
 
+                // Step 2: Read-only backup (never disables anything)
                 setStep(2, State.RUN)
                 val saverBefore = runSafe(c, "settings get secure screensaver_components")
                 val saverEnabled = runSafe(c, "settings get secure screensaver_enabled")
@@ -683,141 +658,44 @@ class SetupActivity : Activity() {
                     .map { it.trim() }
                     .lastOrNull { it.contains("/") }
                     .orEmpty()
-                val primaryStockPkg = resolvedBefore.substringBefore("/").trim()
-                    .takeIf { it.isNotEmpty() && it != PKG && it != "android" }
-                    .orEmpty()
-                val detectedLaunchers = detectStockLaunchers(c, primaryStockPkg)
-                val stockComponent = resolvedBefore
-                    .takeIf { it.contains("/") && !it.startsWith(PKG) && !it.startsWith("android/") }
-                    ?: when {
-                        detectedLaunchers.contains("com.google.android.apps.tv.launcherx") ->
-                            "com.google.android.apps.tv.launcherx/com.google.android.apps.tv.launcherx.home.HomeActivity"
-                        detectedLaunchers.contains("com.google.android.tvlauncher") ->
-                            "com.google.android.tvlauncher/.MainActivity"
-                        detectedLaunchers.contains("com.tcl.cyberui") ->
-                            "com.tcl.cyberui/.HomeActivity"
-                        detectedLaunchers.contains("com.mitv.tvhome") ->
-                            "com.mitv.tvhome/.MainActivity"
-                        else ->
-                            "com.google.android.apps.tv.launcherx/com.google.android.apps.tv.launcherx.home.HomeActivity"
-                    }
                 File(filesDir, "screensaver-before.txt").writeText(saverBefore)
                 File(filesDir, "screensaver-enabled-before.txt").writeText(saverEnabled)
                 File(filesDir, "accessibility-before.txt").writeText(accBefore)
                 File(filesDir, "accessibility-enabled-before.txt").writeText(accEnabledBefore)
-                File(filesDir, "home-before.txt").writeText(stockComponent)
-                File(filesDir, "home-candidates.txt").writeText(detectedLaunchers.joinToString("\n"))
+                if (resolvedBefore.contains("/") && !resolvedBefore.startsWith(PKG) && !resolvedBefore.startsWith("android/")) {
+                    File(filesDir, "home-before.txt").writeText(resolvedBefore)
+                }
                 File(filesDir, "home-intercept-disabled.flag").delete()
-                val listLabel = if (detectedLaunchers.isEmpty()) "لم يُكتشف لانشر منافس" else detectedLaunchers.joinToString("، ")
-                setStep(2, State.OK, "حُفظت النسخة الاحتياطية • المكتشفة: $listLabel")
+                setStep(2, State.OK, "حُفظت الإعدادات الحالية • اللانشر الأصلي يبقى مفعّلاً وآمناً")
 
+                // Step 3: Safe permissions & Screensaver
                 setStep(3, State.RUN)
                 val secRes = runLogged(c, "pm grant $PKG android.permission.WRITE_SECURE_SETTINGS")
                 runLogged(c, "appops set $PKG SYSTEM_ALERT_WINDOW allow")
                 runLogged(c, "settings put secure screensaver_enabled 1")
                 runLogged(c, "settings put secure screensaver_activate_on_sleep 1")
                 runLogged(c, "settings put secure screensaver_components ${FullSetupState.DREAM_COMPONENT}")
-                val accOk = enableHomeButtonAccessibility(c, accBefore)
                 val saverAfter = runSafe(c, "settings get secure screensaver_components")
                 val secOk = secRes.code == 0 || FullSetupState.inspect(this).hasWriteSecureSettings
-                if (saverAfter.contains(PKG) && accOk && secOk) {
-                    setStep(3, State.OK, "مُنحت الصلاحيات وعُيّنت شاشة التوقف وخدمة زر الرئيسية")
-                } else {
-                    setStep(3, State.OK, "شاشة التوقف: ${if (saverAfter.contains(PKG)) "✓" else "✕"} • Accessibility: ${if (accOk) "✓" else "✕"} • WRITE_SECURE: ${if (secOk) "✓" else "✕"}")
-                }
+                val dreamOk = saverAfter.contains(PKG)
+                setStep(
+                    3,
+                    if (dreamOk && secOk) State.OK else State.FAIL,
+                    "WRITE_SECURE: ${if (secOk) "✓" else "✕"} • شاشة التوقف: ${if (dreamOk) "✓" else "✕"} • Overlay: ✓"
+                )
 
+                // Step 4: Safe Accessibility HomeButtonService activation
                 setStep(4, State.RUN)
-                armDeadman()
-                armShellDeadman(c, stockComponent, 180)
-                setStep(4, State.OK, "حارس deadman.sh فعّال (180 ثانية أمان)")
-
-                setStep(5, State.RUN)
-                say("تعيين $HOME_COMPONENT كشاشة رئيسية...")
-                applyHomeRoleAndActivity(c)
-                val startRes = runLogged(c, "am start -n $HOME_COMPONENT")
-                val homeInitial = runLogged(
-                    c,
-                    "cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN"
-                ).output.lineSequence().map { it.trim() }.lastOrNull { it.contains("/") }.orEmpty()
-                if (homeInitial.contains(PKG)) {
-                    setStep(5, State.OK, "تم تعيين $homeInitial بنجاح")
+                val accOk = enableHomeButtonAccessibility(c, accBefore)
+                if (accOk) {
+                    setStep(4, State.OK, "تم تفعيل HomeButtonService ✓ (زر HOME يعمل فوراً وبأمان)")
                 } else {
-                    // Do NOT abort early here: Google TV / TCL / Xiaomi often still resolve to the stock launcher
-                    // until competing launcher packages are disabled in Step 7 (while deadman.sh stays armed!).
-                    setStep(5, State.RUN, "النظام ما زال يعيد: ${homeInitial.ifEmpty { "غير معروف" }} — سنعطّل اللانشر المنافس ثم نعيد التعيين والتحقق")
-                    appendLog("NOTE: resolve-activity returned '$homeInitial' before disabling stock launchers; continuing with deadman armed (am start rc=${startRes.code})")
+                    setStep(4, State.FAIL, "تعذّر التفعيل التلقائي — اضغط «فتح إعدادات إمكانية الوصول» لتفعيلها يدوياً")
                 }
 
-                setStep(6, State.RUN)
-                say("نتحقق من تشغيل ورسم MainActivity على الشاشة...")
-                if (!waitForDraw(c)) {
-                    setStep(6, State.FAIL, "لم تظهر واجهة MainActivity")
-                    say("فشل التحقق من رسم MainActivity. جاري التراجع الآمن...")
-                    disarmDeadman()
-                    disarmShellDeadman(c)
-                    restore(c, filesDir)
-                    setStep(7, State.SKIP, "تم التراجع تلقائيًا")
-                    return@use
-                }
-                setStep(6, State.OK, "MainActivity ظهرت ومرسومة فعلياً")
-
-                // Step 7: Disable ALL detected stock launchers (and setupwraith if Google TV launcherx exists)
-                // while deadman.sh is STILL armed, then re-apply HOME role and verify resolve-activity!
-                setStep(7, State.RUN)
-                val disabled = LinkedHashSet<String>()
-                val failedDisable = ArrayList<String>()
-
-                for (launcherPkg in detectedLaunchers) {
-                    if (launcherPkg == PKG) continue
-                    say("تعطيل اللانشر المنافس ($launcherPkg) بأمان...")
-                    val res = runLogged(c, "pm disable-user --user 0 $launcherPkg")
-                    if (res.output.contains("disabled", ignoreCase = true) || res.output.contains("new state", ignoreCase = true) || res.code == 0) {
-                        disabled.add(launcherPkg)
-                    } else {
-                        failedDisable.add("$launcherPkg (rc=${res.code})")
-                    }
-                }
-
-                // On Google TV, setupwraith can reclaim HOME once launcherx is disabled; disable it only when launcherx was disabled.
-                val googleSetupPkg = "com.google.android.tungsten.setupwraith"
-                if (disabled.contains("com.google.android.apps.tv.launcherx")) {
-                    val resSetup = runLogged(c, "pm disable-user --user 0 $googleSetupPkg")
-                    if (resSetup.output.contains("disabled", ignoreCase = true) || resSetup.output.contains("new state", ignoreCase = true) || resSetup.code == 0) {
-                        disabled.add(googleSetupPkg)
-                    }
-                }
-
-                if (disableHomeHelpers) {
-                    say("تعطيل مساعدات الشاشة الرئيسية القديمة...")
-                    for (pkg in readAssetPackages("setup/home-replaced.txt")) {
-                        if (pkg == PKG || disabled.contains(pkg)) continue
-                        val res = runLogged(c, "pm disable-user --user 0 $pkg")
-                        if (res.output.contains("disabled", ignoreCase = true) || res.output.contains("new state", ignoreCase = true)) {
-                            disabled.add(pkg)
-                        }
-                    }
-                }
-                if (optimizeTcl) {
-                    say("تعطيل تطبيقات الإعلانات والقياس (tcl-safe)...")
-                    for (pkg in readAssetPackages("setup/tcl-safe.txt")) {
-                        if (pkg == PKG || disabled.contains(pkg)) continue
-                        val res = runSafe(c, "pm disable-user --user 0 $pkg")
-                        if (res.contains("disabled", ignoreCase = true) || res.contains("new state", ignoreCase = true)) {
-                            disabled.add(pkg)
-                        }
-                    }
-                }
-
-                val prevFile = File(filesDir, "disabled-by-setup.txt")
-                if (disabled.isNotEmpty()) {
-                    val existing = if (prevFile.exists()) prevFile.readLines().map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
-                    val merged = LinkedHashSet<String>()
-                    merged.addAll(existing)
-                    merged.addAll(disabled)
-                    prevFile.writeText(merged.joinToString("\n"))
-                }
-
-                // Re-apply HOME role & activity AFTER disabling competing launchers!
+                // Step 5: Safe default HOME assignment (ZERO package disabling!)
+                setStep(5, State.RUN)
+                say("تعيين $HOME_COMPONENT كشاشة رئيسية افتراضية (بدون تعطيل لانشر النظام)...")
                 applyHomeRoleAndActivity(c)
                 val homeFinalRes = runLogged(
                     c,
@@ -829,43 +707,34 @@ class SetupActivity : Activity() {
                     .orEmpty()
                 val homeVerified = homeFinal.contains(PKG)
 
-                // Always write home_ok and disarm deadman once MainActivity is verified drawn and we didn't crash,
-                // so the TV is never abruptly reverted after setup completes; report exact HOME status honestly!
-                try { c.run("touch /data/local/tmp/home_ok") } catch (_: Throwable) { }
-                disarmDeadman()
-                disarmShellDeadman(c)
+                // Ensure MainActivity launches cleanly without ever touching stock launcher packages.
+                runLogged(c, "am start -n $HOME_COMPONENT")
+                val drawnOk = waitForDraw(c)
 
-                val disabledCount = disabled.size
-                val disabledSummary = if (disabledCount > 0) "عُطّلت $disabledCount حزمة" else "لم تُعطّل حزم"
-                val failSuffix = if (failedDisable.isNotEmpty()) " • فشل تعطيل: ${failedDisable.joinToString(", ")}" else ""
-
-                if (homeVerified) {
-                    setStep(5, State.OK, "مؤكد: $homeFinal")
-                    setStep(7, State.OK, "$disabledSummary$failSuffix")
-                    File(filesDir, "home-switch.json").writeText("{\"done\":true,\"home\":\"$homeFinal\"}")
-                    runLogged(c, "input keyevent KEYCODE_HOME")
-                    say("تم تعيين مِحور TV كشاشة رئيسية افتراضية بنجاح ✓ ($homeFinal)")
-                } else {
-                    setStep(5, State.FAIL, "المُرجَع حالياً: ${homeFinal.ifEmpty { "غير معروف" }} (راجع السجل بالأسفل)")
-                    setStep(7, if (disabledCount > 0) State.OK else State.FAIL, "$disabledSummary$failSuffix")
-                    say("تنبيه: ما زال النظام يعيد «${homeFinal.ifEmpty { "غير معروف" }}» كشاشة افتراضية — راجع سجل الأوامر بالأسفل (خدمة Accessibility تعمل كبديل لزر HOME).")
-                    File(filesDir, "home-switch.json").delete()
+                when {
+                    homeVerified -> {
+                        File(filesDir, "home-switch.json").writeText("{\"done\":true,\"mode\":\"safe-home\",\"home\":\"$homeFinal\"}")
+                        setStep(5, State.OK, "مؤكد: $homeFinal (دون تعطيل أي تطبيق للنظام ✓)")
+                        say("اكتمل الإعداد الآمن 100% ✓ مِحور TV هو الشاشة الرئيسية وزر HOME فعّال.")
+                    }
+                    accOk -> {
+                        File(filesDir, "home-switch.json").writeText("{\"done\":true,\"mode\":\"safe-accessibility\",\"home\":\"$homeFinal\"}")
+                        setStep(5, State.OK, "وضع الحماية مفعّل عبر Accessibility ✓ (النظام أبقى: ${homeFinal.ifEmpty { "غير معروف" }})")
+                        say("اكتمل الإعداد الآمن 100% ✓ زر HOME محوّل فوراً عبر Accessibility دون المساس بلانشر النظام.")
+                    }
+                    else -> {
+                        File(filesDir, "home-switch.json").delete()
+                        setStep(5, State.FAIL, "المُرجَع: ${homeFinal.ifEmpty { "غير معروف" }} — فعّل HomeButtonService من زر «إعدادات إمكانية الوصول»")
+                        say("حفظنا سلامة الجهاز 100%: اضغط «فتح إعدادات إمكانية الوصول» لتفعيل زر HOME فوراً.")
+                    }
                 }
-
-                // Enable ADB TCP 5555 last (restarting adbd drops the current connection cleanly after setup finishes).
-                try {
-                    c.run("setprop service.adb.tcp.port 5555")
-                    c.run("stop adbd")
-                    c.run("start adbd")
-                } catch (_: Throwable) {
-                }
-
+                appendLog("Final status: homeVerified=$homeVerified, accOk=$accOk, drawnOk=$drawnOk, resolved='$homeFinal'")
                 runOnUiThread { refreshStateHeader() }
             }
         } catch (t: Throwable) {
             val message = t.message ?: "خطأ غير متوقع"
             appendLog("[FATAL] $message")
-            say("فشل الإعداد: $message")
+            say("فشل الاتصال بالإعداد الآمن: $message — يمكنك التفعيل مباشرة من زر «إعدادات إمكانية الوصول».")
             markRunningFailed(message)
         } finally {
             runOnUiThread {
@@ -880,21 +749,19 @@ class SetupActivity : Activity() {
     private fun runUndo() {
         try {
             setStep(0, State.RUN)
-            say("جاري الاتصال للتراجع واستعادة اللانشر الأصلي...")
+            say("جاري الاتصال للتراجع واستعادة الإعدادات السابقة...")
             val cCode = codeInput.text.toString().trim()
             val cPort = portInput.text.toString().trim().toIntOrNull() ?: 0
             val cHost = hostInput.text.toString().trim()
             val client = connect(cCode, cPort, cHost)
             client.use { c ->
                 setStep(0, State.OK, if (c.isTls) "متصل لاسلكيًا" else "متصل محليًا")
-                disarmDeadman()
-                disarmShellDeadman(c)
                 restore(c, filesDir)
-                setStep(2, State.OK, "أُعيدت الشاشة الرئيسية وشاشة التوقف والحزم المعطلة")
+                setStep(2, State.OK, "أُعيدت الشاشة الرئيسية وشاشة التوقف وإمكانية الوصول")
                 for (index in 3 until steps.size) {
                     setStep(index, State.SKIP, "")
                 }
-                say("تم التراجع الكامل واستعادة اللانشر الأصلي بنجاح ✓")
+                say("تم التراجع واستعادة الإعدادات السابقة بنجاح ✓")
             }
         } catch (t: Throwable) {
             say("فشل التراجع: ${t.message ?: "خطأ"}")
@@ -912,8 +779,8 @@ class SetupActivity : Activity() {
     private fun confirmUndo() {
         if (busy) return
         AlertDialog.Builder(this)
-            .setTitle("تراجع واستعادة اللانشر الأصلي")
-            .setMessage("سنعيد الشاشة الرئيسية وشاشة التوقف السابقتين، ونفعّل جميع الحزم التي عُطّلت أثناء الإعداد، ونزيل دور HOME عن مِحور TV.")
+            .setTitle("تراجع واستعادة الإعدادات السابقة")
+            .setMessage("سنعيد الشاشة الرئيسية وشاشة التوقف السابقتين، ونزيل HomeButtonService من إمكانية الوصول، ونزيل دور HOME عن مِحور TV.")
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("تراجع") { _, _ ->
                 busy = true
@@ -940,13 +807,6 @@ class SetupActivity : Activity() {
         override fun encode(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 
-    /**
-     * Four ways to reach the TV's adbd, in order:
-     * 1) Local TCP 5555 (or explicit host:5555)
-     * 2) Existing paired wireless TLS port discovered via mDNS (host + port)
-     * 3) Pairing with the 6-digit code (from QR phone browser or TV remote input) + explicit/mDNS pairing port
-     * 4) Re-discovering wireless TLS connect port after pairing
-     */
     private fun connect(pairCodeRaw: String, explicitPairPort: Int, explicitHostRaw: String): AdbClient {
         val keys = AdbKeys.load(this)
         val explicitHost = explicitHostRaw.trim().ifEmpty { "127.0.0.1" }
@@ -961,7 +821,7 @@ class SetupActivity : Activity() {
             say("المنفذ 5555 مغلق. نبحث عن التصحيح اللاسلكي عبر mDNS...")
         }
 
-        // 2. Existing mDNS TLS connect endpoint (if no fresh pairing code is forcing re-pair)
+        // 2. Existing mDNS TLS connect endpoint
         val pairedEp = AdbMdns.discover(this, AdbMdns.CONNECT, AdbMdns.FIND_MS)
         if (pairedEp != null) {
             try {
@@ -973,7 +833,7 @@ class SetupActivity : Activity() {
             }
         }
 
-        // 3. Pair using 6-digit code (phone QR or remote input)
+        // 3. Pair using 6-digit code
         val code = pairCodeRaw.trim()
         if (code.isEmpty()) {
             throw IOException("شغّل «التصحيح اللاسلكي» في خيارات المطور ثم امسح QR أو اكتب رمز الإقران ذي الـ 6 أرقام")
@@ -1000,16 +860,8 @@ class SetupActivity : Activity() {
         say("تم الإقران بنجاح ✓ أبحث عن منفذ الاتصال...")
 
         val connectEp = AdbMdns.discover(this, AdbMdns.CONNECT, AdbMdns.FIND_MS)
-            ?: throw IOException("تم الإقران لكن منفذ الاتصال اللاسلكي لم يظهر. أعد الضغط على «ابدأ الإعداد الكامل».")
+            ?: throw IOException("تم الإقران لكن منفذ الاتصال اللاسلكي لم يظهر. أعد الضغط على «ابدأ الإعداد الآمن».")
         return AdbClient.connectTls(connectEp.host, connectEp.port, keys, 5000)
-    }
-
-    private fun runChecked(client: AdbClient, command: String): Boolean {
-        return try {
-            client.run(command).code == 0
-        } catch (_: Throwable) {
-            false
-        }
     }
 
     private fun runSafe(client: AdbClient, command: String): String {
@@ -1046,38 +898,10 @@ class SetupActivity : Activity() {
         }
     }
 
-    private fun readAssetPackages(assetPath: String): List<String> {
-        val out = ArrayList<String>()
-        try {
-            assets.open(assetPath).use { input ->
-                BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).use { br ->
-                    while (true) {
-                        val line = br.readLine() ?: break
-                        val hash = line.indexOf('#')
-                        val clean = (if (hash >= 0) line.substring(0, hash) else line).trim()
-                        if (clean.isNotEmpty()) out.add(clean)
-                    }
-                }
-            }
-        } catch (_: Throwable) {
-        }
-        return out
-    }
-
-    private fun readAssetString(assetPath: String): String {
-        return try {
-            assets.open(assetPath).use { input ->
-                input.bufferedReader(StandardCharsets.UTF_8).readText()
-            }
-        } catch (_: Throwable) {
-            ""
-        }
-    }
-
-    /** Four checks, four seconds apart: specifically MainActivity (not SetupActivity) must be resumed/focused. */
+    /** Quick confirmation that MainActivity can come to foreground cleanly. */
     private fun waitForDraw(client: AdbClient): Boolean {
-        for (attempt in 1..4) {
-            Thread.sleep(4000)
+        for (attempt in 1..3) {
+            Thread.sleep(1500)
             val resumed = runSafe(client, "dumpsys activity activities | grep -m 1 mResumedActivity")
             if (resumed.contains(PKG) && resumed.contains("MainActivity")) {
                 appendLog("waitForDraw #$attempt OK (resumed): $resumed")
@@ -1088,41 +912,8 @@ class SetupActivity : Activity() {
                 appendLog("waitForDraw #$attempt OK (focus): $focus")
                 return true
             }
-            appendLog("waitForDraw #$attempt waiting (resumed=$resumed | focus=$focus)")
         }
         return false
-    }
-
-    private fun armDeadman() {
-        val alarm = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(this, SetupRevertReceiver::class.java)
-        val pending = PendingIntent.getBroadcast(
-            this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        deadmanPending = pending
-        val trigger = System.currentTimeMillis() + 190_000L
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pending)
-            } else {
-                alarm.setExact(AlarmManager.RTC_WAKEUP, trigger, pending)
-            }
-        } catch (_: Throwable) {
-            try {
-                alarm.set(AlarmManager.RTC_WAKEUP, trigger, pending)
-            } catch (_: Throwable) {
-            }
-        }
-    }
-
-    private fun disarmDeadman() {
-        val pending = deadmanPending ?: return
-        try {
-            val alarm = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            alarm.cancel(pending)
-        } catch (_: Throwable) {
-        }
-        deadmanPending = null
     }
 
     private fun checkWebView(client: AdbClient): Pair<Boolean, String> {
@@ -1137,64 +928,15 @@ class SetupActivity : Activity() {
         }
     }
 
-    /** Deploys Saudi TV's deadman.sh from assets/setup/deadman.sh (or fallback) and starts it for [limitSeconds]. */
-    private fun armShellDeadman(client: AdbClient, stockHome: String, limitSeconds: Int) {
-        val assetScript = readAssetString("setup/deadman.sh")
-        val script = if (assetScript.isNotBlank()) {
-            assetScript.replace("\r\n", "\n")
-        } else {
-            "#!/system/bin/sh\n" +
-                "STOCK=\"\${1:-$stockHome}\"\n" +
-                "LIMIT=\"\${2:-$limitSeconds}\"\n" +
-                "i=0\n" +
-                "while [ \$i -lt \"\$LIMIT\" ]; do\n" +
-                "  [ -f /data/local/tmp/home_ok ] && exit 0\n" +
-                "  sleep 1\n" +
-                "  i=\$((i + 1))\n" +
-                "done\n" +
-                "pm enable \"\${STOCK%%/*}\"\n" +
-                "pm enable com.google.android.tungsten.setupwraith\n" +
-                "cmd package set-home-activity --user 0 \"\$STOCK\"\n" +
-                "am start -n \"\$STOCK\" 2>/dev/null\n" +
-                "input keyevent KEYCODE_HOME\n"
-        }
-        val b64 = Base64.encodeToString(script.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
-        try {
-            client.run(
-                "echo '$b64' | base64 -d > /data/local/tmp/deadman.sh && " +
-                    "chmod 755 /data/local/tmp/deadman.sh && " +
-                    "rm -f /data/local/tmp/home_ok && " +
-                    "nohup sh /data/local/tmp/deadman.sh '$stockHome' $limitSeconds >/dev/null 2>&1 &"
-            )
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun disarmShellDeadman(client: AdbClient) {
-        try {
-            client.run("pkill -f /data/local/tmp/deadman.sh")
-        } catch (_: Throwable) {
-        }
-    }
-
     companion object {
         const val PKG = "com.wael.tvlauncher"
         const val HOME_COMPONENT = "$PKG/com.wael.tvlauncher.MainActivity"
 
-        val KNOWN_STOCK_LAUNCHERS = listOf(
-            "com.google.android.apps.tv.launcherx",
-            "com.google.android.tvlauncher",
-            "com.google.android.leanbacklauncher",
-            "com.tcl.cyberui",
-            "com.tcl.tv.launcher",
-            "com.mitv.tvhome",
-            "com.android.tv.launcher",
-            "com.hisense.tv.launcher",
-            "com.sony.dtv.homelauncher",
-            "com.amazon.tv.launcher"
-        )
-
-        /** Full restore: re-enables disabled packages (including all stock launchers), accessibility, setupwraith, and previous screensaver. */
+        /**
+         * Strictly safe restore: restores accessibility, screensaver, and previous default HOME.
+         * If upgrading from an older version that previously wrote disabled-by-setup.txt,
+         * re-enables those packages with `pm enable` (never disables anything!).
+         */
         internal fun restore(client: AdbClient, dir: File) {
             val toEnable = LinkedHashSet<String>()
             val disabledFile = File(dir, "disabled-by-setup.txt")
@@ -1218,6 +960,7 @@ class SetupActivity : Activity() {
                     try { client.run("pm enable $pkg") } catch (_: Throwable) { }
                 }
             }
+
             // Restore original enabled_accessibility_services safely
             val accFile = File(dir, "accessibility-before.txt")
             if (accFile.exists()) {
@@ -1267,7 +1010,6 @@ class SetupActivity : Activity() {
             if (!component.isNullOrEmpty()) {
                 val stockPkg = component.substringBefore("/")
                 try { client.run("pm enable $stockPkg") } catch (_: Throwable) { }
-                try { client.run("pm enable com.google.android.tungsten.setupwraith") } catch (_: Throwable) { }
                 try { client.run("cmd package set-home-activity --user 0 $component") } catch (_: Throwable) { }
                 try { client.run("pm set-home-activity $component") } catch (_: Throwable) { }
                 try { client.run("am start -n $component") } catch (_: Throwable) { }

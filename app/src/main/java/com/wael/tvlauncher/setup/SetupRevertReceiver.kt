@@ -5,12 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Base64
-import java.io.File
 
 /**
- * The safety timer. If the launcher is not the home screen when it fires, the
- * setup did not finish, so put the saved home screen, disabled packages, and screen saver back.
- * Tries local TCP 5555 first and falls back to discovered wireless ADB (mDNS).
+ * Legacy safety receiver kept strictly safe (read/restore only).
+ * Never disables any system or stock launcher package; if triggered by an older setup alarm,
+ * it only restores the previously saved HOME preference, screensaver, and any packages recorded
+ * by an older version in disabled-by-setup.txt.
  */
 class SetupRevertReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -29,17 +29,10 @@ class SetupRevertReceiver : BroadcastReceiver() {
                 AdbClient.connectTls(ep.host, ep.port, keys, 5000)
             }
             client.use {
-                val home = it.run(
-                    "cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN"
-                ).output
-                if (home.contains(context.packageName)) {
-                    File(context.filesDir, "home-switch.json").delete()
-                    return@use
-                }
                 SetupActivity.restore(it, context.filesDir)
             }
         } catch (_: Exception) {
-            // Best effort: the user can still press «تراجع» in the setup screen.
+            // Best effort only; no system package is ever disabled by SetupActivity now.
         }
     }
 }

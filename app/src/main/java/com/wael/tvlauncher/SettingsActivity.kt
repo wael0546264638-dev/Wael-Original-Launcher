@@ -2924,16 +2924,16 @@ class SettingsActivity : Activity() {
         detailContainer.addView(makeRowAction("تعيين / مراجعة شاشة التوقف في النظام", if (dreamOk) "✓ نشط" else "فتح الإعدادات", focusTag = "stp:dream") {
             ScreensaverLauncher.openDreamSettings(this)
         })
-        detailContainer.addView(makeRowAction("معالج التثبيت الكامل بالتلفاز (ADB Wireless)", "تشغيل المعالج", focusTag = "stp:adb") {
+        detailContainer.addView(makeRowAction("معالج الإعداد الكامل الآمن (بدون تعطيل لانشر النظام)", "تشغيل المعالج", focusTag = "stp:adb") {
             startActivity(Intent(this, SetupActivity::class.java).putExtra("undo", false))
         })
-        detailContainer.addView(makeRowAction("التراجع واستعادة اللانشر السابق (ADB Undo)", "تراجع ↺", focusTag = "stp:undo") {
+        detailContainer.addView(makeRowAction("التراجع واستعادة إعدادات اللانشر السابقة (Undo)", "تراجع ↺", focusTag = "stp:undo") {
             startActivity(Intent(this, SetupActivity::class.java).putExtra("undo", true))
         })
         detailContainer.addView(makeRowAction("إذن الظهور فوق التطبيقات (Overlay)", if (canOverlay) "✓ مفعّل" else "فتح الإذن", focusTag = "stp:overlay") {
             launchFirst(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
         })
-        detailContainer.addView(makeRowAction("إعدادات إمكانية الوصول (Accessibility)", "فتح", focusTag = "stp:acc") {
+        detailContainer.addView(makeRowAction("تفعيل زر الرئيسية السريع (Accessibility — آمن 100%)", if (accOk) "✓ مفعّل" else "فتح الإعدادات", focusTag = "stp:acc") {
             launchFirst(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
         })
         detailContainer.addView(makeRowAction("إعادة تشغيل جولة الترحيب (Onboarding)", "تشغيل", focusTag = "stp:onb") {
