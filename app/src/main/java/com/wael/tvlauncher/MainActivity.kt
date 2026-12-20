@@ -157,6 +157,12 @@ class MainActivity : Activity() {
     private val dockPulseAnimators = HashMap<View, android.animation.ObjectAnimator>()
     private val dockShineAnimators = HashMap<View, android.animation.ObjectAnimator>()
     private val rescueHandler = Handler(Looper.getMainLooper())
+    private val dpadGuard = FocusEngine.DpadGuard()
+    private val deferredWebSyncRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && isActivityResumed) {
+            evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+        }
+    }
     private var rescueOverlay: View? = null
     private var homeWebLoaded = false
     private val rescueTimeoutRunnable = Runnable {
@@ -193,9 +199,7 @@ class MainActivity : Activity() {
             }
             val changedKeys = intent?.getStringArrayListExtra("changedKeys")
             if (changedKeys != null && changedKeys.isNotEmpty() && !isActivityResumed) {
-                // Apply native subsection changes immediately in the background on BACK from the left column,
-                // and mark WebView to re-sync lightly on resume since WebView is paused while Settings is open.
-                pendingWebSyncOnResume = true
+                // Apply native changes live while inside Settings so exiting to Home has zero pile-up/freeze.
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         applyIncrementalPrefsToHome(changedKeys.toSet())
@@ -245,12 +249,27 @@ class MainActivity : Activity() {
                 it == SettingsStore.KEY_SUHOORREMINDERENABLED || it == SettingsStore.KEY_IMSAKALERTENABLED
         }
         val needsWeather = keys.contains(SettingsStore.KEY_CITYID) || keys.contains(SettingsStore.KEY_LOCATION)
+        val needsWebSync = keys.any { k ->
+            !(k.startsWith("dock") ||
+                k == SettingsStore.KEY_DOCK_CONFIGURED ||
+                k == SettingsStore.KEY_SMARTFAVORITESENABLED ||
+                k == SettingsStore.KEY_AUTO_UPDATE_CHECK ||
+                k == "appLaunchCounts" ||
+                k.startsWith("lastUpdate") ||
+                k.startsWith("pendingUpdate") ||
+                k.startsWith("installedApk") ||
+                k.startsWith("setup") ||
+                k.startsWith("boot"))
+        }
 
-        if (isActivityResumed) {
-            evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
-            pendingWebSyncOnResume = false
-        } else {
-            pendingWebSyncOnResume = true
+        if (needsWebSync) {
+            if (isActivityResumed) {
+                rescueHandler.removeCallbacks(deferredWebSyncRunnable)
+                evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+                pendingWebSyncOnResume = false
+            } else {
+                pendingWebSyncOnResume = true
+            }
         }
         if (needsTopBar) {
             try { applyTopBarPrefs() } catch (_: Throwable) { }
@@ -904,10 +923,13 @@ class MainActivity : Activity() {
             if (prefsDirtyForResume || stamp != lastPrefsStamp) {
                 prefsDirtyForResume = false
                 pendingWebSyncOnResume = false
+                rescueHandler.removeCallbacks(deferredWebSyncRunnable)
                 applyFreshPrefsToHome()
             } else if (pendingWebSyncOnResume) {
                 pendingWebSyncOnResume = false
-                evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+                rescueHandler.removeCallbacks(deferredWebSyncRunnable)
+                // Defer WebView DOM re-sync briefly so Home transition renders frame 1 with zero freeze.
+                rescueHandler.postDelayed(deferredWebSyncRunnable, 90L)
             }
             AppUpdater.clearIfUpToDate(this)
             updateHomeSetupButtonVisibility()
@@ -920,6 +942,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         isActivityResumed = false
+        rescueHandler.removeCallbacks(deferredWebSyncRunnable)
         com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = false
         CompactAppMenu.dismiss(this, invokeDismissCallback = false)
         // Pause only this Activity's WebView & dock animators (do NOT call pauseTimers() globally
@@ -1572,32 +1595,33 @@ class MainActivity : Activity() {
                     var hasBanner = false
                     var domColor = Color.GRAY
 
-                    // Tier 2: Disk WebP thumbnail cache
-                    if (diskFile.exists() && diskFile.length() > 0L && !metaStr.isNullOrBlank()) {
+                    // Tier 2: Disk WebP thumbnail cache (v2 prefix ensures old Gray/bad-color entries refresh once)
+                    if (diskFile.exists() && diskFile.length() > 0L && metaStr != null && metaStr.startsWith("v2|")) {
                         val bmp = try { BitmapFactory.decodeFile(diskFile.absolutePath) } catch (_: Throwable) { null }
                         if (bmp != null) {
                             val parts = metaStr.split("|")
-                            domColor = parts.getOrNull(0)?.toIntOrNull() ?: Color.GRAY
-                            hasBanner = parts.getOrNull(1) == "1"
+                            domColor = parts.getOrNull(1)?.toIntOrNull() ?: accentColor
+                            hasBanner = parts.getOrNull(2) == "1"
                             displayDrawable = BitmapDrawable(res, bmp)
                         }
                     }
 
-                    // Tier 3: Fresh PackageManager decode + dominant color + disk cache write
+                    // Tier 3: Fresh PackageManager decode + bitmap-sampled dominant color + disk cache write
                     if (displayDrawable == null) {
                         val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
                         val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
                         hasBanner = banner != null && banner !== icon
                         val rawDisplay = if (hasBanner) banner else icon
-                        domColor = dominantColor(rawDisplay)
                         val maxW = if (hasBanner) 276 else 144
                         val maxH = if (hasBanner) 156 else 144
                         val thumb = rawDisplay?.let { drawableToBoundedBitmap(it, maxW, maxH) }
                         if (thumb != null) {
+                            domColor = dominantColorFromBitmap(thumb)
                             saveWebpAtomic(diskFile, thumb)
-                            metaPrefs.edit().putString(pkg, "$domColor|${if (hasBanner) 1 else 0}").apply()
+                            metaPrefs.edit().putString(pkg, "v2|$domColor|${if (hasBanner) 1 else 0}").apply()
                             displayDrawable = BitmapDrawable(res, thumb)
                         } else {
+                            domColor = dominantColor(rawDisplay)
                             displayDrawable = rawDisplay
                         }
                     }
@@ -2159,11 +2183,21 @@ class MainActivity : Activity() {
         fun cardBackdropDrawable(): GradientDrawable = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (hasBanner) {
-                intArrayOf(Color.argb(120, 14, 20, 32), Color.argb(145, 10, 14, 24))
+                // Fully opaque deep dark backing so glow/outer frame NEVER bleed through transparent or rounded banners.
+                intArrayOf(Color.rgb(16, 23, 38), Color.rgb(10, 15, 26))
             } else {
+                // Fully opaque rich app-tinted backing so every non-banner card carries its app color cleanly without glow bleed.
                 intArrayOf(
-                    Color.argb(232, (dr * 0.34f + 16).toInt().coerceIn(0, 255), (dg * 0.34f + 22).toInt().coerceIn(0, 255), (db * 0.34f + 34).toInt().coerceIn(0, 255)),
-                    Color.argb(240, 13, 19, 31)
+                    Color.rgb(
+                        (dr * 0.42f + 14).toInt().coerceIn(0, 255),
+                        (dg * 0.42f + 18).toInt().coerceIn(0, 255),
+                        (db * 0.42f + 28).toInt().coerceIn(0, 255)
+                    ),
+                    Color.rgb(
+                        (dr * 0.16f + 10).toInt().coerceIn(0, 255),
+                        (dg * 0.16f + 14).toInt().coerceIn(0, 255),
+                        (db * 0.16f + 22).toInt().coerceIn(0, 255)
+                    )
                 )
             }
         ).apply {
@@ -2226,20 +2260,19 @@ class MainActivity : Activity() {
                 ofLp.height = targetFh
                 outerFrameView.layoutParams = ofLp
             }
-            val frameAlpha = (185 + effectiveIntensity * 70f).toInt().coerceIn(160, 255)
-            val gradFrame = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.argb(frameAlpha, Color.red(softWhite), Color.green(softWhite), Color.blue(softWhite)),
-                    Color.argb(frameAlpha, rr, rg, rb),
-                    Color.argb((frameAlpha * 0.85f).toInt().coerceIn(110, 255), Color.red(softWhite), Color.green(softWhite), Color.blue(softWhite))
-                )
-            ).apply {
+            val frameAlpha = (210 + effectiveIntensity * 45f).toInt().coerceIn(185, 255)
+            // Stroke-only frame strictly outside cardBox (transparent fill eliminates neon flooding behind cards).
+            val strokeFrame = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 applyCorners(this, insetDp = -borderWidthDp)
+                setColor(Color.TRANSPARENT)
+                setStroke(
+                    framePx + dp(1),
+                    Color.argb(frameAlpha, Color.red(softWhite), Color.green(softWhite), Color.blue(softWhite))
+                )
             }
-            baseOuterDrawable = gradFrame
-            outerFrameView.background = gradFrame
+            baseOuterDrawable = strokeFrame
+            outerFrameView.background = strokeFrame
             outerFrameView.alpha = 1f
         } else {
             outerFrameView.background = null
@@ -2311,21 +2344,35 @@ class MainActivity : Activity() {
         }
 
         if (hasGlow && glowStyle != "shadow") {
-            val haloAlpha = (0.30f + effectiveIntensity * 0.56f).coerceIn(0.18f, 0.94f)
-            val radius = Math.hypot(
-                cardW / 2.0 + haloSpreadPx,
-                cardH / 2.0 + haloSpreadPx
-            ).toFloat().coerceAtLeast(1f)
-            haloView.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                applyCorners(this, insetDp = -clampedGlowDp)
-                setGradientType(GradientDrawable.RADIAL_GRADIENT)
-                gradientRadius = radius
-                colors = intArrayOf(
-                    Color.argb((255f * haloAlpha).toInt().coerceIn(0, 255), gr, gg, gb),
-                    Color.argb((145f * haloAlpha).toInt().coerceIn(0, 255), gr, gg, gb),
-                    Color.TRANSPARENT
-                )
+            // Uniform 4-layer concentric soft rounded-rect glow so wide TV tiles shine evenly on ALL 4 sides
+            // (eliminates Android TV HWUI RADIAL_GRADIENT aspect-ratio fadeout on wide cards like Fiber TV).
+            val haloAlpha = (0.48f + effectiveIntensity * 0.50f).coerceIn(0.32f, 0.98f)
+            val layers = arrayOf(
+                0.00f to 0.14f,
+                0.28f to 0.24f,
+                0.55f to 0.38f,
+                0.78f to 0.54f
+            ).map { (insetFrac, weight) ->
+                val insDp = -clampedGlowDp * (1f - insetFrac)
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    applyCorners(this, insetDp = insDp)
+                    setColor(
+                        Color.argb(
+                            (255f * haloAlpha * weight).toInt().coerceIn(0, 255),
+                            gr,
+                            gg,
+                            gb
+                        )
+                    )
+                }
+            }.toTypedArray<Drawable>()
+            haloView.background = android.graphics.drawable.LayerDrawable(layers).apply {
+                val steps = floatArrayOf(0.00f, 0.28f, 0.55f, 0.78f)
+                for (i in steps.indices) {
+                    val insPx = (haloSpreadPx * steps[i]).toInt()
+                    setLayerInset(i, insPx, insPx, insPx, insPx)
+                }
             }
             haloView.alpha = 1f
         } else {
@@ -2824,42 +2871,72 @@ class MainActivity : Activity() {
         return c
     }
 
-    private fun dominantColor(d: Drawable?): Int {
-        if (d == null) return Color.GRAY
-        var bmp: Bitmap? = null
+    private fun dominantColorFromBitmap(bmp: Bitmap): Int {
         var small: Bitmap? = null
         return try {
-            val size = dp(32).coerceAtLeast(8)
-            bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            d.setBounds(0, 0, canvas.width, canvas.height)
-            d.draw(canvas)
             small = Bitmap.createScaledBitmap(bmp, 16, 16, true)
-            var best = Color.GRAY
+            var best = 0
             var bestScore = -1f
+            var fallbackBright = 0
+            var bestBrightScore = -1f
+            val hsv = FloatArray(3)
             for (y in 0 until small.height) {
                 for (x in 0 until small.width) {
                     val c = small.getPixel(x, y)
                     if (Color.alpha(c) < 128) continue
-                    val hsv = FloatArray(3)
                     Color.colorToHSV(c, hsv)
-                    val score = hsv[1] * hsv[2]
-                    if (score > bestScore) {
-                        bestScore = score
-                        best = c
+                    val sat = hsv[1]
+                    val bri = hsv[2]
+                    if (sat >= 0.22f && bri >= 0.22f) {
+                        val score = sat * bri
+                        if (score > bestScore) {
+                            bestScore = score
+                            best = c
+                        }
+                    } else if (bri > bestBrightScore) {
+                        bestBrightScore = bri
+                        fallbackBright = c
                     }
                 }
             }
-            best
+            if (best != 0) {
+                Color.colorToHSV(best, hsv)
+                // Gently lift overly dark saturated brand blues/purples so their halo stands out on dark wallpapers.
+                if (hsv[2] < 0.72f) hsv[2] = (hsv[2] + 0.24f).coerceAtMost(0.95f)
+                Color.HSVToColor(255, hsv)
+            } else if (fallbackBright != 0) {
+                Color.rgb(220, 232, 248)
+            } else {
+                accentColor
+            }
         } catch (_: Throwable) {
-            Color.GRAY
+            accentColor
         } finally {
             try { if (small != null && small !== bmp) small.recycle() } catch (_: Throwable) { }
+        }
+    }
+
+    private fun dominantColor(d: Drawable?): Int {
+        if (d == null) return accentColor
+        var bmp: Bitmap? = null
+        return try {
+            val size = dp(32).coerceAtLeast(16)
+            bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val saved = d.copyBounds()
+            d.setBounds(0, 0, canvas.width, canvas.height)
+            d.draw(canvas)
+            d.bounds = saved
+            dominantColorFromBitmap(bmp)
+        } catch (_: Throwable) {
+            accentColor
+        } finally {
             try { bmp?.recycle() } catch (_: Throwable) { }
         }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dpadGuard.shouldConsume(event, currentFocus)) return true
         if (CompactAppMenu.handleKeyEvent(this, event)) return true
         if (!homeInitialized) return super.dispatchKeyEvent(event)
 

@@ -888,7 +888,10 @@ class QuranActivity : Activity() {
         surahPlayer = null
     }
 
+    private val dpadGuard = FocusEngine.DpadGuard()
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dpadGuard.shouldConsume(event, currentFocus)) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_PAGE_DOWN -> { goToPage(currentPage + 1); return true }

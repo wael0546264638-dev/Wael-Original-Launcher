@@ -1517,7 +1517,10 @@ class DetailActivity : Activity() {
         prayerTickRunnable = null
     }
 
+    private val dpadGuard = FocusEngine.DpadGuard()
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dpadGuard.shouldConsume(event, currentFocus)) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (event.keyCode == KeyEvent.KEYCODE_PAGE_DOWN || event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) {
                 val idx = TABS.indexOfFirst { it.id == activeTabId }

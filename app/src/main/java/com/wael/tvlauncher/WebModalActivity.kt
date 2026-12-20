@@ -147,7 +147,10 @@ abstract class WebModalActivity : Activity() {
         }
     }
 
+    private val dpadGuard = FocusEngine.DpadGuard()
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dpadGuard.shouldConsume(event, currentFocus)) return true
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 webView.evaluateJavascript(

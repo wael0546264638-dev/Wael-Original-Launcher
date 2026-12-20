@@ -444,7 +444,10 @@ class AdhkarActivity : Activity() {
         tv.setTextColor(if (focused) Color.rgb(20, 26, 39) else if (selected) accentColor else Color.WHITE)
     }
 
+    private val dpadGuard = FocusEngine.DpadGuard()
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dpadGuard.shouldConsume(event, currentFocus)) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_PAGE_DOWN -> {

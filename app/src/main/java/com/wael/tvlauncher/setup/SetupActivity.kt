@@ -17,6 +17,7 @@ import android.text.InputType
 import android.util.Base64
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -25,6 +26,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.wael.tvlauncher.FocusEngine
 import com.wael.tvlauncher.shared.SettingsStore
 import java.io.File
 import java.io.IOException
@@ -166,6 +168,13 @@ class SetupActivity : Activity() {
             pairReceiverRegistered = false
         }
         super.onPause()
+    }
+
+    private val dpadGuard = FocusEngine.DpadGuard()
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dpadGuard.shouldConsume(event, currentFocus)) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onDestroy() {

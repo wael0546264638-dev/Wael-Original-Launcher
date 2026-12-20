@@ -592,7 +592,10 @@ class AppsGridActivity : Activity() {
         })
     }
 
+    private val dpadGuard = FocusEngine.DpadGuard()
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dpadGuard.shouldConsume(event, currentFocus)) return true
         if (CompactAppMenu.handleKeyEvent(this, event)) return true
         if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE)) {
             finish()

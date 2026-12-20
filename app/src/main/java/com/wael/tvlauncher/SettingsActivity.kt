@@ -967,6 +967,9 @@ class SettingsActivity : Activity() {
     private var pendingRestoreIndex: Int = -1
     private var settingsDirty: Boolean = false
     private val dirtyKeys = LinkedHashSet<String>()
+    private val liveBroadcastKeys = LinkedHashSet<String>()
+    private val dpadGuard = FocusEngine.DpadGuard()
+    private val liveBroadcastRunnable = Runnable { dispatchLiveSettingsBroadcast() }
     private val persistExecutor = Executors.newSingleThreadExecutor()
 
     private fun applyPreviewAdhkarAlpha(alpha: Float, ar: Int, ag: Int, ab: Int) {
@@ -4523,13 +4526,19 @@ class SettingsActivity : Activity() {
         ) {
             updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
         }
-        // Always buffer writes in memory (apply, zero immediate broadcast, zero disk JSON write).
-        // All accumulated changes are persisted off the UI thread & broadcast incrementally on BACK from section / Pause / Close.
+        // Write immediately in memory (apply) and emit a lightweight debounced live broadcast (110ms)
+        // so changes apply smoothly while INSIDE any section instead of piling up and freezing on exit to Home.
+        // Heavy disk JSON persistence stays off the UI thread inside flushDirtySettings().
         SettingsStore.updatePrefs(this, updates, broadcast = false, useApply = true, persist = false)
         synchronized(dirtyKeys) {
-            for (k in updates.keys) dirtyKeys.add(k)
+            for (k in updates.keys) {
+                dirtyKeys.add(k)
+                liveBroadcastKeys.add(k)
+            }
         }
         settingsDirty = true
+        handler.removeCallbacks(liveBroadcastRunnable)
+        handler.postDelayed(liveBroadcastRunnable, 110L)
     }
 
     private fun flushPendingSliders() {
@@ -4561,13 +4570,31 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private fun dispatchLiveSettingsBroadcast() {
+        val keysToSend = synchronized(dirtyKeys) {
+            if (liveBroadcastKeys.isEmpty()) return
+            val copy = ArrayList(liveBroadcastKeys)
+            liveBroadcastKeys.clear()
+            copy
+        }
+        try {
+            val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                .setPackage(packageName)
+                .putExtra("changedSection", openedSectionId ?: activeSectionId)
+                .putStringArrayListExtra("changedKeys", keysToSend)
+            applicationContext.sendBroadcast(intent)
+        } catch (_: Throwable) { }
+    }
+
     private fun flushDirtySettings() {
-        if (!settingsDirty) return
-        val changedList = synchronized(dirtyKeys) {
-            val copy = ArrayList(dirtyKeys)
+        handler.removeCallbacks(liveBroadcastRunnable)
+        val unbroadcastList = synchronized(dirtyKeys) {
+            val copy = ArrayList(liveBroadcastKeys)
+            liveBroadcastKeys.clear()
             dirtyKeys.clear()
             copy
         }
+        if (!settingsDirty && unbroadcastList.isEmpty()) return
         settingsDirty = false
         val appCtx = applicationContext
         val sectionTag = openedSectionId ?: activeSectionId
@@ -4575,26 +4602,26 @@ class SettingsActivity : Activity() {
         try {
             persistExecutor.execute {
                 try { SettingsStore.savePersistentState(appCtx) } catch (_: Throwable) { }
+                if (unbroadcastList.isNotEmpty()) {
+                    try {
+                        val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                            .setPackage(pkgName)
+                            .putExtra("changedSection", sectionTag)
+                            .putStringArrayListExtra("changedKeys", unbroadcastList)
+                        appCtx.sendBroadcast(intent)
+                    } catch (_: Throwable) { }
+                }
+            }
+        } catch (_: Throwable) {
+            if (unbroadcastList.isNotEmpty()) {
                 try {
                     val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
                         .setPackage(pkgName)
                         .putExtra("changedSection", sectionTag)
-                    if (changedList.isNotEmpty()) {
-                        intent.putStringArrayListExtra("changedKeys", changedList)
-                    }
+                        .putStringArrayListExtra("changedKeys", unbroadcastList)
                     appCtx.sendBroadcast(intent)
                 } catch (_: Throwable) { }
             }
-        } catch (_: Throwable) {
-            try {
-                val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
-                    .setPackage(pkgName)
-                    .putExtra("changedSection", sectionTag)
-                if (changedList.isNotEmpty()) {
-                    intent.putStringArrayListExtra("changedKeys", changedList)
-                }
-                appCtx.sendBroadcast(intent)
-            } catch (_: Throwable) { }
         }
     }
 
@@ -5031,17 +5058,7 @@ class SettingsActivity : Activity() {
             }
             return true
         }
-        val isDpadDir = event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
-            event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
-            event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
-            event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-        // Consume ACTION_UP for D-pad directions so ScrollView / FocusFinder never double-step on release.
-        if (event.action == KeyEvent.ACTION_UP && isDpadDir) {
-            val cur = currentFocus
-            val isHoriz = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-            if (isHoriz && cur is EditText) return super.dispatchKeyEvent(event)
-            return true
-        }
+        if (dpadGuard.shouldConsume(event, currentFocus)) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
             val cur = currentFocus
             if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
@@ -5061,11 +5078,6 @@ class SettingsActivity : Activity() {
             }
             if (dir != 0 && cur != null) {
                 val horizontal = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-                // Guard against D-pad bounce / multi-step jumps (keep repeats working only for SeekBar horizontal & EditText cursor).
-                val allowRepeat = (horizontal && (cur is SeekBar || cur is EditText))
-                if (event.repeatCount > 0 && !allowRepeat) {
-                    return true
-                }
                 if (cur === closeHeaderBtn) {
                     if (dir == View.FOCUS_DOWN) {
                         val detailTarget = if (openedSectionId != null) {
@@ -5182,6 +5194,7 @@ class SettingsActivity : Activity() {
         }
         globalFocusListener = null
         flushPendingSliders()
+        handler.removeCallbacks(liveBroadcastRunnable)
         seekStepHandlers.clear()
         flushDirtySettings()
         try { persistExecutor.shutdown() } catch (_: Throwable) { }
