@@ -640,6 +640,9 @@ class MainActivity : Activity() {
         // Native Dock inside a horizontal scroller so every tile is reachable at both edges.
         // Custom drawing order guarantees the focused/scaled tile always renders ABOVE BOTH left and right neighbors.
         dock = object : LinearLayout(this) {
+            init {
+                setChildrenDrawingOrderEnabled(true)
+            }
             override fun getChildDrawingOrder(childCount: Int, i: Int): Int {
                 val fIdx = indexOfChild(focusedChild)
                 if (fIdx < 0 || fIdx >= childCount) return i
@@ -655,7 +658,6 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             clipChildren = false
             clipToPadding = false
-            setChildrenDrawingOrderEnabled(true)
             isSoundEffectsEnabled = false
             setPadding(dp(24), dp(14), dp(24), dp(8))
             background = null

@@ -1591,6 +1591,9 @@ class SettingsActivity : Activity() {
 
                 val focusedSampleIdx = 1
                 val dockBar = object : LinearLayout(this) {
+                    init {
+                        setChildrenDrawingOrderEnabled(true)
+                    }
                     override fun getChildDrawingOrder(childCount: Int, i: Int): Int {
                         if (focusedSampleIdx !in 0 until childCount) return i
                         return when {
@@ -1604,7 +1607,6 @@ class SettingsActivity : Activity() {
                     gravity = Gravity.CENTER
                     clipChildren = false
                     clipToPadding = false
-                    setChildrenDrawingOrderEnabled(true)
                     setPadding(dp(8), dp(22), dp(8), dp(22))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(16).toFloat()
