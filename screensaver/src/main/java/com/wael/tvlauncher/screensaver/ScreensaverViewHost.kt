@@ -23,7 +23,9 @@ import kotlin.math.floor
  */
 class ScreensaverViewHost(
     private val context: Context,
-    private val onRequestExit: () -> Unit
+    private val onRequestExit: () -> Unit,
+    private val onPageLoaded: () -> Unit = {},
+    private val extraInterfaces: Map<String, Any> = emptyMap()
 ) {
     private var webView: WebView? = null
 
@@ -76,9 +78,17 @@ class ScreensaverViewHost(
         wv.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 assetLoader.shouldInterceptRequest(request.url)
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                try { onPageLoaded.invoke() } catch (_: Throwable) { }
+            }
         }
 
         wv.addJavascriptInterface(ScreensaverSettingsBridge(context), "AndroidSettings")
+        for ((name, iface) in extraInterfaces) {
+            wv.addJavascriptInterface(iface, name)
+        }
         wv.loadUrl("https://appassets.androidplatform.net/assets/www/index.html?dream=1")
         return wv
     }

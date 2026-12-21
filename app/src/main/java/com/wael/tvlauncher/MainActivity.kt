@@ -134,6 +134,7 @@ class MainActivity : Activity() {
     private var cardGhost: View? = null
     private var adhkarGhost: View? = null
     private var weatherGhost: View? = null
+    private var nativeHome: NativeHomeViews? = null
     private var dockScroll: HorizontalScrollView? = null
     private var radioPill: Button? = null
     private var cardTabsEntered = false
@@ -438,6 +439,7 @@ class MainActivity : Activity() {
         try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
         try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
         try { updateRadioButton() } catch (_: Throwable) { }
+        try { nativeHome?.applySettings() } catch (_: Throwable) { }
         if (needsAthan || needsWeather) {
             ioExecutor.execute {
                 if (needsAthan) {
@@ -532,6 +534,10 @@ class MainActivity : Activity() {
             isSoundEffectsEnabled = false
         }
         root = rootLayout
+
+        // Native rendering of weather/adhkar/compact-bar/ticker (Phase 1+2).
+        nativeHome = NativeHomeViews(this)
+        try { nativeHome?.applySettings() } catch (_: Throwable) { }
 
         // Passive home WebView + full unified JS bridges (strictly unfocusable).
         val wv = buildHomeWebView()
@@ -758,6 +764,7 @@ class MainActivity : Activity() {
             }
             setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) collapseToolsIfUnpinned()
+                nativeHome?.setAdhkarFocused(hasFocus)
                 evalHomeJs("window.sauditvAdFocused && window.sauditvAdFocused($hasFocus);")
             }
             setOnKeyListener { _, keyCode, event ->
@@ -815,6 +822,7 @@ class MainActivity : Activity() {
                 if (hasFocus) collapseToolsIfUnpinned()
                 // Single clean focus frame rendered inside WebView #btn-weather (no duplicate Android stroke).
                 v.background = null
+                nativeHome?.setWeatherFocused(hasFocus)
                 evalHomeJs("window.sauditvWeatherFocused && window.sauditvWeatherFocused($hasFocus);")
             }
             setOnKeyListener { _, keyCode, event ->
@@ -846,6 +854,24 @@ class MainActivity : Activity() {
             topMargin = dp(10)
         }
         rootLayout.addView(weatherGhost, fallbackWeatherLp)
+
+        // Native views (visual layer) for weather/adhkar/compact-bar/ticker. Added below ghosts
+        // so the transparent ghost overlays keep handling focus/clicks.
+        val nh = nativeHome
+        if (nh != null) {
+            rootLayout.addView(nh.weatherView, FrameLayout.LayoutParams(dp(186), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.TOP or Gravity.LEFT; leftMargin = dp(14); topMargin = dp(10)
+            })
+            rootLayout.addView(nh.adhkarView, FrameLayout.LayoutParams(dp(200), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = dp(100); topMargin = resources.displayMetrics.heightPixels / 2
+            })
+            rootLayout.addView(nh.compactBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; bottomMargin = dp(66)
+            })
+            rootLayout.addView(nh.tickerBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; bottomMargin = dp(24)
+            })
+        }
 
         setContentView(rootLayout)
 
@@ -910,7 +936,8 @@ class MainActivity : Activity() {
         extraInterfaces = mapOf(
             "AndroidSettings" to SettingsBridge(this),
             "AndroidTV" to SystemBridge(this),
-            "AdhanTV" to AdhanBridge(this)
+            "AdhanTV" to AdhanBridge(this),
+            "AndroidNativeHome" to NativeHomeBridge(nativeHome ?: NativeHomeViews(this))
         )
     ).apply {
         isSoundEffectsEnabled = false
@@ -960,12 +987,17 @@ class MainActivity : Activity() {
     private fun markHomeWebReady() {
         homeWebLoaded = true
         rescueHandler.removeCallbacks(rescueTimeoutRunnable)
-        val ov = rescueOverlay ?: return
-        rescueOverlay = null
-        try {
-            root?.removeView(ov)
-        } catch (_: Throwable) {
+        val ov = rescueOverlay
+        if (ov != null) {
+            rescueOverlay = null
+            try { root?.removeView(ov) } catch (_: Throwable) { }
         }
+        // Hide the WebView-rendered copies of converted elements and start native data polling.
+        try {
+            evalHomeJs("(function(){try{var s=document.createElement('style');s.textContent='#btn-weather,.adhkar-pill,.compact-info-bar,.ticker-bar{display:none!important}';document.head.appendChild(s);}catch(e){}})();")
+            evalHomeJs("(function(){if(window.__nativePoll) return; window.__nativePoll=setInterval(function(){try{var t=document.getElementById('top-weather-temp');window.AndroidNativeHome&&window.AndroidNativeHome.updateWeather(t?t.textContent:'', (document.getElementById('top-weather-cond')||{}).textContent||'', (document.getElementById('top-weather-sub')||{}).textContent||'', (document.getElementById('top-weather-icon')||{}).innerHTML||'');}catch(e){}try{var l=document.getElementById('adhkar-label');var m=document.getElementById('adhkar-meta');window.AndroidNativeHome&&window.AndroidNativeHome.updateAdhkar(l?l.textContent:'', m?m.textContent:'');}catch(e){}try{var items=[].slice.call(document.querySelectorAll('.compact-info-item')).map(function(e){return (e.textContent||'').trim();});window.AndroidNativeHome&&window.AndroidNativeHome.updateCompact(JSON.stringify(items));}catch(e){}try{var titems=[].slice.call(document.querySelectorAll('.ticker-item')).map(function(e){return (e.textContent||'').trim();});if(titems.length)window.AndroidNativeHome&&window.AndroidNativeHome.updateTicker(JSON.stringify(titems));}catch(e){}},800);})();")
+            nativeHome?.applySettings()
+        } catch (_: Throwable) { }
     }
 
     private fun showRescueOverlay() {
@@ -2915,6 +2947,11 @@ class MainActivity : Activity() {
                     changed = true
                 }
                 when (targetType) {
+                    RectTarget.WEATHER -> { nativeHome?.weatherView?.visibility = View.GONE }
+                    RectTarget.ADHKAR -> { nativeHome?.adhkarView?.visibility = View.GONE }
+                    else -> { }
+                }
+                when (targetType) {
                     RectTarget.CARD -> {
                         if (cardRectReady) { cardRectReady = false; changed = true }
                         exitCardTabs()
@@ -2935,6 +2972,11 @@ class MainActivity : Activity() {
 
             if (target != null && target.visibility != View.VISIBLE) {
                 target.visibility = View.VISIBLE
+            }
+            when (targetType) {
+                RectTarget.WEATHER -> { nativeHome?.weatherView?.visibility = View.VISIBLE }
+                RectTarget.ADHKAR -> { nativeHome?.adhkarView?.visibility = View.VISIBLE }
+                else -> { }
             }
 
             val x = (o.optDouble("x", 0.0) * sx).toInt()
@@ -2979,6 +3021,11 @@ class MainActivity : Activity() {
                 }
                 target?.layoutParams = lp
                 target?.requestLayout()
+                when (targetType) {
+                    RectTarget.WEATHER -> { nativeHome?.weatherView?.layoutParams = lp; nativeHome?.weatherView?.requestLayout() }
+                    RectTarget.ADHKAR -> { nativeHome?.adhkarView?.layoutParams = lp; nativeHome?.adhkarView?.requestLayout() }
+                    else -> { }
+                }
             }
 
             var readyChanged = false
@@ -3214,8 +3261,11 @@ class MainActivity : Activity() {
         val rootH = root?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val sy = if (viewHeightCss > 1) rootH.toFloat() / viewHeightCss.toFloat() else resources.displayMetrics.density
         lastViewHeightCss = viewHeightCss
-        lastChromeHeightPx = (chromeHeightCss * sy).toInt()
-        val nextMargin = (lastChromeHeightPx + dp(1)).coerceAtLeast(dp(2))
+        lastChromeHeightPx = if (chromeHeightCss > 0) (chromeHeightCss * sy).toInt() else dp(78)
+        // When the WebView bottom-chrome is hidden (native bars take over), fall back to
+        // the combined height of the native compact bar + ticker so the dock never overlaps them.
+        val effectiveChrome = if (chromeHeightCss > 0) lastChromeHeightPx else dp(78)
+        val nextMargin = (effectiveChrome + dp(1)).coerceAtLeast(dp(2))
         if (kotlin.math.abs(nextMargin - dockBottomMarginPx) >= 2) {
             dockBottomMarginPx = nextMargin
             val lp = ds.layoutParams as? FrameLayout.LayoutParams

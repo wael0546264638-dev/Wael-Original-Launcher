@@ -10,6 +10,13 @@
 -keep class com.wael.tvlauncher.home.** { *; }
 -keep class com.wael.tvlauncher.screensaver.** { *; }
 
+# Keep native home/screensaver views and bridges (WebView JS interfaces)
+-keep class com.wael.tvlauncher.NativeHomeViews { *; }
+-keep class com.wael.tvlauncher.NativeHomeBridge { *; }
+-keep class com.wael.tvlauncher.screensaver.NativeScreensaverWeather { *; }
+-keep class com.wael.tvlauncher.screensaver.NativeScreensaverInfoBar { *; }
+-keep class com.wael.tvlauncher.screensaver.ScreensaverNativeBridge { *; }
+
 # Keep Android entry points referenced by AndroidManifest.xml and reflection
 -keep public class * extends android.app.Activity
 -keep public class * extends android.app.Service
