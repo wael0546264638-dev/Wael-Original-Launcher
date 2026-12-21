@@ -6759,3 +6759,12 @@ html.is-home-paused *::before,
 html.is-home-paused *::after {
   animation-play-state: paused !important;
 }
+
+/* Soft 120ms fade-in during non-blocking Single Batch settings sync after exiting Settings */
+.launcher-root {
+  transition: opacity 120ms ease-out;
+}
+html.is-batch-syncing .launcher-root {
+  opacity: 0.9;
+}
+

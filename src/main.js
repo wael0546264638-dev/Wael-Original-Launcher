@@ -11711,11 +11711,30 @@ window.addEventListener('storage', (e) => {
         if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
       }
     };
-    window.__onNativePrefsChanged = () => {
+    let prefsBatchSeq = 0;
+    window.__onNativePrefsBatch = (payload) => {
       try {
-        const raw = (window.AndroidSettings && typeof window.AndroidSettings.getPrefs === 'function')
-          ? window.AndroidSettings.getPrefs() : '';
+        const seq = ++prefsBatchSeq;
+        let changedKeys = null;
+        let raw = '';
+        if (payload && typeof payload === 'object') {
+          if (Array.isArray(payload.keys)) changedKeys = new Set(payload.keys);
+          if (typeof payload.raw === 'string') raw = payload.raw;
+        }
+        if (!raw && window.AndroidSettings && typeof window.AndroidSettings.getPrefs === 'function') {
+          raw = window.AndroidSettings.getPrefs() || '';
+        }
         if (raw) localStorage.setItem(STORAGE_KEY, raw);
+
+        const isFull = !changedKeys || changedKeys.size === 0;
+        const hasAny = (fn) => {
+          if (isFull) return true;
+          for (const k of changedKeys) {
+            if (fn(k)) return true;
+          }
+          return false;
+        };
+
         const prevWpIdx = state.wallpaperIdx;
         const prevCityId = state.cityId;
         const prevForexStr = JSON.stringify(state.forexItems || []);
@@ -11724,32 +11743,74 @@ window.addEventListener('storage', (e) => {
         if (window.AndroidHome && state.screensaver) {
           try { setScreensaver(false); } catch (e) {}
         }
-        applyLayoutVisibilityPrefs();
-        applyActiveThemeColors();
-        if (state.wallpaperIdx !== prevWpIdx) {
-          loadWallpaper(state.wallpaperIdx, true);
-        }
-        resetWallpaperTimer();
-        if (state.cityId !== prevCityId) {
-          refreshCityLiveFeeds(getActiveLocation());
-        }
-        if (JSON.stringify(state.forexItems || []) !== prevForexStr) {
-          liveStore.markets = structuredClone(state.forexItems || TICKER_MARKETS);
-          refreshMarketsLive();
-        }
-        updateTopWeatherBadge();
-        updateClockAndDates();
-        renderCompactInfoBar();
-        renderMarqueeTicker();
-        switchCardTab(state.activeTabIdx, true);
-        if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
-        window.setTimeout(() => {
-          reportBottomChrome();
-          sendRect('main-info-card', 'onCardRect');
-          sendRect('btn-adhkar', 'onAdhkarRect');
-          sendRect('btn-weather', 'onWeatherRect');
-        }, 60);
-      } catch (e) {}
+
+        const htmlEl = document.documentElement;
+        htmlEl.classList.add('is-batch-syncing');
+
+        const needsWallpaper = isFull || state.wallpaperIdx !== prevWpIdx || hasAny((k) => /wallpaper|autoRotate/i.test(k));
+        const needsCity = isFull || state.cityId !== prevCityId || hasAny((k) => /city|location/i.test(k));
+        const needsForex = isFull || JSON.stringify(state.forexItems || []) !== prevForexStr || hasAny((k) => /forex/i.test(k));
+        const needsInfoBar = isFull || hasAny((k) => /compactBar|showCompact|prayer|occasion|match|islamic|national|global/i.test(k));
+        const needsTicker = isFull || hasAny((k) => /ticker|forex|news|font/i.test(k));
+        const needsCard = isFull || hasAny((k) => /card|tab|photo|prayer|city|location|font|theme|color|wallpaper|mode|smooth|perf|weather|imsak|sport|match|standings|news|sacred|note|birthday|event/i.test(k));
+
+        // Frame 1: lightweight layout & theme CSS variables only.
+        window.requestAnimationFrame(() => {
+          if (seq !== prefsBatchSeq) return;
+          try { applyLayoutVisibilityPrefs(); } catch (e) {}
+          try { applyActiveThemeColors(); } catch (e) {}
+
+          // Frame 2: clock, weather badge, and wallpaper only if changed.
+          window.requestAnimationFrame(() => {
+            if (seq !== prefsBatchSeq) return;
+            try {
+              if (needsWallpaper && state.wallpaperIdx !== prevWpIdx) {
+                loadWallpaper(state.wallpaperIdx, true);
+              }
+              if (needsWallpaper) resetWallpaperTimer();
+              updateTopWeatherBadge();
+              updateClockAndDates();
+            } catch (e) {}
+
+            // Frame 3: bars & main card tab only if affected.
+            window.requestAnimationFrame(() => {
+              if (seq !== prefsBatchSeq) return;
+              try {
+                if (needsInfoBar) renderCompactInfoBar();
+                if (needsTicker) renderMarqueeTicker();
+                if (needsCard) switchCardTab(state.activeTabIdx, true);
+                if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
+              } catch (e) {}
+
+              // Frame 4: live network refreshes (if needed), rect sync & soft fade-in settle.
+              window.requestAnimationFrame(() => {
+                if (seq !== prefsBatchSeq) return;
+                try {
+                  if (needsCity && state.cityId !== prevCityId) {
+                    refreshCityLiveFeeds(getActiveLocation());
+                  }
+                  if (needsForex && JSON.stringify(state.forexItems || []) !== prevForexStr) {
+                    liveStore.markets = structuredClone(state.forexItems || TICKER_MARKETS);
+                    refreshMarketsLive();
+                  }
+                  reportBottomChrome();
+                  sendRect('main-info-card', 'onCardRect');
+                  sendRect('btn-adhkar', 'onAdhkarRect');
+                  sendRect('btn-weather', 'onWeatherRect');
+                } catch (e) {}
+                window.setTimeout(() => {
+                  if (seq === prefsBatchSeq) htmlEl.classList.remove('is-batch-syncing');
+                }, 120);
+              });
+            });
+          });
+        });
+      } catch (e) {
+        try { document.documentElement.classList.remove('is-batch-syncing'); } catch (_) {}
+      }
+    };
+    window.__onNativePrefsChanged = () => {
+      window.__onNativePrefsBatch(null);
     };
   } catch (e) {}
 })();

@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
@@ -47,6 +48,7 @@ import com.wael.tvlauncher.setup.FullSetupState
 import com.wael.tvlauncher.setup.SetupActivity
 import com.wael.tvlauncher.shared.SettingsStore
 import com.wael.tvlauncher.updater.AppUpdater
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -168,11 +170,17 @@ class MainActivity : Activity() {
     private var activePulseView: View? = null
     private var activeShineView: View? = null
     private var lastPrewarmedAtMs = 0L
+    private var lastDockSignature = ""
+    private val pendingResumeChangedKeys = LinkedHashSet<String>()
+    private var pendingBatchFullSync = false
+    private var pendingWebBatchKeysJson = "[]"
     private val rescueHandler = Handler(Looper.getMainLooper())
     private val dpadGuard = FocusEngine.DpadGuard()
     private val deferredWebSyncRunnable = Runnable {
         if (!isFinishing && !isDestroyed && isActivityResumed) {
-            evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
+            val keysJson = pendingWebBatchKeysJson
+            pendingWebBatchKeysJson = "[]"
+            evalHomeJs("window.__onNativePrefsBatch && window.__onNativePrefsBatch({keys:$keysJson});")
         }
     }
     private var rescueOverlay: View? = null
@@ -210,65 +218,105 @@ class MainActivity : Activity() {
                 return
             }
             val changedKeys = intent?.getStringArrayListExtra("changedKeys")
-            if (changedKeys != null && changedKeys.isNotEmpty() && !isActivityResumed) {
-                // Apply subsection changes quietly in the background on BACK from the left column
-                // and clear prefsDirtyForResume so closing Settings returns to Home in 0ms with zero freeze.
+            val isSessionBatch = intent?.getBooleanExtra("isSessionBatch", false) == true
+            if (!isActivityResumed) {
+                // Never hammer the paused WebView while SettingsActivity is open.
+                // Queue a single batch snapshot to apply smoothly on onResume().
+                synchronized(pendingResumeChangedKeys) {
+                    if (changedKeys != null && changedKeys.isNotEmpty()) {
+                        pendingResumeChangedKeys.addAll(changedKeys)
+                    } else {
+                        pendingBatchFullSync = true
+                    }
+                }
+                prefsDirtyForResume = true
+                return
+            }
+            if (isSessionBatch || (changedKeys != null && changedKeys.isNotEmpty())) {
                 prefsDirtyForResume = false
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        applyIncrementalPrefsToHome(changedKeys.toSet())
-                        prefsDirtyForResume = false
+                        applyBatchedPrefsToHome(changedKeys?.toSet() ?: emptySet(), isFullSync = (changedKeys == null || changedKeys.isEmpty()))
                     }
                 }
                 return
             }
             prefsDirtyForResume = true
-            if (isActivityResumed) {
-                runOnUiThread {
-                    if (isActivityResumed && !isFinishing) {
-                        if (changedKeys != null && changedKeys.isNotEmpty()) {
-                            applyIncrementalPrefsToHome(changedKeys.toSet())
-                        } else {
-                            applyFreshPrefsToHome()
-                        }
-                        prefsDirtyForResume = false
-                        pendingWebSyncOnResume = false
-                    }
+            runOnUiThread {
+                if (isActivityResumed && !isFinishing) {
+                    applyBatchedPrefsToHome(emptySet(), isFullSync = true)
+                    prefsDirtyForResume = false
                 }
             }
         }
     }
 
-    private fun applyIncrementalPrefsToHome(keys: Set<String>) {
+    private fun keysToJsonArrayString(keys: Set<String>): String {
+        val arr = JSONArray()
+        for (k in keys) arr.put(k)
+        return arr.toString()
+    }
+
+    private fun computeDockSignature(sp: SharedPreferences): String {
+        return buildString {
+            append(SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWAPPDOCK, true)).append('|')
+            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKORDER, "")).append('|')
+            append(SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DOCK_CONFIGURED, false)).append('|')
+            append(SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DOCKSORTBYUSAGE, true)).append('|')
+            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKSCALE, 1.0f)).append('|')
+            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f)).append('|')
+            append(SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DOCKGLOW, true)).append('|')
+            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.65f)).append('|')
+            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "adaptive")).append('|')
+            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#38bdf8")).append('|')
+            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "pulse")).append('|')
+            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBORDERWIDTH, 1.5f)).append('|')
+            append(SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DOCKRIPPLE, false)).append('|')
+            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.85f)).append('|')
+            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")).append('|')
+            append(SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25)).append('|')
+            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_ENABLEDAPPIDS, "")).append('|')
+            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_CUSTOMAPPS, "")).append('|')
+            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_EXPAPPHIDDEN, "")).append('|')
+            append(accentColor)
+        }
+    }
+
+    private fun applyBatchedPrefsToHome(keys: Set<String>, isFullSync: Boolean) {
         val sp = SettingsStore.prefs(this)
         lastPrefsStamp = sp.getLong("__last_updated_ms", 0L)
         accentColor = SettingsStore.resolveAccentColor(this)
-        val needsDock = keys.any {
+        val effectiveFull = isFullSync || keys.isEmpty()
+
+        val needsDock = effectiveFull || keys.any {
             it.startsWith("dock") || it == SettingsStore.KEY_ENABLEDAPPIDS ||
                 it == SettingsStore.KEY_CUSTOMAPPS || it == SettingsStore.KEY_SHOWAPPDOCK ||
                 it == SettingsStore.KEY_SMARTFAVORITESENABLED || it == SettingsStore.KEY_EXPAPPHIDDEN ||
-                it == SettingsStore.KEY_DOCK_CONFIGURED
+                it == SettingsStore.KEY_DOCK_CONFIGURED || it == SettingsStore.KEY_THEMECOLORMODE ||
+                it == SettingsStore.KEY_CUSTOMCOLORHEX || it == SettingsStore.KEY_WALLPAPERIDX ||
+                it == SettingsStore.KEY_COLORPULLDEGREE
         }
-        val needsTopBar = keys.any {
+        val needsTopBar = effectiveFull || keys.any {
             it.startsWith("topBar") || it.startsWith("topbar") || it == SettingsStore.KEY_TOOLSPINNEDOPEN ||
                 it == SettingsStore.KEY_HIDDENTOPIDS || it == SettingsStore.KEY_SHOWTOPWEATHER ||
                 it == SettingsStore.KEY_SHOWWIFIBADGE || it == SettingsStore.KEY_THEMECOLORMODE ||
                 it == SettingsStore.KEY_CUSTOMCOLORHEX || it == SettingsStore.KEY_WALLPAPERIDX ||
                 it == SettingsStore.KEY_COLORPULLDEGREE || it == SettingsStore.KEY_AUTO_UPDATE_CHECK
         }
-        val needsCardVis = keys.contains(SettingsStore.KEY_SHOWMAINCARD) ||
+        val needsCardVis = effectiveFull || keys.contains(SettingsStore.KEY_SHOWMAINCARD) ||
             keys.contains(SettingsStore.KEY_PHOTOCARDMODEHOME)
-        val needsAthan = keys.any {
+        val needsAthan = effectiveFull || keys.any {
             it.startsWith("adhan") || it.startsWith("prayer") || it == SettingsStore.KEY_CITYID ||
                 it == SettingsStore.KEY_LOCATION || it == SettingsStore.KEY_IMSAKIYYAHMODE ||
                 it == SettingsStore.KEY_SUHOORREMINDERENABLED || it == SettingsStore.KEY_IMSAKALERTENABLED
         }
-        val needsWeather = keys.contains(SettingsStore.KEY_CITYID) || keys.contains(SettingsStore.KEY_LOCATION)
-        val needsWebSync = keys.any { k ->
+        val needsWeather = effectiveFull || keys.contains(SettingsStore.KEY_CITYID) || keys.contains(SettingsStore.KEY_LOCATION)
+        val needsWebSync = effectiveFull || keys.any { k ->
             !(k.startsWith("dock") ||
                 k == SettingsStore.KEY_DOCK_CONFIGURED ||
                 k == SettingsStore.KEY_SMARTFAVORITESENABLED ||
                 k == SettingsStore.KEY_AUTO_UPDATE_CHECK ||
+                k == "settingsLivePreviewEnabled" ||
                 k == "appLaunchCounts" ||
                 k.startsWith("lastUpdate") ||
                 k.startsWith("pendingUpdate") ||
@@ -277,15 +325,6 @@ class MainActivity : Activity() {
                 k.startsWith("boot"))
         }
 
-        if (needsWebSync) {
-            if (isActivityResumed) {
-                rescueHandler.removeCallbacks(deferredWebSyncRunnable)
-                evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
-                pendingWebSyncOnResume = false
-            } else {
-                pendingWebSyncOnResume = true
-            }
-        }
         if (needsTopBar) {
             try { applyTopBarPrefs() } catch (_: Throwable) { }
             try { ColorEngine.applyTopBar(topBar, sp, accentColor) } catch (_: Throwable) { }
@@ -294,8 +333,18 @@ class MainActivity : Activity() {
             try { applyCenterCardVisibilityFromPrefs() } catch (_: Throwable) { }
         }
         if (needsDock) {
-            try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
-            try { buildDock() } catch (_: Throwable) { }
+            val nextSig = computeDockSignature(sp)
+            if (nextSig != lastDockSignature || dock.childCount == 0) {
+                try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
+                try { buildDock(force = true) } catch (_: Throwable) { }
+            }
+        }
+        if (needsWebSync) {
+            pendingWebBatchKeysJson = if (effectiveFull) "null" else keysToJsonArrayString(keys)
+            rescueHandler.removeCallbacks(deferredWebSyncRunnable)
+            // Post right after Frame 1 paints so returning from Settings feels instant (0ms freeze).
+            rescueHandler.postDelayed(deferredWebSyncRunnable, 16L)
+            pendingWebSyncOnResume = false
         }
         try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
         try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
@@ -306,36 +355,22 @@ class MainActivity : Activity() {
                     try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
                 }
                 if (needsWeather) {
-                    lastWeatherSyncMs = System.currentTimeMillis()
-                    try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
+                    val now = System.currentTimeMillis()
+                    if (now - lastWeatherSyncMs > 15_000L) {
+                        lastWeatherSyncMs = now
+                        try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
+                    }
                 }
             }
         }
         prefsDirtyForResume = false
     }
 
-    private fun applyFreshPrefsToHome() {
-        val sp = SettingsStore.prefs(this)
-        lastPrefsStamp = sp.getLong("__last_updated_ms", 0L)
-        accentColor = SettingsStore.resolveAccentColor(this)
-        try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
-        // Push updated prefs to passive WebView without a full page reload (eliminates flash/clicks).
-        evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
-        try { applyTopBarPrefs() } catch (_: Throwable) { }
-        try { applyCenterCardVisibilityFromPrefs() } catch (_: Throwable) { }
-        try { buildDock() } catch (_: Throwable) { }
-        try { ColorEngine.applyTopBar(topBar, sp, accentColor) } catch (_: Throwable) { }
-        try { updateRadioButton() } catch (_: Throwable) { }
-        ioExecutor.execute {
-            try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
-            try { LiveDataSyncService.schedule(this) } catch (_: Throwable) { }
-            val now = System.currentTimeMillis()
-            if (now - lastWeatherSyncMs > 15_000L) {
-                lastWeatherSyncMs = now
-                try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
-            }
-        }
-    }
+    private fun applyIncrementalPrefsToHome(keys: Set<String>) =
+        applyBatchedPrefsToHome(keys, isFullSync = false)
+
+    private fun applyFreshPrefsToHome() =
+        applyBatchedPrefsToHome(emptySet(), isFullSync = true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -944,16 +979,24 @@ class MainActivity : Activity() {
         evalHomeJs("window.__setHomePaused && window.__setHomePaused(false);")
         if (homeInitialized) {
             val stamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
-            if (prefsDirtyForResume || stamp != lastPrefsStamp) {
+            val queuedKeys: Set<String>
+            val queuedFull: Boolean
+            synchronized(pendingResumeChangedKeys) {
+                queuedKeys = LinkedHashSet(pendingResumeChangedKeys)
+                queuedFull = pendingBatchFullSync
+                pendingResumeChangedKeys.clear()
+                pendingBatchFullSync = false
+            }
+            if (queuedKeys.isNotEmpty() || queuedFull || prefsDirtyForResume || stamp != lastPrefsStamp) {
                 prefsDirtyForResume = false
                 pendingWebSyncOnResume = false
-                rescueHandler.removeCallbacks(deferredWebSyncRunnable)
-                applyFreshPrefsToHome()
+                applyBatchedPrefsToHome(queuedKeys, isFullSync = queuedFull || (queuedKeys.isEmpty() && stamp != lastPrefsStamp))
             } else if (pendingWebSyncOnResume) {
                 pendingWebSyncOnResume = false
+                pendingWebBatchKeysJson = "null"
                 rescueHandler.removeCallbacks(deferredWebSyncRunnable)
                 // Defer WebView DOM re-sync briefly so Home transition renders frame 1 with zero freeze.
-                rescueHandler.postDelayed(deferredWebSyncRunnable, 90L)
+                rescueHandler.postDelayed(deferredWebSyncRunnable, 16L)
             }
             AppUpdater.clearIfUpToDate(this)
             updateHomeSetupButtonVisibility()
@@ -1913,15 +1956,23 @@ class MainActivity : Activity() {
         return holder
     }
 
-    private fun buildDock() {
+    private fun buildDock(force: Boolean = false) {
+        val prefs = SettingsStore.prefs(this)
+        val dockSig = computeDockSignature(prefs)
+        val showDock = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWAPPDOCK, true)
+        if (!force && dockSig == lastDockSignature && pendingDockFocusPkg == null && movingDockPkg == null) {
+            if (!showDock || dock.childCount > 0) {
+                return
+            }
+        }
+        lastDockSignature = dockSig
+
         val currentDockTag = (currentFocus?.tag as? String)
         val desiredFocusPkg = pendingDockFocusPkg ?: currentDockTag
         val desiredFocusIdx = pendingDockFocusIdx
 
         dockApps.clear()
 
-        val prefs = SettingsStore.prefs(this)
-        val showDock = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWAPPDOCK, true)
         dock.visibility = if (showDock) View.VISIBLE else View.GONE
         if (!showDock) {
             stopReusableDockAnimators()
