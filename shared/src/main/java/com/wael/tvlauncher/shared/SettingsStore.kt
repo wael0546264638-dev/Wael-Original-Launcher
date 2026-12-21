@@ -328,6 +328,7 @@ object SettingsStore {
     const val KEY_AUTO_UPDATE_CHECK = "autoUpdateCheck"
     const val KEY_LAST_UPDATE_CHECK_MS = "lastUpdateCheckMs"
     const val KEY_UPDATE_AVAILABLE_VER = "updateAvailableVersion"
+    const val KEY_UPDATE_AVAILABLE_VER_NAME = "updateAvailableVersionName"
     const val KEY_UPDATE_AVAILABLE_URL = "updateAvailableUrl"
     const val KEY_UPDATE_AVAILABLE_NAME = "updateAvailableName"
     const val KEY_UPDATE_AVAILABLE_NOTES = "updateAvailableNotes"

@@ -197,16 +197,15 @@ class AppsGridActivity : Activity() {
             val sorted = map.values.sortedBy {
                 try { it.loadLabel(pm).toString() } catch (_: Throwable) { it.activityInfo.packageName }
             }
-            // Preload icon/banner drawables for the first screenful cleanly off the UI thread.
+            // Preload icons via shared 3-tier WebP cache (DockIconCache) off the UI thread.
             for (ri in sorted.take(24)) {
                 val pkg = ri.activityInfo.packageName
                 if (drawableCache.get(pkg) == null) {
-                    val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
-                    val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
-                    val isBanner = banner != null && banner !== icon
-                    drawableCache.put(pkg, Pair(if (isBanner) banner else icon, isBanner))
+                    val entry = DockIconCache.loadSync(this@AppsGridActivity, pm, ri, accentColor)
+                    drawableCache.put(pkg, Pair(entry.drawable, entry.hasBanner))
                 }
             }
+            DockIconCache.prewarmAsync(this@AppsGridActivity, pm, sorted.drop(24), accentColor)
             if (!isFinishing && !isDestroyed) {
                 runOnUiThread {
                     allApps.clear()
@@ -271,13 +270,11 @@ class AppsGridActivity : Activity() {
             }
 
             val pkg = ri.activityInfo.packageName
-            val cached = drawableCache.get(pkg) ?: run {
-                val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
-                val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
-                val isBanner = banner != null && banner !== icon
-                val pair = Pair(if (isBanner) banner else icon, isBanner)
-                drawableCache.put(pkg, pair)
-                pair
+            val memEntry = DockIconCache.getMemoryEntry(pkg)
+            val cached = drawableCache.get(pkg) ?: memEntry?.let {
+                val p = Pair(it.drawable, it.hasBanner)
+                drawableCache.put(pkg, p)
+                p
             }
 
             val tile = LinearLayout(this).apply {
@@ -305,9 +302,16 @@ class AppsGridActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(tileW, tileH)
             }
             val iv = ImageView(this).apply {
-                setImageDrawable(cached.first)
-                if (cached.second) {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
+                if (cached != null) {
+                    setImageDrawable(cached.first)
+                    if (cached.second) {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setPadding(0, 0, 0, 0)
+                    } else {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        val p = dp(14)
+                        setPadding(p, p, p, p)
+                    }
                 } else {
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     val p = dp(14)
@@ -317,6 +321,23 @@ class AppsGridActivity : Activity() {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
+            }
+            if (cached == null) {
+                DockIconCache.loadAsync(this, pm, ri, accentColor) { entry ->
+                    drawableCache.put(pkg, Pair(entry.drawable, entry.hasBanner))
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        iv.setImageDrawable(entry.drawable)
+                        if (entry.hasBanner) {
+                            iv.scaleType = ImageView.ScaleType.CENTER_CROP
+                            iv.setPadding(0, 0, 0, 0)
+                        } else {
+                            iv.scaleType = ImageView.ScaleType.FIT_CENTER
+                            val p = dp(14)
+                            iv.setPadding(p, p, p, p)
+                        }
+                    }
+                }
             }
             box.addView(iv)
 

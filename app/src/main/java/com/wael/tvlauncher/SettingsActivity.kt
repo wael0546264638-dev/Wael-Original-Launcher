@@ -967,9 +967,7 @@ class SettingsActivity : Activity() {
     private var pendingRestoreIndex: Int = -1
     private var settingsDirty: Boolean = false
     private val dirtyKeys = LinkedHashSet<String>()
-    private val liveBroadcastKeys = LinkedHashSet<String>()
     private val dpadGuard = FocusEngine.DpadGuard()
-    private val liveBroadcastRunnable = Runnable { dispatchLiveSettingsBroadcast() }
     private val persistExecutor = Executors.newSingleThreadExecutor()
 
     private fun applyPreviewAdhkarAlpha(alpha: Float, ar: Int, ag: Int, ab: Int) {
@@ -3423,7 +3421,20 @@ class SettingsActivity : Activity() {
             if (bytes.size < 256) return null
             val maxW = if (SettingsStore.isLowRamDevice(this)) 1280 else 1920
             val maxH = if (SettingsStore.isLowRamDevice(this)) 720 else 1080
-            val bmp = decodeSampledBitmap(bytes, maxW, maxH) ?: return null
+            val sampled = decodeSampledBitmap(bytes, maxW, maxH) ?: return null
+            // Exactly cap oversized TV wallpapers to 1280x720 (low RAM) or 1920x1080 (standard) as WebP.
+            val bmp = if (sampled.width > maxW || sampled.height > maxH) {
+                val scale = minOf(maxW.toFloat() / sampled.width.toFloat(), maxH.toFloat() / sampled.height.toFloat())
+                val tw = (sampled.width * scale).toInt().coerceAtLeast(1)
+                val th = (sampled.height * scale).toInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(sampled, tw, th, true)
+                if (scaled !== sampled) {
+                    releaseBitmapToPool(sampled)
+                }
+                scaled
+            } else {
+                sampled
+            }
             val fileName = "local_${System.currentTimeMillis()}_${(Math.random() * 9999).toInt()}.webp"
             val outFile = File(SettingsStore.localWallpapersDir(this), fileName)
             FileOutputStream(outFile).use { out ->
@@ -3433,13 +3444,17 @@ class SettingsActivity : Activity() {
                     @Suppress("DEPRECATION")
                     Bitmap.CompressFormat.WEBP
                 }
-                bmp.compress(fmt, 82, out)
+                bmp.compress(fmt, 80, out)
             }
             val url = "${SettingsStore.LOCAL_WP_URL_PREFIX}$fileName"
             val cleanName = labelHint.substringBeforeLast('.').trim().ifBlank { "صورة محلية" }.take(28)
-            val thumbBmp = decodeSampledBitmap(outFile.readBytes(), dp(92), dp(52))
+            val thumbBmp = try {
+                Bitmap.createScaledBitmap(bmp, dp(92).coerceAtLeast(48), dp(52).coerceAtLeast(28), true)
+            } catch (_: Throwable) {
+                null
+            }
             if (thumbBmp != null) thumbMemCache.put(url, thumbBmp)
-            bmp.recycle()
+            if (thumbBmp !== bmp) releaseBitmapToPool(bmp)
             JSONObject().apply {
                 put("id", "local-${outFile.nameWithoutExtension}")
                 put("name", cleanName)
@@ -4526,19 +4541,15 @@ class SettingsActivity : Activity() {
         ) {
             updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
         }
-        // Write immediately in memory (apply) and emit a lightweight debounced live broadcast (110ms)
-        // so changes apply smoothly while INSIDE any section instead of piling up and freezing on exit to Home.
-        // Heavy disk JSON persistence stays off the UI thread inside flushDirtySettings().
+        // Keep subsection edits strictly In-Place in memory while inside the left column to prevent
+        // lag or focus jumps. On BACK out of the subsection (unlockNavColumnAndFocusActive),
+        // flushDirtySettings() sends the incremental broadcast to MainActivity in the background
+        // and writes the disk JSON + silent backup off the UI thread.
         SettingsStore.updatePrefs(this, updates, broadcast = false, useApply = true, persist = false)
         synchronized(dirtyKeys) {
-            for (k in updates.keys) {
-                dirtyKeys.add(k)
-                liveBroadcastKeys.add(k)
-            }
+            for (k in updates.keys) dirtyKeys.add(k)
         }
         settingsDirty = true
-        handler.removeCallbacks(liveBroadcastRunnable)
-        handler.postDelayed(liveBroadcastRunnable, 110L)
     }
 
     private fun flushPendingSliders() {
@@ -4552,7 +4563,44 @@ class SettingsActivity : Activity() {
         pendingSliderCommits.clear()
     }
 
-    /** Decode an image scaled down to roughly reqW x reqH (inSampleSize) to avoid full-size bitmaps. */
+    private val inBitmapPool = java.util.Collections.synchronizedList(ArrayList<Bitmap>())
+
+    private fun releaseBitmapToPool(bmp: Bitmap?) {
+        if (bmp == null || bmp.isRecycled) return
+        if (!bmp.isMutable) {
+            try { bmp.recycle() } catch (_: Throwable) { }
+            return
+        }
+        synchronized(inBitmapPool) {
+            if (inBitmapPool.size < 4) {
+                inBitmapPool.add(bmp)
+            } else {
+                try { bmp.recycle() } catch (_: Throwable) { }
+            }
+        }
+    }
+
+    private fun findReusableBitmap(targetW: Int, targetH: Int, sampleSize: Int): Bitmap? {
+        val neededBytes = ((targetW / sampleSize.coerceAtLeast(1)).coerceAtLeast(1) *
+            (targetH / sampleSize.coerceAtLeast(1)).coerceAtLeast(1) * 4)
+        synchronized(inBitmapPool) {
+            val it = inBitmapPool.iterator()
+            while (it.hasNext()) {
+                val candidate = it.next()
+                if (candidate.isRecycled || !candidate.isMutable) {
+                    it.remove()
+                    continue
+                }
+                if (candidate.allocationByteCount >= neededBytes) {
+                    it.remove()
+                    return candidate
+                }
+            }
+        }
+        return null
+    }
+
+    /** Decode an image scaled down to roughly reqW x reqH using inSampleSize + inBitmap reuse pool. */
     private fun decodeSampledBitmap(bytes: ByteArray, reqW: Int, reqH: Int): Bitmap? {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -4563,66 +4611,52 @@ class SettingsActivity : Activity() {
             while (w / (sample * 2) >= reqW.coerceAtLeast(1) && h / (sample * 2) >= reqH.coerceAtLeast(1)) {
                 sample *= 2
             }
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inMutable = true
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inBitmap = findReusableBitmap(w, h, sample)
+            }
+            try {
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            } catch (_: IllegalArgumentException) {
+                // Fallback cleanly if driver rejects reused inBitmap dimensions/format.
+                opts.inBitmap = null
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            }
         } catch (_: Throwable) {
             null
         }
     }
 
-    private fun dispatchLiveSettingsBroadcast() {
-        val keysToSend = synchronized(dirtyKeys) {
-            if (liveBroadcastKeys.isEmpty()) return
-            val copy = ArrayList(liveBroadcastKeys)
-            liveBroadcastKeys.clear()
-            copy
-        }
-        try {
-            val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
-                .setPackage(packageName)
-                .putExtra("changedSection", openedSectionId ?: activeSectionId)
-                .putStringArrayListExtra("changedKeys", keysToSend)
-            applicationContext.sendBroadcast(intent)
-        } catch (_: Throwable) { }
-    }
-
     private fun flushDirtySettings() {
-        handler.removeCallbacks(liveBroadcastRunnable)
-        val unbroadcastList = synchronized(dirtyKeys) {
-            val copy = ArrayList(liveBroadcastKeys)
-            liveBroadcastKeys.clear()
+        val changedList = synchronized(dirtyKeys) {
+            if (!settingsDirty && dirtyKeys.isEmpty()) return
+            val copy = ArrayList(dirtyKeys)
             dirtyKeys.clear()
             copy
         }
-        if (!settingsDirty && unbroadcastList.isEmpty()) return
         settingsDirty = false
         val appCtx = applicationContext
         val sectionTag = openedSectionId ?: activeSectionId
         val pkgName = packageName
+        // Emit lightweight incremental broadcast immediately so MainActivity applies this subsection
+        // quietly in the background while the user is still browsing the right-hand section list.
+        if (changedList.isNotEmpty()) {
+            try {
+                val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                    .setPackage(pkgName)
+                    .putExtra("changedSection", sectionTag)
+                    .putStringArrayListExtra("changedKeys", changedList)
+                appCtx.sendBroadcast(intent)
+            } catch (_: Throwable) { }
+        }
+        // Persist internal launcher_state.json + silent external backup off the UI thread.
         try {
             persistExecutor.execute {
                 try { SettingsStore.savePersistentState(appCtx) } catch (_: Throwable) { }
-                if (unbroadcastList.isNotEmpty()) {
-                    try {
-                        val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
-                            .setPackage(pkgName)
-                            .putExtra("changedSection", sectionTag)
-                            .putStringArrayListExtra("changedKeys", unbroadcastList)
-                        appCtx.sendBroadcast(intent)
-                    } catch (_: Throwable) { }
-                }
             }
-        } catch (_: Throwable) {
-            if (unbroadcastList.isNotEmpty()) {
-                try {
-                    val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
-                        .setPackage(pkgName)
-                        .putExtra("changedSection", sectionTag)
-                        .putStringArrayListExtra("changedKeys", unbroadcastList)
-                    appCtx.sendBroadcast(intent)
-                } catch (_: Throwable) { }
-            }
-        }
+        } catch (_: Throwable) { }
     }
 
     private fun readCompatFloat(sp: SharedPreferences, key: String, def: Float): Float {
@@ -5194,9 +5228,14 @@ class SettingsActivity : Activity() {
         }
         globalFocusListener = null
         flushPendingSliders()
-        handler.removeCallbacks(liveBroadcastRunnable)
         seekStepHandlers.clear()
         flushDirtySettings()
+        synchronized(inBitmapPool) {
+            for (b in inBitmapPool) {
+                try { if (!b.isRecycled) b.recycle() } catch (_: Throwable) { }
+            }
+            inBitmapPool.clear()
+        }
         try { persistExecutor.shutdown() } catch (_: Throwable) { }
         super.onDestroy()
     }

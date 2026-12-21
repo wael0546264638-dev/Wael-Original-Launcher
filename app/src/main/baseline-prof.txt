@@ -1,0 +1,14 @@
+# Valid ART profgen HRF class rules for hot launcher startup paths
+Lcom/wael/tvlauncher/MainActivity;
+Lcom/wael/tvlauncher/AppsGridActivity;
+Lcom/wael/tvlauncher/FocusEngine;
+Lcom/wael/tvlauncher/FocusEngine$DpadGuard;
+Lcom/wael/tvlauncher/ColorEngine;
+Lcom/wael/tvlauncher/DockIconCache;
+Lcom/wael/tvlauncher/CompactAppMenu;
+Lcom/wael/tvlauncher/updater/AppUpdater;
+Lcom/wael/tvlauncher/shared/SettingsStore;
+Lcom/wael/tvlauncher/home/HomeModule;
+Lcom/wael/tvlauncher/bridge/SettingsBridge;
+Lcom/wael/tvlauncher/bridge/SystemBridge;
+Lcom/wael/tvlauncher/bridge/AdhanBridge;

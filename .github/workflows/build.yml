@@ -4,6 +4,11 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Optional release version (e.g. v1.0.0, v1.1.0)'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -93,21 +98,65 @@ jobs:
           fi
           keytool -list -v -keystore "$KS_FILE" -storepass "$KS_PASS" -alias "$KS_ALIAS" | grep -E "Alias name:|Valid from:|SHA256:"
 
-      - name: Build signed APK
-        run: gradle :app:assembleDebug -PappVersionCode=${GITHUB_RUN_NUMBER} --no-daemon --stacktrace
+      - name: Compute official release version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ github.event.inputs.release_version }}
+        run: |
+          if [ -n "$INPUT_VERSION" ]; then
+            RAW="${INPUT_VERSION#v}"
+            MAJOR="$(echo "$RAW" | cut -d. -f1)"
+            MINOR="$(echo "$RAW" | cut -d. -f2)"
+            PATCH="$(echo "$RAW" | cut -d. -f3)"
+            MAJOR="${MAJOR:-1}"
+            MINOR="${MINOR:-0}"
+            PATCH="${PATCH:-0}"
+            VER_NAME="${MAJOR}.${MINOR}.${PATCH}"
+            VER_CODE=$(( MAJOR * 10000 + MINOR * 100 + PATCH + 1 - 10000 ))
+            if [ "$VER_CODE" -lt 1 ]; then VER_CODE=1; fi
+          else
+            # Start cleanly at v1.0.0 (versionCode 1) on first official release; auto-bump patch for subsequent releases.
+            EXISTING="$(gh release list --limit 50 --json tagName,isDraft,isPrerelease -q '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName' 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+            if [ -z "$EXISTING" ]; then
+              VER_NAME="1.0.0"
+              VER_CODE=1
+            else
+              RAW="${EXISTING#v}"
+              MAJOR="$(echo "$RAW" | cut -d. -f1)"
+              MINOR="$(echo "$RAW" | cut -d. -f2)"
+              PATCH="$(echo "$RAW" | cut -d. -f3)"
+              NEXT_PATCH=$(( PATCH + 1 ))
+              VER_NAME="${MAJOR}.${MINOR}.${NEXT_PATCH}"
+              VER_CODE=$(( MAJOR * 10000 + MINOR * 100 + NEXT_PATCH + 1 - 10000 ))
+              if [ "$VER_CODE" -lt 1 ]; then VER_CODE=1; fi
+            fi
+          fi
+          TAG_NAME="v${VER_NAME}"
+          APK_NAME="Wael-Original-${TAG_NAME}.apk"
+          echo "APP_VERSION_NAME=${VER_NAME}" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=${VER_CODE}" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=${TAG_NAME}" >> "$GITHUB_ENV"
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          echo "Prepared official release ${TAG_NAME} (versionCode=${VER_CODE}, asset=${APK_NAME})"
+
+      - name: Build signed release APK (R8 + shrinkResources)
+        run: gradle :app:assembleRelease -PappVersionCode=${APP_VERSION_CODE} -PappVersionName=${APP_VERSION_NAME} --no-daemon --stacktrace
 
       - name: Name APK and verify SHA-256 signature
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk "Wael-Original-${GITHUB_RUN_NUMBER}.apk"
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "Wael-Original-${GITHUB_RUN_NUMBER}.apk"
-          ls -la "Wael-Original-${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "${APK_NAME}"
+          ls -lh "${APK_NAME}"
 
-      - name: Publish APK to GitHub Release (latest-preview)
+      - name: Publish official GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest-preview --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest-preview "Wael-Original-${GITHUB_RUN_NUMBER}.apk" \
-            --title "Wael Original Launcher (preview #${GITHUB_RUN_NUMBER})" \
-            --notes "Auto-built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME} (run ${GITHUB_RUN_NUMBER})" \
-            --prerelease
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${APK_NAME}" --clobber
+          else
+            gh release create "${RELEASE_TAG}" "${APK_NAME}" \
+              --title "Wael Original Launcher ${RELEASE_TAG}" \
+              --notes "الإصدار الرسمي ${RELEASE_TAG} (بناء #${APP_VERSION_CODE}) — Commit ${GITHUB_SHA::7} على فرع ${GITHUB_REF_NAME}" \
+              --latest
+          fi

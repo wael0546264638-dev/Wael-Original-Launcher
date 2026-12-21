@@ -154,8 +154,20 @@ class MainActivity : Activity() {
     private var lastChromeHeightPx = 0
     private var lastViewHeightCss = 0
     private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
-    private val dockPulseAnimators = HashMap<View, android.animation.ObjectAnimator>()
-    private val dockShineAnimators = HashMap<View, android.animation.ObjectAnimator>()
+    private val reusablePulseAnimator = android.animation.ObjectAnimator().apply {
+        setPropertyName("alpha")
+        repeatMode = android.animation.ValueAnimator.REVERSE
+        repeatCount = android.animation.ValueAnimator.INFINITE
+    }
+    private val reusableShineAnimator = android.animation.ObjectAnimator().apply {
+        setPropertyName("translationX")
+        repeatMode = android.animation.ValueAnimator.RESTART
+        repeatCount = android.animation.ValueAnimator.INFINITE
+        interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+    }
+    private var activePulseView: View? = null
+    private var activeShineView: View? = null
+    private var lastPrewarmedAtMs = 0L
     private val rescueHandler = Handler(Looper.getMainLooper())
     private val dpadGuard = FocusEngine.DpadGuard()
     private val deferredWebSyncRunnable = Runnable {
@@ -199,10 +211,13 @@ class MainActivity : Activity() {
             }
             val changedKeys = intent?.getStringArrayListExtra("changedKeys")
             if (changedKeys != null && changedKeys.isNotEmpty() && !isActivityResumed) {
-                // Apply native changes live while inside Settings so exiting to Home has zero pile-up/freeze.
+                // Apply subsection changes quietly in the background on BACK from the left column
+                // and clear prefsDirtyForResume so closing Settings returns to Home in 0ms with zero freeze.
+                prefsDirtyForResume = false
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         applyIncrementalPrefsToHome(changedKeys.toSet())
+                        prefsDirtyForResume = false
                     }
                 }
                 return
@@ -960,12 +975,9 @@ class MainActivity : Activity() {
         rescueHandler.removeCallbacks(deferredWebSyncRunnable)
         com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = false
         CompactAppMenu.dismiss(this, invokeDismissCallback = false)
-        // Pause only this Activity's WebView & dock animators (do NOT call pauseTimers() globally
+        // Pause only this Activity's WebView & reusable dock animators (do NOT call pauseTimers() globally
         // so ScreensaverDreamService stays completely unaffected if sharing the process).
-        dockPulseAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
-        dockPulseAnimators.clear()
-        dockShineAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
-        dockShineAnimators.clear()
+        stopReusableDockAnimators()
         evalHomeJs("window.__setHomePaused && window.__setHomePaused(true);")
         try { webView?.onPause() } catch (_: Throwable) { }
         super.onPause()
@@ -984,6 +996,7 @@ class MainActivity : Activity() {
             try { dominantColorCache.evictAll() } catch (_: Throwable) { }
             try { dockDrawableCache.evictAll() } catch (_: Throwable) { }
             try { dockBannerFlagCache.evictAll() } catch (_: Throwable) { }
+            DockIconCache.evictMemory()
         }
     }
 
@@ -1003,13 +1016,15 @@ class MainActivity : Activity() {
             val pendingTarget = resolvePendingDockView()
             if (pendingTarget != null) {
                 dock.post {
-                    if (!CompactAppMenu.isShowing(this) && (currentFocus == null || currentFocus === webView || currentFocus === root || !currentFocus!!.isAttachedToWindow)) {
+                    val f = currentFocus
+                    if (!CompactAppMenu.isShowing(this) && (f == null || f === webView || f === root || !f.isAttachedToWindow)) {
                         pendingTarget.requestFocus()
                     }
                 }
             } else {
                 topBar.post {
-                    if (!CompactAppMenu.isShowing(this) && (currentFocus == null || currentFocus === webView || currentFocus === root || !currentFocus!!.isAttachedToWindow)) {
+                    val f = currentFocus
+                    if (!CompactAppMenu.isShowing(this) && (f == null || f === webView || f === root || !f.isAttachedToWindow)) {
                         firstTopPill()?.requestFocus()
                     }
                 }
@@ -1238,7 +1253,7 @@ class MainActivity : Activity() {
         btn.visibility = want
         if (info != null) {
             ColorEngine.registerPill(btn, "\u2B06\uFE0F", "تحديث جديد")
-            btn.contentDescription = "تحديث جديد #${info.buildNumber}"
+            btn.contentDescription = "تحديث جديد ${info.versionName}"
             val sp = SettingsStore.prefs(this)
             val curScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
             val curCircular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
@@ -1598,91 +1613,40 @@ class MainActivity : Activity() {
 
     private fun loadDockTileArtworkAsync(holder: DockTileHolder, pm: PackageManager, ri: ResolveInfo) {
         val pkg = holder.pkg
-        if (!pendingDockIconLoads.add(pkg)) return
-        val appCtx = applicationContext
-        val res = appCtx.resources
-        try {
-            dockArtExecutor.execute {
-                try {
-                    val metaPrefs = appCtx.getSharedPreferences(DOCK_ICON_META_PREFS, Context.MODE_PRIVATE)
-                    val diskFile = dockIconCacheFile(pkg)
-                    val metaStr = metaPrefs.getString(pkg, null)
-                    var displayDrawable: Drawable? = null
-                    var hasBanner = false
-                    var domColor = Color.GRAY
-
-                    // Tier 2: Disk WebP thumbnail cache (v2 prefix ensures old Gray/bad-color entries refresh once)
-                    if (diskFile.exists() && diskFile.length() > 0L && metaStr != null && metaStr.startsWith("v2|")) {
-                        val bmp = try { BitmapFactory.decodeFile(diskFile.absolutePath) } catch (_: Throwable) { null }
-                        if (bmp != null) {
-                            val parts = metaStr.split("|")
-                            domColor = parts.getOrNull(1)?.toIntOrNull() ?: accentColor
-                            hasBanner = parts.getOrNull(2) == "1"
-                            displayDrawable = BitmapDrawable(res, bmp)
-                        }
-                    }
-
-                    // Tier 3: Fresh PackageManager decode + bitmap-sampled dominant color + disk cache write
-                    if (displayDrawable == null) {
-                        val banner = try { ri.activityInfo.loadBanner(pm) } catch (_: Throwable) { null }
-                        val icon = try { ri.loadIcon(pm) } catch (_: Throwable) { null }
-                        hasBanner = banner != null && banner !== icon
-                        val rawDisplay = if (hasBanner) banner else icon
-                        val maxW = if (hasBanner) 276 else 144
-                        val maxH = if (hasBanner) 156 else 144
-                        val thumb = rawDisplay?.let { drawableToBoundedBitmap(it, maxW, maxH) }
-                        if (thumb != null) {
-                            domColor = dominantColorFromBitmap(thumb)
-                            saveWebpAtomic(diskFile, thumb)
-                            metaPrefs.edit().putString(pkg, "v2|$domColor|${if (hasBanner) 1 else 0}").apply()
-                            displayDrawable = BitmapDrawable(res, thumb)
-                        } else {
-                            domColor = dominantColor(rawDisplay)
-                            displayDrawable = rawDisplay
-                        }
-                    }
-
-                    if (displayDrawable != null) {
-                        val pair = if (hasBanner) Pair(null, displayDrawable) else Pair(displayDrawable, null)
-                        dockDrawableCache.put(pkg, pair)
-                        dockBannerFlagCache.put(pkg, hasBanner)
-                    }
-                    dominantColorCache.put(pkg, domColor)
-
-                    val finalDrawable = displayDrawable
-                    val finalBanner = hasBanner
-                    val finalColor = domColor
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        val current = dockTileHolders[pkg]
-                        if (current !== holder) return@runOnUiThread
-                        current.domColor = finalColor
-                        current.hasBanner = finalBanner
-                        updateHolderMetaTags(current)
-                        applyDockArtworkToView(current, finalDrawable, finalBanner)
-                        val sp = SettingsStore.prefs(this@MainActivity)
-                        styleDockTile(
-                            current.cardBox,
-                            current.haloView,
-                            current.outerFrameView,
-                            current.shineView,
-                            current.nameView,
-                            current.domColor,
-                            focused = current.tileRoot.hasFocus(),
-                            isMoving = (movingDockPkg == pkg),
-                            glowDp = readDockGlowDp(sp),
-                            dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"),
-                            dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100),
-                            hasBanner = current.hasBanner
-                        )
-                    }
-                } catch (_: Throwable) {
-                } finally {
-                    pendingDockIconLoads.remove(pkg)
-                }
+        DockIconCache.loadAsync(this, pm, ri, accentColor) { entry ->
+            val finalDrawable = entry.drawable
+            val finalBanner = entry.hasBanner
+            val finalColor = entry.domColor
+            if (finalDrawable != null) {
+                val pair = if (finalBanner) Pair(null, finalDrawable) else Pair(finalDrawable, null)
+                dockDrawableCache.put(pkg, pair)
+                dockBannerFlagCache.put(pkg, finalBanner)
             }
-        } catch (_: Throwable) {
-            pendingDockIconLoads.remove(pkg)
+            dominantColorCache.put(pkg, finalColor)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val current = dockTileHolders[pkg]
+                if (current !== holder) return@runOnUiThread
+                current.domColor = finalColor
+                current.hasBanner = finalBanner
+                updateHolderMetaTags(current)
+                applyDockArtworkToView(current, finalDrawable, finalBanner)
+                val sp = SettingsStore.prefs(this@MainActivity)
+                styleDockTile(
+                    current.cardBox,
+                    current.haloView,
+                    current.outerFrameView,
+                    current.shineView,
+                    current.nameView,
+                    current.domColor,
+                    focused = current.tileRoot.hasFocus(),
+                    isMoving = (movingDockPkg == pkg),
+                    glowDp = readDockGlowDp(sp),
+                    dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"),
+                    dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100),
+                    hasBanner = current.hasBanner
+                )
+            }
         }
     }
 
@@ -1960,10 +1924,7 @@ class MainActivity : Activity() {
         val showDock = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWAPPDOCK, true)
         dock.visibility = if (showDock) View.VISIBLE else View.GONE
         if (!showDock) {
-            dockPulseAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
-            dockPulseAnimators.clear()
-            dockShineAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
-            dockShineAnimators.clear()
+            stopReusableDockAnimators()
             pendingDockFocusPkg = null
             pendingDockFocusIdx = -1
             updateFocusChains()
@@ -2096,6 +2057,12 @@ class MainActivity : Activity() {
 
         updateFocusChains()
         dockScroll?.post { pushHomeBottomReserve() }
+        // Silently pre-warm WebP cache for all other installed apps so AppsGridActivity opens instantly.
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastPrewarmedAtMs > 5L * 60L * 1000L) {
+            lastPrewarmedAtMs = nowMs
+            DockIconCache.prewarmAsync(this, pm, list, accentColor)
+        }
 
         val targetView = if (!desiredFocusPkg.isNullOrBlank()) {
             dock.findViewWithTag<View>(desiredFocusPkg)
@@ -2139,12 +2106,29 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun cancelDockPulse(view: View) {
-        dockPulseAnimators.remove(view)?.let {
-            try { it.cancel() } catch (_: Throwable) { }
+    private fun stopReusableDockAnimators() {
+        try { reusablePulseAnimator.cancel() } catch (_: Throwable) { }
+        try { reusableShineAnimator.cancel() } catch (_: Throwable) { }
+        activePulseView?.let { v ->
+            try { v.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
         }
-        dockShineAnimators.remove(view)?.let {
-            try { it.cancel() } catch (_: Throwable) { }
+        activeShineView?.let { v ->
+            try { v.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
+        }
+        activePulseView = null
+        activeShineView = null
+    }
+
+    private fun cancelDockPulse(view: View) {
+        if (activePulseView === view) {
+            try { reusablePulseAnimator.cancel() } catch (_: Throwable) { }
+            try { view.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
+            activePulseView = null
+        }
+        if (activeShineView === view) {
+            try { reusableShineAnimator.cancel() } catch (_: Throwable) { }
+            try { view.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
+            activeShineView = null
         }
     }
 
@@ -2405,40 +2389,48 @@ class MainActivity : Activity() {
         }
 
         if (hasGlow && glowStyle == "pulse") {
-            val pulseAnim = android.animation.ObjectAnimator.ofFloat(
-                haloView, "alpha", 0.38f, 1.0f
-            ).apply {
-                duration = 920L
-                repeatMode = android.animation.ValueAnimator.REVERSE
-                repeatCount = android.animation.ValueAnimator.INFINITE
-                start()
+            // Projectivy-speed reusable ObjectAnimator + hardware layer (100% enabled on ALL devices).
+            cancelDockPulse(haloView)
+            if (activePulseView !== haloView) {
+                activePulseView?.let { prev ->
+                    try { prev.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
+                }
             }
-            dockPulseAnimators[haloView] = pulseAnim
+            haloView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            reusablePulseAnimator.target = haloView
+            reusablePulseAnimator.setFloatValues(0.38f, 1.0f)
+            reusablePulseAnimator.duration = 920L
+            reusablePulseAnimator.start()
+            activePulseView = haloView
         } else if (hasGlow && glowStyle == "shine") {
-            // Subtle breathing halo + real diagonal specular Shine sweep across the card.
-            val pulseAnim = android.animation.ObjectAnimator.ofFloat(
-                haloView, "alpha", 0.62f, 1.0f
-            ).apply {
-                duration = 1150L
-                repeatMode = android.animation.ValueAnimator.REVERSE
-                repeatCount = android.animation.ValueAnimator.INFINITE
-                start()
+            // Keep both breathing Pulse halo AND diagonal specular Shine sweep 100% active on ALL devices
+            // using hardware layers + single reusable animators (zero GC churn on remote navigation).
+            if (activePulseView !== haloView) {
+                activePulseView?.let { prev ->
+                    try { prev.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
+                }
             }
-            dockPulseAnimators[haloView] = pulseAnim
+            haloView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            reusablePulseAnimator.target = haloView
+            reusablePulseAnimator.setFloatValues(0.62f, 1.0f)
+            reusablePulseAnimator.duration = 1150L
+            reusablePulseAnimator.start()
+            activePulseView = haloView
 
+            if (activeShineView !== shineView) {
+                activeShineView?.let { prev ->
+                    try { prev.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
+                }
+            }
             val sweepW = (cardW * 0.48f).coerceAtLeast(dpF(36f))
             shineView.alpha = (0.35f + effectiveIntensity * 0.45f).coerceIn(0.25f, 0.85f)
             shineView.translationX = -sweepW * 1.4f
-            val shineAnim = android.animation.ObjectAnimator.ofFloat(
-                shineView, "translationX", -sweepW * 1.4f, cardW.toFloat() + sweepW * 0.8f
-            ).apply {
-                duration = 1550L
-                repeatMode = android.animation.ValueAnimator.RESTART
-                repeatCount = android.animation.ValueAnimator.INFINITE
-                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-                start()
-            }
-            dockShineAnimators[shineView] = shineAnim
+            shineView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            reusableShineAnimator.target = shineView
+            reusableShineAnimator.setFloatValues(-sweepW * 1.4f, cardW.toFloat() + sweepW * 0.8f)
+            reusableShineAnimator.duration = 1550L
+            reusableShineAnimator.start()
+            activeShineView = shineView
         }
         nameView.setTextColor(Color.WHITE)
     }
@@ -3077,10 +3069,7 @@ class MainActivity : Activity() {
             try { unregisterReceiver(updateReceiver) } catch (_: Throwable) { }
             updateReceiverRegistered = false
         }
-        dockPulseAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
-        dockPulseAnimators.clear()
-        dockShineAnimators.values.forEach { try { it.cancel() } catch (_: Throwable) { } }
-        dockShineAnimators.clear()
+        stopReusableDockAnimators()
         dockTileHolders.clear()
         pendingDockIconLoads.clear()
         rescueHandler.removeCallbacks(rescueTimeoutRunnable)

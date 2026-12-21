@@ -18,17 +18,26 @@
 -keep public class * extends android.accessibilityservice.AccessibilityService
 -keep public class * extends android.service.dreams.DreamService
 
-# Keep core app models, shared store, updater, prayer, setup, and athan classes referenced dynamically
+# Keep core app models, shared store, updater, prayer, setup, apps, and athan classes referenced dynamically
 -keep class com.wael.tvlauncher.shared.** { *; }
 -keep class com.wael.tvlauncher.updater.** { *; }
 -keep class com.wael.tvlauncher.setup.** { *; }
 -keep class com.wael.tvlauncher.athan.** { *; }
 -keep class com.wael.tvlauncher.prayer.** { *; }
 -keep class com.wael.tvlauncher.dock.** { *; }
+-keep class com.wael.tvlauncher.apps.** { *; }
+-keep class com.wael.tvlauncher.DockIconCache { *; }
+-keep class com.wael.tvlauncher.FocusEngine { *; }
+-keep class com.wael.tvlauncher.FocusEngine$* { *; }
 
-# Keep androidx.webkit and org.json compatibility
+# Keep androidx.webkit, profileinstaller, and org.json compatibility
 -keep class androidx.webkit.** { *; }
+-keep class androidx.profileinstaller.** { *; }
 -keep class org.json.** { *; }
+-dontwarn androidx.profileinstaller.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn javax.naming.**
 
 # Keep custom View constructors for XML/reflection inflation
 -keepclasseswithmembers class * extends android.view.View {
@@ -37,9 +46,13 @@
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
 
-# Preserve Parcelable creators
+# Preserve Parcelable creators and enums
 -keepclassmembers class * implements android.os.Parcelable {
     public static final ** CREATOR;
+}
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
 }
 
 # Keep line numbers for crash diagnostics

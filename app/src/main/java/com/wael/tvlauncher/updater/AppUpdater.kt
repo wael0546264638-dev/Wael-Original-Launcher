@@ -33,12 +33,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Smart GitHub Releases Auto-Updater for wael0546264638-dev/Wael-Original-Launcher.
  *
- * - Reads /releases (so both regular releases and CI prerelease `latest-preview` work).
- * - Matches APK asset name `Wael-Original-XX.apk` and compares its build number against
- *   the installed app versionCode.
+ * - Reads official (non-draft, non-prerelease) releases such as v1.0.0, v1.0.1, ...
+ * - Ignores legacy `latest-preview` prereleases so official v1.0.0 never downgrades/falsely alerts.
+ * - Matches APK asset name `Wael-Original-vX.Y.Z.apk` (and legacy numeric fallback) using SemVer comparison.
  * - Strictly enforces HTTPS and allowlisted GitHub hosts (including redirects).
  * - Downloads to cacheDir/updates/ and installs via ApkFileProvider + REQUEST_INSTALL_PACKAGES.
- * - Automatically clears the cached update banner once the newer version is installed.
+ * - Takes a silent backup before launching the installer and auto-clears cached alerts after upgrade.
  */
 object AppUpdater {
 
@@ -47,7 +47,7 @@ object AppUpdater {
     const val REPO_NAME = "Wael-Original-Launcher"
 
     private const val RELEASES_API_URL =
-        "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=10"
+        "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=15"
     private const val CHECK_INTERVAL_MS = 2L * 60L * 1000L // 2 minutes
     private const val MIN_VALID_APK_BYTES = 1_000_000L
     private const val MAX_REDIRECTS = 5
@@ -60,9 +60,9 @@ object AppUpdater {
         "github-releases.githubusercontent.com"
     )
 
+    private val SEMVER_REGEX = Regex("""v?(\d+)\.(\d+)\.(\d+)""", RegexOption.IGNORE_CASE)
     private val APK_NAME_REGEX = Regex("""Wael-Original-(\d+)\.apk""", RegexOption.IGNORE_CASE)
     private val TITLE_NUM_REGEX = Regex("""#(\d+)""")
-    private val TAG_NUM_REGEX = Regex("""(?:^|[._-])(\d+)$""")
     private val SAFE_APK_FILE_REGEX = Regex("""^[A-Za-z0-9._-]+\.apk$""")
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -72,10 +72,48 @@ object AppUpdater {
 
     data class UpdateInfo(
         val buildNumber: Int,
+        val versionName: String,
         val assetName: String,
         val downloadUrl: String,
         val notes: String
     )
+
+    private fun parseSemVer(raw: String?): IntArray? {
+        if (raw.isNullOrBlank()) return null
+        val m = SEMVER_REGEX.find(raw) ?: return null
+        val major = m.groupValues[1].toIntOrNull() ?: return null
+        val minor = m.groupValues[2].toIntOrNull() ?: return null
+        val patch = m.groupValues[3].toIntOrNull() ?: return null
+        return intArrayOf(major, minor, patch)
+    }
+
+    private fun compareSemVer(a: IntArray, b: IntArray): Int {
+        for (i in 0..2) {
+            if (a[i] != b[i]) return a[i].compareTo(b[i])
+        }
+        return 0
+    }
+
+    private fun semVerToCode(v: IntArray): Int {
+        val code = v[0] * 10000 + v[1] * 100 + v[2] + 1 - 10000
+        return if (code < 1) 1 else code
+    }
+
+    private fun isRemoteNewer(
+        remoteVerName: String,
+        remoteBuild: Int,
+        installedVerName: String,
+        installedBuild: Int
+    ): Boolean {
+        val rSem = parseSemVer(remoteVerName)
+        val iSem = parseSemVer(installedVerName)
+        if (rSem != null && iSem != null) {
+            val cmp = compareSemVer(rSem, iSem)
+            if (cmp != 0) return cmp > 0
+            return remoteBuild > installedBuild
+        }
+        return remoteBuild > installedBuild
+    }
 
     @Suppress("DEPRECATION")
     fun getInstalledVersionCode(context: Context): Int {
@@ -99,7 +137,7 @@ object AppUpdater {
     }
 
     @Suppress("DEPRECATION")
-    fun getInstalledVersionName(context: Context): String {
+    private fun getInstalledRawVersionName(context: Context): String {
         return try {
             val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.getPackageInfo(
@@ -109,12 +147,15 @@ object AppUpdater {
             } else {
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode.toInt() else pi.versionCode
-            val name = pi.versionName?.takeIf { it.isNotBlank() } ?: "1.0"
-            "$name (#$code)"
+            pi.versionName?.trim()?.takeIf { it.isNotBlank() } ?: "1.0.0"
         } catch (_: Throwable) {
-            "1.0"
+            "1.0.0"
         }
+    }
+
+    fun getInstalledVersionName(context: Context): String {
+        val raw = getInstalledRawVersionName(context).removePrefix("v").removePrefix("V")
+        return "v$raw"
     }
 
     fun isAutoCheckEnabled(context: Context): Boolean {
@@ -128,14 +169,22 @@ object AppUpdater {
     fun getAvailableUpdate(context: Context): UpdateInfo? {
         val sp = SettingsStore.prefs(context)
         val ver = SettingsStore.getIntSafely(sp, SettingsStore.KEY_UPDATE_AVAILABLE_VER, 0)
+        val verName = SettingsStore.getStringSafely(sp, SettingsStore.KEY_UPDATE_AVAILABLE_VER_NAME, "").trim()
         val url = SettingsStore.getStringSafely(sp, SettingsStore.KEY_UPDATE_AVAILABLE_URL, "").trim()
         val name = SettingsStore.getStringSafely(sp, SettingsStore.KEY_UPDATE_AVAILABLE_NAME, "").trim()
         val notes = SettingsStore.getStringSafely(sp, SettingsStore.KEY_UPDATE_AVAILABLE_NOTES, "").trim()
-        if (ver <= 0 || url.isEmpty() || !isAllowedHttpsUrl(url)) return null
-        if (ver <= getInstalledVersionCode(context)) return null
+        if ((ver <= 0 && verName.isEmpty()) || url.isEmpty() || !isAllowedHttpsUrl(url)) return null
+        val displayVer = when {
+            verName.isNotEmpty() -> if (verName.startsWith("v", true)) verName else "v$verName"
+            else -> "v1.0.${(ver - 1).coerceAtLeast(0)}"
+        }
+        if (!isRemoteNewer(displayVer, ver, getInstalledRawVersionName(context), getInstalledVersionCode(context))) {
+            return null
+        }
         return UpdateInfo(
-            buildNumber = ver,
-            assetName = if (SAFE_APK_FILE_REGEX.matches(name)) name else "Wael-Original-$ver.apk",
+            buildNumber = ver.coerceAtLeast(1),
+            versionName = displayVer,
+            assetName = if (SAFE_APK_FILE_REGEX.matches(name)) name else "Wael-Original-$displayVer.apk",
             downloadUrl = url,
             notes = notes
         )
@@ -150,8 +199,15 @@ object AppUpdater {
     fun clearIfUpToDate(context: Context): Boolean {
         val sp = SettingsStore.prefs(context)
         val cachedVer = SettingsStore.getIntSafely(sp, SettingsStore.KEY_UPDATE_AVAILABLE_VER, 0)
-        val installed = getInstalledVersionCode(context)
-        if (cachedVer > 0 && cachedVer <= installed) {
+        val cachedName = SettingsStore.getStringSafely(sp, SettingsStore.KEY_UPDATE_AVAILABLE_VER_NAME, "").trim()
+        if (cachedVer <= 0 && cachedName.isEmpty()) return false
+        val isNewer = isRemoteNewer(
+            cachedName,
+            cachedVer,
+            getInstalledRawVersionName(context),
+            getInstalledVersionCode(context)
+        )
+        if (!isNewer) {
             clearCachedUpdate(context)
             cleanOldApks(context)
             notifyStateChanged(context)
@@ -165,6 +221,7 @@ object AppUpdater {
             context,
             mapOf(
                 SettingsStore.KEY_UPDATE_AVAILABLE_VER to 0,
+                SettingsStore.KEY_UPDATE_AVAILABLE_VER_NAME to "",
                 SettingsStore.KEY_UPDATE_AVAILABLE_URL to "",
                 SettingsStore.KEY_UPDATE_AVAILABLE_NAME to "",
                 SettingsStore.KEY_UPDATE_AVAILABLE_NOTES to ""
@@ -282,13 +339,16 @@ object AppUpdater {
                     } else {
                         val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                         val releases = JSONArray(body)
-                        val installed = getInstalledVersionCode(appCtx)
+                        val installedCode = getInstalledVersionCode(appCtx)
+                        val installedName = getInstalledRawVersionName(appCtx)
                         var best: UpdateInfo? = null
                         for (i in 0 until releases.length()) {
                             val rel = releases.optJSONObject(i) ?: continue
                             if (rel.optBoolean("draft", false)) continue
+                            if (rel.optBoolean("prerelease", false)) continue
+                            val tagName = rel.optString("tag_name", "").trim()
+                            if (tagName.equals("latest-preview", ignoreCase = true)) continue
                             val title = rel.optString("name", "")
-                            val tagName = rel.optString("tag_name", "")
                             val notes = rel.optString("body", "").take(600)
                             val assets = rel.optJSONArray("assets") ?: continue
                             for (j in 0 until assets.length()) {
@@ -298,13 +358,28 @@ object AppUpdater {
                                 if (!SAFE_APK_FILE_REGEX.matches(assetName) || !isAllowedHttpsUrl(downloadUrl)) {
                                     continue
                                 }
-                                val matchNum = APK_NAME_REGEX.find(assetName)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                                    ?: TITLE_NUM_REGEX.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                                    ?: TAG_NUM_REGEX.find(tagName)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                                    ?: continue
-                                if (best == null || matchNum > best.buildNumber) {
+                                val sem = parseSemVer(assetName)
+                                    ?: parseSemVer(tagName)
+                                    ?: parseSemVer(title)
+                                val verName = if (sem != null) {
+                                    "v${sem[0]}.${sem[1]}.${sem[2]}"
+                                } else {
+                                    val legacy = APK_NAME_REGEX.find(assetName)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                        ?: TITLE_NUM_REGEX.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                        ?: continue
+                                    "v1.0.${(legacy - 1).coerceAtLeast(0)}"
+                                }
+                                val buildNum = if (sem != null) {
+                                    semVerToCode(sem)
+                                } else {
+                                    APK_NAME_REGEX.find(assetName)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                        ?: TITLE_NUM_REGEX.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                                        ?: 1
+                                }
+                                if (best == null || isRemoteNewer(verName, buildNum, best.versionName, best.buildNumber)) {
                                     best = UpdateInfo(
-                                        buildNumber = matchNum,
+                                        buildNumber = buildNum,
+                                        versionName = verName,
                                         assetName = assetName,
                                         downloadUrl = downloadUrl,
                                         notes = notes
@@ -319,12 +394,13 @@ object AppUpdater {
                                 .apply()
                         } catch (_: Throwable) { }
 
-                        if (best != null && best.buildNumber > installed) {
+                        if (best != null && isRemoteNewer(best.versionName, best.buildNumber, installedName, installedCode)) {
                             found = best
                             SettingsStore.updatePrefs(
                                 appCtx,
                                 mapOf(
                                     SettingsStore.KEY_UPDATE_AVAILABLE_VER to best.buildNumber,
+                                    SettingsStore.KEY_UPDATE_AVAILABLE_VER_NAME to best.versionName,
                                     SettingsStore.KEY_UPDATE_AVAILABLE_URL to best.downloadUrl,
                                     SettingsStore.KEY_UPDATE_AVAILABLE_NAME to best.assetName,
                                     SettingsStore.KEY_UPDATE_AVAILABLE_NOTES to best.notes
@@ -333,7 +409,7 @@ object AppUpdater {
                                 useApply = false,
                                 persist = false
                             )
-                            message = "يوجد تحديث جديد: الإصدار #${best.buildNumber}"
+                            message = "يوجد تحديث جديد: ${best.versionName}"
                             val cbInfo = best
                             if (onUpdateFound != null) {
                                 mainHandler.post { onUpdateFound(cbInfo) }
@@ -341,7 +417,7 @@ object AppUpdater {
                         } else {
                             clearCachedUpdate(appCtx)
                             cleanOldApks(appCtx)
-                            message = "أنت على أحدث إصدار متاح ✓"
+                            message = "أنت على أحدث إصدار متاح (${getInstalledVersionName(appCtx)}) ✓"
                         }
                         notifyStateChanged(appCtx)
                     }
@@ -370,9 +446,9 @@ object AppUpdater {
             .setTitle("تحديث جديد متاح ⬆️")
             .setMessage(
                 "الإصدار الحالي: $currentVer\n" +
-                    "الإصدار الجديد: #${info.buildNumber} (${info.assetName})" +
+                    "الإصدار الجديد: ${info.versionName} (${info.assetName})" +
                     notesPart +
-                    "\n\nسيتم تحميل ملف التحديث في الخلفية ثم فتح نافذة التثبيت الرسمية للأندرويد."
+                    "\n\nسيتم حفظ نسخة احتياطية صامتة للإعدادات ثم تحميل التحديث وفتح نافذة التثبيت الرسمية."
             )
             .setNegativeButton("لاحقاً", null)
             .setPositiveButton("تحميل وتثبيت الآن") { _, _ ->
@@ -433,7 +509,7 @@ object AppUpdater {
             }
         }
         val titleTv = TextView(activity).apply {
-            text = "جاري تحميل التحديث #${info.buildNumber}..."
+            text = "جاري تحميل التحديث ${info.versionName}..."
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
@@ -475,7 +551,7 @@ object AppUpdater {
             val safeName = if (SAFE_APK_FILE_REGEX.matches(info.assetName)) {
                 info.assetName
             } else {
-                "Wael-Original-${info.buildNumber}.apk"
+                "Wael-Original-${info.versionName}.apk"
             }
             val dir = ApkFileProvider.updatesDir(appCtx)
             val partFile = File(dir, "$safeName.part")

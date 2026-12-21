@@ -76,12 +76,13 @@ class AdhanAudioService : Service() {
         }
 
         stopRunnable?.let { handler.removeCallbacks(it) }
-        stopRunnable = Runnable { stopSelf() }
-        handler.postDelayed(stopRunnable!!, maxDurationMs)
+        val sr = Runnable { stopSelf() }
+        stopRunnable = sr
+        handler.postDelayed(sr, maxDurationMs)
 
         fadeRunnable?.let { handler.removeCallbacks(it) }
         val startMs = System.currentTimeMillis()
-        fadeRunnable = object : Runnable {
+        val fr = object : Runnable {
             override fun run() {
                 val p = player ?: return
                 try {
@@ -101,7 +102,8 @@ class AdhanAudioService : Service() {
                 handler.postDelayed(this, 250L)
             }
         }
-        handler.postDelayed(fadeRunnable!!, 400L)
+        fadeRunnable = fr
+        handler.postDelayed(fr, 400L)
 
         return START_NOT_STICKY
     }
