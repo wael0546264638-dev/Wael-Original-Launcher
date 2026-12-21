@@ -177,7 +177,6 @@ abstract class WebModalActivity : Activity() {
     override fun onDestroy() {
         try {
             SettingsStore.savePersistentState(this)
-            sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(packageName))
         } catch (_: Throwable) {
         }
         try {

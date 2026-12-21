@@ -11711,6 +11711,120 @@ window.addEventListener('storage', (e) => {
         if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
       }
     };
+    const LIGHT_CSS_ONLY_RE = /^(weatherBgAlpha|weatherBorderThickness|ssWeatherBgAlpha|ssWeatherBorderWidth|adhkarAlpha|screensaverAdhkarAlpha|screenDim|cardAlpha|cardScale|cardGlow|cardLight|cardFrame|cardNoBlur|topBarAlpha|topBarScale|compactBarAlpha|tickerAlpha|tickerScale)$/i;
+    window.__applyLightCssVars = (vars) => {
+      try {
+        if (!vars || typeof vars !== 'object') return;
+        const rootStyle = document.documentElement.style;
+        const clamp01 = (v, d) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : d;
+        };
+        const clampRange = (v, lo, hi, d) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d;
+        };
+        const applyCapsule = (el, alpha, thick) => {
+          if (!el) return;
+          const isTransparent = alpha <= 0.005;
+          const showBorder = thick > 0.01 && !isTransparent;
+          el.style.setProperty('--weather-bg-alpha', alpha.toFixed(3));
+          el.style.setProperty('--weather-border-thickness', showBorder ? (thick + 'px') : '0px');
+          el.classList.toggle('has-adaptive-border', showBorder);
+          el.classList.toggle('no-adaptive-border', !showBorder);
+          el.classList.toggle('is-weather-transparent', isTransparent);
+          if (!showBorder) {
+            el.style.border = 'none';
+            el.style.boxShadow = 'none';
+            el.style.outline = 'none';
+          } else {
+            el.style.border = '';
+            el.style.boxShadow = '';
+            el.style.outline = '';
+          }
+          el.style.background = isTransparent ? 'transparent' : '';
+        };
+
+        const isSs = document.querySelector('.launcher-root')?.getAttribute('data-screensaver') === 'true';
+
+        if ('weatherBgAlpha' in vars) state.weatherBgAlpha = clamp01(vars.weatherBgAlpha, 0.62);
+        if ('weatherBorderThickness' in vars) state.weatherBorderThickness = clampRange(vars.weatherBorderThickness, 0, 3, 1.5);
+        if ('ssWeatherBgAlpha' in vars) state.ssWeatherBgAlpha = clamp01(vars.ssWeatherBgAlpha, 0.62);
+        if ('ssWeatherBorderWidth' in vars) state.ssWeatherBorderWidth = clampRange(vars.ssWeatherBorderWidth, 0, 3, 1.5);
+        if ('weatherBgAlpha' in vars || 'weatherBorderThickness' in vars || 'ssWeatherBgAlpha' in vars || 'ssWeatherBorderWidth' in vars) {
+          const homeA = clamp01(state.weatherBgAlpha, 0.62);
+          const homeT = clampRange(state.weatherBorderThickness, 0, 3, 1.5);
+          const ssA = clamp01(state.ssWeatherBgAlpha, 0.62);
+          const ssT = clampRange(state.ssWeatherBorderWidth, 0, 3, 1.5);
+          const activeA = isSs ? ssA : homeA;
+          const activeT = isSs ? ssT : homeT;
+          const showBorder = activeT > 0.01 && activeA > 0.01;
+          rootStyle.setProperty('--weather-bg-alpha', activeA.toFixed(3));
+          rootStyle.setProperty('--weather-border-thickness', showBorder ? (activeT + 'px') : '0px');
+          applyCapsule(document.getElementById('btn-weather'), homeA, homeT);
+          applyCapsule(document.querySelector('#screensaver-overlay .ss-weather'), ssA, ssT);
+        }
+
+        if ('adhkarAlpha' in vars) state.adhkarAlpha = clamp01(vars.adhkarAlpha, 0.78);
+        if ('screensaverAdhkarAlpha' in vars) state.screensaverAdhkarAlpha = clamp01(vars.screensaverAdhkarAlpha, 0.78);
+        if ('adhkarAlpha' in vars || 'screensaverAdhkarAlpha' in vars) {
+          const op = clamp01(isSs ? (state.screensaverAdhkarAlpha ?? state.adhkarAlpha) : state.adhkarAlpha, 0.78);
+          rootStyle.setProperty('--adhkar-alpha', op.toFixed(3));
+          const pillEl = document.getElementById('btn-adhkar');
+          if (pillEl) pillEl.classList.toggle('is-adhkar-transparent', op <= 0.01);
+        }
+
+        if ('screenDim' in vars) {
+          state.screenDim = clampRange(vars.screenDim, 0, 0.75, 0);
+          rootStyle.setProperty('--screen-dim', String(state.screenDim));
+        }
+        if ('cardNoBlur' in vars) state.cardNoBlur = !!vars.cardNoBlur;
+        if ('cardAlpha' in vars) state.cardAlpha = clampRange(vars.cardAlpha, 0.2, 1, 0.78);
+        if ('cardAlpha' in vars || 'cardNoBlur' in vars) {
+          rootStyle.setProperty('--card-bg-alpha', state.cardNoBlur ? '0' : String(state.cardAlpha ?? 0.78));
+        }
+        if ('cardScale' in vars) {
+          state.cardScale = clampRange(vars.cardScale, 0.75, 1.25, 1.0);
+          rootStyle.setProperty('--card-scale', String(state.cardScale));
+        }
+        if ('cardGlow' in vars || 'cardFrame' in vars || 'cardLight' in vars) {
+          if ('cardGlow' in vars) state.cardGlow = clampRange(vars.cardGlow, CARD_MIN_GLOW, CARD_MAX_GLOW, 0.6);
+          if ('cardFrame' in vars) state.cardFrame = clampRange(vars.cardFrame, CARD_MIN_FRAME, CARD_MAX_FRAME, 1.3);
+          if ('cardLight' in vars) state.cardLight = clampRange(vars.cardLight, CARD_MIN_LIGHT, CARD_MAX_LIGHT, 1.0);
+          const cg = clampRange(state.cardGlow ?? 0.6, CARD_MIN_GLOW, CARD_MAX_GLOW, 0.6);
+          const cf = clampRange(state.cardFrame ?? 1.3, CARD_MIN_FRAME, CARD_MAX_FRAME, 1.3);
+          const cl = clampRange(state.cardLight ?? 1.0, CARD_MIN_LIGHT, CARD_MAX_LIGHT, 1.0);
+          rootStyle.setProperty('--card-border-px', `${Math.max(1, Math.round(cf))}px`);
+          rootStyle.setProperty('--card-border-alpha', Math.min(0.9, 0.18 + cg * 0.32).toFixed(2));
+          rootStyle.setProperty('--card-border-strong-alpha', Math.min(0.95, 0.36 + cg * 0.32).toFixed(2));
+          rootStyle.setProperty('--card-glow-spread', `${Math.round(cg * 20)}px`);
+          rootStyle.setProperty('--card-glow-alpha', Math.min(0.55, cg * 0.26).toFixed(2));
+          rootStyle.setProperty('--card-inset-alpha', Math.min(0.2, cg * 0.08).toFixed(2));
+          rootStyle.setProperty('--card-light-shift', (cl - 1).toFixed(2));
+        }
+        if ('compactBarAlpha' in vars) {
+          state.compactBarAlpha = clampRange(vars.compactBarAlpha, 0.2, 1, 0.78);
+          rootStyle.setProperty('--compact-bar-bg-alpha', String(state.compactBarAlpha));
+        }
+        if ('tickerAlpha' in vars) {
+          state.tickerAlpha = clampRange(vars.tickerAlpha, 0.2, 1, 0.76);
+          rootStyle.setProperty('--ticker-bg-alpha', String(state.tickerAlpha));
+        }
+        if ('tickerScale' in vars) {
+          state.tickerScale = clampRange(vars.tickerScale, 0.8, 1.3, 1.0);
+          rootStyle.setProperty('--ticker-scale', String(state.tickerScale));
+        }
+        if ('topBarAlpha' in vars) {
+          state.topBarAlpha = clampRange(vars.topBarAlpha, 0.2, 1, 0.78);
+          rootStyle.setProperty('--topbar-alpha', String(state.topBarAlpha));
+        }
+        if ('topBarScale' in vars) {
+          state.topBarScale = clampRange(vars.topBarScale, 0.8, 1.08, 1.0);
+          rootStyle.setProperty('--topbar-scale', String(state.topBarScale));
+        }
+      } catch (e) {}
+    };
+
     let prefsBatchSeq = 0;
     window.__onNativePrefsBatch = (payload) => {
       try {
@@ -11744,15 +11858,25 @@ window.addEventListener('storage', (e) => {
           try { setScreensaver(false); } catch (e) {}
         }
 
+        // Fast path: if ONLY lightweight CSS alpha/scale/border vars changed, update vars directly with 0 DOM rebuilds.
+        if (!isFull && changedKeys.size > 0 && Array.from(changedKeys).every((k) => LIGHT_CSS_ONLY_RE.test(k))) {
+          const subset = {};
+          for (const k of changedKeys) {
+            if (k in state) subset[k] = state[k];
+          }
+          window.__applyLightCssVars(subset);
+          return;
+        }
+
         const htmlEl = document.documentElement;
         htmlEl.classList.add('is-batch-syncing');
 
         const needsWallpaper = isFull || state.wallpaperIdx !== prevWpIdx || hasAny((k) => /wallpaper|autoRotate/i.test(k));
         const needsCity = isFull || state.cityId !== prevCityId || hasAny((k) => /city|location/i.test(k));
         const needsForex = isFull || JSON.stringify(state.forexItems || []) !== prevForexStr || hasAny((k) => /forex/i.test(k));
-        const needsInfoBar = isFull || hasAny((k) => /compactBar|showCompact|prayer|occasion|match|islamic|national|global/i.test(k));
-        const needsTicker = isFull || hasAny((k) => /ticker|forex|news|font/i.test(k));
-        const needsCard = isFull || hasAny((k) => /card|tab|photo|prayer|city|location|font|theme|color|wallpaper|mode|smooth|perf|weather|adhkar|screenDim|imsak|sport|match|standings|news|sacred|note|birthday|event/i.test(k));
+        const needsInfoBar = isFull || hasAny((k) => !LIGHT_CSS_ONLY_RE.test(k) && /compactBar|showCompact|prayer|occasion|match|islamic|national|global/i.test(k));
+        const needsTicker = isFull || hasAny((k) => !LIGHT_CSS_ONLY_RE.test(k) && /ticker|forex|news|font/i.test(k));
+        const needsCard = isFull || hasAny((k) => !LIGHT_CSS_ONLY_RE.test(k) && /card|tab|photo|prayer|city|location|font|theme|color|wallpaper|mode|smooth|perf|imsak|sport|match|standings|news|sacred|note|birthday|event/i.test(k));
 
         // Frame 1: lightweight layout & theme CSS variables only.
         window.requestAnimationFrame(() => {

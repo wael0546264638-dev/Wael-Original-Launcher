@@ -200,6 +200,63 @@ class MainActivity : Activity() {
         }
     }
 
+    private val LIGHT_CSS_ONLY_KEYS = setOf(
+        SettingsStore.KEY_WEATHERBGALPHA,
+        SettingsStore.KEY_WEATHERBORDERTHICKNESS,
+        SettingsStore.KEY_SSWEATHERBGALPHA,
+        SettingsStore.KEY_SSWEATHERBORDERWIDTH,
+        SettingsStore.KEY_ADHKARALPHA,
+        SettingsStore.KEY_SCREENSAVERADHKARALPHA,
+        SettingsStore.KEY_SCREENDIM,
+        SettingsStore.KEY_CARDALPHA,
+        SettingsStore.KEY_CARDSCALE,
+        SettingsStore.KEY_CARDGLOW,
+        SettingsStore.KEY_CARDLIGHT,
+        SettingsStore.KEY_CARDFRAME,
+        SettingsStore.KEY_CARDNOBLUR,
+        SettingsStore.KEY_TOPBARALPHA,
+        SettingsStore.KEY_TOPBARSCALE,
+        SettingsStore.KEY_COMPACTBARALPHA,
+        SettingsStore.KEY_TICKERALPHA,
+        SettingsStore.KEY_TICKERSCALE
+    )
+
+    private fun buildLightCssVarsJson(sp: SharedPreferences, keys: Set<String>): String {
+        val obj = org.json.JSONObject()
+        for (k in keys) {
+            when (k) {
+                SettingsStore.KEY_CARDNOBLUR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
+                SettingsStore.KEY_WEATHERBGALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.62f).toDouble())
+                SettingsStore.KEY_WEATHERBORDERTHICKNESS -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.5f).toDouble())
+                SettingsStore.KEY_SSWEATHERBGALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.62f).toDouble())
+                SettingsStore.KEY_SSWEATHERBORDERWIDTH -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.5f).toDouble())
+                SettingsStore.KEY_ADHKARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
+                SettingsStore.KEY_SCREENSAVERADHKARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
+                SettingsStore.KEY_SCREENDIM -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.0f).toDouble())
+                SettingsStore.KEY_CARDALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
+                SettingsStore.KEY_CARDSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
+                SettingsStore.KEY_CARDGLOW -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.6f).toDouble())
+                SettingsStore.KEY_CARDLIGHT -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
+                SettingsStore.KEY_CARDFRAME -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.3f).toDouble())
+                SettingsStore.KEY_TOPBARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
+                SettingsStore.KEY_TOPBARSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
+                SettingsStore.KEY_COMPACTBARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
+                SettingsStore.KEY_TICKERALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.76f).toDouble())
+                SettingsStore.KEY_TICKERSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
+            }
+        }
+        return obj.toString()
+    }
+
+    private fun applyLightCssVarsNow(keys: Set<String>) {
+        if (keys.isEmpty()) return
+        val sp = SettingsStore.prefs(this)
+        val json = buildLightCssVarsJson(sp, keys)
+        if (json != "{}") {
+            evalHomeJs("window.__applyLightCssVars && window.__applyLightCssVars($json);")
+        }
+    }
+
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (!homeInitialized) return
@@ -217,26 +274,55 @@ class MainActivity : Activity() {
                 }
                 return
             }
-            val changedKeys = intent?.getStringArrayListExtra("changedKeys")
+            val rawChangedKeys = intent?.getStringArrayListExtra("changedKeys")
             val isSessionBatch = intent?.getBooleanExtra("isSessionBatch", false) == true
-            if (!isActivityResumed) {
-                // Never hammer the paused WebView while SettingsActivity is open.
-                // Queue a single batch snapshot to apply smoothly on onResume().
-                synchronized(pendingResumeChangedKeys) {
-                    if (changedKeys != null && changedKeys.isNotEmpty()) {
-                        pendingResumeChangedKeys.addAll(changedKeys)
-                    } else {
-                        pendingBatchFullSync = true
-                    }
-                }
-                prefsDirtyForResume = true
+            val homeKeys = rawChangedKeys?.filter { !SettingsStore.isNonHomeKey(it) }?.toSet()
+            if (rawChangedKeys != null && rawChangedKeys.isNotEmpty() && homeKeys.isNullOrEmpty()) {
+                // Only non-Home keys (Quran/Hadith/Adhkar/Screensaver/Updater) changed: ignore completely!
+                lastPrefsStamp = SettingsStore.prefs(this@MainActivity).getLong("__last_updated_ms", lastPrefsStamp)
                 return
             }
-            if (isSessionBatch || (changedKeys != null && changedKeys.isNotEmpty())) {
+            if (!isActivityResumed) {
+                if (homeKeys != null && homeKeys.isNotEmpty()) {
+                    val lightKeys = homeKeys.filter { it in LIGHT_CSS_ONLY_KEYS }.toSet()
+                    val heavyKeys = homeKeys.filter { it !in LIGHT_CSS_ONLY_KEYS }.toSet()
+                    if (lightKeys.isNotEmpty()) {
+                        // Apply pure CSS variable updates immediately in background (zero DOM rebuild, 0ms freeze on resume).
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                try { applyLightCssVarsNow(lightKeys) } catch (_: Throwable) { }
+                                if (lightKeys.contains(SettingsStore.KEY_TOPBARALPHA) || lightKeys.contains(SettingsStore.KEY_TOPBARSCALE)) {
+                                    try { applyTopBarPrefs() } catch (_: Throwable) { }
+                                    try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this@MainActivity), accentColor) } catch (_: Throwable) { }
+                                    try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+                                    try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
+                                }
+                            }
+                        }
+                    }
+                    if (heavyKeys.isNotEmpty()) {
+                        synchronized(pendingResumeChangedKeys) {
+                            pendingResumeChangedKeys.addAll(heavyKeys)
+                        }
+                        prefsDirtyForResume = true
+                    } else if (!pendingBatchFullSync && pendingResumeChangedKeys.isEmpty()) {
+                        // Everything in this batch is already applied — nothing left to pile up for onResume()!
+                        lastPrefsStamp = SettingsStore.prefs(this@MainActivity).getLong("__last_updated_ms", lastPrefsStamp)
+                        prefsDirtyForResume = false
+                    }
+                } else {
+                    synchronized(pendingResumeChangedKeys) {
+                        pendingBatchFullSync = true
+                    }
+                    prefsDirtyForResume = true
+                }
+                return
+            }
+            if (isSessionBatch || (homeKeys != null && homeKeys.isNotEmpty())) {
                 prefsDirtyForResume = false
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        applyBatchedPrefsToHome(changedKeys?.toSet() ?: emptySet(), isFullSync = (changedKeys == null || changedKeys.isEmpty()))
+                        applyBatchedPrefsToHome(homeKeys ?: emptySet(), isFullSync = (homeKeys == null || homeKeys.isEmpty()))
                     }
                 }
                 return
@@ -285,10 +371,21 @@ class MainActivity : Activity() {
     private fun applyBatchedPrefsToHome(keys: Set<String>, isFullSync: Boolean) {
         val sp = SettingsStore.prefs(this)
         lastPrefsStamp = sp.getLong("__last_updated_ms", 0L)
+        val filteredKeys = keys.filter { !SettingsStore.isNonHomeKey(it) }.toSet()
+        val effectiveFull = isFullSync || (keys.isEmpty() && filteredKeys.isEmpty())
+        if (!effectiveFull && filteredKeys.isEmpty()) {
+            prefsDirtyForResume = false
+            return
+        }
         accentColor = SettingsStore.resolveAccentColor(this)
-        val effectiveFull = isFullSync || keys.isEmpty()
 
-        val needsDock = effectiveFull || keys.any {
+        val lightOnlyKeys = if (effectiveFull) emptySet() else filteredKeys.filter { it in LIGHT_CSS_ONLY_KEYS }.toSet()
+        if (lightOnlyKeys.isNotEmpty()) {
+            try { applyLightCssVarsNow(lightOnlyKeys) } catch (_: Throwable) { }
+        }
+        val heavyKeys = if (effectiveFull) emptySet() else filteredKeys.filter { it !in LIGHT_CSS_ONLY_KEYS }.toSet()
+
+        val needsDock = effectiveFull || heavyKeys.any {
             it.startsWith("dock") || it == SettingsStore.KEY_ENABLEDAPPIDS ||
                 it == SettingsStore.KEY_CUSTOMAPPS || it == SettingsStore.KEY_SHOWAPPDOCK ||
                 it == SettingsStore.KEY_SMARTFAVORITESENABLED || it == SettingsStore.KEY_EXPAPPHIDDEN ||
@@ -296,33 +393,26 @@ class MainActivity : Activity() {
                 it == SettingsStore.KEY_CUSTOMCOLORHEX || it == SettingsStore.KEY_WALLPAPERIDX ||
                 it == SettingsStore.KEY_COLORPULLDEGREE
         }
-        val needsTopBar = effectiveFull || keys.any {
+        val needsTopBar = effectiveFull || filteredKeys.any {
             it.startsWith("topBar") || it.startsWith("topbar") || it == SettingsStore.KEY_TOOLSPINNEDOPEN ||
                 it == SettingsStore.KEY_HIDDENTOPIDS || it == SettingsStore.KEY_SHOWTOPWEATHER ||
                 it == SettingsStore.KEY_SHOWWIFIBADGE || it == SettingsStore.KEY_THEMECOLORMODE ||
                 it == SettingsStore.KEY_CUSTOMCOLORHEX || it == SettingsStore.KEY_WALLPAPERIDX ||
                 it == SettingsStore.KEY_COLORPULLDEGREE || it == SettingsStore.KEY_AUTO_UPDATE_CHECK
         }
-        val needsCardVis = effectiveFull || keys.contains(SettingsStore.KEY_SHOWMAINCARD) ||
-            keys.contains(SettingsStore.KEY_PHOTOCARDMODEHOME)
-        val needsAthan = effectiveFull || keys.any {
+        val needsCardVis = effectiveFull || heavyKeys.contains(SettingsStore.KEY_SHOWMAINCARD) ||
+            heavyKeys.contains(SettingsStore.KEY_PHOTOCARDMODEHOME)
+        val needsAthan = effectiveFull || heavyKeys.any {
             it.startsWith("adhan") || it.startsWith("prayer") || it == SettingsStore.KEY_CITYID ||
                 it == SettingsStore.KEY_LOCATION || it == SettingsStore.KEY_IMSAKIYYAHMODE ||
                 it == SettingsStore.KEY_SUHOORREMINDERENABLED || it == SettingsStore.KEY_IMSAKALERTENABLED
         }
-        val needsWeather = effectiveFull || keys.contains(SettingsStore.KEY_CITYID) || keys.contains(SettingsStore.KEY_LOCATION)
-        val needsWebSync = effectiveFull || keys.any { k ->
+        val needsWeather = effectiveFull || heavyKeys.contains(SettingsStore.KEY_CITYID) || heavyKeys.contains(SettingsStore.KEY_LOCATION)
+        val needsWebSync = effectiveFull || heavyKeys.any { k ->
             !(k.startsWith("dock") ||
                 k == SettingsStore.KEY_DOCK_CONFIGURED ||
                 k == SettingsStore.KEY_SMARTFAVORITESENABLED ||
-                k == SettingsStore.KEY_AUTO_UPDATE_CHECK ||
-                k == "settingsLivePreviewEnabled" ||
-                k == "appLaunchCounts" ||
-                k.startsWith("lastUpdate") ||
-                k.startsWith("pendingUpdate") ||
-                k.startsWith("installedApk") ||
-                k.startsWith("setup") ||
-                k.startsWith("boot"))
+                SettingsStore.isNonHomeKey(k))
         }
 
         if (needsTopBar) {
@@ -343,7 +433,7 @@ class MainActivity : Activity() {
             try { refreshDockLiveStyles() } catch (_: Throwable) { }
         }
         if (needsWebSync) {
-            pendingWebBatchKeysJson = if (effectiveFull) "null" else keysToJsonArrayString(keys)
+            pendingWebBatchKeysJson = if (effectiveFull) "null" else keysToJsonArrayString(heavyKeys)
             rescueHandler.removeCallbacks(deferredWebSyncRunnable)
             // Post right after Frame 1 paints so returning from Settings feels instant (0ms freeze).
             rescueHandler.postDelayed(deferredWebSyncRunnable, 16L)
@@ -985,7 +1075,7 @@ class MainActivity : Activity() {
             val queuedKeys: Set<String>
             val queuedFull: Boolean
             synchronized(pendingResumeChangedKeys) {
-                queuedKeys = LinkedHashSet(pendingResumeChangedKeys)
+                queuedKeys = pendingResumeChangedKeys.filter { !SettingsStore.isNonHomeKey(it) }.toSet()
                 queuedFull = pendingBatchFullSync
                 pendingResumeChangedKeys.clear()
                 pendingBatchFullSync = false

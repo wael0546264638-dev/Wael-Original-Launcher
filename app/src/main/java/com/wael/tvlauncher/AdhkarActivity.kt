@@ -249,7 +249,7 @@ class AdhkarActivity : Activity() {
         SettingsStore.updatePrefs(
             this,
             mapOf(SettingsStore.KEY_ADHKARREMAINING to obj.toString()),
-            broadcast = true
+            broadcast = false
         )
     }
 

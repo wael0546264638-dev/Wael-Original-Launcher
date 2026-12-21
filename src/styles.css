@@ -1505,7 +1505,7 @@ html.home-lit .main-info-card .card-header-divider {
   text-align: right;
   text-shadow: var(--text-shadow);
   contain: layout style;
-  transition: background 180ms ease, border-color 180ms ease, transform 180ms var(--ease-tv);
+  transition: background 90ms ease, border-color 90ms ease, transform 140ms var(--ease-tv);
 }
 
 .adhkar-pill.is-adhkar-transparent {
@@ -6388,11 +6388,11 @@ html.is-modal-only-activity .wallpaper-stage {
   );
   border: none;
   box-shadow: none;
-  backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 16px)) saturate(1.18);
-  -webkit-backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 16px)) saturate(1.18);
+  backdrop-filter: blur(10px) saturate(1.16);
+  -webkit-backdrop-filter: blur(10px) saturate(1.16);
   white-space: nowrap;
   overflow: visible;
-  transition: transform 140ms var(--ease-tv), background-color 140ms ease, border-color 140ms ease;
+  transition: transform 140ms var(--ease-tv), background 90ms ease, border-color 90ms ease;
 }
 .weather-badge.weather-capsule.has-adaptive-border,
 .screensaver-overlay .ss-weather.has-adaptive-border {
@@ -6533,10 +6533,11 @@ html.is-modal-only-activity .wallpaper-stage {
   );
   border: none;
   box-shadow: none;
-  backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 14px));
-  -webkit-backdrop-filter: blur(calc(var(--weather-bg-alpha, 0.62) * 14px));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   white-space: nowrap;
   overflow: visible;
+  transition: background 90ms ease, border-color 90ms ease;
 }
 .screensaver-overlay .ss-weather-icon-slot {
   display: inline-flex;

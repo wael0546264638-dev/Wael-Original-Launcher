@@ -819,7 +819,10 @@ object SettingsStore {
                 edit.putBoolean(KEY_DOCK_CONFIGURED, true)
                 webObj.put(KEY_DOCK_CONFIGURED, true)
             }
-            edit.putLong("__last_updated_ms", System.currentTimeMillis())
+            val affectsHome = updates.keys.any { !isNonHomeKey(it) } || updates.containsKey(KEY_DOCKORDER)
+            if (affectsHome) {
+                edit.putLong("__last_updated_ms", System.currentTimeMillis())
+            }
             putWebPrefsJson(context, webObj.toString(), commitSync = commitSync)
             if (commitSync) edit.commit() else edit.apply()
             if (persist) {
@@ -830,16 +833,44 @@ object SettingsStore {
                 }
             }
             if (broadcast) {
-                val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
-                    .setPackage(context.packageName)
-                val changedKeys = ArrayList(updates.keys)
+                val changedKeys = ArrayList(updates.keys.filter { !isNonHomeKey(it) })
                 if (changedKeys.isNotEmpty()) {
-                    intent.putStringArrayListExtra("changedKeys", changedKeys)
+                    val intent = android.content.Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                        .setPackage(context.packageName)
+                        .putStringArrayListExtra("changedKeys", changedKeys)
+                    context.sendBroadcast(intent)
                 }
-                context.sendBroadcast(intent)
             }
         } catch (_: Throwable) {
         }
+    }
+
+    /** Keys owned by sub-activities/background workers that never change Home screen rendering. */
+    fun isNonHomeKey(key: String): Boolean {
+        return key == "kahf_done" ||
+            key == "khatmah_page" ||
+            key == KEY_ACTIVESURAHNUM ||
+            key == KEY_MUSHAFRECITERID ||
+            key == KEY_MUSHAFFULLSCREEN ||
+            key == KEY_MUSHAFBOOKMARKSURAH ||
+            key == KEY_MUSHAFBOOKMARKAYAH ||
+            key == KEY_FAVORITEHADITHIDS ||
+            key == KEY_ADHKARREMAINING ||
+            key == KEY_PAGEBGTHEME ||
+            key == KEY_PAGEBGCUSTOMHEX ||
+            key == KEY_AUTO_UPDATE_CHECK ||
+            key == "settingsLivePreviewEnabled" ||
+            key == "appLaunchCounts" ||
+            key.startsWith("mushaf") ||
+            key.startsWith("hadith") ||
+            key.startsWith("lastUpdate") ||
+            key.startsWith("updateAvailable") ||
+            key.startsWith("pendingUpdate") ||
+            key.startsWith("installedApk") ||
+            key.startsWith("setup") ||
+            key.startsWith("boot") ||
+            key.startsWith("ss") ||
+            key.startsWith("screensaver")
     }
 
     /**
@@ -849,9 +880,15 @@ object SettingsStore {
      */
     @Synchronized
     fun mergeWebPrefsJson(context: Context, json: String): Boolean {
+        return mergeWebPrefsJsonKeys(context, json).isNotEmpty()
+    }
+
+    /** Same as [mergeWebPrefsJson] but returns the exact set of modified keys. */
+    @Synchronized
+    fun mergeWebPrefsJsonKeys(context: Context, json: String): Set<String> {
         return try {
             val trimmed = json.trim()
-            if (!trimmed.startsWith("{")) return false
+            if (!trimmed.startsWith("{")) return emptySet()
             val incoming = org.json.JSONObject(trimmed)
             val sp = prefs(context)
             val currentRaw = getWebPrefsJson(context)
@@ -861,7 +898,7 @@ object SettingsStore {
                 org.json.JSONObject()
             }
             val edit = sp.edit()
-            var changed = false
+            val changedKeys = LinkedHashSet<String>()
             val keys = incoming.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
@@ -876,7 +913,7 @@ object SettingsStore {
                     else -> false
                 }
                 if (same && (sp.contains(k) || v === org.json.JSONObject.NULL)) continue
-                changed = true
+                changedKeys.add(k)
                 when (v) {
                     is Boolean -> { edit.putBoolean(k, v); mergedWeb.put(k, v) }
                     is Int -> { edit.putInt(k, v); mergedWeb.put(k, v) }
@@ -901,17 +938,19 @@ object SettingsStore {
                     else -> { edit.putString(k, v.toString()); mergedWeb.put(k, v.toString()) }
                 }
             }
-            if (!changed) return false
+            if (changedKeys.isEmpty()) return emptySet()
             // Always keep authoritative native dock values mirrored inside web prefs JSON.
             if (sp.contains(KEY_DOCKORDER)) mergedWeb.put(KEY_DOCKORDER, getStringSafely(sp, KEY_DOCKORDER, ""))
             if (sp.contains(KEY_DOCKFAVORITES)) mergedWeb.put(KEY_DOCKFAVORITES, getStringSafely(sp, KEY_DOCKFAVORITES, ""))
             if (sp.contains(KEY_DOCK_CONFIGURED)) mergedWeb.put(KEY_DOCK_CONFIGURED, getBooleanSafely(sp, KEY_DOCK_CONFIGURED, false))
-            edit.putLong("__last_updated_ms", System.currentTimeMillis())
+            if (changedKeys.any { !isNonHomeKey(it) }) {
+                edit.putLong("__last_updated_ms", System.currentTimeMillis())
+            }
             putWebPrefsJson(context, mergedWeb.toString(), commitSync = false)
             edit.apply()
-            true
+            changedKeys
         } catch (_: Throwable) {
-            false
+            emptySet()
         }
     }
 

@@ -769,10 +769,10 @@ class SettingsActivity : Activity() {
         previewWeatherCapsule = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            minimumWidth = dp(160)
-            setPadding(dp(16), dp(6), dp(16), dp(5))
+            minimumWidth = dp(188)
+            setPadding(dp(18), dp(8), dp(18), dp(7))
             background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
+                cornerRadius = dp(16).toFloat()
                 orientation = GradientDrawable.Orientation.TOP_BOTTOM
                 colors = intArrayOf(Color.argb(170, 30, 42, 66), Color.argb(140, 18, 26, 42))
             }
@@ -780,24 +780,27 @@ class SettingsActivity : Activity() {
         previewWeatherTitle = TextView(this).apply {
             text = "☀️  أريحا"
             setTextColor(Color.WHITE)
-            textSize = 14f
+            textSize = 14.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
         previewWeatherSub = TextView(this).apply {
             text = "معتدل"
             setTextColor(Color.rgb(203, 213, 225))
-            textSize = 10.5f
+            textSize = 11f
             gravity = Gravity.CENTER
-            setPadding(0, dp(1), 0, 0)
+            setPadding(0, dp(2), 0, 0)
         }
         previewWeatherDivider = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { topMargin = dp(4) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { topMargin = dp(5) }
         }
         previewWeatherCapsule.addView(previewWeatherTitle)
         previewWeatherCapsule.addView(previewWeatherSub)
         previewWeatherCapsule.addView(previewWeatherDivider)
-        previewAmbientGroup.addView(previewWeatherCapsule, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        previewAmbientGroup.addView(previewWeatherCapsule, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(2)
+            bottomMargin = dp(2)
+        })
 
         previewClockView = TextView(this).apply {
             text = "12:00"
@@ -831,11 +834,11 @@ class SettingsActivity : Activity() {
         previewAdhkarPill = TextView(this).apply {
             text = "سبحان الله وبحمده، سبحان الله العظيم"
             setTextColor(Color.WHITE)
-            textSize = 11.5f
+            textSize = 12f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setPadding(dp(14), dp(7), dp(14), dp(7))
         }
         previewAmbientGroup.addView(previewAdhkarPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
@@ -1059,28 +1062,11 @@ class SettingsActivity : Activity() {
         previewWeatherCapsule.scaleY = topScale
         val wAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBGALPHA, 0.62f).coerceIn(0f, 1f)
         val wBorder = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f).coerceIn(0f, 3f)
-        val wFillAlphaTop = (wAlpha * 232f).roundToInt().coerceIn(0, 232)
-        val wFillAlphaBot = (wAlpha * 192f).roundToInt().coerceIn(0, 205)
-        previewWeatherCapsule.background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
-            orientation = GradientDrawable.Orientation.TOP_BOTTOM
-            colors = intArrayOf(
-                Color.argb(wFillAlphaTop, (ar * 0.14f + 26).toInt(), (ag * 0.14f + 38).toInt(), (ab * 0.14f + 60).toInt()),
-                Color.argb(wFillAlphaBot, 14, 22, 38)
-            )
-            if (wBorder > 0.05f && wAlpha > 0.01f) {
-                setStroke(dp(wBorder.roundToInt().coerceIn(1, 3)), Color.argb((120 + wAlpha * 80f).roundToInt().coerceIn(85, 220), ar, ag, ab))
-            }
-        }
-        previewWeatherDivider.alpha = if (wAlpha > 0.02f) 1f else 0.25f
-        previewWeatherDivider.background = GradientDrawable().apply {
-            orientation = GradientDrawable.Orientation.RIGHT_LEFT
-            colors = intArrayOf(Color.argb(230, ar, ag, ab), Color.argb(115, 255, 255, 255), Color.argb(0, ar, ag, ab))
-        }
+        applyPreviewWeatherStyle(wAlpha, wBorder, ar, ag, ab)
         val fScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_FONTSCALE, 1.0f).coerceIn(0.85f, 1.25f)
         val sacredTf = loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTSACRED, "amiri"), bold = false)
         previewAdhkarPill.typeface = sacredTf
-        previewAdhkarPill.textSize = (11.5f * fScale).coerceIn(9.5f, 14f)
+        previewAdhkarPill.textSize = (12f * fScale).coerceIn(10f, 14.5f)
         applyPreviewAdhkarAlpha(adhkarAlpha, ar, ag, ab)
 
         // ─── BOTTOM INTERACTIVE GLASSMORPHIC PREVIEW ───
@@ -1545,6 +1531,43 @@ class SettingsActivity : Activity() {
                 }
                 bar.addView(flow)
                 previewSmartBox.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                val wAlphaTop = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBGALPHA, 0.62f).coerceIn(0f, 1f)
+                val wBorderTop = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f).coerceIn(0f, 3f)
+                val aAlphaTop = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHKARALPHA, 0.78f).coerceIn(0f, 1f)
+                val waPreviewRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(4), dp(8), dp(4), dp(2))
+                }
+                waPreviewRow.addView(TextView(this).apply {
+                    text = "☀️ الطقس ${(wAlphaTop * 100).roundToInt()}%"
+                    textSize = 10f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(Color.argb((wAlphaTop * 238f).roundToInt().coerceIn(0, 238), (ar * 0.14f + 22).toInt(), (ag * 0.14f + 32).toInt(), (ab * 0.14f + 54).toInt()))
+                        if (wBorderTop > 0.05f && wAlphaTop > 0.01f) {
+                            setStroke(dp(wBorderTop.roundToInt().coerceIn(1, 3)), Color.argb((wAlphaTop * 220f).roundToInt().coerceIn(0, 220), ar, ag, ab))
+                        }
+                    }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+                waPreviewRow.addView(TextView(this).apply {
+                    text = "🤲 الأذكار ${(aAlphaTop * 100).roundToInt()}%"
+                    textSize = 10f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(999).toFloat()
+                        setColor(Color.argb((aAlphaTop * 235f).roundToInt().coerceIn(0, 235), (ar * 0.14f + 20).toInt(), (ag * 0.14f + 30).toInt(), (ab * 0.14f + 48).toInt()))
+                        if (aAlphaTop > 0.01f) {
+                            setStroke(dp(1), Color.argb((aAlphaTop * 210f).roundToInt().coerceIn(0, 210), ar, ag, ab))
+                        }
+                    }
+                })
+                previewSmartBox.addView(waPreviewRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • حجم ${(scale * 100).roundToInt()}% • ${if (circular) "أيقونات دائرية" else "كبسولات زجاجية"}")
             }
 
@@ -1730,29 +1753,42 @@ class SettingsActivity : Activity() {
                     } else null
                 }
                 val ssWeatherMini = TextView(this).apply {
-                    text = "☀️ 24°"
-                    textSize = 9.5f
+                    text = "☀️ 24° • ${(ssWAlpha * 100).roundToInt()}%"
+                    textSize = 10f
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(Color.WHITE)
-                    setPadding(dp(7), dp(3), dp(7), dp(3))
+                    setPadding(dp(9), dp(5), dp(9), dp(5))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(999).toFloat()
-                        setColor(Color.argb((ssWAlpha * 230f).roundToInt().coerceIn(0, 230), 26, 38, 62))
-                        if (ssWBorder > 0.05f && ssWAlpha > 0.01f) setStroke(dp(ssWBorder.roundToInt().coerceIn(1, 3)), accentColor)
+                        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                        colors = intArrayOf(
+                            Color.argb((ssWAlpha * 238f).roundToInt().coerceIn(0, 238), (ar * 0.14f + 24).toInt(), (ag * 0.14f + 36).toInt(), (ab * 0.14f + 60).toInt()),
+                            Color.argb((ssWAlpha * 210f).roundToInt().coerceIn(0, 210), 14, 22, 38)
+                        )
+                        if (ssWBorder > 0.05f && ssWAlpha > 0.01f) {
+                            setStroke(dp(ssWBorder.roundToInt().coerceIn(1, 3)), Color.argb((ssWAlpha * 225f).roundToInt().coerceIn(0, 225), ar, ag, ab))
+                        }
                     }
                 }
                 val ssAdhkarMini = TextView(this).apply {
-                    text = "سبحان الله وبحمده"
-                    textSize = 8.5f
+                    text = "سبحان الله • ${(ssAdhkarA * 100).roundToInt()}%"
+                    textSize = 9.5f
+                    typeface = Typeface.DEFAULT_BOLD
                     setTextColor(Color.WHITE)
-                    setPadding(dp(6), dp(3), dp(6), dp(3))
+                    setPadding(dp(9), dp(5), dp(9), dp(5))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(999).toFloat()
-                        setColor(Color.argb((ssAdhkarA * 225f).roundToInt().coerceIn(0, 225), 20, 28, 44))
-                        if (ssAdhkarA > 0.02f) setStroke(dp(1), Color.argb((ssAdhkarA * 180f).roundToInt(), ar, ag, ab))
+                        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                        colors = intArrayOf(
+                            Color.argb((ssAdhkarA * 235f).roundToInt().coerceIn(0, 235), (ar * 0.14f + 22).toInt(), (ag * 0.14f + 32).toInt(), (ab * 0.14f + 50).toInt()),
+                            Color.argb((ssAdhkarA * 205f).roundToInt().coerceIn(0, 205), 14, 22, 36)
+                        )
+                        if (ssAdhkarA > 0.01f) {
+                            setStroke(dp(1), Color.argb((ssAdhkarA * 215f).roundToInt().coerceIn(0, 215), ar, ag, ab))
+                        }
                     }
                 }
-                waRow.addView(ssWeatherMini, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) })
+                waRow.addView(ssWeatherMini, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) })
                 waRow.addView(ssAdhkarMini, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 miniScreen.addView(waRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
 
@@ -2028,11 +2064,38 @@ class SettingsActivity : Activity() {
         return "overview"
     }
 
+    private fun applyPreviewWeatherStyle(alpha: Float, borderPx: Float, ar: Int, ag: Int, ab: Int) {
+        if (!::previewWeatherCapsule.isInitialized) return
+        val clamped = alpha.coerceIn(0f, 1f)
+        val bPx = borderPx.coerceIn(0f, 3f)
+        val wFillAlphaTop = (clamped * 242f).roundToInt().coerceIn(0, 242)
+        val wFillAlphaBot = (clamped * 212f).roundToInt().coerceIn(0, 212)
+        val borderAlphaInt = if (clamped <= 0.01f || bPx <= 0.05f) 0 else (clamped * 228f).roundToInt().coerceIn(0, 228)
+        previewWeatherCapsule.background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            orientation = GradientDrawable.Orientation.TOP_BOTTOM
+            colors = intArrayOf(
+                Color.argb(wFillAlphaTop, (ar * 0.14f + 26).toInt(), (ag * 0.14f + 38).toInt(), (ab * 0.14f + 62).toInt()),
+                Color.argb(wFillAlphaBot, 14, 22, 38)
+            )
+            if (borderAlphaInt > 0) {
+                setStroke(dp(bPx.roundToInt().coerceIn(1, 3)), Color.argb(borderAlphaInt, ar, ag, ab))
+            }
+        }
+        if (::previewWeatherDivider.isInitialized) {
+            previewWeatherDivider.alpha = clamped
+            previewWeatherDivider.background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                colors = intArrayOf(Color.argb(230, ar, ag, ab), Color.argb(120, 255, 255, 255), Color.argb(0, ar, ag, ab))
+            }
+        }
+    }
+
     private fun applyPreviewAdhkarAlpha(alpha: Float, ar: Int, ag: Int, ab: Int) {
         if (!::previewAdhkarPill.isInitialized) return
         val clamped = alpha.coerceIn(0f, 1f)
-        val bgAlphaInt = (clamped * 232f).roundToInt().coerceIn(0, 232)
-        val borderAlphaInt = if (clamped <= 0.01f) 0 else ((clamped * 0.65f + 0.15f) * 255f).roundToInt().coerceIn(0, 255)
+        val bgAlphaInt = (clamped * 240f).roundToInt().coerceIn(0, 240)
+        val borderAlphaInt = if (clamped <= 0.01f) 0 else (clamped * 220f).roundToInt().coerceIn(0, 220)
         previewAdhkarPill.background = GradientDrawable().apply {
             cornerRadius = dp(999).toFloat()
             orientation = GradientDrawable.Orientation.TOP_BOTTOM
@@ -4991,14 +5054,28 @@ class SettingsActivity : Activity() {
                 val v = minVal + (clamped / 100f) * (maxVal - minVal)
                 pctTv.text = "${(v * 100).roundToInt()}%"
                 latestVal = v
-                if (key == SettingsStore.KEY_ADHKARALPHA) {
-                    SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to v), broadcast = false, useApply = true, persist = false)
-                    if (isLivePreviewEnabled()) {
+                when (key) {
+                    SettingsStore.KEY_ADHKARALPHA -> {
+                        SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to v), broadcast = false, useApply = true, persist = false)
                         applyPreviewAdhkarAlpha(v, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+                        if (isLivePreviewEnabled() && activePreviewSectionId() == "topbar") {
+                            scheduleLivePreviewRefresh(30L)
+                        }
                     }
-                } else if (isLivePreviewEnabled()) {
-                    SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to v), broadcast = false, useApply = true, persist = false)
-                    scheduleLivePreviewRefresh(40L)
+                    SettingsStore.KEY_WEATHERBGALPHA -> {
+                        SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to v), broadcast = false, useApply = true, persist = false)
+                        val curBorder = SettingsStore.getFloatSafely(SettingsStore.prefs(this@SettingsActivity), SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f)
+                        applyPreviewWeatherStyle(v, curBorder, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+                        if (isLivePreviewEnabled() && activePreviewSectionId() == "topbar") {
+                            scheduleLivePreviewRefresh(30L)
+                        }
+                    }
+                    else -> {
+                        if (isLivePreviewEnabled()) {
+                            SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to v), broadcast = false, useApply = true, persist = false)
+                            scheduleLivePreviewRefresh(30L)
+                        }
+                    }
                 }
                 handler.removeCallbacks(commit)
                 pendingSliderCommits.remove(commit)
@@ -5223,9 +5300,16 @@ class SettingsActivity : Activity() {
                 val v = minVal + (clamped / 30f) * (maxVal - minVal)
                 valTv.text = String.format(Locale.US, "%.1f px", v)
                 latestVal = v
-                if (isLivePreviewEnabled()) {
+                if (key == SettingsStore.KEY_WEATHERBORDERTHICKNESS) {
                     SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to latestVal), broadcast = false, useApply = true, persist = false)
-                    scheduleLivePreviewRefresh(35L)
+                    val curAlpha = SettingsStore.getFloatSafely(SettingsStore.prefs(this@SettingsActivity), SettingsStore.KEY_WEATHERBGALPHA, 0.62f)
+                    applyPreviewWeatherStyle(curAlpha, latestVal, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+                    if (isLivePreviewEnabled() && activePreviewSectionId() == "topbar") {
+                        scheduleLivePreviewRefresh(30L)
+                    }
+                } else if (isLivePreviewEnabled()) {
+                    SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to latestVal), broadcast = false, useApply = true, persist = false)
+                    scheduleLivePreviewRefresh(30L)
                 }
                 handler.removeCallbacks(commit)
                 pendingSliderCommits.remove(commit)

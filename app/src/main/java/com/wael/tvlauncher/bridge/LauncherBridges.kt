@@ -60,9 +60,13 @@ class SettingsBridge(private val context: Context) {
     @JavascriptInterface
     fun setPrefs(json: String) {
         try {
-            if (SettingsStore.mergeWebPrefsJson(context, json)) {
+            val changedKeys = SettingsStore.mergeWebPrefsJsonKeys(context, json)
+            if (changedKeys.isNotEmpty()) {
                 SettingsStore.savePersistentState(context)
-                context.sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(context.packageName))
+                val intent = Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                    .setPackage(context.packageName)
+                    .putStringArrayListExtra("changedKeys", ArrayList(changedKeys))
+                context.sendBroadcast(intent)
             }
         } catch (_: Throwable) {
         }
@@ -680,12 +684,14 @@ class AdhanBridge(private val activity: Activity) {
     @JavascriptInterface
     fun addDock(pkg: String) {
         Dock.add(activity, pkg)
-        activity.sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(activity.packageName))
+        val keys = arrayListOf(SettingsStore.KEY_DOCKORDER, SettingsStore.KEY_DOCK_CONFIGURED)
+        activity.sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(activity.packageName).putStringArrayListExtra("changedKeys", keys))
     }
 
     @JavascriptInterface
     fun removeDock(pkg: String) {
         Dock.remove(activity, pkg)
-        activity.sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(activity.packageName))
+        val keys = arrayListOf(SettingsStore.KEY_DOCKORDER, SettingsStore.KEY_DOCK_CONFIGURED)
+        activity.sendBroadcast(Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(activity.packageName).putStringArrayListExtra("changedKeys", keys))
     }
 }
