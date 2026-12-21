@@ -172,6 +172,7 @@ class MainActivity : Activity() {
     private var lastPrewarmedAtMs = 0L
     private var lastDockSignature = ""
     private val pendingResumeChangedKeys = LinkedHashSet<String>()
+    private val pendingLightCssVarsKeys = LinkedHashSet<String>()
     private var pendingBatchFullSync = false
     private var pendingWebBatchKeysJson = "[]"
     private val rescueHandler = Handler(Looper.getMainLooper())
@@ -287,7 +288,10 @@ class MainActivity : Activity() {
                     val lightKeys = homeKeys.filter { it in LIGHT_CSS_ONLY_KEYS }.toSet()
                     val heavyKeys = homeKeys.filter { it !in LIGHT_CSS_ONLY_KEYS }.toSet()
                     if (lightKeys.isNotEmpty()) {
-                        // Apply pure CSS variable updates immediately in background (zero DOM rebuild, 0ms freeze on resume).
+                        synchronized(pendingLightCssVarsKeys) {
+                            pendingLightCssVarsKeys.addAll(lightKeys)
+                        }
+                        // Also apply immediately in case Chromium keeps JS live while paused.
                         runOnUiThread {
                             if (!isFinishing && !isDestroyed) {
                                 try { applyLightCssVarsNow(lightKeys) } catch (_: Throwable) { }
@@ -306,7 +310,7 @@ class MainActivity : Activity() {
                         }
                         prefsDirtyForResume = true
                     } else if (!pendingBatchFullSync && pendingResumeChangedKeys.isEmpty()) {
-                        // Everything in this batch is already applied — nothing left to pile up for onResume()!
+                        // Everything in this batch is lightweight CSS/native — zero heavy work left for onResume()!
                         lastPrefsStamp = SettingsStore.prefs(this@MainActivity).getLong("__last_updated_ms", lastPrefsStamp)
                         prefsDirtyForResume = false
                     }
@@ -634,12 +638,24 @@ class MainActivity : Activity() {
         )
 
         // Native Dock inside a horizontal scroller so every tile is reachable at both edges.
-        dock = LinearLayout(this).apply {
+        // Custom drawing order guarantees the focused/scaled tile always renders ABOVE BOTH left and right neighbors.
+        dock = object : LinearLayout(this) {
+            override fun getChildDrawingOrder(childCount: Int, i: Int): Int {
+                val fIdx = indexOfChild(focusedChild)
+                if (fIdx < 0 || fIdx >= childCount) return i
+                return when {
+                    i == childCount - 1 -> fIdx
+                    i >= fIdx -> i + 1
+                    else -> i
+                }
+            }
+        }.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             clipChildren = false
             clipToPadding = false
+            isChildrenDrawingOrderEnabled = true
             isSoundEffectsEnabled = false
             setPadding(dp(24), dp(14), dp(24), dp(8))
             background = null
@@ -1071,6 +1087,15 @@ class MainActivity : Activity() {
         try { webView?.onResume() } catch (_: Throwable) { }
         evalHomeJs("window.__setHomePaused && window.__setHomePaused(false);")
         if (homeInitialized) {
+            val replayLightKeys: Set<String>
+            synchronized(pendingLightCssVarsKeys) {
+                replayLightKeys = LinkedHashSet(pendingLightCssVarsKeys)
+                pendingLightCssVarsKeys.clear()
+            }
+            if (replayLightKeys.isNotEmpty()) {
+                // Zero-cost CSS custom property replay right after WebView resumes (covers Chromium paused-paint skipping).
+                try { applyLightCssVarsNow(replayLightKeys) } catch (_: Throwable) { }
+            }
             val stamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
             val queuedKeys: Set<String>
             val queuedFull: Boolean
@@ -1987,6 +2012,13 @@ class MainActivity : Activity() {
                 collapseToolsIfUnpinned()
                 scrollDockToTile(v)
             }
+            v.translationZ = if (hasFocus) dpF(18f) else 0f
+            v.elevation = if (hasFocus) dpF(6f) else 0f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                v.outlineSpotShadowColor = Color.TRANSPARENT
+                v.outlineAmbientShadowColor = Color.TRANSPARENT
+            }
+            dock.invalidate()
             styleDockTile(holder.cardBox, holder.haloView, holder.outerFrameView, holder.shineView, holder.nameView, holder.domColor, hasFocus, isMoving = (movingDockPkg == pkg), glowDp = liveGlowDp, dockShape = liveShape, dockRoundness = liveRound, hasBanner = holder.hasBanner)
             v.animate()
                 .scaleX(if (hasFocus) liveFocusScale else 1f)
@@ -2288,10 +2320,15 @@ class MainActivity : Activity() {
             styleDockTile(meta.cardBox, meta.haloView, meta.outerFrameView, meta.shineView, meta.nameView, meta.domColor, focused, isMoving = (movingDockPkg == meta.pkg), glowDp = glowDp, dockShape = shape, dockRoundness = round, hasBanner = meta.hasBanner)
             val targetScale = if (focused) focusScale else 1f
             val targetTy = if (focused) -dp(4).toFloat() else 0f
+            val targetTz = if (focused) dpF(18f) else 0f
+            val targetEl = if (focused) dpF(6f) else 0f
             if (tile.scaleX != targetScale) tile.scaleX = targetScale
             if (tile.scaleY != targetScale) tile.scaleY = targetScale
             if (tile.translationY != targetTy) tile.translationY = targetTy
+            if (tile.translationZ != targetTz) tile.translationZ = targetTz
+            if (tile.elevation != targetEl) tile.elevation = targetEl
         }
+        dock.invalidate()
     }
 
     private fun stopReusableDockAnimators() {

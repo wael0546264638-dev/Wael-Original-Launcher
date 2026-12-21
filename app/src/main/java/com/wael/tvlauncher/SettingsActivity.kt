@@ -231,6 +231,12 @@ class SettingsActivity : Activity() {
     private var previewUpdateRunnable: Runnable? = null
     private var lastSmartPreviewSig: String = ""
     private var focusedScreensaverGroup: String = "overview"
+    private var focusedElementPreview: String = "none" // none | weather | adhkar | ss_weather | ss_adhkar
+    private var activeSpotlightWeatherCard: LinearLayout? = null
+    private var activeSpotlightWeatherDivider: View? = null
+    private var activeSpotlightWeatherMeta: TextView? = null
+    private var activeSpotlightAdhkarCard: LinearLayout? = null
+    private var activeSpotlightAdhkarMeta: TextView? = null
 
     private lateinit var chipIdleBg: GradientDrawable
     private lateinit var chipSelectedBg: GradientDrawable
@@ -454,12 +460,21 @@ class SettingsActivity : Activity() {
             if (isInsideDetail(newFocus)) {
                 lastDetailFocus = newFocus
                 ensureChildVisibleInScroll(detailScroll, detailContainer, newFocus)
+                val nextElem = if (isLivePreviewEnabled()) detectFocusedElementPreview(newFocus) else "none"
+                var needRefresh = false
+                if (nextElem != focusedElementPreview) {
+                    focusedElementPreview = nextElem
+                    needRefresh = true
+                }
                 if (openedSectionId == "screensaver" && isLivePreviewEnabled()) {
                     val nextGrp = detectScreensaverFocusGroup(newFocus)
                     if (nextGrp != focusedScreensaverGroup) {
                         focusedScreensaverGroup = nextGrp
-                        scheduleLivePreviewRefresh(30L)
+                        needRefresh = true
                     }
+                }
+                if (needRefresh) {
+                    scheduleLivePreviewRefresh(0L)
                 }
             } else if (!isNavLocked) {
                 val focusedNavEntry = navButtons.entries.firstOrNull { it.value === newFocus }
@@ -597,6 +612,13 @@ class SettingsActivity : Activity() {
             flushDirtySettings()
             dispatchSessionBatchIfNeeded(markSessionSent = false)
         }
+        focusedElementPreview = "none"
+        focusedScreensaverGroup = "overview"
+        activeSpotlightWeatherCard = null
+        activeSpotlightWeatherDivider = null
+        activeSpotlightWeatherMeta = null
+        activeSpotlightAdhkarCard = null
+        activeSpotlightAdhkarMeta = null
         isNavLocked = false
         if (::navScroll.isInitialized) {
             navScroll.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -653,6 +675,7 @@ class SettingsActivity : Activity() {
     override fun onPause() {
         flushPendingSliders()
         flushDirtySettings()
+        dispatchSessionBatchIfNeeded(markSessionSent = false)
         super.onPause()
     }
 
@@ -1112,26 +1135,32 @@ class SettingsActivity : Activity() {
     }
 
     private fun renderSmartSectionPreview(secId: String, sp: SharedPreferences, ar: Int, ag: Int, ab: Int) {
-        previewPaneTitle.text = when (secId) {
-            "appearance" -> "معاينة المظهر والخلفية"
-            "location" -> "معاينة الموقع والمواقيت"
-            "radioWorship" -> "معاينة الإذاعة والأذان"
-            "screensaver" -> "معاينة شاشة التوقف"
-            "card" -> "معاينة البطاقة والتبويبات"
-            "dock" -> "معاينة شريط التطبيقات"
-            "topbar" -> "معاينة الشريط العلوي"
-            "infobar" -> "معاينة شريط المعلومات"
-            "ticker" -> "معاينة شريط الأخبار"
-            "fonts" -> "معاينة الخطوط والأحجام"
-            "modes" -> "ملخص وضع الأداء"
-            "notifications" -> "ملخص الإشعارات"
-            "setup" -> "حالة التكامل والتحديث"
-            else -> "معاينة الواجهة العصرية"
+        previewPaneTitle.text = when (focusedElementPreview) {
+            "weather" -> "🎯 معاينة مكبّرة: كبسولة الطقس"
+            "ss_weather" -> "🎯 معاينة مكبّرة: طقس شاشة التوقف"
+            "adhkar" -> "🎯 معاينة مكبّرة: كبسولة الأذكار"
+            "ss_adhkar" -> "🎯 معاينة مكبّرة: أذكار شاشة التوقف"
+            else -> when (secId) {
+                "appearance" -> "معاينة المظهر والخلفية"
+                "location" -> "معاينة الموقع والمواقيت"
+                "radioWorship" -> "معاينة الإذاعة والأذان"
+                "screensaver" -> "معاينة شاشة التوقف"
+                "card" -> "معاينة البطاقة والتبويبات"
+                "dock" -> "معاينة شريط التطبيقات"
+                "topbar" -> "معاينة الشريط العلوي"
+                "infobar" -> "معاينة شريط المعلومات"
+                "ticker" -> "معاينة شريط الأخبار"
+                "fonts" -> "معاينة الخطوط والأحجام"
+                "modes" -> "ملخص وضع الأداء"
+                "notifications" -> "ملخص الإشعارات"
+                "setup" -> "حالة التكامل والتحديث"
+                else -> "معاينة الواجهة العصرية"
+            }
         }
 
         val wpIdx = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERIDX, 0)
         val dimPct = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENDIM, 0f)
-        val sig = "$secId|$focusedScreensaverGroup|$accentColor|$pageBgColor|$wpIdx|$dimPct|" +
+        val sig = "$secId|$focusedElementPreview|$focusedScreensaverGroup|$accentColor|$pageBgColor|$wpIdx|$dimPct|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COLORPULLDEGREE, 1.0f)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")}|" +
@@ -1305,6 +1334,145 @@ class SettingsActivity : Activity() {
             previewSmartBox.addView(row)
         }
 
+        activeSpotlightWeatherCard = null
+        activeSpotlightWeatherDivider = null
+        activeSpotlightWeatherMeta = null
+        activeSpotlightAdhkarCard = null
+        activeSpotlightAdhkarMeta = null
+
+        if (focusedElementPreview == "weather" || focusedElementPreview == "ss_weather") {
+            val isSsMode = focusedElementPreview == "ss_weather"
+            val wAlphaKey = if (isSsMode) SettingsStore.KEY_SSWEATHERBGALPHA else SettingsStore.KEY_WEATHERBGALPHA
+            val wBorderKey = if (isSsMode) SettingsStore.KEY_SSWEATHERBORDERWIDTH else SettingsStore.KEY_WEATHERBORDERTHICKNESS
+            val wAlpha = SettingsStore.getFloatSafely(sp, wAlphaKey, 0.62f).coerceIn(0f, 1f)
+            val wBorder = SettingsStore.getFloatSafely(sp, wBorderKey, 1.5f).coerceIn(0f, 3f)
+            val topScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
+            val showTopWeather = isSsMode || SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTOPWEATHER, true)
+            val wMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
+            val wMotionLabel = when (wMotion) { "pulse" -> "نبض هادئ"; "float" -> "طفو عائم"; "static" -> "ثابت"; else -> "افتراضي" }
+            val weatherText = readLiveWeatherSnippet(sp)
+            val locObj = readLocationJson()
+            val cityName = locObj.optString("cityName", "أريحا")
+
+            // Ambient sky backdrop so 0% transparency vs 100% solid glass is unmistakable.
+            val stage = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(18), dp(12), dp(18))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    colors = intArrayOf(
+                        Color.argb(235, 30, 64, 124),
+                        Color.argb(235, 18, 42, 86),
+                        Color.argb(240, (ar * 0.35f + 16).toInt(), (ag * 0.35f + 24).toInt(), (ab * 0.35f + 44).toInt())
+                    )
+                    setStroke(dp(1), Color.argb(95, 255, 255, 255))
+                }
+            }
+            val wCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                minimumWidth = dp(200)
+                setPadding(dp(20), dp(14), dp(20), dp(12))
+                alpha = if (showTopWeather) 1f else 0.4f
+                scaleX = if (isSsMode) 1.04f else (topScale * 1.04f).coerceIn(0.86f, 1.12f)
+                scaleY = if (isSsMode) 1.04f else (topScale * 1.04f).coerceIn(0.86f, 1.12f)
+            }
+            wCard.addView(TextView(this).apply {
+                text = if (showTopWeather) weatherText.first else "🙈 الطقس مخفي"
+                textSize = 20f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+            })
+            wCard.addView(TextView(this).apply {
+                text = if (showTopWeather) "$cityName  •  ${weatherText.second}" else "مخفي حالياً من الشريط العلوي"
+                textSize = 12f
+                setTextColor(Color.rgb(218, 229, 244))
+                gravity = Gravity.CENTER
+                setPadding(0, dp(3), 0, 0)
+            })
+            val wDiv = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { topMargin = dp(8) }
+            }
+            wCard.addView(wDiv)
+            val wMeta = TextView(this).apply {
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(210, 225, 246))
+                gravity = Gravity.CENTER
+                setPadding(0, dp(12), 0, 0)
+            }
+            activeSpotlightWeatherCard = wCard
+            activeSpotlightWeatherDivider = wDiv
+            activeSpotlightWeatherMeta = wMeta
+            applySpotlightWeatherStyle(wAlpha, wBorder, ar, ag, ab)
+            stage.addView(wCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            previewSmartBox.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            previewSmartBox.addView(wMeta)
+            addMetricRow(if (isSsMode) "شاشة التوقف • حركة الأيقونة: $wMotionLabel" else "الرئيسية • حجم الشريط ${(topScale * 100).roundToInt()}% • حركة: $wMotionLabel")
+            return
+        }
+
+        if (focusedElementPreview == "adhkar" || focusedElementPreview == "ss_adhkar") {
+            val isSsMode = focusedElementPreview == "ss_adhkar"
+            val aKey = if (isSsMode) SettingsStore.KEY_SCREENSAVERADHKARALPHA else SettingsStore.KEY_ADHKARALPHA
+            val aAlpha = SettingsStore.getFloatSafely(sp, aKey, 0.78f).coerceIn(0f, 1f)
+            val fScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_FONTSCALE, 1.0f).coerceIn(0.85f, 1.25f)
+            val sacredTf = loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTSACRED, "amiri"), bold = false)
+
+            val stage = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(22), dp(12), dp(22))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    colors = intArrayOf(
+                        Color.argb(235, 28, 58, 110),
+                        Color.argb(235, 18, 36, 72),
+                        Color.argb(240, (ar * 0.35f + 16).toInt(), (ag * 0.35f + 22).toInt(), (ab * 0.35f + 42).toInt())
+                    )
+                    setStroke(dp(1), Color.argb(95, 255, 255, 255))
+                }
+            }
+            val aCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(18), dp(13), dp(18), dp(13))
+            }
+            aCard.addView(TextView(this).apply {
+                text = "🤲  سبحان الله وبحمده، سبحان الله العظيم"
+                typeface = sacredTf
+                textSize = (14.5f * fScale).coerceIn(12f, 18f)
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+            })
+            aCard.addView(TextView(this).apply {
+                text = if (isSsMode) "أذكار شاشة التوقف" else "كبسولة الأذكار الرئيسية"
+                textSize = 10.5f
+                setTextColor(Color.rgb(208, 224, 245))
+                gravity = Gravity.CENTER
+                setPadding(0, dp(3), 0, 0)
+            })
+            val aMeta = TextView(this).apply {
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(210, 225, 246))
+                gravity = Gravity.CENTER
+                setPadding(0, dp(12), 0, 0)
+            }
+            activeSpotlightAdhkarCard = aCard
+            activeSpotlightAdhkarMeta = aMeta
+            applySpotlightAdhkarStyle(aAlpha, ar, ag, ab)
+            stage.addView(aCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            previewSmartBox.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            previewSmartBox.addView(aMeta)
+            addMetricRow("اسحب السلايدر من 0% (شفاف تماماً) إلى 100% (زجاج كامل)")
+            return
+        }
+
         when (secId) {
             "card" -> {
                 val showCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)
@@ -1421,11 +1589,22 @@ class SettingsActivity : Activity() {
                     else -> FloatArray(8) { dp(11).toFloat() }
                 }
 
-                val dockBar = LinearLayout(this).apply {
+                val focusedSampleIdx = 1
+                val dockBar = object : LinearLayout(this) {
+                    override fun getChildDrawingOrder(childCount: Int, i: Int): Int {
+                        if (focusedSampleIdx !in 0 until childCount) return i
+                        return when {
+                            i == childCount - 1 -> focusedSampleIdx
+                            i >= focusedSampleIdx -> i + 1
+                            else -> i
+                        }
+                    }
+                }.apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER
                     clipChildren = false
                     clipToPadding = false
+                    isChildrenDrawingOrderEnabled = true
                     setPadding(dp(8), dp(22), dp(8), dp(22))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(16).toFloat()
@@ -1438,9 +1617,8 @@ class SettingsActivity : Activity() {
                     }
                 }
                 val sampleTiles = listOf("📺" to Color.rgb(37, 99, 235), "🎬" to Color.rgb(190, 24, 93), "🎵" to Color.rgb(5, 150, 105), "⚙️" to Color.rgb(71, 85, 105))
-                var focusedWrapRef: View? = null
                 sampleTiles.forEachIndexed { idx, (emoji, bgc) ->
-                    val isFocused = idx == 1
+                    val isFocused = idx == focusedSampleIdx
                     val haloPad = if (isFocused) dp(glowDp.roundToInt().coerceIn(2, 14)) else dp(2)
                     val haloWrap = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
@@ -1461,7 +1639,8 @@ class SettingsActivity : Activity() {
                             scaleX = focusScale
                             scaleY = focusScale
                             translationY = -dp(3).toFloat()
-                            focusedWrapRef = this
+                            translationZ = dp(18).toFloat()
+                            elevation = dp(6).toFloat()
                         }
                     }
                     val tile = TextView(this).apply {
@@ -1495,7 +1674,6 @@ class SettingsActivity : Activity() {
                         marginEnd = sideMargin
                     })
                 }
-                focusedWrapRef?.bringToFront()
                 previewSmartBox.addView(dockBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 addMetricRow(if (showDock) "حجم ${tileHDp.roundToInt()}dp • تباعد ${spacingDp.roundToInt()}dp • تكبير ${(focusScale * 100).roundToInt()}% • وهج ${glowDp.roundToInt()}dp" else "شريط التطبيقات مخفي حالياً")
             }
@@ -2062,6 +2240,77 @@ class SettingsActivity : Activity() {
             tagStr.contains("ss:preview", true) || tagStr.contains("ss:dreamsys", true) ||
             tagStr.contains("OLED") || tagStr.contains("شاشة التوقف")) return "oled"
         return "overview"
+    }
+
+    private fun detectFocusedElementPreview(v: View): String {
+        val tagStr = (v.tag as? String ?: "")
+        if (tagStr.contains(SettingsStore.KEY_SSWEATHERBGALPHA, true) ||
+            tagStr.contains(SettingsStore.KEY_SSWEATHERBORDERWIDTH, true)) {
+            return "ss_weather"
+        }
+        if (tagStr.contains(SettingsStore.KEY_SCREENSAVERADHKARALPHA, true)) {
+            return "ss_adhkar"
+        }
+        if (tagStr.contains(SettingsStore.KEY_WEATHERBGALPHA, true) ||
+            tagStr.contains(SettingsStore.KEY_WEATHERBORDERTHICKNESS, true) ||
+            tagStr.contains(SettingsStore.KEY_SHOWTOPWEATHER, true) ||
+            tagStr.contains(SettingsStore.KEY_WEATHERICONMOTION, true) ||
+            tagStr.contains("كبسولة الطقس") ||
+            tagStr.contains("حركة أيقونة الطقس") ||
+            tagStr.contains("topvis:weather", true)) {
+            return "weather"
+        }
+        if (tagStr.contains(SettingsStore.KEY_ADHKARALPHA, true) ||
+            tagStr.contains("كبسولة الأذكار") ||
+            tagStr.contains("الأذكار")) {
+            return "adhkar"
+        }
+        return "none"
+    }
+
+    private fun applySpotlightWeatherStyle(alpha: Float, borderPx: Float, ar: Int, ag: Int, ab: Int) {
+        val card = activeSpotlightWeatherCard ?: return
+        val clamped = alpha.coerceIn(0f, 1f)
+        val bPx = borderPx.coerceIn(0f, 3f)
+        val fillTop = (clamped * 244f).roundToInt().coerceIn(0, 244)
+        val fillBot = (clamped * 214f).roundToInt().coerceIn(0, 214)
+        val borderAlpha = if (clamped <= 0.01f || bPx <= 0.05f) 0 else (clamped * 238f).roundToInt().coerceIn(0, 238)
+        card.background = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            orientation = GradientDrawable.Orientation.TOP_BOTTOM
+            colors = intArrayOf(
+                Color.argb(fillTop, (ar * 0.16f + 26).toInt(), (ag * 0.16f + 38).toInt(), (ab * 0.16f + 62).toInt()),
+                Color.argb(fillBot, 12, 20, 36)
+            )
+            if (borderAlpha > 0) {
+                setStroke(dp(bPx.roundToInt().coerceIn(1, 3)), Color.argb(borderAlpha, ar, ag, ab))
+            }
+        }
+        activeSpotlightWeatherDivider?.let { dv ->
+            dv.alpha = clamped
+            dv.background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                colors = intArrayOf(Color.argb(235, ar, ag, ab), Color.argb(130, 255, 255, 255), Color.argb(0, ar, ag, ab))
+            }
+        }
+        activeSpotlightWeatherMeta?.text = "الشفافية: ${(clamped * 100).roundToInt()}%  •  سمك الإطار: ${String.format(Locale.US, "%.1f px", bPx)}"
+    }
+
+    private fun applySpotlightAdhkarStyle(alpha: Float, ar: Int, ag: Int, ab: Int) {
+        val card = activeSpotlightAdhkarCard ?: return
+        val clamped = alpha.coerceIn(0f, 1f)
+        val bgAlpha = (clamped * 242f).roundToInt().coerceIn(0, 242)
+        val borderAlpha = if (clamped <= 0.01f) 0 else (clamped * 228f).roundToInt().coerceIn(0, 228)
+        card.background = GradientDrawable().apply {
+            cornerRadius = dp(999).toFloat()
+            orientation = GradientDrawable.Orientation.TOP_BOTTOM
+            colors = intArrayOf(
+                Color.argb(bgAlpha, (ar * 0.15f + 26).toInt(), (ag * 0.15f + 36).toInt(), (ab * 0.15f + 58).toInt()),
+                Color.argb((bgAlpha * 0.88f).roundToInt(), 14, 22, 36)
+            )
+            if (borderAlpha > 0) setStroke(dp(1), Color.argb(borderAlpha, ar, ag, ab))
+        }
+        activeSpotlightAdhkarMeta?.text = "شفافية كبسولة الأذكار: ${(clamped * 100).roundToInt()}%"
     }
 
     private fun applyPreviewWeatherStyle(alpha: Float, borderPx: Float, ar: Int, ag: Int, ab: Int) {
@@ -5054,21 +5303,31 @@ class SettingsActivity : Activity() {
                 val v = minVal + (clamped / 100f) * (maxVal - minVal)
                 pctTv.text = "${(v * 100).roundToInt()}%"
                 latestVal = v
+                val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
                 when (key) {
                     SettingsStore.KEY_ADHKARALPHA -> {
                         SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to v), broadcast = false, useApply = true, persist = false)
-                        applyPreviewAdhkarAlpha(v, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-                        if (isLivePreviewEnabled() && activePreviewSectionId() == "topbar") {
-                            scheduleLivePreviewRefresh(30L)
-                        }
+                        applyPreviewAdhkarAlpha(v, ar, ag, ab)
+                        if (focusedElementPreview == "adhkar") applySpotlightAdhkarStyle(v, ar, ag, ab)
+                        else if (isLivePreviewEnabled() && activePreviewSectionId() == "topbar") scheduleLivePreviewRefresh(30L)
+                    }
+                    SettingsStore.KEY_SCREENSAVERADHKARALPHA -> {
+                        SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to v), broadcast = false, useApply = true, persist = false)
+                        if (focusedElementPreview == "ss_adhkar") applySpotlightAdhkarStyle(v, ar, ag, ab)
+                        else if (isLivePreviewEnabled()) scheduleLivePreviewRefresh(30L)
                     }
                     SettingsStore.KEY_WEATHERBGALPHA -> {
                         SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to v), broadcast = false, useApply = true, persist = false)
                         val curBorder = SettingsStore.getFloatSafely(SettingsStore.prefs(this@SettingsActivity), SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f)
-                        applyPreviewWeatherStyle(v, curBorder, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-                        if (isLivePreviewEnabled() && activePreviewSectionId() == "topbar") {
-                            scheduleLivePreviewRefresh(30L)
-                        }
+                        applyPreviewWeatherStyle(v, curBorder, ar, ag, ab)
+                        if (focusedElementPreview == "weather") applySpotlightWeatherStyle(v, curBorder, ar, ag, ab)
+                        else if (isLivePreviewEnabled() && activePreviewSectionId() == "topbar") scheduleLivePreviewRefresh(30L)
+                    }
+                    SettingsStore.KEY_SSWEATHERBGALPHA -> {
+                        SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to v), broadcast = false, useApply = true, persist = false)
+                        val curBorder = SettingsStore.getFloatSafely(SettingsStore.prefs(this@SettingsActivity), SettingsStore.KEY_SSWEATHERBORDERWIDTH, 1.5f)
+                        if (focusedElementPreview == "ss_weather") applySpotlightWeatherStyle(v, curBorder, ar, ag, ab)
+                        else if (isLivePreviewEnabled()) scheduleLivePreviewRefresh(30L)
                     }
                     else -> {
                         if (isLivePreviewEnabled()) {
@@ -5300,16 +5559,27 @@ class SettingsActivity : Activity() {
                 val v = minVal + (clamped / 30f) * (maxVal - minVal)
                 valTv.text = String.format(Locale.US, "%.1f px", v)
                 latestVal = v
-                if (key == SettingsStore.KEY_WEATHERBORDERTHICKNESS) {
-                    SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to latestVal), broadcast = false, useApply = true, persist = false)
-                    val curAlpha = SettingsStore.getFloatSafely(SettingsStore.prefs(this@SettingsActivity), SettingsStore.KEY_WEATHERBGALPHA, 0.62f)
-                    applyPreviewWeatherStyle(curAlpha, latestVal, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-                    if (isLivePreviewEnabled() && activePreviewSectionId() == "topbar") {
-                        scheduleLivePreviewRefresh(30L)
+                val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+                when (key) {
+                    SettingsStore.KEY_WEATHERBORDERTHICKNESS -> {
+                        SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to latestVal), broadcast = false, useApply = true, persist = false)
+                        val curAlpha = SettingsStore.getFloatSafely(SettingsStore.prefs(this@SettingsActivity), SettingsStore.KEY_WEATHERBGALPHA, 0.62f)
+                        applyPreviewWeatherStyle(curAlpha, latestVal, ar, ag, ab)
+                        if (focusedElementPreview == "weather") applySpotlightWeatherStyle(curAlpha, latestVal, ar, ag, ab)
+                        else if (isLivePreviewEnabled() && activePreviewSectionId() == "topbar") scheduleLivePreviewRefresh(30L)
                     }
-                } else if (isLivePreviewEnabled()) {
-                    SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to latestVal), broadcast = false, useApply = true, persist = false)
-                    scheduleLivePreviewRefresh(30L)
+                    SettingsStore.KEY_SSWEATHERBORDERWIDTH -> {
+                        SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to latestVal), broadcast = false, useApply = true, persist = false)
+                        val curAlpha = SettingsStore.getFloatSafely(SettingsStore.prefs(this@SettingsActivity), SettingsStore.KEY_SSWEATHERBGALPHA, 0.62f)
+                        if (focusedElementPreview == "ss_weather") applySpotlightWeatherStyle(curAlpha, latestVal, ar, ag, ab)
+                        else if (isLivePreviewEnabled()) scheduleLivePreviewRefresh(30L)
+                    }
+                    else -> {
+                        if (isLivePreviewEnabled()) {
+                            SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to latestVal), broadcast = false, useApply = true, persist = false)
+                            scheduleLivePreviewRefresh(30L)
+                        }
+                    }
                 }
                 handler.removeCallbacks(commit)
                 pendingSliderCommits.remove(commit)

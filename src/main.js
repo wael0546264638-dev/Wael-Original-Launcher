@@ -11771,8 +11771,19 @@ window.addEventListener('storage', (e) => {
           const op = clamp01(isSs ? (state.screensaverAdhkarAlpha ?? state.adhkarAlpha) : state.adhkarAlpha, 0.78);
           rootStyle.setProperty('--adhkar-alpha', op.toFixed(3));
           const pillEl = document.getElementById('btn-adhkar');
-          if (pillEl) pillEl.classList.toggle('is-adhkar-transparent', op <= 0.01);
+          if (pillEl) {
+            pillEl.style.setProperty('--adhkar-alpha', op.toFixed(3));
+            pillEl.classList.toggle('is-adhkar-transparent', op <= 0.01);
+          }
         }
+        try {
+          const rawLs = localStorage.getItem(STORAGE_KEY);
+          const lsObj = rawLs ? JSON.parse(rawLs) : {};
+          if (lsObj && typeof lsObj === 'object') {
+            Object.assign(lsObj, vars);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(lsObj));
+          }
+        } catch (_) {}
 
         if ('screenDim' in vars) {
           state.screenDim = clampRange(vars.screenDim, 0, 0.75, 0);
