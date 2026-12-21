@@ -25,7 +25,8 @@ class ScreensaverViewHost(
     private val context: Context,
     private val onRequestExit: () -> Unit,
     private val onPageLoaded: () -> Unit = {},
-    private val extraInterfaces: Map<String, Any> = emptyMap()
+    private val extraInterfaces: Map<String, Any> = emptyMap(),
+    private val onPageStarted: (WebView?) -> Unit = {}
 ) {
     private var webView: WebView? = null
 
@@ -78,6 +79,11 @@ class ScreensaverViewHost(
         wv.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 assetLoader.shouldInterceptRequest(request.url)
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                try { onPageStarted.invoke(view) } catch (_: Throwable) { }
+            }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)

@@ -2825,6 +2825,8 @@ function applyActiveThemeColors() {
     applyAdaptiveTheme(rgb, accent, state.colorPullDegree);
     setClockGradientVars(accent);
     try { window.AndroidHome && window.AndroidHome.onAccentColor && window.AndroidHome.onAccentColor(accent.join(',')); } catch (e) {}
+    try { window.AndroidNativeHome && window.AndroidNativeHome.updateAccent && window.AndroidNativeHome.updateAccent(accent[0], accent[1], accent[2]); } catch (e) {}
+    try { window.AndroidNativeSS && window.AndroidNativeSS.updateAccent && window.AndroidNativeSS.updateAccent(accent[0], accent[1], accent[2]); } catch (e) {}
     if (state.tickerAdaptiveColor === false) {
       document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
     }
@@ -2833,6 +2835,8 @@ function applyActiveThemeColors() {
   applyAdaptiveTheme(lastExtractedColors.dominantRgb, lastExtractedColors.accentRgb, state.colorPullDegree);
   setClockGradientVars(lastExtractedColors.accentRgb);
   try { window.AndroidHome && window.AndroidHome.onAccentColor && window.AndroidHome.onAccentColor(lastExtractedColors.accentRgb.join(',')); } catch (e) {}
+  try { window.AndroidNativeHome && window.AndroidNativeHome.updateAccent && window.AndroidNativeHome.updateAccent(lastExtractedColors.accentRgb[0], lastExtractedColors.accentRgb[1], lastExtractedColors.accentRgb[2]); } catch (e) {}
+  try { window.AndroidNativeSS && window.AndroidNativeSS.updateAccent && window.AndroidNativeSS.updateAccent(lastExtractedColors.accentRgb[0], lastExtractedColors.accentRgb[1], lastExtractedColors.accentRgb[2]); } catch (e) {}
   if (state.tickerAdaptiveColor === false) {
     document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
   }
@@ -3413,10 +3417,14 @@ function renderCompactInfoBar() {
     visibleSlots
       .map((/** @type {any} */ slot) => {
         const data = resolveSlot(slot.type);
+        const safeType = escapePlain(slot.type);
+        const safeLabel = escapePlain(data.label);
+        const safeValue = escapePlain(data.value);
+        const safeSub = escapePlain(data.sub);
         if (isScreensaver) {
-          return `<div class="compact-info-item ss-info-card">${data.icon}<div class="ss-info-text"><span class="ss-info-label">${escapePlain(data.label)}</span><span class="ss-info-value">${escapePlain(data.value)}</span><span class="ss-info-sub">${escapePlain(data.sub)}</span></div></div>`;
+          return `<div class="compact-info-item ss-info-card" data-slot-type="${safeType}" data-slot-label="${safeLabel}" data-slot-value="${safeValue}" data-slot-sub="${safeSub}">${data.icon}<div class="ss-info-text"><span class="ss-info-label">${safeLabel}</span><span class="ss-info-value">${safeValue}</span><span class="ss-info-sub">${safeSub}</span></div></div>`;
         }
-        return `<div class="compact-info-item">${data.icon}<span>${escapePlain(data.text)}</span></div>`;
+        return `<div class="compact-info-item" data-slot-type="${safeType}" data-slot-label="${safeLabel}" data-slot-value="${safeValue}" data-slot-sub="${safeSub}">${data.icon}<span>${escapePlain(data.text)}</span></div>`;
       })
       .join('')
   );
@@ -11833,6 +11841,8 @@ window.addEventListener('storage', (e) => {
           state.topBarScale = clampRange(vars.topBarScale, 0.8, 1.08, 1.0);
           rootStyle.setProperty('--topbar-scale', String(state.topBarScale));
         }
+        try { window.AndroidNativeHome && window.AndroidNativeHome.applySettings && window.AndroidNativeHome.applySettings(); } catch (e) {}
+        try { window.AndroidNativeSS && window.AndroidNativeSS.applySettings && window.AndroidNativeSS.applySettings(); } catch (e) {}
       } catch (e) {}
     };
 

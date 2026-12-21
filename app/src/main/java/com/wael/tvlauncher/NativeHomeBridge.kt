@@ -1,5 +1,6 @@
 package com.wael.tvlauncher
 
+import android.graphics.Color
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
 
@@ -15,6 +16,11 @@ class NativeHomeBridge(private val views: NativeHomeViews) {
     }
 
     @JavascriptInterface
+    fun updateCompactRich(jsonArrayString: String?) {
+        views.updateCompactRich(jsonArrayString)
+    }
+
+    @JavascriptInterface
     fun updateCompact(jsonArrayString: String?) {
         val items = mutableListOf<String>()
         try {
@@ -25,6 +31,11 @@ class NativeHomeBridge(private val views: NativeHomeViews) {
     }
 
     @JavascriptInterface
+    fun updateTickerRich(jsonArrayString: String?) {
+        views.updateTickerRich(jsonArrayString)
+    }
+
+    @JavascriptInterface
     fun updateTicker(jsonArrayString: String?) {
         val items = mutableListOf<String>()
         try {
@@ -32,6 +43,11 @@ class NativeHomeBridge(private val views: NativeHomeViews) {
             for (i in 0 until arr.length()) items.add(arr.optString(i))
         } catch (_: Throwable) { }
         views.updateTicker(items)
+    }
+
+    @JavascriptInterface
+    fun updateAccent(r: Int, g: Int, b: Int) {
+        views.setAccentColor(Color.rgb(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255)))
     }
 
     @JavascriptInterface

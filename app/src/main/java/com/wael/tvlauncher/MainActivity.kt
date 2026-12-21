@@ -257,6 +257,10 @@ class MainActivity : Activity() {
         if (json != "{}") {
             evalHomeJs("window.__applyLightCssVars && window.__applyLightCssVars($json);")
         }
+        try {
+            nativeHome?.applySettings()
+            updateNativeBottomLayout()
+        } catch (_: Throwable) { }
     }
 
     private val settingsReceiver = object : BroadcastReceiver() {
@@ -439,7 +443,11 @@ class MainActivity : Activity() {
         try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
         try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
         try { updateRadioButton() } catch (_: Throwable) { }
-        try { nativeHome?.applySettings() } catch (_: Throwable) { }
+        try {
+            nativeHome?.setAccentColor(accentColor)
+            nativeHome?.applySettings()
+            updateNativeBottomLayout()
+        } catch (_: Throwable) { }
         if (needsAthan || needsWeather) {
             ioExecutor.execute {
                 if (needsAthan) {
@@ -535,8 +543,14 @@ class MainActivity : Activity() {
         }
         root = rootLayout
 
-        // Native rendering of weather/adhkar/compact-bar/ticker (Phase 1+2).
-        nativeHome = NativeHomeViews(this)
+        // Native rendering of weather/adhkar/compact-bar/ticker with exact web parity.
+        nativeHome = NativeHomeViews(this) {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    try { updateNativeBottomLayout() } catch (_: Throwable) { }
+                }
+            }
+        }
         try { nativeHome?.applySettings() } catch (_: Throwable) { }
 
         // Passive home WebView + full unified JS bridges (strictly unfocusable).
@@ -855,31 +869,56 @@ class MainActivity : Activity() {
         }
         rootLayout.addView(weatherGhost, fallbackWeatherLp)
 
-        // Native views (visual layer) for weather/adhkar/compact-bar/ticker. Added below ghosts
-        // so the transparent ghost overlays keep handling focus/clicks.
+        // Native views (visual layer) rendered ABOVE the WebView (elevation 24dp).
+        // Transparent focus ghosts sit strictly above at 26dp so remote focus & clicks stay intact.
         val nh = nativeHome
         if (nh != null) {
-            rootLayout.addView(nh.weatherView, FrameLayout.LayoutParams(dp(186), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.TOP or Gravity.LEFT; leftMargin = dp(14); topMargin = dp(10)
+            val initTickerH = nh.getTickerBarHeightPx()
+            val initCompactH = nh.getCompactBarHeightPx()
+            val initCompactBottom = if (initTickerH > 0) initTickerH + dp(4) else 0
+
+            rootLayout.addView(nh.weatherView, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                leftMargin = dp(14)
+                topMargin = dp(10)
             })
-            rootLayout.addView(nh.adhkarView, FrameLayout.LayoutParams(dp(200), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                leftMargin = dp(100); topMargin = resources.displayMetrics.heightPixels / 2
+            rootLayout.addView(nh.adhkarView, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                leftMargin = dp(100)
+                topMargin = resources.displayMetrics.heightPixels / 2
             })
-            rootLayout.addView(nh.compactBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)).apply {
-                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; bottomMargin = dp(40)
+            rootLayout.addView(nh.compactBar, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (initCompactH > 0) initCompactH else dp(52)
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                bottomMargin = initCompactBottom
             })
-            rootLayout.addView(nh.tickerBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply {
-                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; bottomMargin = dp(8)
+            rootLayout.addView(nh.tickerBar, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (initTickerH > 0) initTickerH else dp(34)
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                bottomMargin = 0
             })
-            // Keep native capsules/bars above the WebView and ghosts.
-            nh.weatherView.translationZ = dp(12).toFloat()
-            nh.adhkarView.translationZ = dp(12).toFloat()
-            nh.compactBar.translationZ = dp(12).toFloat()
-            nh.tickerBar.translationZ = dp(12).toFloat()
-            nh.weatherView.bringToFront()
-            nh.adhkarView.bringToFront()
-            nh.compactBar.bringToFront()
-            nh.tickerBar.bringToFront()
+
+            val nativeZ = dpF(24f)
+            val ghostZ = dpF(26f)
+            listOf(nh.weatherView, nh.adhkarView, nh.compactBar, nh.tickerBar).forEach { v ->
+                v.elevation = nativeZ
+                v.translationZ = nativeZ
+                v.bringToFront()
+            }
+            listOfNotNull(cardGhost, adhkarGhost, weatherGhost).forEach { g ->
+                g.elevation = ghostZ
+                g.translationZ = ghostZ
+                g.bringToFront()
+            }
+            updateNativeBottomLayout()
         }
 
         setContentView(rootLayout)
@@ -1001,11 +1040,103 @@ class MainActivity : Activity() {
             rescueOverlay = null
             try { root?.removeView(ov) } catch (_: Throwable) { }
         }
-        // Hide the WebView-rendered copies of converted elements and start native data polling.
+        // Hide ONLY the visual paint of WebView-rendered copies (keep layout boxes intact
+        // so getBoundingClientRect() keeps reporting real positions for native capsules & ghosts!).
         try {
-            evalHomeJs("(function(){try{var s=document.createElement('style');s.textContent='#btn-weather,.adhkar-pill,.compact-info-bar,.ticker-bar{display:none!important}';document.head.appendChild(s);}catch(e){}})();")
-            evalHomeJs("(function(){if(window.__nativePoll) return; window.__nativePoll=setInterval(function(){try{var t=document.getElementById('top-weather-temp');window.AndroidNativeHome&&window.AndroidNativeHome.updateWeather(t?t.textContent:'', (document.getElementById('top-weather-cond')||{}).textContent||'', (document.getElementById('top-weather-sub')||{}).textContent||'', (document.getElementById('top-weather-icon')||{}).innerHTML||'');}catch(e){}try{var l=document.getElementById('adhkar-label');var m=document.getElementById('adhkar-meta');window.AndroidNativeHome&&window.AndroidNativeHome.updateAdhkar(l?l.textContent:'', m?m.textContent:'');}catch(e){}try{var items=[].slice.call(document.querySelectorAll('.compact-info-item')).map(function(e){return (e.textContent||'').trim();});window.AndroidNativeHome&&window.AndroidNativeHome.updateCompact(JSON.stringify(items));}catch(e){}try{var titems=[].slice.call(document.querySelectorAll('.ticker-item')).map(function(e){return (e.textContent||'').trim();});if(titems.length)window.AndroidNativeHome&&window.AndroidNativeHome.updateTicker(JSON.stringify(titems));}catch(e){}},800);})();")
+            evalHomeJs("""
+                (function(){
+                  try {
+                    if (!document.getElementById('native-home-hide-style')) {
+                      var s = document.createElement('style');
+                      s.id = 'native-home-hide-style';
+                      s.textContent = '#btn-weather,.adhkar-pill,.compact-info-bar,.ticker-bar{visibility:hidden!important;opacity:0!important;pointer-events:none!important}';
+                      document.head.appendChild(s);
+                    }
+                  } catch(e) {}
+                  function pushNativeHomeData() {
+                    try {
+                      var b = window.AndroidNativeHome;
+                      if (!b) return;
+                      var t = document.getElementById('top-weather-temp');
+                      var c = document.getElementById('top-weather-cond');
+                      var sub = document.getElementById('top-weather-sub');
+                      var ic = document.getElementById('top-weather-icon');
+                      b.updateWeather(
+                        t ? (t.textContent || '').trim() : '',
+                        c ? (c.textContent || '').trim() : '',
+                        sub ? (sub.textContent || '').trim() : '',
+                        ic ? (ic.innerHTML || '') : ''
+                      );
+                    } catch(e) {}
+                    try {
+                      var l = document.getElementById('adhkar-label');
+                      var m = document.getElementById('adhkar-meta');
+                      window.AndroidNativeHome && window.AndroidNativeHome.updateAdhkar(
+                        l ? (l.textContent || '').trim() : '',
+                        m ? (m.textContent || '').trim() : ''
+                      );
+                    } catch(e) {}
+                    try {
+                      var nodes = [].slice.call(document.querySelectorAll('#compact-info-bar .compact-info-item'));
+                      var rich = nodes.map(function(e){
+                        var slotType = e.getAttribute('data-slot-type') || '';
+                        if (!slotType) {
+                          if (e.id === 'info-next-prayer') slotType = 'prayer';
+                          else if (e.id === 'info-occasion') slotType = 'islamicEvents';
+                          else if (e.id === 'info-match') slotType = 'match';
+                        }
+                        var lbl = e.getAttribute('data-slot-label') || '';
+                        var val = e.getAttribute('data-slot-value') || '';
+                        var sb  = e.getAttribute('data-slot-sub') || '';
+                        var txt = (e.textContent || '').trim();
+                        if (!val) {
+                          var parts = txt.split('·').map(function(x){ return x.trim(); }).filter(Boolean);
+                          val = parts[0] || txt;
+                          if (!sb) sb = parts.slice(1).join(' · ');
+                        }
+                        return { t: slotType || 'prayer', l: lbl, v: val, s: sb, text: txt };
+                      });
+                      if (rich.length && window.AndroidNativeHome && window.AndroidNativeHome.updateCompactRich) {
+                        window.AndroidNativeHome.updateCompactRich(JSON.stringify(rich));
+                      }
+                    } catch(e) {}
+                    try {
+                      var grp = document.querySelector('#ticker-track .ticker-group');
+                      var tnodes = grp ? [].slice.call(grp.querySelectorAll('.ticker-item')) : [];
+                      if (tnodes.length && window.AndroidNativeHome && window.AndroidNativeHome.updateTickerRich) {
+                        var tcells = tnodes.map(function(e){
+                          var kind = e.getAttribute('data-kind') || 'text';
+                          if (kind === 'market') {
+                            var ch = e.children;
+                            var dEl = ch[2];
+                            var dTxt = (dEl && !dEl.hidden) ? (dEl.textContent || '').trim() : '';
+                            var isDown = dEl && dEl.className && dEl.className.indexOf('is-down') !== -1;
+                            return { k: 'market', l: ch[0] ? (ch[0].textContent || '').trim() : '', v: ch[1] ? (ch[1].textContent || '').trim() : '', d: dTxt, tr: isDown ? 'down' : 'up' };
+                          } else if (kind === 'news') {
+                            var ch2 = e.children;
+                            return { k: 'news', b: ch2[0] ? (ch2[0].textContent || '').trim() : '', text: ch2[1] ? (ch2[1].textContent || '').trim() : '' };
+                          }
+                          return { k: 'text', text: (e.textContent || '').trim() };
+                        });
+                        window.AndroidNativeHome.updateTickerRich(JSON.stringify(tcells));
+                      }
+                    } catch(e) {}
+                    try {
+                      var acc = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb') || '';
+                      var ap = acc.split(',').map(function(x){ return parseInt(x.trim(), 10); });
+                      if (ap.length === 3 && !isNaN(ap[0]) && window.AndroidNativeHome && window.AndroidNativeHome.updateAccent) {
+                        window.AndroidNativeHome.updateAccent(ap[0], ap[1], ap[2]);
+                      }
+                    } catch(e) {}
+                  }
+                  pushNativeHomeData();
+                  if (!window.__nativePoll) {
+                    window.__nativePoll = setInterval(pushNativeHomeData, 800);
+                  }
+                })();
+            """.trimIndent())
             nativeHome?.applySettings()
+            updateNativeBottomLayout()
         } catch (_: Throwable) { }
     }
 
@@ -2951,29 +3082,20 @@ class MainActivity : Activity() {
             }
             if (rawW <= 2.0 || rawH <= 2.0) {
                 var changed = false
-                if (target != null && target.visibility != View.GONE) {
-                    target.visibility = View.GONE
-                    changed = true
-                }
-                when (targetType) {
-                    RectTarget.WEATHER -> { nativeHome?.weatherView?.visibility = View.GONE }
-                    RectTarget.ADHKAR -> { nativeHome?.adhkarView?.visibility = View.GONE }
-                    else -> { }
-                }
-                when (targetType) {
-                    RectTarget.CARD -> {
-                        if (cardRectReady) { cardRectReady = false; changed = true }
-                        exitCardTabs()
-                        lastCardRectKey = ""
+                if (targetType == RectTarget.CARD) {
+                    if (target != null && target.visibility != View.GONE) {
+                        target.visibility = View.GONE
+                        changed = true
                     }
-                    RectTarget.ADHKAR -> {
-                        if (adhkarRectReady) { adhkarRectReady = false; changed = true }
-                        lastAdhkarRectKey = ""
-                    }
-                    RectTarget.WEATHER -> {
-                        if (weatherRectReady) { weatherRectReady = false; changed = true }
-                        lastWeatherRectKey = ""
-                    }
+                    if (cardRectReady) { cardRectReady = false; changed = true }
+                    exitCardTabs()
+                    lastCardRectKey = ""
+                } else if (targetType == RectTarget.WEATHER) {
+                    // Never hide native Weather capsule on a transient 0x0 WebView rect; obey user toggle!
+                    val showW = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_SHOWTOPWEATHER, true)
+                    nativeHome?.weatherView?.visibility = if (showW) View.VISIBLE else View.GONE
+                    weatherGhost?.visibility = if (showW) View.VISIBLE else View.GONE
+                    if (showW && !weatherRectReady) { weatherRectReady = true; changed = true }
                 }
                 if (changed) updateFocusChains()
                 return
@@ -2983,7 +3105,11 @@ class MainActivity : Activity() {
                 target.visibility = View.VISIBLE
             }
             when (targetType) {
-                RectTarget.WEATHER -> { nativeHome?.weatherView?.visibility = View.VISIBLE }
+                RectTarget.WEATHER -> {
+                    val showW = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_SHOWTOPWEATHER, true)
+                    nativeHome?.weatherView?.visibility = if (showW) View.VISIBLE else View.GONE
+                    target?.visibility = if (showW) View.VISIBLE else View.GONE
+                }
                 RectTarget.ADHKAR -> { nativeHome?.adhkarView?.visibility = View.VISIBLE }
                 else -> { }
             }
@@ -3023,16 +3149,47 @@ class MainActivity : Activity() {
                     RectTarget.ADHKAR -> lastAdhkarRectKey = key
                     RectTarget.WEATHER -> lastWeatherRectKey = key
                 }
-                val lp = FrameLayout.LayoutParams(w, clampedH).apply {
+                val ghostLp = FrameLayout.LayoutParams(w, clampedH).apply {
                     gravity = Gravity.TOP or Gravity.LEFT
                     leftMargin = leftPx
                     topMargin = clampedY
                 }
-                target?.layoutParams = lp
+                target?.layoutParams = ghostLp
                 target?.requestLayout()
                 when (targetType) {
-                    RectTarget.WEATHER -> { nativeHome?.weatherView?.layoutParams = lp; nativeHome?.weatherView?.requestLayout() }
-                    RectTarget.ADHKAR -> { nativeHome?.adhkarView?.layoutParams = lp; nativeHome?.adhkarView?.requestLayout() }
+                    RectTarget.WEATHER -> {
+                        // Separate LayoutParams instance; exact web CSS anchor (top:10dp, left:14dp) with WRAP_CONTENT
+                        nativeHome?.weatherView?.let { wv ->
+                            val wLp = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                gravity = Gravity.TOP or Gravity.LEFT
+                                leftMargin = dp(14)
+                                topMargin = dp(10)
+                            }
+                            wv.layoutParams = wLp
+                            wv.elevation = dpF(24f)
+                            wv.translationZ = dpF(24f)
+                            wv.requestLayout()
+                        }
+                    }
+                    RectTarget.ADHKAR -> {
+                        nativeHome?.adhkarView?.let { av ->
+                            val aLp = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                gravity = Gravity.TOP or Gravity.LEFT
+                                leftMargin = leftPx
+                                topMargin = clampedY
+                            }
+                            av.layoutParams = aLp
+                            av.elevation = dpF(24f)
+                            av.translationZ = dpF(24f)
+                            av.requestLayout()
+                        }
+                    }
                     else -> { }
                 }
             }
@@ -3140,6 +3297,7 @@ class MainActivity : Activity() {
         if (::topBar.isInitialized) {
             ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor)
         }
+        try { nativeHome?.setAccentColor(accentColor) } catch (_: Throwable) { }
         refreshDockLiveStyles()
     }
 
@@ -3265,16 +3423,58 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private fun updateNativeBottomLayout() {
+        val nh = nativeHome ?: return
+        val tickerH = nh.getTickerBarHeightPx()
+        val compactH = nh.getCompactBarHeightPx()
+        val gapAfterTicker = if (tickerH > 0 && compactH > 0) dp(4) else 0
+        val barsTotalH = tickerH + gapAfterTicker + compactH
+        val dockGap = if (barsTotalH > 0) dp(12) else dp(8)
+
+        (nh.tickerBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = if (tickerH > 0) tickerH else dp(34)
+            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            lp.bottomMargin = 0
+            nh.tickerBar.layoutParams = lp
+            nh.tickerBar.requestLayout()
+        }
+        (nh.compactBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = if (compactH > 0) compactH else dp(52)
+            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            lp.bottomMargin = if (tickerH > 0) tickerH + dp(4) else 0
+            nh.compactBar.layoutParams = lp
+            nh.compactBar.requestLayout()
+        }
+
+        lastChromeHeightPx = barsTotalH
+        val nextMargin = barsTotalH + dockGap
+        val ds = dockScroll
+        if (ds != null && kotlin.math.abs(nextMargin - dockBottomMarginPx) >= 1) {
+            dockBottomMarginPx = nextMargin
+            val lp = ds.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null) {
+                lp.bottomMargin = nextMargin
+                ds.layoutParams = lp
+                ds.requestLayout()
+            }
+        }
+        ds?.post { pushHomeBottomReserve() }
+    }
+
     private fun updateDockBottomMargin(chromeHeightCss: Int, viewHeightCss: Int) {
+        if (viewHeightCss > 1) lastViewHeightCss = viewHeightCss
+        if (nativeHome != null) {
+            // Native Ticker (0dp) + 4dp gap + Info Bar + 12dp gap drives Dock bottom margin authoritatively.
+            updateNativeBottomLayout()
+            return
+        }
         val ds = dockScroll ?: return
         val rootH = root?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val sy = if (viewHeightCss > 1) rootH.toFloat() / viewHeightCss.toFloat() else resources.displayMetrics.density
-        lastViewHeightCss = viewHeightCss
         lastChromeHeightPx = if (chromeHeightCss > 0) (chromeHeightCss * sy).toInt() else dp(112)
-        // When the WebView bottom-chrome is hidden (native bars take over), fall back to
-        // the combined height of the native compact bar + ticker so the dock never overlaps them.
-        val effectiveChrome = if (chromeHeightCss > 0) lastChromeHeightPx.coerceAtLeast(dp(112)) else dp(112)
-        val nextMargin = (effectiveChrome + dp(1)).coerceAtLeast(dp(2))
+        val nextMargin = (lastChromeHeightPx + dp(12)).coerceAtLeast(dp(12))
         if (kotlin.math.abs(nextMargin - dockBottomMarginPx) >= 2) {
             dockBottomMarginPx = nextMargin
             val lp = ds.layoutParams as? FrameLayout.LayoutParams
@@ -3364,6 +3564,8 @@ class MainActivity : Activity() {
         try { cardGhost?.animate()?.cancel() } catch (_: Throwable) { }
         try { adhkarGhost?.animate()?.cancel() } catch (_: Throwable) { }
         try { weatherGhost?.animate()?.cancel() } catch (_: Throwable) { }
+        try { nativeHome?.destroy() } catch (_: Throwable) { }
+        nativeHome = null
         try {
             webView?.let { wv ->
                 wv.stopLoading()
@@ -3371,6 +3573,7 @@ class MainActivity : Activity() {
                 wv.removeJavascriptInterface("AndroidSettings")
                 wv.removeJavascriptInterface("AndroidTV")
                 wv.removeJavascriptInterface("AdhanTV")
+                wv.removeJavascriptInterface("AndroidNativeHome")
                 (wv.parent as? ViewGroup)?.removeView(wv)
                 wv.destroy()
             }
