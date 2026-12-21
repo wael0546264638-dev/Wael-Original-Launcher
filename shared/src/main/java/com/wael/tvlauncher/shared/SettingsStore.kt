@@ -212,6 +212,7 @@ object SettingsStore {
     const val KEY_ENABLEDAPPIDS = "enabledAppIds"
     const val KEY_DOCKORDER = "dockOrder"
     const val KEY_DOCKSCALE = "dockScale"
+    const val KEY_DOCKSPACING = "dockSpacing"
     const val KEY_DOCKFOCUSSCALE = "dockFocusScale"
     const val KEY_DOCKGLOW = "dockGlow"
     const val KEY_DOCKGLOWINTENSITY = "dockGlowIntensity"
@@ -463,6 +464,18 @@ object SettingsStore {
         }
     }
 
+    /** Resolve horizontal spacing between dock tiles in dp (4dp..36dp). */
+    fun resolveDockSpacingDp(sp: SharedPreferences, defaultDp: Float = 10f): Float {
+        return getFloatSafely(sp, KEY_DOCKSPACING, defaultDp).coerceIn(4f, 36f)
+    }
+
+    /** Resolve canonical dock card height in dp (36dp..110dp), backed by KEY_DOCKSCALE. */
+    fun resolveDockTileHeightDp(sp: SharedPreferences, baseHeightDp: Float = 78f): Float {
+        val scale = getFloatSafely(sp, KEY_DOCKSCALE, 1.0f)
+        val safeScale = if (scale.isFinite()) scale.coerceIn(36f / baseHeightDp, 110f / baseHeightDp) else 1.0f
+        return (baseHeightDp * safeScale).coerceIn(36f, 110f)
+    }
+
     private fun externalSilentBackupFile(context: Context): java.io.File? {
         return try {
             val base = context.getExternalFilesDir(null) ?: return null
@@ -671,7 +684,8 @@ object SettingsStore {
         if (!sp.contains(KEY_CARDALPHA)) e.putFloat(KEY_CARDALPHA, 0.66f)
         if (!sp.contains(KEY_CARDFOCUSGLOW)) e.putBoolean(KEY_CARDFOCUSGLOW, true)
         if (!sp.contains(KEY_DOCKSCALE)) e.putFloat(KEY_DOCKSCALE, 1.0f)
-        if (!sp.contains(KEY_DOCKFOCUSSCALE)) e.putFloat(KEY_DOCKFOCUSSCALE, 1.05f)
+        if (!sp.contains(KEY_DOCKSPACING)) e.putFloat(KEY_DOCKSPACING, 10.0f)
+        if (!sp.contains(KEY_DOCKFOCUSSCALE)) e.putFloat(KEY_DOCKFOCUSSCALE, 1.08f)
         if (!sp.contains(KEY_DOCKGLOW)) e.putFloat(KEY_DOCKGLOW, 8.0f)
         if (!sp.contains(KEY_DOCKGLOWINTENSITY)) e.putFloat(KEY_DOCKGLOWINTENSITY, 0.72f)
         if (!sp.contains(KEY_DOCKGLOWCOLORMODE)) e.putString(KEY_DOCKGLOWCOLORMODE, "white")

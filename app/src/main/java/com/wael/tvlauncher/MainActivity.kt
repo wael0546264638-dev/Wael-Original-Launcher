@@ -263,15 +263,16 @@ class MainActivity : Activity() {
             append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKORDER, "")).append('|')
             append(SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DOCK_CONFIGURED, false)).append('|')
             append(SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DOCKSORTBYUSAGE, true)).append('|')
-            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKSCALE, 1.0f)).append('|')
-            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f)).append('|')
-            append(SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DOCKGLOW, true)).append('|')
-            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.65f)).append('|')
-            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "adaptive")).append('|')
+            append(SettingsStore.resolveDockTileHeightDp(sp, DOCK_TILE_H_DP)).append('|')
+            append(SettingsStore.resolveDockSpacingDp(sp, 10f)).append('|')
+            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f).coerceIn(1.0f, 1.35f)).append('|')
+            append(readDockGlowDp(sp)).append('|')
+            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.72f)).append('|')
+            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "white")).append('|')
             append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#38bdf8")).append('|')
-            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "pulse")).append('|')
-            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBORDERWIDTH, 1.5f)).append('|')
-            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.85f)).append('|')
+            append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "shine")).append('|')
+            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBORDERWIDTH, 2.2f)).append('|')
+            append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.0f)).append('|')
             append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")).append('|')
             append(SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25)).append('|')
             append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_ENABLEDAPPIDS, "")).append('|')
@@ -339,6 +340,7 @@ class MainActivity : Activity() {
                 try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
                 try { buildDock(force = true) } catch (_: Throwable) { }
             }
+            try { refreshDockLiveStyles() } catch (_: Throwable) { }
         }
         if (needsWebSync) {
             pendingWebBatchKeysJson = if (effectiveFull) "null" else keysToJsonArrayString(keys)
@@ -549,7 +551,7 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
             isSoundEffectsEnabled = false
-            setPadding(dp(24), dp(2), dp(24), 0)
+            setPadding(dp(24), dp(14), dp(24), dp(8))
             background = null
         }
         val dockScroller = HorizontalScrollView(this).apply {
@@ -1570,7 +1572,7 @@ class MainActivity : Activity() {
         val bgAlpha = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKBGALPHA, 0.0f).coerceIn(0f, 1f)
         if (bgAlpha <= 0.01f) {
             dock.background = null
-            dock.setPadding(dp(24), dp(2), dp(24), 0)
+            dock.setPadding(dp(24), dp(14), dp(24), dp(8))
         } else {
             val shape = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKSHAPE, "rounded")
             val roundness = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
@@ -1583,7 +1585,7 @@ class MainActivity : Activity() {
                 "custom" -> (roundness / 100f) * 34f
                 else -> 18f
             }
-            dock.setPadding(dp(20), dp(6), dp(20), dp(4))
+            dock.setPadding(dp(20), dp(14), dp(20), dp(8))
             val ar = Color.red(accentColor)
             val ag = Color.green(accentColor)
             val ab = Color.blue(accentColor)
@@ -1736,7 +1738,7 @@ class MainActivity : Activity() {
             tileW + glowPad * 2,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            marginEnd = (gap - glowPad * 2).coerceAtLeast(0)
+            marginEnd = gap - glowPad * 2
         }
         holder.boxWrap.layoutParams = LinearLayout.LayoutParams(tileW, tileH)
         holder.haloView.layoutParams = FrameLayout.LayoutParams(tileW + glowPad * 2, tileH + glowPad * 2, Gravity.CENTER)
@@ -1775,7 +1777,7 @@ class MainActivity : Activity() {
             contentDescription = label
             setPadding(glowPad, 0, glowPad, 0)
             layoutParams = LinearLayout.LayoutParams(tileW + glowPad * 2, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = (gap - glowPad * 2).coerceAtLeast(0)
+                marginEnd = gap - glowPad * 2
             }
         }
 
@@ -1888,7 +1890,7 @@ class MainActivity : Activity() {
         tileRoot.setOnFocusChangeListener { v, hasFocus ->
             val sp = SettingsStore.prefs(this@MainActivity)
             val liveGlowDp = readDockGlowDp(sp)
-            val liveFocusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f).coerceIn(1.0f, 1.18f)
+            val liveFocusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f).coerceIn(1.0f, 1.35f)
             val liveShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
             val liveRound = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
             if (hasFocus) {
@@ -2053,14 +2055,14 @@ class MainActivity : Activity() {
         dockApps.addAll(chosen.take(8))
         applyDockContainerStyle(prefs)
 
-        val dockScale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKSCALE, 1.0f).coerceIn(0.8f, 1.25f)
+        val tileHDp = SettingsStore.resolveDockTileHeightDp(prefs, DOCK_TILE_H_DP)
         val dockGlowDp = readDockGlowDp(prefs)
         val dockShape = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKSHAPE, "rounded")
         val dockRoundness = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
-        val tileW = if (dockShape == "circle") dp((DOCK_TILE_H_DP * dockScale).toInt()) else dp((DOCK_TILE_W_DP * dockScale).toInt())
-        val tileH = dp((DOCK_TILE_H_DP * dockScale).toInt())
+        val tileH = dp(tileHDp.toInt())
+        val tileW = if (dockShape == "circle") tileH else dp((tileHDp * (DOCK_TILE_W_DP / DOCK_TILE_H_DP)).toInt())
         val glowPad = dp(DOCK_GLOW_PAD_DP.toInt())
-        val gap = dp(10)
+        val gap = dp(SettingsStore.resolveDockSpacingDp(prefs, 10f).toInt())
 
         // Trick 1: Diff against existing holders — only remove tiles no longer in the dock.
         val desiredPkgs = dockApps.map { it.activityInfo.packageName }.toSet()
@@ -2170,13 +2172,28 @@ class MainActivity : Activity() {
         val sp = SettingsStore.prefs(this)
         applyDockContainerStyle(sp)
         val glowDp = readDockGlowDp(sp)
-        val focusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.06f).coerceIn(1.0f, 1.18f)
+        val focusScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKFOCUSSCALE, 1.08f).coerceIn(1.0f, 1.35f)
         val shape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
         val round = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
+        val tileHDp = SettingsStore.resolveDockTileHeightDp(sp, DOCK_TILE_H_DP)
+        val tileH = dp(tileHDp.toInt())
+        val tileW = if (shape == "circle") tileH else dp((tileHDp * (DOCK_TILE_W_DP / DOCK_TILE_H_DP)).toInt())
+        val glowPad = dp(DOCK_GLOW_PAD_DP.toInt())
+        val gap = dp(SettingsStore.resolveDockSpacingDp(sp, 10f).toInt())
+        dock.clipChildren = false
+        dock.clipToPadding = false
+        dockScroll?.let {
+            it.clipChildren = false
+            it.clipToPadding = false
+        }
         for (i in 0 until dock.childCount) {
             val tile = dock.getChildAt(i) as? ViewGroup ?: continue
             val wrap = tile.getChildAt(0) as? ViewGroup ?: continue
             val meta = wrap.tag as? DockTileStyleMeta ?: continue
+            val holder = dockTileHolders[meta.pkg]
+            if (holder != null) {
+                updateHolderLayoutSize(holder, tileW, tileH, glowPad, if (i < dock.childCount - 1) gap else glowPad * 2)
+            }
             val focused = tile.hasFocus()
             styleDockTile(meta.cardBox, meta.haloView, meta.outerFrameView, meta.shineView, meta.nameView, meta.domColor, focused, isMoving = (movingDockPkg == meta.pkg), glowDp = glowDp, dockShape = shape, dockRoundness = round, hasBanner = meta.hasBanner)
             val targetScale = if (focused) focusScale else 1f
@@ -3093,8 +3110,8 @@ class MainActivity : Activity() {
         val showDock = ::dock.isInitialized && dock.visibility == View.VISIBLE &&
             SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWAPPDOCK, true)
         val reservePx = if (showDock) {
-            val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKSCALE, 1.0f).coerceIn(0.8f, 1.25f)
-            val estDockH = dp((DOCK_TILE_H_DP * scale + 26f).toInt())
+            val tileHDp = SettingsStore.resolveDockTileHeightDp(sp, DOCK_TILE_H_DP)
+            val estDockH = dp((tileHDp + 38f).toInt())
             val measuredDockH = ds.height.takeIf { it > dp(40) } ?: estDockH
             measuredDockH + dockBottomMarginPx + dp(14)
         } else {

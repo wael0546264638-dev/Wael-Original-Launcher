@@ -174,10 +174,10 @@ const TICKER_MIN_ALPHA = 0.15;
 const TICKER_MAX_ALPHA = 0.95;
 const TICKER_MIN_SCALE = 0.8;
 const TICKER_MAX_SCALE = 1.35;
-const DOCK_MIN_SCALE = 0.75;
-const DOCK_MAX_SCALE = 1.3;
+const DOCK_MIN_SCALE = 0.46;
+const DOCK_MAX_SCALE = 1.42;
 const DOCK_MIN_FOCUS = 1.0;
-const DOCK_MAX_FOCUS = 1.24;
+const DOCK_MAX_FOCUS = 1.35;
 const DOCK_MIN_GLOW = 0;
 const DOCK_MAX_GLOW = 1.8;
 const FONT_MIN_SCALE = 0.85;
@@ -11752,7 +11752,7 @@ window.addEventListener('storage', (e) => {
         const needsForex = isFull || JSON.stringify(state.forexItems || []) !== prevForexStr || hasAny((k) => /forex/i.test(k));
         const needsInfoBar = isFull || hasAny((k) => /compactBar|showCompact|prayer|occasion|match|islamic|national|global/i.test(k));
         const needsTicker = isFull || hasAny((k) => /ticker|forex|news|font/i.test(k));
-        const needsCard = isFull || hasAny((k) => /card|tab|photo|prayer|city|location|font|theme|color|wallpaper|mode|smooth|perf|weather|imsak|sport|match|standings|news|sacred|note|birthday|event/i.test(k));
+        const needsCard = isFull || hasAny((k) => /card|tab|photo|prayer|city|location|font|theme|color|wallpaper|mode|smooth|perf|weather|adhkar|screenDim|imsak|sport|match|standings|news|sacred|note|birthday|event/i.test(k));
 
         // Frame 1: lightweight layout & theme CSS variables only.
         window.requestAnimationFrame(() => {
