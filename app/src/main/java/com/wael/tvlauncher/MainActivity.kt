@@ -219,8 +219,10 @@ class MainActivity : Activity() {
         SettingsStore.KEY_TOPBARALPHA,
         SettingsStore.KEY_TOPBARSCALE,
         SettingsStore.KEY_COMPACTBARALPHA,
+        SettingsStore.KEY_COMPACTBARDIVIDERS,
         SettingsStore.KEY_TICKERALPHA,
-        SettingsStore.KEY_TICKERSCALE
+        SettingsStore.KEY_TICKERSCALE,
+        SettingsStore.KEY_TICKERCOLORPULL
     )
 
     private fun buildLightCssVarsJson(sp: SharedPreferences, keys: Set<String>): String {
@@ -243,8 +245,10 @@ class MainActivity : Activity() {
                 SettingsStore.KEY_TOPBARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
                 SettingsStore.KEY_TOPBARSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
                 SettingsStore.KEY_COMPACTBARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
+                SettingsStore.KEY_COMPACTBARDIVIDERS -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, true))
                 SettingsStore.KEY_TICKERALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.76f).toDouble())
                 SettingsStore.KEY_TICKERSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
+                SettingsStore.KEY_TICKERCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
             }
         }
         return obj.toString()
@@ -875,7 +879,7 @@ class MainActivity : Activity() {
         if (nh != null) {
             val initTickerH = nh.getTickerBarHeightPx()
             val initCompactH = nh.getCompactBarHeightPx()
-            val initCompactBottom = if (initTickerH > 0) initTickerH + dp(4) else 0
+            val initCompactBottom = if (initTickerH > 0) initTickerH else 0
 
             rootLayout.addView(nh.weatherView, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -893,7 +897,7 @@ class MainActivity : Activity() {
             })
             rootLayout.addView(nh.compactBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                if (initCompactH > 0) initCompactH else dp(52)
+                if (initCompactH > 0) initCompactH else dp(46)
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 bottomMargin = initCompactBottom
@@ -3427,9 +3431,11 @@ class MainActivity : Activity() {
         val nh = nativeHome ?: return
         val tickerH = nh.getTickerBarHeightPx()
         val compactH = nh.getCompactBarHeightPx()
-        val gapAfterTicker = if (tickerH > 0 && compactH > 0) dp(4) else 0
+        // Info bar sits flush (0dp gap) directly above the ticker.
+        val gapAfterTicker = 0
         val barsTotalH = tickerH + gapAfterTicker + compactH
-        val dockGap = if (barsTotalH > 0) dp(12) else dp(8)
+        // Dock sits right above the info bar so app names almost touch it.
+        val dockGap = if (barsTotalH > 0) dp(2) else dp(8)
 
         (nh.tickerBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT
@@ -3441,9 +3447,9 @@ class MainActivity : Activity() {
         }
         (nh.compactBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-            lp.height = if (compactH > 0) compactH else dp(52)
+            lp.height = if (compactH > 0) compactH else dp(46)
             lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            lp.bottomMargin = if (tickerH > 0) tickerH + dp(4) else 0
+            lp.bottomMargin = if (tickerH > 0) tickerH else 0
             nh.compactBar.layoutParams = lp
             nh.compactBar.requestLayout()
         }

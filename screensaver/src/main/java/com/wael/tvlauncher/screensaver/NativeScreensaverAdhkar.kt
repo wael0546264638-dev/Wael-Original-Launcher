@@ -1,0 +1,173 @@
+package com.wael.tvlauncher.screensaver
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.wael.tvlauncher.shared.SettingsStore
+import kotlin.math.roundToInt
+
+/**
+ * Native rendering of the screensaver adhkar capsule (1:1 with .adhkar-pill),
+ * driven by its own isolated screensaverAdhkarAlpha setting.
+ */
+class NativeScreensaverAdhkar(private val context: Context) {
+
+    val view: LinearLayout
+
+    private val titleTv: TextView
+    private val metaTv: TextView
+    private val iconIv: ImageView
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val sp: SharedPreferences get() = SettingsStore.prefs(context)
+    private var accentColor: Int = SettingsStore.resolveAccentColor(context)
+
+    private fun screenH(): Float = context.resources.displayMetrics.heightPixels / context.resources.displayMetrics.density
+    private fun screenW(): Float = context.resources.displayMetrics.widthPixels / context.resources.displayMetrics.density
+    private fun clampPx(min: Float, value: Float, max: Float): Int = value.coerceIn(min, max).roundToInt()
+
+    init {
+        view = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(
+                dp(clampPx(12f, screenW() * 0.014f, 18f)),
+                dp(clampPx(6f, screenH() * 0.01f, 10f)),
+                dp(clampPx(12f, screenW() * 0.014f, 18f)),
+                dp(clampPx(6f, screenH() * 0.01f, 10f))
+            )
+        }
+
+        iconIv = ImageView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(10) }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageDrawable(CrescentIconDrawable(accentColor))
+        }
+
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.START
+        }
+        titleTv = TextView(context).apply {
+            text = "أذكار الصباح والمساء"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            includeFontPadding = false
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setShadowLayer(dpF(5f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        metaTv = TextView(context).apply {
+            text = "اضغط موافق"
+            textSize = 12f
+            typeface = Typeface.DEFAULT
+            includeFontPadding = false
+            setTextColor(Color.argb(200, 241, 245, 249))
+            setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(130, 0, 0, 0))
+            setPadding(0, dp(2), 0, 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        col.addView(titleTv)
+        col.addView(metaTv)
+        view.addView(iconIv)
+        view.addView(col)
+        applySettingsImpl()
+    }
+
+    fun setAccentColor(color: Int) {
+        mainHandler.post {
+            if (accentColor != color) {
+                accentColor = color
+                iconIv.setImageDrawable(CrescentIconDrawable(accentColor))
+                applySettingsImpl()
+            }
+        }
+    }
+
+    fun updateAdhkar(title: String, meta: String) {
+        mainHandler.post {
+            if (title.isNotBlank()) titleTv.text = title
+            if (meta.isNotBlank()) metaTv.text = meta
+        }
+    }
+
+    fun applySettings() {
+        mainHandler.post { applySettingsImpl() }
+    }
+
+    private fun applySettingsImpl() {
+        accentColor = SettingsStore.resolveAccentColor(context)
+        val aAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERADHKARALPHA, 0.78f).coerceIn(0f, 1f)
+        val isTransparent = aAlpha <= 0.005f
+        view.background = if (isTransparent) {
+            null
+        } else {
+            GradientDrawable().apply {
+                cornerRadius = dpF(14f)
+                setColor(Color.argb((aAlpha * 255f).roundToInt().coerceIn(0, 255), 16, 21, 32))
+                setStroke(dp(1), Color.argb(((aAlpha * 0.24f) * 255f).roundToInt().coerceIn(0, 255), 255, 255, 255))
+            }
+        }
+    }
+
+    fun destroy() { }
+
+    private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+    private fun dpF(v: Float): Float = v * context.resources.displayMetrics.density
+
+    private class CrescentIconDrawable(color: Int) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.8f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            this.color = color
+        }
+        private val path = Path()
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.width() <= 0 || b.height() <= 0) return
+            val s = minOf(b.width(), b.height()) / 24f
+            canvas.save()
+            canvas.translate(b.left.toFloat(), b.top.toFloat())
+            canvas.scale(s, s)
+            path.reset()
+            // Same crescent as the web SVG: M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z
+            path.moveTo(12f, 3f)
+            path.cubicTo(12f, 7.5f, 15.5f, 11f, 20f, 11f)
+            path.cubicTo(20.5f, 12f, 21f, 13f, 21f, 14f)
+            path.cubicTo(21f, 19f, 17f, 23f, 12f, 23f)
+            path.cubicTo(7f, 23f, 3f, 19f, 3f, 14f)
+            path.cubicTo(3f, 9f, 6.5f, 5f, 11f, 4f)
+            canvas.drawPath(path, paint)
+            canvas.restore()
+        }
+
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+}

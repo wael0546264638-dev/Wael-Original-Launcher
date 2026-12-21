@@ -7,14 +7,17 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.ImageView
@@ -54,6 +57,12 @@ class NativeScreensaverWeather(private val context: Context) {
             clipChildren = false
             clipToPadding = false
             setPadding(dp(18), dp(9), dp(18), dp(8))
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dpF(16f))
+                }
+            }
+            clipToOutline = false
         }
 
         val topRow = LinearLayout(context).apply {
@@ -70,7 +79,7 @@ class NativeScreensaverWeather(private val context: Context) {
 
         temp = TextView(context).apply {
             text = "—"
-            textSize = 22f
+            textSize = 20f
             typeface = Typeface.DEFAULT_BOLD
             includeFontPadding = false
             setTextColor(Color.WHITE)
@@ -79,7 +88,7 @@ class NativeScreensaverWeather(private val context: Context) {
         }
         cond = TextView(context).apply {
             text = ""
-            textSize = 13.5f
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             includeFontPadding = false
             setTextColor(Color.argb(242, 248, 250, 252))
@@ -155,7 +164,8 @@ class NativeScreensaverWeather(private val context: Context) {
         accentColor = SettingsStore.resolveAccentColor(context)
         val alpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SSWEATHERBGALPHA, 0.62f).coerceIn(0f, 1f)
         val borderDp = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SSWEATHERBORDERWIDTH, 1.5f).coerceIn(0f, 3f)
-        val adaptiveBorder = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_WEATHERADAPTIVEBORDER, true)
+        // Screensaver is fully isolated from home settings: adaptive accent border/glow is always on when width > 0.
+        val adaptiveBorder = true
 
         val ar = Color.red(accentColor)
         val ag = Color.green(accentColor)
@@ -193,6 +203,18 @@ class NativeScreensaverWeather(private val context: Context) {
             )
             cornerRadius = dpF(2f)
         }
+        // Adaptive accent glow (CSS box-shadow 0 0 14px rgba(accent, alpha*0.28)).
+        try {
+            if (showBorder) {
+                view.elevation = dpF(10f)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    view.outlineSpotShadowColor = Color.argb(150, ar, ag, ab)
+                    view.outlineAmbientShadowColor = Color.argb(110, ar, ag, ab)
+                }
+            } else {
+                view.elevation = 0f
+            }
+        } catch (_: Throwable) { }
         applyWeatherAnimation()
     }
 

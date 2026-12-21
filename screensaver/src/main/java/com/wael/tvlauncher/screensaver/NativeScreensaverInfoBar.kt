@@ -28,8 +28,9 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 
 /**
- * Native rendering of the screensaver bottom info bar (.compact-info-bar.is-glass / .ss-info-card)
- * with exact top-only border, adaptive glass tint, SVG-matching slot icons, and zero excess gap above ticker.
+ * Native rendering of the screensaver bottom info bar, 1:1 with the web ambient cards:
+ * always-on glass gradient (BOTTOM_TOP), true 0-100% transparency, large fonts from CSS
+ * clamp() values, right/center/left slot order, and a toggleable vertical divider.
  */
 class NativeScreensaverInfoBar(private val context: Context) {
 
@@ -39,15 +40,23 @@ class NativeScreensaverInfoBar(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var accentColor: Int = SettingsStore.resolveAccentColor(context)
     private var lastItemsJson: String = ""
+    private var lastDividers: Boolean = true
+
+    private fun screenH(): Float = context.resources.displayMetrics.heightPixels / context.resources.displayMetrics.density
+    private fun screenW(): Float = context.resources.displayMetrics.widthPixels / context.resources.displayMetrics.density
+    private fun clampPx(min: Float, value: Float, max: Float): Int = value.coerceIn(min, max).roundToInt()
+
+    private fun clampH(min: Float, vh: Float, max: Float): Int = dp(clampPx(min, (screenH() * vh), max))
+    private fun clampW(min: Float, vw: Float, max: Float): Int = dp(clampPx(min, (screenW() * vw), max))
 
     init {
         view = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(24), dp(7), dp(24), dp(6))
             clipChildren = false
             clipToPadding = false
+            setPadding(clampW(16f, 0.03f, 44f), clampH(10f, 0.016f, 18f), clampW(16f, 0.03f, 44f), clampH(10f, 0.018f, 20f))
         }
         applySettingsImpl()
     }
@@ -76,55 +85,46 @@ class NativeScreensaverInfoBar(private val context: Context) {
         val show = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
         view.visibility = if (show) View.VISIBLE else View.GONE
 
-        val alpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARALPHA, 0.78f).coerceIn(0f, 1f)
-        val isGlass = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARGLASS, true)
-        val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARNOBLUR, false)
-        val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COLORPULLDEGREE, 1.0f).coerceIn(0f, 2f)
-
-        val ar = Color.red(accentColor)
-        val ag = Color.green(accentColor)
-        val ab = Color.blue(accentColor)
-        val midRgb = tintDarkGlass(accentColor, 0.14f * pull)
-        val botRgb = mixRgb(Color.rgb(8, 12, 24), accentColor, (0.08f * pull).coerceIn(0f, 0.25f))
-
-        view.background = when {
-            isNoBlur -> topBorderOnlyDrawable(
-                fill = GradientDrawable().apply { setColor(Color.TRANSPARENT) },
-                borderColor = Color.argb(133, ar, ag, ab),
-                borderPx = dp(1)
-            )
-            isGlass -> {
-                val borderRgb = mixRgb(Color.WHITE, accentColor, 0.35f)
-                topBorderOnlyDrawable(
-                    fill = GradientDrawable().apply {
-                        orientation = GradientDrawable.Orientation.TOP_BOTTOM
-                        gradientType = GradientDrawable.LINEAR_GRADIENT
-                        colors = intArrayOf(
-                            Color.argb((alpha.coerceAtLeast(0.25f) * 0.17f * 255f).roundToInt().coerceIn(0, 255), 255, 255, 255),
-                            Color.argb((alpha * 0.78f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
-                            Color.argb((alpha * 255f).roundToInt().coerceIn(0, 255), Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb))
-                        )
-                    },
-                    borderColor = Color.argb(((0.24f + 0.12f * alpha) * 255f).roundToInt().coerceIn(0, 255), Color.red(borderRgb), Color.green(borderRgb), Color.blue(borderRgb)),
-                    borderPx = dp(1)
-                )
-            }
-            else -> {
-                val darkGlass = tintDarkGlass(accentColor, 0.12f * pull)
-                topBorderOnlyDrawable(
-                    fill = GradientDrawable().apply {
-                        orientation = GradientDrawable.Orientation.TOP_BOTTOM
-                        gradientType = GradientDrawable.LINEAR_GRADIENT
-                        colors = intArrayOf(
-                            Color.argb((alpha * 0.42f * 255f).roundToInt().coerceIn(0, 255), Color.red(darkGlass), Color.green(darkGlass), Color.blue(darkGlass)),
-                            Color.argb((alpha * 255f).roundToInt().coerceIn(0, 255), Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb))
-                        )
-                    },
-                    borderColor = Color.argb(90, ar, ag, ab),
-                    borderPx = dp(1)
-                )
+        val alpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.78f).coerceIn(0f, 1f)
+        val dividersOn = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
+        if (dividersOn != lastDividers) {
+            lastDividers = dividersOn
+            if (lastItemsJson.isNotEmpty()) {
+                val cached = lastItemsJson
+                lastItemsJson = ""
+                updateItemsImpl(cached)
             }
         }
+
+        // Pad/font sizes follow CSS clamp(..., vh/vw, ...) so the bar keeps its full height.
+        view.setPadding(
+            clampW(16f, 0.03f, 44f),
+            clampH(10f, 0.016f, 18f),
+            clampW(16f, 0.03f, 44f),
+            clampH(10f, 0.018f, 20f)
+        )
+
+        val aInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        val topSheen = Color.argb((0.17f * (if (alpha <= 0.004f) 0f else 1f) * 255f).roundToInt().coerceIn(0, 255), 255, 255, 255)
+        val midAlpha = (alpha * 0.72f * 255f).roundToInt().coerceIn(0, 255)
+        val borderAlpha = if (alpha <= 0.004f) 0 else (0.24f * 255f).roundToInt().coerceIn(0, 255)
+
+        view.background = topBorderOnlyDrawable(
+            fill = GradientDrawable().apply {
+                gradientType = GradientDrawable.LINEAR_GRADIENT
+                // Always-on glass gradient from bottom (dark) to top (white sheen).
+                orientation = GradientDrawable.Orientation.BOTTOM_TOP
+                colors = intArrayOf(
+                    Color.argb(aInt, 8, 12, 24),
+                    Color.argb(midAlpha, 22, 34, 56),
+                    topSheen
+                )
+            },
+            borderColor = Color.argb(borderAlpha, 255, 255, 255),
+            borderPx = dp(1)
+        )
+        // Soft top shadow like the CSS 0 -6px 20px rgba(0,0,0,0.30).
+        try { view.elevation = dpF(6f) } catch (_: Throwable) { }
     }
 
     fun updateItems(jsonArrayString: String?) {
@@ -142,19 +142,26 @@ class NativeScreensaverInfoBar(private val context: Context) {
                 if (o != null) items.add(o)
             }
         } catch (_: Throwable) { }
-        if (items.isEmpty()) return
         lastItemsJson = jsonArrayString
+
+        view.removeAllViews()
+        if (items.isEmpty()) return
 
         val ar = Color.red(accentColor)
         val ag = Color.green(accentColor)
         val ab = Color.blue(accentColor)
+        val dividersOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
 
-        view.removeAllViews()
+        val labelSize = clampPx(10.5f, screenH() * 0.0135f, 13.5f).toFloat()
+        val valueSize = clampPx(14f, screenH() * 0.02f, 21f).toFloat()
+        val subSize = clampPx(10.5f, screenH() * 0.013f, 13f).toFloat()
+        val iconSize = clampH(15f, 0.019f, 21f)
+        val itemGap = clampW(8f, 0.01f, 14f)
+        val itemPad = clampW(8f, 0.01f, 14f)
+
         items.forEachIndexed { idx, o ->
-            if (idx > 0) {
-                val divider = View(context).apply {
-                    setBackgroundColor(Color.argb(46, 255, 255, 255))
-                }
+            if (idx > 0 && dividersOn) {
+                val divider = View(context).apply { setBackgroundColor(Color.argb(46, 255, 255, 255)) }
                 view.addView(
                     divider,
                     LinearLayout.LayoutParams(dp(1), dp(34)).apply {
@@ -173,14 +180,15 @@ class NativeScreensaverInfoBar(private val context: Context) {
             val item = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), 0, dp(8), 0)
+                gravity = Gravity.CENTER
+                setPadding(itemPad, 0, itemPad, 0)
             }
 
             val icon = ImageView(context).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(19), dp(19)).apply { marginEnd = dp(9) }
+                layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply { marginEnd = itemGap }
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 setImageDrawable(SvgSlotIconDrawable(slotType, accentColor))
+                alpha = 0.9f
             }
 
             val col = LinearLayout(context).apply {
@@ -189,30 +197,31 @@ class NativeScreensaverInfoBar(private val context: Context) {
             }
             val labelTv = TextView(context).apply {
                 text = label
-                textSize = 11f
-                typeface = Typeface.DEFAULT_BOLD
+                textSize = labelSize
+                typeface = Typeface.DEFAULT // CSS font-weight 500
                 includeFontPadding = false
-                setTextColor(Color.argb(235, ar, ag, ab))
-                setShadowLayer(dpF(3f), 0f, dpF(1f), Color.argb(145, 0, 0, 0))
+                setTextColor(Color.argb(255, ar, ag, ab))
+                setShadowLayer(dpF(5f), 0f, dpF(2f), Color.argb(158, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
             val valueTv = TextView(context).apply {
                 text = value
-                textSize = 15.5f
-                typeface = Typeface.DEFAULT_BOLD
+                textSize = valueSize
+                typeface = Typeface.DEFAULT_BOLD // CSS font-weight 800
                 includeFontPadding = false
                 setTextColor(Color.WHITE)
-                setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(160, 0, 0, 0))
+                setShadowLayer(dpF(5f), 0f, dpF(2f), Color.argb(158, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
             val subTv = TextView(context).apply {
                 text = sub
-                textSize = 10.5f
+                textSize = subSize
+                typeface = Typeface.DEFAULT // CSS font-weight 500
                 includeFontPadding = false
-                setTextColor(Color.argb(185, 241, 245, 249))
-                setShadowLayer(dpF(3f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
+                setTextColor(Color.argb(173, 255, 255, 255)) // rgba(255,255,255,0.68)
+                setShadowLayer(dpF(5f), 0f, dpF(2f), Color.argb(158, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 visibility = if (sub.isNotBlank()) View.VISIBLE else View.GONE
@@ -223,6 +232,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
 
             item.addView(icon)
             item.addView(col)
+            // Equal thirds: first at far right, second exact center, third far left (RTL order).
             view.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
     }
@@ -232,21 +242,6 @@ class NativeScreensaverInfoBar(private val context: Context) {
         return LayerDrawable(arrayOf(borderLayer, fill)).apply {
             setLayerInset(1, 0, borderPx, 0, 0)
         }
-    }
-
-    private fun tintDarkGlass(color: Int, rawRatio: Float): Int {
-        val ratio = rawRatio.coerceIn(0f, 0.45f)
-        val r = (22 * (1f - ratio) + Color.red(color) * ratio).roundToInt().coerceIn(0, 255)
-        val g = (28 * (1f - ratio) + Color.green(color) * ratio).roundToInt().coerceIn(0, 255)
-        val b = (42 * (1f - ratio) + Color.blue(color) * ratio).roundToInt().coerceIn(0, 255)
-        return Color.rgb(r, g, b)
-    }
-
-    private fun mixRgb(a: Int, b: Int, t: Float): Int {
-        val r = (Color.red(a) * (1f - t) + Color.red(b) * t).roundToInt().coerceIn(0, 255)
-        val g = (Color.green(a) * (1f - t) + Color.green(b) * t).roundToInt().coerceIn(0, 255)
-        val bl = (Color.blue(a) * (1f - t) + Color.blue(b) * t).roundToInt().coerceIn(0, 255)
-        return Color.rgb(r, g, bl)
     }
 
     private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()

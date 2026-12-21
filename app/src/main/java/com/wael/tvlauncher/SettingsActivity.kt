@@ -1202,12 +1202,14 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHKARALPHA, 0.78f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTBAR, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.78f)}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, true)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, false)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARNOBLUR, false)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARDIVIDERS, true)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_COMPACTBARSLOTS, "")}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTICKERBAR, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERALPHA, 0.76f)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERSCALE, 1.0f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERCOLORPULL, 1.0f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERADAPTIVECOLOR, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERNOBLUR, false)}|" +
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 45)}|" +
@@ -1231,6 +1233,11 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERSWAPLAYOUT, false)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.78f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.80f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f)}|" +
+            "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERINFOSOURCE, "main")}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERSLOTS, "")}|" +
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERROTATESECONDS, 10)}|" +
@@ -1753,8 +1760,8 @@ class SettingsActivity : Activity() {
 
             "infobar" -> {
                 val show = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTBAR, true)
-                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.78f).coerceIn(0.2f, 1f)
-                val glass = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, true)
+                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.78f).coerceIn(0f, 1f)
+                val glass = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, false)
                 val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARNOBLUR, false)
                 val rawSlots = SettingsStore.getStringSafely(sp, SettingsStore.KEY_COMPACTBARSLOTS, "")
                 val slotArr = try { if (rawSlots.isNotBlank()) JSONArray(rawSlots) else null } catch (_: Throwable) { null }
@@ -1811,7 +1818,7 @@ class SettingsActivity : Activity() {
 
             "ticker" -> {
                 val show = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTICKERBAR, true)
-                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERALPHA, 0.76f).coerceIn(0.2f, 1f)
+                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERALPHA, 0.76f).coerceIn(0f, 1f)
                 val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
                 val adaptive = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERADAPTIVECOLOR, true)
                 val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERNOBLUR, false)
@@ -3345,10 +3352,19 @@ class SettingsActivity : Activity() {
             listOf("all" to "الكل (ذكر + أخبار + أسواق)", "news" to "أخبار فقط", "markets" to "أسواق فقط", "hidden" to "مخفي"),
             SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERMODE, "all")
         ) { savePref(SettingsStore.KEY_SCREENSAVERTICKERMODE, it) }
+        addChoiceChips(
+            "سرعة حركة الشريط المتحرك في شاشة التوقف",
+            listOf("30" to "هادئة", "45" to "قياسية", "65" to "سريعة"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45).toString()
+        ) { savePref(SettingsStore.KEY_SCREENSAVERTICKERSPEED, it.toIntOrNull() ?: 45) }
+        addFloatSliderRow("شفافية الشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.80f, 0.0f, 1.0f)
+        addFloatSliderRow("حجم نص الشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f, 0.80f, 1.30f)
 
         addToggleRow("عكس موضع الساعة والبطاقة", SettingsStore.KEY_SCREENSAVERSWAPLAYOUT, false)
         addToggleRow("إظهار سطر الصلاة القادمة", SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE, true)
         addToggleRow("إظهار شريط المعلومات السفلي", SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
+        addToggleRow("إظهار الخطوط الفاصلة في شريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
+        addFloatSliderRow("شفافية شريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.78f, 0.0f, 1.0f)
 
         val infoSrc = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERINFOSOURCE, "main")
         addChoiceChips(
@@ -3853,9 +3869,10 @@ class SettingsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     private fun renderInfobarSection(sp: SharedPreferences) {
         addToggleRow("إظهار شريط المعلومات السفلي", SettingsStore.KEY_SHOWCOMPACTBAR, true)
-        addFloatSliderRow("شفافية شريط المعلومات", SettingsStore.KEY_COMPACTBARALPHA, 0.78f, 0.20f, 1.0f)
-        addToggleRow("النمط الزجاجي لشريط المعلومات", SettingsStore.KEY_COMPACTBARGLASS, true)
+        addFloatSliderRow("شفافية شريط المعلومات", SettingsStore.KEY_COMPACTBARALPHA, 0.78f, 0.0f, 1.0f)
+        addToggleRow("النمط الزجاجي لشريط المعلومات", SettingsStore.KEY_COMPACTBARGLASS, false)
         addToggleRow("إيقاف الضبابية (NoBlur)", SettingsStore.KEY_COMPACTBARNOBLUR, false)
+        addToggleRow("إظهار الخطوط الفاصلة بين الخانات الثلاث", SettingsStore.KEY_COMPACTBARDIVIDERS, true)
 
         addSectionTitle("تخصيص الخانات الثلاث لشريط المعلومات")
         renderSlotsEditor(sp, SettingsStore.KEY_COMPACTBARSLOTS, "cbSlot", alsoSyncLegacyFlags = true)
@@ -3871,10 +3888,11 @@ class SettingsActivity : Activity() {
             listOf("30" to "هادئة", "45" to "قياسية", "65" to "سريعة"),
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 45).toString()
         ) { savePref(SettingsStore.KEY_TICKERSPEED, it.toIntOrNull() ?: 45) }
-        addFloatSliderRow("شفافية شريط الأخبار", SettingsStore.KEY_TICKERALPHA, 0.76f, 0.20f, 1.0f)
+        addFloatSliderRow("شفافية شريط الأخبار", SettingsStore.KEY_TICKERALPHA, 0.76f, 0.0f, 1.0f)
         addFloatSliderRow("حجم نص شريط الأخبار", SettingsStore.KEY_TICKERSCALE, 1.0f, 0.80f, 1.30f)
         addToggleRow("إيقاف الضبابية (NoBlur)", SettingsStore.KEY_TICKERNOBLUR, false)
         addToggleRow("تلوين الشريط بلون السمة التكيفي", SettingsStore.KEY_TICKERADAPTIVECOLOR, true)
+        addFloatSliderRow("نسبة سحب ودمج اللون المتكيف من الخلفية", SettingsStore.KEY_TICKERCOLORPULL, 1.0f, 0.0f, 1.0f)
 
         addSectionTitle("الأقسام المعروضة في الشريط")
         val secDefs = listOf(

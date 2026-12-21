@@ -240,6 +240,7 @@ object SettingsStore {
     const val KEY_COMPACTBARNOBLUR = "compactBarNoBlur"
     const val KEY_COMPACTBARGLASS = "compactBarGlass"
     const val KEY_COMPACTBARSLOTS = "compactBarSlots"
+    const val KEY_COMPACTBARDIVIDERS = "compactBarDividers"
     const val KEY_SHOWCOMPACTPRAYER = "showCompactPrayer"
     const val KEY_SHOWCOMPACTOCCASION = "showCompactOccasion"
     const val KEY_SHOWCOMPACTMATCH = "showCompactMatch"
@@ -248,6 +249,7 @@ object SettingsStore {
     const val KEY_TICKERALPHA = "tickerAlpha"
     const val KEY_TICKERSCALE = "tickerScale"
     const val KEY_TICKERNOBLUR = "tickerNoBlur"
+    const val KEY_TICKERCOLORPULL = "tickerColorPull"
     const val KEY_TICKERSECTIONS = "tickerSections"
     const val KEY_FOREXITEMS = "forexItems"
     const val KEY_DRAFTFOREXBASE = "draftForexBase"
@@ -311,6 +313,11 @@ object SettingsStore {
     const val KEY_DATEFORMAT = "dateFormat"
     const val KEY_ADHKARALPHA = "adhkarAlpha"
     const val KEY_SCREENSAVERADHKARALPHA = "screensaverAdhkarAlpha"
+    const val KEY_SCREENSAVERINFOBARALPHA = "screensaverInfoBarAlpha"
+    const val KEY_SCREENSAVERINFOBARDIVIDERS = "screensaverInfoBarDividers"
+    const val KEY_SCREENSAVERTICKERALPHA = "screensaverTickerAlpha"
+    const val KEY_SCREENSAVERTICKERSCALE = "screensaverTickerScale"
+    const val KEY_SCREENSAVERTICKERSPEED = "screensaverTickerSpeed"
     const val KEY_SCREENSAVERDATEFORMAT = "screensaverDateFormat"
     const val KEY_PAGEBGTHEME = "pageBgTheme"
     const val KEY_PAGEBGCUSTOMHEX = "pageBgCustomHex"
@@ -734,6 +741,16 @@ object SettingsStore {
         if (!sp.contains(KEY_FONTSACRED)) e.putString(KEY_FONTSACRED, "amiri")
         if (!sp.contains(KEY_DATEFORMAT)) e.putString(KEY_DATEFORMAT, "both")
         if (!sp.contains(KEY_ADHKARALPHA)) e.putFloat(KEY_ADHKARALPHA, 0.78f)
+        if (!sp.contains(KEY_COMPACTBARALPHA)) e.putFloat(KEY_COMPACTBARALPHA, 0.78f)
+        if (!sp.contains(KEY_COMPACTBARGLASS)) e.putBoolean(KEY_COMPACTBARGLASS, false)
+        if (!sp.contains(KEY_COMPACTBARDIVIDERS)) e.putBoolean(KEY_COMPACTBARDIVIDERS, true)
+        if (!sp.contains(KEY_TICKERALPHA)) e.putFloat(KEY_TICKERALPHA, 0.76f)
+        if (!sp.contains(KEY_TICKERCOLORPULL)) e.putFloat(KEY_TICKERCOLORPULL, 1.0f)
+        if (!sp.contains(KEY_SCREENSAVERINFOBARALPHA)) e.putFloat(KEY_SCREENSAVERINFOBARALPHA, 0.78f)
+        if (!sp.contains(KEY_SCREENSAVERINFOBARDIVIDERS)) e.putBoolean(KEY_SCREENSAVERINFOBARDIVIDERS, true)
+        if (!sp.contains(KEY_SCREENSAVERTICKERALPHA)) e.putFloat(KEY_SCREENSAVERTICKERALPHA, 0.80f)
+        if (!sp.contains(KEY_SCREENSAVERTICKERSCALE)) e.putFloat(KEY_SCREENSAVERTICKERSCALE, 1.0f)
+        if (!sp.contains(KEY_SCREENSAVERTICKERSPEED)) e.putInt(KEY_SCREENSAVERTICKERSPEED, 45)
         if (!sp.contains(KEY_SCREENSAVERADHKARALPHA)) e.putFloat(KEY_SCREENSAVERADHKARALPHA, 0.78f)
         if (!sp.contains(KEY_SCREENSAVERDATEFORMAT)) e.putString(KEY_SCREENSAVERDATEFORMAT, "both")
         if (!sp.contains(KEY_PAGEBGTHEME)) e.putString(KEY_PAGEBGTHEME, "adaptive")

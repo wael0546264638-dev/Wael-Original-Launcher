@@ -3655,6 +3655,9 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable ${state.compactBarGlass ? 'is-active' : ''}" data-modal-action="toggle-compact-bar-glass">
             نمط زجاجي (مثل شاشة التوقف): ${state.compactBarGlass ? 'مُفعّل' : 'متوقف'}
           </button>
+          <button type="button" class="modal-tab-btn focusable ${state.compactBarDividers !== false ? 'is-active' : ''}" data-modal-action="toggle-compact-bar-dividers">
+            الخطوط الفاصلة بين الخانات الثلاث: ${state.compactBarDividers !== false ? 'مُفعّل' : 'متوقف'}
+          </button>
         </div>
       </div>
       <div class="settings-group-block">
@@ -3764,6 +3767,12 @@ export function renderModalContent(ctx) {
           <button type="button" class="modal-tab-btn focusable ${state.tickerAdaptiveColor !== false ? 'is-active' : ''}" data-modal-action="toggle-ticker-adaptive-color">
             اللون المتكيف (من الخلفية): ${state.tickerAdaptiveColor !== false ? 'مُفعّل' : 'متوقف'}
           </button>
+        </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="ticker-color-pull-down">نسبة سحب اللون (-10%)</button>
+          <button type="button" class="modal-tab-btn focusable ${Math.round((state.tickerColorPull ?? 1) * 100) === 100 ? 'is-active' : ''}" data-modal-action="ticker-color-pull-reset">طبيعي (100%)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="ticker-color-pull-up">نسبة سحب اللون (+10%)</button>
+          <span class="settings-counter-pill">سحب لون الشريط: ${Math.round((state.tickerColorPull ?? 1) * 100)}%</span>
         </div>
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable" data-modal-action="color-pull-down">تقليل سحب اللون (-10%)</button>
@@ -5107,6 +5116,13 @@ export function renderModalContent(ctx) {
             data-modal-action="toggle-screensaver-infobar"
           >
             شريط المعلومات في شاشة التوقف: ${ssShowInfobar ? 'مُفعّل' : 'مخفي'}
+          </button>
+          <button
+            type="button"
+            class="modal-tab-btn focusable ${state.screensaverInfoBarDividers !== false ? 'is-active' : ''}"
+            data-modal-action="toggle-screensaver-dividers"
+          >
+            الخطوط الفاصلة في شريط شاشة التوقف: ${state.screensaverInfoBarDividers !== false ? 'مُفعّل' : 'متوقف'}
           </button>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;">

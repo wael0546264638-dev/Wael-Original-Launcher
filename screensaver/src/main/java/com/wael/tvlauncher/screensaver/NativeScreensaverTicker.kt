@@ -1,0 +1,343 @@
+package com.wael.tvlauncher.screensaver
+
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.LinearInterpolator
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.wael.tvlauncher.shared.SettingsStore
+import org.json.JSONArray
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Native screensaver marquee ticker (1:1 with the screensaver web ticker rules):
+ * 50px * scale height, 16.5/17.5/15.5px fonts, white/35% dots, seamless RTL loop,
+ * own isolated settings (mode / alpha / scale / speed).
+ */
+class NativeScreensaverTicker(private val context: Context) {
+
+    data class TickerCell(
+        val kind: String,
+        val label: String = "",
+        val value: String = "",
+        val delta: String = "",
+        val trend: String = "up",
+        val badge: String = "",
+        val text: String = ""
+    )
+
+    val view: FrameLayout
+
+    private val track: UnboundedMarqueeTrack
+    private val sp: SharedPreferences get() = SettingsStore.prefs(context)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var accentColor: Int = SettingsStore.resolveAccentColor(context)
+
+    private var animator: ObjectAnimator? = null
+    private var speedPx: Float = 45f
+    private var currentScale: Float = 1.0f
+    private var currentMode: String = "all"
+    private var allCells: List<TickerCell> = emptyList()
+    private var lastSig: String = ""
+    private var lastGroupWidth: Int = 0
+
+    private class UnboundedMarqueeTrack(context: Context) : LinearLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val unboundedW = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            super.onMeasure(unboundedW, heightMeasureSpec)
+        }
+    }
+
+    init {
+        view = FrameLayout(context).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            clipChildren = true
+            clipToPadding = true
+            visibility = View.GONE
+        }
+        track = UnboundedMarqueeTrack(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        view.addView(
+            track,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
+            }
+        )
+        applySettingsImpl()
+    }
+
+    fun visibleHeightPx(): Int {
+        val mode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERMODE, "all").ifBlank { "all" }
+        if (mode == "hidden") return 0
+        val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
+        return dp((50f * scale).roundToInt().coerceAtLeast(38))
+    }
+
+    fun setAccentColor(color: Int) {
+        mainHandler.post {
+            if (accentColor != color) {
+                accentColor = color
+                if (allCells.isNotEmpty()) {
+                    lastSig = ""
+                    rebuild()
+                }
+            }
+        }
+    }
+
+    fun updateTickerJson(jsonArrayString: String?) {
+        val parsed = mutableListOf<TickerCell>()
+        try {
+            val arr = JSONArray(jsonArrayString ?: "[]")
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                parsed.add(
+                    TickerCell(
+                        kind = o.optString("k", "text"),
+                        label = o.optString("l", "").trim(),
+                        value = o.optString("v", "").trim(),
+                        delta = o.optString("d", "").trim(),
+                        trend = o.optString("tr", "up"),
+                        badge = o.optString("b", "").trim(),
+                        text = o.optString("text", "").trim()
+                    )
+                )
+            }
+        } catch (_: Throwable) { }
+        mainHandler.post {
+            if (parsed == allCells) return@post
+            allCells = parsed
+            lastSig = ""
+            rebuild()
+        }
+    }
+
+    fun applySettings() {
+        mainHandler.post { applySettingsImpl() }
+    }
+
+    private fun applySettingsImpl() {
+        accentColor = SettingsStore.resolveAccentColor(context)
+        val prevMode = currentMode
+        currentMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERMODE, "all").ifBlank { "all" }
+        val newScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
+        val newSpeed = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45).coerceIn(10, 180)
+        val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.80f).coerceIn(0f, 1f)
+
+        val scaleChanged = abs(newScale - currentScale) > 0.01f
+        val speedChanged = abs(newSpeed.toFloat() - speedPx) > 0.5f
+        currentScale = newScale
+        speedPx = newSpeed.toFloat()
+
+        // Background: rgba(6,10,18, alpha) with true 0% transparency + subtle white top edge.
+        val aInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        val borderAlpha = if (alpha <= 0.004f) 0 else (0.12f * 255f).roundToInt().coerceIn(0, 255)
+        view.background = topBorderOnlyDrawable(
+            fill = GradientDrawable().apply { setColor(Color.argb(aInt, 6, 10, 18)) },
+            borderColor = Color.argb(borderAlpha, 255, 255, 255),
+            borderPx = dp(1)
+        )
+
+        val h = visibleHeightPx()
+        view.visibility = if (h > 0) View.VISIBLE else View.GONE
+        (view.layoutParams)?.let { lp ->
+            if (lp.height != h && h > 0) {
+                lp.height = h
+                view.layoutParams = lp
+                view.requestLayout()
+            }
+        }
+
+        if (scaleChanged || prevMode != currentMode) {
+            lastSig = ""
+            rebuild()
+        } else if (speedChanged && track.childCount > 0 && lastGroupWidth > 0) {
+            startAnimation(lastGroupWidth)
+        }
+        if (currentMode == "hidden") {
+            try { animator?.cancel() } catch (_: Throwable) { }
+        }
+    }
+
+    private fun filteredCells(): List<TickerCell> = when (currentMode) {
+        "hidden" -> emptyList()
+        "markets" -> allCells.filter { it.kind != "news" }
+        "news" -> allCells.filter { it.kind != "market" }
+        else -> allCells
+    }
+
+    private fun buildSig(): String = buildString {
+        append(currentMode).append('|').append(currentScale).append('|').append(accentColor).append('|')
+        for (c in allCells) append(c.kind).append(':').append(c.label).append(':').append(c.value).append(':').append(c.delta).append(':').append(c.badge).append(':').append(c.text).append(';')
+    }
+
+    private fun rebuild() {
+        val cells = filteredCells()
+        val sig = buildSig()
+        lastSig = sig
+        try { animator?.cancel() } catch (_: Throwable) { }
+        track.removeAllViews()
+        if (cells.isEmpty() || currentMode == "hidden" || view.visibility != View.VISIBLE) return
+
+        val screenW = context.resources.displayMetrics.widthPixels.coerceAtLeast(dp(640))
+        val hPx = visibleHeightPx().coerceAtLeast(1)
+        val unspec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        val hSpec = View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.AT_MOST)
+
+        val testGroup = buildGroup(cells)
+        testGroup.measure(unspec, hSpec)
+        val singleW = testGroup.measuredWidth.coerceAtLeast(1)
+        val repeats = ((screenW * 1.15f) / singleW).toInt().coerceAtLeast(0) + 1
+        val groupCells = if (repeats > 1) {
+            val expanded = ArrayList<TickerCell>(cells.size * repeats)
+            repeat(repeats) { expanded.addAll(cells) }
+            expanded
+        } else cells
+
+        val groupA = buildGroup(groupCells)
+        val groupB = buildGroup(groupCells)
+        groupA.measure(unspec, hSpec)
+        val groupW = groupA.measuredWidth.coerceAtLeast(screenW)
+        track.addView(groupA, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        track.addView(groupB, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        track.requestLayout()
+        lastGroupWidth = groupW
+        track.post {
+            val measured = groupA.measuredWidth.takeIf { it > 40 } ?: groupW
+            lastGroupWidth = measured
+            startAnimation(measured)
+        }
+    }
+
+    private fun buildGroup(cells: List<TickerCell>): LinearLayout {
+        val group = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val textSize = 16.5f * currentScale
+        val valSize = 17.5f * currentScale
+        val deltaSize = 15.5f * currentScale
+        val dotSize = dp((5f * currentScale).roundToInt().coerceAtLeast(4))
+        val dotMargin = dp((20f * currentScale).roundToInt().coerceAtLeast(12))
+        val itemGap = dp((9f * currentScale).roundToInt().coerceAtLeast(5))
+
+        for (cell in cells) {
+            val item = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            when (cell.kind) {
+                "market" -> {
+                    item.addView(tickerText(cell.label, textSize, Color.parseColor("#F8FAFC"), bold = true))
+                    if (cell.value.isNotEmpty()) {
+                        item.addView(
+                            tickerText(cell.value, valSize, Color.WHITE, bold = true),
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = itemGap }
+                        )
+                    }
+                    if (cell.delta.isNotEmpty()) {
+                        val isDown = cell.trend == "down" || cell.delta.contains("▼")
+                        val deltaColor = if (isDown) Color.parseColor("#F87171") else Color.parseColor("#4ADE80")
+                        item.addView(
+                            tickerText(cell.delta, deltaSize, deltaColor, bold = true),
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = itemGap }
+                        )
+                    }
+                }
+                "news" -> {
+                    if (cell.badge.isNotEmpty()) {
+                        val badge = if (cell.badge.startsWith("[")) cell.badge else "[${cell.badge}]"
+                        item.addView(tickerText(badge, textSize, accentColor, bold = true))
+                    }
+                    item.addView(
+                        tickerText(cell.text, textSize, Color.parseColor("#F8FAFC"), bold = true),
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginStart = if (cell.badge.isNotEmpty()) itemGap else 0
+                        }
+                    )
+                }
+                else -> item.addView(tickerText(cell.text, textSize, Color.parseColor("#F8FAFC"), bold = true))
+            }
+            group.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+            // Screensaver dot: 5px white/35%, margin 0 20px * scale.
+            val dot = View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.argb((0.35f * 255f).roundToInt(), 255, 255, 255))
+                }
+            }
+            group.addView(
+                dot,
+                LinearLayout.LayoutParams(dotSize, dotSize).apply {
+                    leftMargin = dotMargin
+                    rightMargin = dotMargin
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            )
+        }
+        return group
+    }
+
+    private fun tickerText(str: String, sizeSp: Float, color: Int, bold: Boolean): TextView =
+        TextView(context).apply {
+            text = str
+            textSize = sizeSp
+            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            includeFontPadding = false
+            setTextColor(color)
+            setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(150, 0, 0, 0))
+            maxLines = 1
+            isSingleLine = true
+        }
+
+    private fun startAnimation(groupWidthPx: Int) {
+        if (groupWidthPx <= 40 || currentMode == "hidden") return
+        try { animator?.cancel() } catch (_: Throwable) { }
+        val speed = speedPx.coerceAtLeast(10f)
+        val durationMs = ((groupWidthPx.toFloat() / speed) * 1000f * 1.65f).toLong().coerceAtLeast(8000L)
+        track.translationX = -groupWidthPx.toFloat()
+        val anim = ObjectAnimator.ofFloat(track, View.TRANSLATION_X, -groupWidthPx.toFloat(), 0f).apply {
+            interpolator = LinearInterpolator()
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.RESTART
+            duration = durationMs
+        }
+        animator = anim
+        anim.start()
+    }
+
+    private fun topBorderOnlyDrawable(fill: Drawable, borderColor: Int, borderPx: Int): LayerDrawable {
+        val borderLayer = GradientDrawable().apply { setColor(borderColor) }
+        return LayerDrawable(arrayOf(borderLayer, fill)).apply {
+            setLayerInset(1, 0, borderPx, 0, 0)
+        }
+    }
+
+    fun destroy() {
+        try { animator?.cancel() } catch (_: Throwable) { }
+        animator = null
+    }
+
+    private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+    private fun dpF(v: Float): Float = v * context.resources.displayMetrics.density
+}

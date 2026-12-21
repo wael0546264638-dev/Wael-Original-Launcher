@@ -623,6 +623,7 @@ function loadPreferences() {
     compactBarAlpha: 0.78,
     compactBarNoBlur: false,
     compactBarGlass: false,
+    compactBarDividers: true,
     compactBarSlots: structuredClone(DEFAULT_COMPACT_SLOTS),
     showCompactPrayer: true,
     showCompactOccasion: true,
@@ -631,6 +632,7 @@ function loadPreferences() {
     tickerSpeed: 45,
     tickerAlpha: 0.76,
     tickerScale: 1,
+    tickerColorPull: 1,
     tickerNoBlur: false,
     tickerSections: { ...DEFAULT_TICKER_SECTIONS },
     forexItems: TICKER_MARKETS.map((m) =>
@@ -910,9 +912,10 @@ function loadPreferences() {
       cardAlpha: Math.min(CARD_MAX_ALPHA, Math.max(CARD_MIN_ALPHA, rawCardAlpha)),
       cardNoBlur: Boolean(saved.cardNoBlur),
       cardFocusGlow: saved.cardFocusGlow !== false,
-      compactBarAlpha: Math.min(CARD_MAX_ALPHA, Math.max(CARD_MIN_ALPHA, typeof saved.compactBarAlpha === 'number' ? saved.compactBarAlpha : 0.78)),
+      compactBarAlpha: typeof saved.compactBarAlpha === 'number' ? Math.max(0, Math.min(1, saved.compactBarAlpha)) : 0.78,
       compactBarNoBlur: Boolean(saved.compactBarNoBlur),
       compactBarGlass: Boolean(saved.compactBarGlass),
+      compactBarDividers: saved.compactBarDividers !== false,
       tvSmoothMode: saved.tvSmoothMode !== false,
       ultraSmoothMode: saved.ultraSmoothMode !== false,
       ultraPerformanceMode:
@@ -986,6 +989,7 @@ function loadPreferences() {
       tickerAlpha: Math.min(TICKER_MAX_ALPHA, Math.max(TICKER_MIN_ALPHA, rawTickerAlpha)),
       tickerScale: Math.min(TICKER_MAX_SCALE, Math.max(TICKER_MIN_SCALE, rawTickerScale)),
       tickerNoBlur: Boolean(saved.tickerNoBlur),
+      tickerColorPull: typeof saved.tickerColorPull === 'number' ? Math.max(0, Math.min(1, saved.tickerColorPull)) : 1,
       tickerSections: savedTickerSections,
       forexItems: savedForexItems,
       draftForexBase: typeof saved.draftForexBase === 'string' ? saved.draftForexBase : 'USD',
@@ -1260,7 +1264,12 @@ function loadPreferences() {
         return ['to-left', 'to-right', 'to-top', 'to-bottom'].includes(rawDir) ? rawDir : 'to-bottom';
       })(),
       screensaverTickerMode: saved.screensaverTickerMode || 'all',
+      screensaverTickerSpeed: [30, 45, 65].includes(saved.screensaverTickerSpeed) ? saved.screensaverTickerSpeed : 45,
+      screensaverTickerAlpha: typeof saved.screensaverTickerAlpha === 'number' ? Math.max(0, Math.min(1, saved.screensaverTickerAlpha)) : 0.8,
+      screensaverTickerScale: typeof saved.screensaverTickerScale === 'number' ? Math.max(0.8, Math.min(1.3, saved.screensaverTickerScale)) : 1,
       screensaverShowInfobar: typeof saved.screensaverShowInfobar === 'boolean' ? saved.screensaverShowInfobar : true,
+      screensaverInfoBarAlpha: typeof saved.screensaverInfoBarAlpha === 'number' ? Math.max(0, Math.min(1, saved.screensaverInfoBarAlpha)) : 0.78,
+      screensaverInfoBarDividers: saved.screensaverInfoBarDividers !== false,
       screensaverSwapLayout: Boolean(saved.screensaverSwapLayout),
       screensaverInfoSource: saved.screensaverInfoSource === 'custom' ? 'custom' : 'main',
       screensaverSlots: Array.isArray(saved.screensaverSlots) && saved.screensaverSlots.length === 3
@@ -1329,6 +1338,7 @@ function savePreferences() {
         compactBarAlpha: state.compactBarAlpha,
         compactBarNoBlur: state.compactBarNoBlur,
         compactBarGlass: state.compactBarGlass,
+        compactBarDividers: state.compactBarDividers !== false,
         tvSmoothMode: state.tvSmoothMode !== false,
         ultraSmoothMode: state.ultraSmoothMode !== false,
         ultraPerformanceMode: state.ultraPerformanceMode === true,
@@ -1397,6 +1407,7 @@ function savePreferences() {
         tickerSpeed: state.tickerSpeed,
         tickerAlpha: state.tickerAlpha,
         tickerScale: state.tickerScale,
+        tickerColorPull: state.tickerColorPull,
         tickerNoBlur: state.tickerNoBlur,
         tickerSections: state.tickerSections,
         forexItems: state.forexItems,
@@ -1489,7 +1500,12 @@ function savePreferences() {
         screensaverClockGradientDirection: state.ssClockGradientDirection ?? state.screensaverClockGradientDirection ?? 'to-bottom',
         ssClockGradientDirection: state.ssClockGradientDirection ?? state.screensaverClockGradientDirection ?? 'to-bottom',
         screensaverTickerMode: state.screensaverTickerMode,
+        screensaverTickerSpeed: state.screensaverTickerSpeed,
+        screensaverTickerAlpha: state.screensaverTickerAlpha,
+        screensaverTickerScale: state.screensaverTickerScale,
         screensaverShowInfobar: state.screensaverShowInfobar,
+        screensaverInfoBarAlpha: state.screensaverInfoBarAlpha,
+        screensaverInfoBarDividers: state.screensaverInfoBarDividers !== false,
         screensaverSwapLayout: state.screensaverSwapLayout,
         screensaverInfoSource: state.screensaverInfoSource === 'custom' ? 'custom' : 'main',
         screensaverSlots: state.screensaverSlots,
@@ -2238,10 +2254,15 @@ function applyLayoutVisibilityPrefs() {
     compactBar.hidden = state.showCompactBar === false;
     compactBar.classList.toggle('is-no-blur', Boolean(state.compactBarNoBlur));
     compactBar.classList.toggle('is-glass', Boolean(state.compactBarGlass));
+    const dividersOn = inSs ? state.screensaverInfoBarDividers !== false : state.compactBarDividers !== false;
+    compactBar.classList.toggle('no-dividers', !dividersOn);
+    const rawBarAlpha = inSs ? Number(state.screensaverInfoBarAlpha ?? 0.78) : Number(state.compactBarAlpha ?? 0.78);
+    compactBar.classList.toggle('is-alpha-zero', !(rawBarAlpha > 0.004));
   }
+  const barAlphaVal = inSs ? Number(state.screensaverInfoBarAlpha ?? 0.78) : Number(state.compactBarAlpha ?? 0.78);
   document.documentElement.style.setProperty(
     '--compact-bar-bg-alpha',
-    state.compactBarNoBlur ? '0' : String(state.compactBarAlpha ?? 0.78)
+    state.compactBarNoBlur && !inSs ? '0' : String(Math.max(0, Math.min(1, Number.isFinite(barAlphaVal) ? barAlphaVal : 0.78)))
   );
   if (tickerBar) {
     tickerBar.hidden = state.showTickerBar === false;
@@ -2827,9 +2848,7 @@ function applyActiveThemeColors() {
     try { window.AndroidHome && window.AndroidHome.onAccentColor && window.AndroidHome.onAccentColor(accent.join(',')); } catch (e) {}
     try { window.AndroidNativeHome && window.AndroidNativeHome.updateAccent && window.AndroidNativeHome.updateAccent(accent[0], accent[1], accent[2]); } catch (e) {}
     try { window.AndroidNativeSS && window.AndroidNativeSS.updateAccent && window.AndroidNativeSS.updateAccent(accent[0], accent[1], accent[2]); } catch (e) {}
-    if (state.tickerAdaptiveColor === false) {
-      document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
-    }
+    applyTickerGlassVar(accent);
     return;
   }
   applyAdaptiveTheme(lastExtractedColors.dominantRgb, lastExtractedColors.accentRgb, state.colorPullDegree);
@@ -2837,9 +2856,28 @@ function applyActiveThemeColors() {
   try { window.AndroidHome && window.AndroidHome.onAccentColor && window.AndroidHome.onAccentColor(lastExtractedColors.accentRgb.join(',')); } catch (e) {}
   try { window.AndroidNativeHome && window.AndroidNativeHome.updateAccent && window.AndroidNativeHome.updateAccent(lastExtractedColors.accentRgb[0], lastExtractedColors.accentRgb[1], lastExtractedColors.accentRgb[2]); } catch (e) {}
   try { window.AndroidNativeSS && window.AndroidNativeSS.updateAccent && window.AndroidNativeSS.updateAccent(lastExtractedColors.accentRgb[0], lastExtractedColors.accentRgb[1], lastExtractedColors.accentRgb[2]); } catch (e) {}
-  if (state.tickerAdaptiveColor === false) {
-    document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
-  }
+  applyTickerGlassVar(lastExtractedColors.accentRgb);
+}
+
+/** Ticker adaptive glass RGB driven by its own color-pull percentage (0-100%). */
+function applyTickerGlassVar(accentRgb) {
+  try {
+    if (state.tickerAdaptiveColor === false) {
+      document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
+      return;
+    }
+    const raw = Number(state.tickerColorPull);
+    const pull = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 1;
+    const ratio = 0.15 * pull;
+    const base = [22, 28, 42];
+    const ar = accentRgb && accentRgb[0] != null ? accentRgb[0] : 56;
+    const ag = accentRgb && accentRgb[1] != null ? accentRgb[1] : 189;
+    const ab = accentRgb && accentRgb[2] != null ? accentRgb[2] : 248;
+    const r = Math.round(base[0] * (1 - ratio) + ar * ratio);
+    const g = Math.round(base[1] * (1 - ratio) + ag * ratio);
+    const b = Math.round(base[2] * (1 - ratio) + ab * ratio);
+    document.documentElement.style.setProperty('--ticker-glass-rgb', `${r}, ${g}, ${b}`);
+  } catch (e) {}
 }
 
 function resetWallpaperTimer() {
@@ -6903,6 +6941,11 @@ function handleActionElement(el) {
     applyScreensaverLayout();
     savePreferences();
     openModal('settings');
+  } else if (modalAction === 'toggle-screensaver-dividers') {
+    state.screensaverInfoBarDividers = state.screensaverInfoBarDividers === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
   } else if (modalAction === 'set-screensaver-info-source') {
     state.screensaverInfoSource = el.dataset.source === 'custom' ? 'custom' : 'main';
     if (state.screensaverInfoSource === 'custom' && (!Array.isArray(state.screensaverSlots) || state.screensaverSlots.length !== 3)) {
@@ -8384,6 +8427,26 @@ function handleActionElement(el) {
   } else if (modalAction === 'toggle-compact-bar-glass') {
     state.compactBarGlass = !state.compactBarGlass;
     applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'toggle-compact-bar-dividers') {
+    state.compactBarDividers = state.compactBarDividers === false;
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'ticker-color-pull-down') {
+    state.tickerColorPull = Math.max(0, Math.round(((state.tickerColorPull ?? 1) - 0.1) * 10) / 10);
+    applyActiveThemeColors();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'ticker-color-pull-up') {
+    state.tickerColorPull = Math.min(1, Math.round(((state.tickerColorPull ?? 1) + 0.1) * 10) / 10);
+    applyActiveThemeColors();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'ticker-color-pull-reset') {
+    state.tickerColorPull = 1;
+    applyActiveThemeColors();
     savePreferences();
     openModal('settings');
   } else if (modalAction === 'move-info-slot' && el.dataset.slotIdx !== undefined && el.dataset.dir) {
@@ -11719,7 +11782,7 @@ window.addEventListener('storage', (e) => {
         if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
       }
     };
-    const LIGHT_CSS_ONLY_RE = /^(weatherBgAlpha|weatherBorderThickness|ssWeatherBgAlpha|ssWeatherBorderWidth|adhkarAlpha|screensaverAdhkarAlpha|screenDim|cardAlpha|cardScale|cardGlow|cardLight|cardFrame|cardNoBlur|topBarAlpha|topBarScale|compactBarAlpha|tickerAlpha|tickerScale)$/i;
+    const LIGHT_CSS_ONLY_RE = /^(weatherBgAlpha|weatherBorderThickness|ssWeatherBgAlpha|ssWeatherBorderWidth|adhkarAlpha|screensaverAdhkarAlpha|screenDim|cardAlpha|cardScale|cardGlow|cardLight|cardFrame|cardNoBlur|topBarAlpha|topBarScale|compactBarAlpha|compactBarDividers|tickerAlpha|tickerScale|tickerColorPull)$/i;
     window.__applyLightCssVars = (vars) => {
       try {
         if (!vars || typeof vars !== 'object') return;
@@ -11822,16 +11885,25 @@ window.addEventListener('storage', (e) => {
           rootStyle.setProperty('--card-light-shift', (cl - 1).toFixed(2));
         }
         if ('compactBarAlpha' in vars) {
-          state.compactBarAlpha = clampRange(vars.compactBarAlpha, 0.2, 1, 0.78);
+          state.compactBarAlpha = clampRange(vars.compactBarAlpha, 0, 1, 0.78);
           rootStyle.setProperty('--compact-bar-bg-alpha', String(state.compactBarAlpha));
         }
+        if ('compactBarDividers' in vars) {
+          state.compactBarDividers = !!vars.compactBarDividers;
+          const cb = document.getElementById('compact-info-bar');
+          if (cb) cb.classList.toggle('no-dividers', !state.compactBarDividers);
+        }
         if ('tickerAlpha' in vars) {
-          state.tickerAlpha = clampRange(vars.tickerAlpha, 0.2, 1, 0.76);
+          state.tickerAlpha = clampRange(vars.tickerAlpha, 0, 1, 0.76);
           rootStyle.setProperty('--ticker-bg-alpha', String(state.tickerAlpha));
         }
         if ('tickerScale' in vars) {
           state.tickerScale = clampRange(vars.tickerScale, 0.8, 1.3, 1.0);
           rootStyle.setProperty('--ticker-scale', String(state.tickerScale));
+        }
+        if ('tickerColorPull' in vars) {
+          state.tickerColorPull = clampRange(vars.tickerColorPull, 0, 1, 1.0);
+          applyTickerGlassVar(lastExtractedColors.accentRgb);
         }
         if ('topBarAlpha' in vars) {
           state.topBarAlpha = clampRange(vars.topBarAlpha, 0.2, 1, 0.78);

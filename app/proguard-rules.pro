@@ -15,6 +15,9 @@
 -keep class com.wael.tvlauncher.NativeHomeBridge { *; }
 -keep class com.wael.tvlauncher.screensaver.NativeScreensaverWeather { *; }
 -keep class com.wael.tvlauncher.screensaver.NativeScreensaverInfoBar { *; }
+-keep class com.wael.tvlauncher.screensaver.NativeScreensaverAdhkar { *; }
+-keep class com.wael.tvlauncher.screensaver.NativeScreensaverTicker { *; }
+-keep class com.wael.tvlauncher.screensaver.ScreensaverNativeController { *; }
 -keep class com.wael.tvlauncher.screensaver.ScreensaverNativeBridge { *; }
 
 # Keep Android entry points referenced by AndroidManifest.xml and reflection
