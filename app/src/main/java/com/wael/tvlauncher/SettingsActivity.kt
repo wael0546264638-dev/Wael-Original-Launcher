@@ -1604,7 +1604,7 @@ class SettingsActivity : Activity() {
                     gravity = Gravity.CENTER
                     clipChildren = false
                     clipToPadding = false
-                    isChildrenDrawingOrderEnabled = true
+                    setChildrenDrawingOrderEnabled(true)
                     setPadding(dp(8), dp(22), dp(8), dp(22))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(16).toFloat()

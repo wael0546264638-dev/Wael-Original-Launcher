@@ -655,7 +655,7 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             clipChildren = false
             clipToPadding = false
-            isChildrenDrawingOrderEnabled = true
+            setChildrenDrawingOrderEnabled(true)
             isSoundEffectsEnabled = false
             setPadding(dp(24), dp(14), dp(24), dp(8))
             background = null
