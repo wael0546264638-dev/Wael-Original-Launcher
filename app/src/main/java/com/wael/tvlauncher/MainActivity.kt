@@ -271,7 +271,6 @@ class MainActivity : Activity() {
             append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#38bdf8")).append('|')
             append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "pulse")).append('|')
             append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBORDERWIDTH, 1.5f)).append('|')
-            append(SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DOCKRIPPLE, false)).append('|')
             append(SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.85f)).append('|')
             append(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")).append('|')
             append(SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25)).append('|')
@@ -328,6 +327,8 @@ class MainActivity : Activity() {
         if (needsTopBar) {
             try { applyTopBarPrefs() } catch (_: Throwable) { }
             try { ColorEngine.applyTopBar(topBar, sp, accentColor) } catch (_: Throwable) { }
+            try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+            try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
         }
         if (needsCardVis) {
             try { applyCenterCardVisibilityFromPrefs() } catch (_: Throwable) { }
@@ -781,7 +782,7 @@ class MainActivity : Activity() {
         updateRadioButton()
         updateUpdateButtonVisibility()
         updateFocusChains()
-        AppUpdater.checkIfDue(this) {
+        AppUpdater.checkIfDue(this, force = true) {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
@@ -1204,10 +1205,38 @@ class MainActivity : Activity() {
 
         btnApps?.visibility = if ("apps" in hidden) View.GONE else View.VISIBLE
         toolsBtn?.visibility = if ("tools" in hidden) View.GONE else View.VISIBLE
+        // Apply KEY_TOOLSORDER natively to toolsInline children (mushaf, hadith, radio, wifi/device).
+        val orderRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_TOOLSORDER, "[\"mushaf\",\"hadith\",\"radio\",\"device\"]")
+        val orderIds = try {
+            val arr = JSONArray(orderRaw)
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+        } catch (_: Throwable) { listOf("mushaf", "hadith", "radio", "device") }
+        val toolChildren = (0 until toolsInline.childCount).map { toolsInline.getChildAt(it) }
+        val orderedChildren = ArrayList<View>(toolChildren.size)
+        for (rawId in orderIds) {
+            val targetTag = if (rawId == "device") "wifi" else rawId
+            val match = toolChildren.firstOrNull { (it.tag as? String) == targetTag }
+            if (match != null && match !in orderedChildren) orderedChildren.add(match)
+        }
+        for (v in toolChildren) {
+            if (v !in orderedChildren) orderedChildren.add(v)
+        }
+        var orderChanged = false
+        for (idx in orderedChildren.indices) {
+            if (toolsInline.getChildAt(idx) !== orderedChildren[idx]) {
+                orderChanged = true
+                break
+            }
+        }
+        if (orderChanged) {
+            toolsInline.removeAllViews()
+            orderedChildren.forEach { toolsInline.addView(it) }
+        }
         for (i in 0 until toolsInline.childCount) {
             val child = toolsInline.getChildAt(i)
             val id = child.tag as? String ?: continue
-            child.visibility = if (id in hidden) View.GONE else View.VISIBLE
+            val isHidden = id in hidden || (id == "wifi" && "device" in hidden)
+            child.visibility = if (isHidden) View.GONE else View.VISIBLE
         }
         // Weather capsule stays cleanly anchored at far-left; top-bar buttons stay on the right.
         topBar.gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -1218,6 +1247,7 @@ class MainActivity : Activity() {
         topBar.scaleY = scale
         ColorEngine.applyTopBar(topBar, prefs, accentColor)
         updateHomeSetupButtonVisibility()
+        updateUpdateButtonVisibility()
         updateFocusChains()
     }
 

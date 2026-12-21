@@ -176,7 +176,6 @@ class SettingsActivity : Activity() {
         private const val REQ_PICK_WALLPAPER_FOLDER = 4202
         private const val MAX_FOLDER_WALLPAPERS = 40
         private const val KEY_LIVE_PREVIEW_ENABLED = "settingsLivePreviewEnabled"
-        private val SMART_PREVIEW_SECTIONS = setOf("card", "dock", "topbar", "infobar", "ticker")
 
         private val ioExecutor = Executors.newSingleThreadExecutor()
         private val thumbExecutor = Executors.newFixedThreadPool(4)
@@ -695,7 +694,7 @@ class SettingsActivity : Activity() {
         val enabled = isLivePreviewEnabled()
         val focused = previewToggleBtn.hasFocus()
         val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
-        previewToggleBtn.text = if (enabled) "🟢 المعاينة الحية الفورية: مفعّل" else "⚪ المعاينة الحية الفورية: معطّل"
+        previewToggleBtn.text = if (enabled) "🟢 مفعّل" else "⚪ معطّل"
         previewToggleBtn.background = GradientDrawable().apply {
             cornerRadius = dp(999).toFloat()
             when {
@@ -742,33 +741,138 @@ class SettingsActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             background = GradientDrawable().apply {
                 cornerRadius = dp(20).toFloat()
-                setColor(Color.argb(228, 14, 20, 32))
-                setStroke(dp(1), Color.argb(95, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(
+                    Color.argb(238, 17, 25, 42),
+                    Color.argb(242, 11, 16, 28)
+                )
+                setStroke(dp(1), Color.argb(105, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
             }
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
 
-        previewPaneTitle = TextView(this).apply {
-            text = "المعاينة الحية للواجهة"
+        // ─── TOP FIXED SECTION (Always visible across all sections & even if preview is toggled off) ───
+        previewAmbientGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+        previewWeatherCapsule = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            minimumWidth = dp(160)
+            setPadding(dp(16), dp(6), dp(16), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(Color.argb(170, 30, 42, 66), Color.argb(140, 18, 26, 42))
+            }
+        }
+        previewWeatherTitle = TextView(this).apply {
+            text = "☀️  أريحا"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        previewWeatherSub = TextView(this).apply {
+            text = "معتدل"
+            setTextColor(Color.rgb(203, 213, 225))
+            textSize = 10.5f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(1), 0, 0)
+        }
+        previewWeatherDivider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { topMargin = dp(4) }
+        }
+        previewWeatherCapsule.addView(previewWeatherTitle)
+        previewWeatherCapsule.addView(previewWeatherSub)
+        previewWeatherCapsule.addView(previewWeatherDivider)
+        previewAmbientGroup.addView(previewWeatherCapsule, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        previewClockView = TextView(this).apply {
+            text = "12:00"
+            setTextColor(Color.WHITE)
+            textSize = 36f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(1))
+        }
+        previewAmbientGroup.addView(previewClockView)
+
+        previewDateView = TextView(this).apply {
+            text = ""
+            setTextColor(Color.rgb(196, 210, 232))
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(4))
+        }
+        previewAmbientGroup.addView(previewDateView)
+
+        previewLocationView = TextView(this).apply {
+            text = ""
             setTextColor(accentColor)
-            textSize = 13.5f
+            textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(6))
         }
-        pane.addView(previewPaneTitle)
+        previewAmbientGroup.addView(previewLocationView)
 
+        previewAdhkarPill = TextView(this).apply {
+            text = "سبحان الله وبحمده، سبحان الله العظيم"
+            setTextColor(Color.WHITE)
+            textSize = 11.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+        }
+        previewAmbientGroup.addView(previewAdhkarPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        })
+
+        // Keep bgSwatch hidden inside ambient group for safe legacy references
+        previewBgSwatchBox = LinearLayout(this).apply { visibility = View.GONE }
+        previewBgSwatchLabel = TextView(this).apply { visibility = View.GONE }
+        previewBgSwatchBox.addView(previewBgSwatchLabel)
+        previewAmbientGroup.addView(previewBgSwatchBox)
+
+        pane.addView(previewAmbientGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // ─── ELEGANT DIVIDER + TOGGLE BAR ───
+        val sepLine = View(this).apply {
+            background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                colors = intArrayOf(Color.TRANSPARENT, Color.argb(95, 148, 163, 184), Color.TRANSPARENT)
+            }
+        }
+        pane.addView(sepLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(7) })
+
+        val previewBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        previewPaneTitle = TextView(this).apply {
+            text = "المعاينة الحية"
+            setTextColor(accentColor)
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        }
         previewToggleBtn = TextView(this).apply {
             tag = "hdr:livepreview"
-            text = "🟢 المعاينة الحية الفورية: مفعّل"
-            textSize = 11.5f
+            text = "🟢 مفعّل"
+            textSize = 10.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
             isSoundEffectsEnabled = false
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+            setPadding(dp(10), dp(4), dp(10), dp(4))
             setOnFocusChangeListener { _, _ -> updatePreviewToggleVisual() }
             setOnClickListener {
                 val next = !isLivePreviewEnabled()
@@ -781,137 +885,45 @@ class SettingsActivity : Activity() {
                 }
             }
         }
-        pane.addView(
-            previewToggleBtn,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(10)
-            }
-        )
+        previewBar.addView(previewPaneTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        previewBar.addView(previewToggleBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        pane.addView(previewBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) })
 
+        // ─── BOTTOM MODERN GLASSMORPHIC LIVE PREVIEW STAGE (fills remaining height) ───
         previewDisabledHint = TextView(this).apply {
-            text = "تم إيقاف المعاينة الحية الفورية.\nيمكنك تشغيلها في أي وقت من الزر أعلاه أو من قسم «الأداء والحركة»."
+            text = "تم إيقاف المعاينة الحية التفاعلية\n(المعلومات الأساسية أعلاه تبقى ظاهرة دائماً).\nاضغط «معطّل» لتشغيل المعاينة الفورية."
             setTextColor(Color.rgb(168, 184, 208))
-            textSize = 12.5f
+            textSize = 11.5f
             gravity = Gravity.CENTER
             visibility = View.GONE
-            setPadding(dp(14), dp(22), dp(14), dp(22))
+            setPadding(dp(12), dp(16), dp(12), dp(16))
             background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(Color.argb(120, 20, 28, 44))
+                cornerRadius = dp(16).toFloat()
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(Color.argb(115, 22, 32, 50), Color.argb(95, 13, 20, 34))
                 setStroke(dp(1), Color.argb(70, 148, 163, 184))
             }
         }
         pane.addView(
             previewDisabledHint,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(14)
-            }
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         )
 
-        // Ambient Preview Group (Appearance, Clock, Screensaver, Fonts, General)
-        previewAmbientGroup = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-
-        // Glass weather capsule with NO outer border stroke, matching Home & Screensaver
-        previewWeatherCapsule = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            minimumWidth = dp(164)
-            setPadding(dp(18), dp(8), dp(18), dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.argb(180, 22, 31, 48))
-            }
-        }
-        previewWeatherTitle = TextView(this).apply {
-            text = "☀️  أريحا"
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }
-        previewWeatherSub = TextView(this).apply {
-            text = "معتدل"
-            setTextColor(Color.rgb(203, 213, 225))
-            textSize = 11.5f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(2), 0, 0)
-        }
-        previewWeatherDivider = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { topMargin = dp(6) }
-        }
-        previewWeatherCapsule.addView(previewWeatherTitle)
-        previewWeatherCapsule.addView(previewWeatherSub)
-        previewWeatherCapsule.addView(previewWeatherDivider)
-        previewAmbientGroup.addView(previewWeatherCapsule, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        previewClockView = TextView(this).apply {
-            text = "12:00"
-            setTextColor(Color.WHITE)
-            textSize = 40f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(3))
-        }
-        previewAmbientGroup.addView(previewClockView)
-
-        previewDateView = TextView(this).apply {
-            text = ""
-            setTextColor(Color.rgb(196, 210, 232))
-            textSize = 12.5f
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(8))
-        }
-        previewAmbientGroup.addView(previewDateView)
-
-        previewLocationView = TextView(this).apply {
-            text = ""
-            setTextColor(accentColor)
-            textSize = 12.5f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(10))
-        }
-        previewAmbientGroup.addView(previewLocationView)
-
-        previewAdhkarPill = TextView(this).apply {
-            text = "سبحان الله وبحمده، سبحان الله العظيم"
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-        }
-        previewAmbientGroup.addView(previewAdhkarPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(10)
-        })
-
-        previewBgSwatchBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
-        previewBgSwatchLabel = TextView(this).apply {
-            text = "معاينة خلفية الشاشات الفرعية"
-            setTextColor(Color.WHITE)
-            textSize = 12.5f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }
-        previewBgSwatchBox.addView(previewBgSwatchLabel)
-        previewAmbientGroup.addView(previewBgSwatchBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        pane.addView(previewAmbientGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        // Smart Context-Aware Preview Container (Card / Dock / Topbar / Infobar / Ticker)
         previewSmartBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            visibility = View.GONE
-            setPadding(dp(2), dp(6), dp(2), dp(4))
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(Color.argb(185, 24, 35, 58), Color.argb(205, 12, 18, 32))
+                setStroke(dp(1), Color.argb(90, 255, 255, 255))
+            }
         }
-        pane.addView(previewSmartBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        pane.addView(
+            previewSmartBox,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
 
         updatePreviewToggleVisual()
         return pane
@@ -946,43 +958,18 @@ class SettingsActivity : Activity() {
         if (::previewCard.isInitialized) {
             previewCard.background = GradientDrawable().apply {
                 cornerRadius = dp(20).toFloat()
-                setColor(Color.argb(228, 14, 20, 32))
-                setStroke(dp(1), Color.argb(105, ar, ag, ab))
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(
+                    Color.argb(238, (ar * 0.08f + 16).toInt(), (ag * 0.08f + 22).toInt(), (ab * 0.08f + 36).toInt()),
+                    Color.argb(244, 10, 15, 26)
+                )
+                setStroke(dp(1), Color.argb(115, ar, ag, ab))
             }
         }
         updatePreviewToggleVisual()
 
-        val previewOn = isLivePreviewEnabled()
-        if (!previewOn) {
-            if (::previewPaneTitle.isInitialized) previewPaneTitle.text = "المعاينة الحية متوقفة"
-            if (::previewAmbientGroup.isInitialized) previewAmbientGroup.visibility = View.GONE
-            if (::previewSmartBox.isInitialized) previewSmartBox.visibility = View.GONE
-            if (::previewDisabledHint.isInitialized) previewDisabledHint.visibility = View.VISIBLE
-            syncNavAndAccentAfterPreview(prevAccent)
-            return
-        }
-
-        if (::previewDisabledHint.isInitialized) previewDisabledHint.visibility = View.GONE
-        val secId = activePreviewSectionId()
-        if (secId in SMART_PREVIEW_SECTIONS && ::previewSmartBox.isInitialized && ::previewAmbientGroup.isInitialized) {
-            previewAmbientGroup.visibility = View.GONE
-            previewSmartBox.visibility = View.VISIBLE
-            renderSmartSectionPreview(secId, sp, ar, ag, ab)
-            syncNavAndAccentAfterPreview(prevAccent)
-            return
-        }
-
-        if (::previewSmartBox.isInitialized) previewSmartBox.visibility = View.GONE
+        // Always keep TOP FIXED SECTION live & crisp (Weather + Clock + Hijri/Gregorian + Next Prayer + Adhkar)
         if (::previewAmbientGroup.isInitialized) previewAmbientGroup.visibility = View.VISIBLE
-        if (::previewPaneTitle.isInitialized) {
-            previewPaneTitle.text = when (secId) {
-                "screensaver" -> "معاينة شاشة التوقف الحية"
-                "fonts" -> "معاينة الخطوط والساعة"
-                "appearance" -> "معاينة المظهر والساعة والأذكار"
-                else -> "المعاينة الحية للواجهة"
-            }
-        }
-
         val locObj = readLocationJson()
         val city = locObj.optString("cityName", "أريحا")
         val tzId = locObj.optString("timeZone", "Asia/Hebron")
@@ -1053,24 +1040,41 @@ class SettingsActivity : Activity() {
         val weatherText = readLiveWeatherSnippet(sp)
         previewWeatherTitle.text = weatherText.first
         previewWeatherSub.text = "$city · ${weatherText.second}"
+        val wAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBGALPHA, 0.62f).coerceIn(0f, 1f)
+        val wBorder = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f).coerceIn(0f, 3f)
+        previewWeatherCapsule.background = GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            orientation = GradientDrawable.Orientation.TOP_BOTTOM
+            colors = intArrayOf(
+                Color.argb((wAlpha * 235f).roundToInt().coerceIn(20, 235), 26, 38, 60),
+                Color.argb((wAlpha * 195f).roundToInt().coerceIn(10, 210), 16, 24, 40)
+            )
+            if (wBorder > 0.2f) {
+                setStroke(dp(wBorder.roundToInt().coerceIn(1, 3)), Color.argb(110, ar, ag, ab))
+            }
+        }
         previewWeatherDivider.background = GradientDrawable().apply {
             orientation = GradientDrawable.Orientation.RIGHT_LEFT
-            colors = intArrayOf(Color.argb(230, ar, ag, ab), Color.argb(100, 255, 255, 255), Color.argb(0, ar, ag, ab))
+            colors = intArrayOf(Color.argb(230, ar, ag, ab), Color.argb(115, 255, 255, 255), Color.argb(0, ar, ag, ab))
         }
-
         applyPreviewAdhkarAlpha(adhkarAlpha, ar, ag, ab)
 
-        previewBgSwatchBox.background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
-            setColor(pageBgColor)
-            setStroke(dp(1), accentColor)
+        // ─── BOTTOM INTERACTIVE GLASSMORPHIC PREVIEW ───
+        val previewOn = isLivePreviewEnabled()
+        if (!previewOn) {
+            if (::previewPaneTitle.isInitialized) previewPaneTitle.text = "المعاينة الحية: متوقفة"
+            if (::previewSmartBox.isInitialized) previewSmartBox.visibility = View.GONE
+            if (::previewDisabledHint.isInitialized) previewDisabledHint.visibility = View.VISIBLE
+            syncNavAndAccentAfterPreview(prevAccent)
+            return
         }
-        val bgThemeName = when (SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")) {
-            "dark" -> "داكن ثابت"
-            "custom" -> "لون مخصص (${SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGCUSTOMHEX, "#0e1524")})"
-            else -> "تلقائي متكيف مع الخلفية"
+
+        if (::previewDisabledHint.isInitialized) previewDisabledHint.visibility = View.GONE
+        if (::previewSmartBox.isInitialized) {
+            previewSmartBox.visibility = View.VISIBLE
+            val secId = activePreviewSectionId()
+            renderSmartSectionPreview(secId, sp, ar, ag, ab)
         }
-        previewBgSwatchLabel.text = "خلفية الصفحات: $bgThemeName"
         syncNavAndAccentAfterPreview(prevAccent)
     }
 
@@ -1099,52 +1103,152 @@ class SettingsActivity : Activity() {
 
     private fun renderSmartSectionPreview(secId: String, sp: SharedPreferences, ar: Int, ag: Int, ab: Int) {
         previewPaneTitle.text = when (secId) {
-            "card" -> "معاينة البطاقة والتبويبات الحية"
-            "dock" -> "معاينة شريط التطبيقات الحية"
-            "topbar" -> "معاينة الشريط العلوي الحية"
-            "infobar" -> "معاينة شريط المعلومات الحية"
-            "ticker" -> "معاينة شريط الأخبار والعملات"
-            else -> "المعاينة الحية للواجهة"
+            "appearance" -> "معاينة المظهر والخلفية"
+            "location" -> "معاينة الموقع والمواقيت"
+            "radioWorship" -> "معاينة الإذاعة والأذان"
+            "screensaver" -> "معاينة شاشة التوقف"
+            "card" -> "معاينة البطاقة والتبويبات"
+            "dock" -> "معاينة شريط التطبيقات"
+            "topbar" -> "معاينة الشريط العلوي"
+            "infobar" -> "معاينة شريط المعلومات"
+            "ticker" -> "معاينة شريط الأخبار"
+            "fonts" -> "معاينة الخطوط والأحجام"
+            "modes" -> "ملخص وضع الأداء"
+            "notifications" -> "ملخص الإشعارات"
+            "setup" -> "حالة التكامل والتحديث"
+            else -> "معاينة الواجهة العصرية"
         }
 
-        val sig = when (secId) {
-            "card" -> "card|$accentColor|${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f)}|${readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f)}|${readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f)}|${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDSCALE, 1.0f)}|${SettingsStore.getStringSafely(sp, SettingsStore.KEY_ENABLEDTABS, "")}|${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)}"
-            "dock" -> "dock|$accentColor|${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.85f)}|${SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")}|${SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25)}|${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.65f)}|${SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "adaptive")}|${SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#38bdf8")}|${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKSCALE, 1.0f)}|${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWAPPDOCK, true)}"
-            "topbar" -> "topbar|$accentColor|${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)}|${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f)}|${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)}|${SettingsStore.getStringSafely(sp, SettingsStore.KEY_HIDDENTOPIDS, "")}|${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTOPWEATHER, true)}|${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWWIFIBADGE, true)}"
-            "infobar" -> "infobar|$accentColor|${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTBAR, true)}|${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.78f)}|${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, true)}|${SettingsStore.getStringSafely(sp, SettingsStore.KEY_COMPACTBARSLOTS, "")}"
-            "ticker" -> "ticker|$accentColor|${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERALPHA, 0.76f)}|${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERSCALE, 1.0f)}|${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERADAPTIVECOLOR, true)}|${SettingsStore.getStringSafely(sp, SettingsStore.KEY_TICKERSECTIONS, "")}|${SettingsStore.getStringSafely(sp, SettingsStore.KEY_FOREXITEMS, "")}|${SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 60)}"
-            else -> secId
-        }
+        val wpIdx = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERIDX, 0)
+        val dimPct = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENDIM, 0f)
+        val sig = "$secId|$accentColor|$pageBgColor|$wpIdx|$dimPct|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f)}|" +
+            "${readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f)}|" +
+            "${readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f)}|" +
+            "${readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDSCALE, 1.0f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDNOBLUR, false)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_ENABLEDTABS, "")}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.0f)}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")}|" +
+            "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.72f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBORDERWIDTH, 2.2f)}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "white")}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#38bdf8")}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "shine")}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKSCALE, 1.0f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWAPPDOCK, true)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_HIDDENTOPIDS, "")}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_TOOLSORDER, "")}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBGALPHA, 0.62f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTBAR, true)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.78f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, true)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARNOBLUR, false)}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_COMPACTBARSLOTS, "")}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTICKERBAR, true)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERALPHA, 0.76f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERSCALE, 1.0f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERADAPTIVECOLOR, true)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERNOBLUR, false)}|" +
+            "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 60)}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_FOREXITEMS, "")}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal")}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTSACRED, "amiri")}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_FONTSCALE, 1.0f)}|" +
+            "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_FONTWEIGHTMODE, 400)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.65f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.0f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVEROLEDPROTECTION, true)}|" +
+            "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_ADHANVOLUME, 85)}|" +
+            "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_RADIOVOLUME, 80)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ULTRAPERFMODE, false)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ULTRASMOOTHMODE, true)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMODE, false)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFICATIONSENABLED, true)}"
         if (sig == lastSmartPreviewSig && previewSmartBox.childCount > 0) return
         lastSmartPreviewSig = sig
         previewSmartBox.removeAllViews()
 
-        fun addMiniCaption(textStr: String) {
-            previewSmartBox.addView(TextView(this).apply {
-                text = textStr
-                textSize = 11.5f
-                setTextColor(Color.rgb(186, 200, 222))
-                gravity = Gravity.CENTER
-                setPadding(dp(4), dp(8), dp(4), dp(2))
-            })
+        // Modern Glassmorphic stage background tinted subtly with current accent
+        previewSmartBox.background = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            orientation = GradientDrawable.Orientation.TL_BR
+            colors = intArrayOf(
+                Color.argb(195, (ar * 0.22f + 18).toInt(), (ag * 0.22f + 26).toInt(), (ab * 0.22f + 46).toInt()),
+                Color.argb(220, 11, 16, 28)
+            )
+            setStroke(dp(1), Color.argb(105, ar, ag, ab))
         }
 
-        fun makeMiniBadge(lbl: String, active: Boolean = false, circular: Boolean = false, alphaInt: Int = 200): TextView {
+        fun makeGlassPill(lbl: String, active: Boolean = false, circular: Boolean = false, alphaInt: Int = 185, textSp: Float = 9.5f): TextView {
             return TextView(this).apply {
                 text = lbl
-                textSize = 10.5f
+                textSize = textSp
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER
-                setTextColor(if (active) Color.rgb(16, 22, 34) else Color.WHITE)
-                setPadding(if (circular) dp(8) else dp(9), dp(5), if (circular) dp(8) else dp(9), dp(5))
+                setTextColor(if (active) Color.rgb(12, 18, 30) else Color.WHITE)
+                setPadding(if (circular) dp(7) else dp(8), dp(4), if (circular) dp(7) else dp(8), dp(4))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(if (circular) 999 else 10).toFloat()
-                    setColor(if (active) accentColor else Color.argb(alphaInt.coerceIn(40, 245), 24, 34, 52))
-                    setStroke(dp(1), if (active) Color.WHITE else Color.argb(95, ar, ag, ab))
+                    if (active) {
+                        orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                        colors = intArrayOf(accentColor, Color.argb(235, minOf(255, ar + 45), minOf(255, ag + 45), minOf(255, ab + 45)))
+                        setStroke(dp(1), Color.argb(220, 255, 255, 255))
+                    } else {
+                        setColor(Color.argb(alphaInt.coerceIn(30, 240), 22, 32, 52))
+                        setStroke(dp(1), Color.argb(75, 255, 255, 255))
+                    }
                 }
             }
+        }
+
+        fun addMetricRow(textStr: String) {
+            previewSmartBox.addView(TextView(this).apply {
+                text = textStr
+                textSize = 10f
+                setTextColor(Color.rgb(192, 206, 228))
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(8), dp(4), 0)
+            })
+        }
+
+        fun addGlassMeter(label: String, fraction: Float) {
+            val f = fraction.coerceIn(0f, 1f)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+            }
+            row.addView(TextView(this).apply {
+                text = "$label  •  ${(f * 100).roundToInt()}%"
+                textSize = 10f
+                setTextColor(Color.rgb(214, 224, 240))
+                setPadding(dp(2), 0, dp(2), dp(3))
+            })
+            val track = FrameLayout(this).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(Color.argb(120, 255, 255, 255))
+                }
+            }
+            val fill = View(this).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                    colors = intArrayOf(accentColor, Color.argb(235, 255, 255, 255))
+                }
+            }
+            track.addView(fill, FrameLayout.LayoutParams((dp(180) * f).toInt().coerceAtLeast(dp(8)), dp(5)))
+            row.addView(track, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(5)))
+            previewSmartBox.addView(row)
         }
 
         when (secId) {
@@ -1153,116 +1257,170 @@ class SettingsActivity : Activity() {
                 val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f).coerceIn(0.15f, 1f)
                 val frame = readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f).coerceIn(0.5f, 3.0f)
                 val glow = readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f).coerceIn(0f, 1.5f)
+                val light = readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f).coerceIn(0.5f, 1.5f)
                 val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDSCALE, 1.0f).coerceIn(0.75f, 1.25f)
+                val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDNOBLUR, false)
                 val tabs = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_ENABLEDTABS, "[\"prayer\",\"weather\",\"news\",\"standings\",\"matches\",\"sacred\"]"))
-                val glowPad = dp((glow * 6f).roundToInt().coerceIn(0, 9))
-                val halo = LinearLayout(this).apply {
+
+                // Layered outer glow halo
+                val outerPad = dp((glow * 5f).roundToInt().coerceIn(0, 8))
+                val outerHalo = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(glowPad, glowPad, glowPad, glowPad)
+                    setPadding(outerPad, outerPad, outerPad, outerPad)
                     background = GradientDrawable().apply {
                         cornerRadius = dp(20).toFloat()
-                        setColor(Color.argb((glow * 55f).roundToInt().coerceIn(0, 95), ar, ag, ab))
+                        setColor(Color.argb((glow * 58f).roundToInt().coerceIn(0, 105), ar, ag, ab))
                     }
                 }
-                val card = LinearLayout(this).apply {
+                val glassCard = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(14), dp(14), dp(14), dp(14))
+                    setPadding(dp(11), dp(8), dp(11), dp(10))
                     background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat()
-                        setColor(Color.argb((alpha * 238f).roundToInt().coerceIn(24, 242), 18, 26, 42))
-                        setStroke(dp(frame.roundToInt().coerceIn(1, 3)), Color.argb((120 + glow * 85f).roundToInt().coerceIn(90, 255), ar, ag, ab))
+                        cornerRadius = dp(15).toFloat()
+                        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                        val baseA = (alpha * (if (noBlur) 250f else 225f)).roundToInt().coerceIn(28, 250)
+                        val hi = (light * 36f).roundToInt().coerceIn(14, 62)
+                        colors = intArrayOf(
+                            Color.argb(baseA, minOf(255, hi + (ar * 0.22f).toInt()), minOf(255, hi + (ag * 0.22f).toInt()), minOf(255, hi + 16 + (ab * 0.22f).toInt())),
+                            Color.argb(baseA, 14, 20, 34)
+                        )
+                        setStroke(dp(frame.roundToInt().coerceIn(1, 3)), Color.argb((115 + glow * 85f).roundToInt().coerceIn(90, 255), ar, ag, ab))
                     }
                 }
-                card.addView(TextView(this).apply {
-                    text = if (showCard) "🃏 البطاقة الرئيسية (${(scale * 100).roundToInt()}%)" else "🃏 البطاقة مخفية في الرئيسية"
-                    textSize = 13f
+                // Specular top gloss shimmer line
+                glassCard.addView(View(this).apply {
+                    background = GradientDrawable().apply {
+                        orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                        colors = intArrayOf(Color.TRANSPARENT, Color.argb((light * 115f).roundToInt().coerceIn(40, 210), 255, 255, 255), Color.TRANSPARENT)
+                    }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(7) })
+
+                glassCard.addView(TextView(this).apply {
+                    text = if (showCard) "🃏 البطاقة الرئيسية • ${(scale * 100).roundToInt()}%" else "🃏 البطاقة مخفية في الرئيسية"
+                    textSize = 11.5f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(accentColor)
+                    setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
-                    setPadding(0, 0, 0, dp(8))
+                    setPadding(0, 0, 0, dp(6))
                 })
-                card.addView(TextView(this).apply {
-                    text = "الشفافية ${(alpha * 100).roundToInt()}%  •  الإطار ${String.format(Locale.US, "%.1f", frame)}  •  التوهج ${(glow * 100).roundToInt()}%"
-                    textSize = 11f
-                    setTextColor(Color.rgb(214, 224, 240))
-                    gravity = Gravity.CENTER
-                    setPadding(0, 0, 0, dp(10))
-                })
-                val tabFlow = newFlowRow(hGapDp = 4, vGapDp = 4)
+                // Mini tab pills bar
+                val tabFlow = newFlowRow(hGapDp = 3, vGapDp = 3)
                 val tabLabels = ALL_TABS.toMap()
-                val shownTabs = tabs.ifEmpty { setOf("prayer", "weather", "news") }.take(6)
+                val shownTabs = tabs.ifEmpty { setOf("prayer", "weather", "news") }.take(5)
                 shownTabs.forEachIndexed { idx, tid ->
-                    tabFlow.addView(makeMiniBadge(tabLabels[tid] ?: tid, active = (idx == 0)))
+                    tabFlow.addView(makeGlassPill(tabLabels[tid] ?: tid, active = (idx == 0), textSp = 8.8f))
                 }
-                card.addView(tabFlow)
-                halo.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                previewSmartBox.addView(halo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-                addMiniCaption("التبويبات النشطة: ${tabs.size} تبويبات")
+                glassCard.addView(tabFlow)
+                // Mini skeleton content bars simulating live TV card interior
+                for (wFrac in listOf(0.88f, 0.62f)) {
+                    glassCard.addView(View(this).apply {
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(999).toFloat()
+                            setColor(Color.argb(65, 226, 232, 240))
+                        }
+                    }, LinearLayout.LayoutParams((dp(190) * wFrac).toInt(), dp(4)).apply { topMargin = dp(6) })
+                }
+                outerHalo.addView(glassCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                previewSmartBox.addView(outerHalo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • إطار ${String.format(Locale.US, "%.1f", frame)} • ${if (noBlur) "صلب" else "زجاجي"}")
             }
 
             "dock" -> {
                 val showDock = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWAPPDOCK, true)
-                val bgAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.85f).coerceIn(0f, 1f)
+                val bgAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.0f).coerceIn(0f, 1f)
                 val shape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
                 val roundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
-                val glowIntensity = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.65f).coerceIn(0f, 1f)
-                val glowMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "adaptive")
+                val glowDp = SettingsStore.resolveDockGlowDp(sp, 8.0f).coerceIn(2f, 14f)
+                val glowIntensity = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKGLOWINTENSITY, 0.72f).coerceIn(0f, 1f)
+                val borderW = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBORDERWIDTH, 2.2f).coerceIn(0f, 5f)
+                val glowMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORMODE, "white")
                 val glowHex = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWCOLORHEX, "#38bdf8")
+                val glowStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKGLOWSTYLE, "shine")
                 val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKSCALE, 1.0f).coerceIn(0.8f, 1.25f)
+
                 val glowColor = when (glowMode) {
                     "custom" -> try { Color.parseColor(glowHex) } catch (_: Throwable) { accentColor }
                     "white" -> Color.WHITE
+                    "app" -> Color.rgb(236, 72, 153)
                     else -> accentColor
                 }
                 val gr = Color.red(glowColor); val gg = Color.green(glowColor); val gb = Color.blue(glowColor)
-                val radiusPx = when (shape) {
-                    "circle", "pill" -> dp(999).toFloat()
-                    "square" -> dp(2).toFloat()
-                    else -> dp((4 + (roundness / 100f) * 20f).roundToInt()).toFloat()
+                val baseH = dp((36f * scale.coerceIn(0.82f, 1.15f)).roundToInt())
+                val baseW = if (shape == "circle") baseH else dp((48f * scale.coerceIn(0.82f, 1.15f)).roundToInt())
+                val radii = when (shape) {
+                    "circle", "pill" -> FloatArray(8) { dp(999).toFloat() }
+                    "sharp" -> FloatArray(8) { 0f }
+                    "leaf" -> floatArrayOf(dp(18).toFloat(), dp(18).toFloat(), dp(4).toFloat(), dp(4).toFloat(), dp(18).toFloat(), dp(18).toFloat(), dp(4).toFloat(), dp(4).toFloat())
+                    "chamfer" -> FloatArray(8) { dp(6).toFloat() }
+                    "hexagon" -> FloatArray(8) { dp(14).toFloat() }
+                    "custom" -> FloatArray(8) { dp((2 + (roundness / 100f) * 20f).roundToInt()).toFloat() }
+                    else -> FloatArray(8) { dp(11).toFloat() }
                 }
-                val bar = LinearLayout(this).apply {
+
+                val dockBar = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER
                     setPadding(dp(8), dp(14), dp(8), dp(14))
                     background = GradientDrawable().apply {
-                        cornerRadius = dp(18).toFloat()
-                        setColor(Color.argb((bgAlpha * 185f).roundToInt().coerceIn(0, 210), 16, 24, 38))
-                        setStroke(dp(1), Color.argb(if (bgAlpha > 0.08f) 85 else 35, ar, ag, ab))
+                        cornerRadius = dp(16).toFloat()
+                        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                        colors = intArrayOf(
+                            Color.argb((bgAlpha * 165f + 22f).roundToInt().coerceIn(22, 200), 28, 40, 62),
+                            Color.argb((bgAlpha * 190f + 16f).roundToInt().coerceIn(16, 220), 14, 20, 34)
+                        )
+                        setStroke(dp(1), Color.argb(if (bgAlpha > 0.05f) 85 else 45, 255, 255, 255))
                     }
                 }
                 val sampleTiles = listOf("📺" to Color.rgb(37, 99, 235), "🎬" to Color.rgb(190, 24, 93), "🎵" to Color.rgb(5, 150, 105), "⚙️" to Color.rgb(71, 85, 105))
-                val tileH = dp((38f * scale.coerceIn(0.85f, 1.15f)).roundToInt())
-                val tileW = if (shape == "circle") tileH else dp((52f * scale.coerceIn(0.85f, 1.15f)).roundToInt())
                 sampleTiles.forEachIndexed { idx, (emoji, bgc) ->
                     val isFocused = idx == 1
-                    val haloPad = if (isFocused) dp((4f + glowIntensity * 5f).roundToInt()) else dp(2)
-                    val tileWrap = LinearLayout(this).apply {
+                    val haloPad = if (isFocused) dp((glowDp * 0.45f).roundToInt().coerceIn(3, 8)) else dp(2)
+                    val haloWrap = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
                         setPadding(haloPad, haloPad, haloPad, haloPad)
-                        background = if (isFocused && glowIntensity > 0.02f) {
+                        background = if (isFocused && glowIntensity > 0.02f && glowStyle != "bottom-ray") {
                             GradientDrawable().apply {
-                                cornerRadius = radiusPx + dp(4)
-                                setColor(Color.argb((glowIntensity * 135f).roundToInt().coerceIn(20, 175), gr, gg, gb))
+                                cornerRadii = radii.map { it + dp(4) }.toFloatArray()
+                                setColor(Color.argb((glowIntensity * 120f).roundToInt().coerceIn(22, 160), gr, gg, gb))
+                                if (glowStyle == "double-ring") {
+                                    setStroke(dp(1), Color.argb((glowIntensity * 220f).roundToInt().coerceIn(80, 255), gr, gg, gb))
+                                }
                             }
                         } else null
+                        translationY = if (isFocused) -dp(3).toFloat() else 0f
                     }
                     val tile = TextView(this).apply {
                         text = emoji
-                        textSize = 18f
+                        textSize = 15.5f
                         gravity = Gravity.CENTER
                         background = GradientDrawable().apply {
-                            cornerRadius = radiusPx
-                            setColor(Color.argb((bgAlpha * 235f).roundToInt().coerceIn(60, 245), Color.red(bgc), Color.green(bgc), Color.blue(bgc)))
-                            setStroke(dp(if (isFocused) 2 else 1), if (isFocused) Color.WHITE else Color.argb(65, 255, 255, 255))
+                            cornerRadii = radii
+                            orientation = GradientDrawable.Orientation.TL_BR
+                            colors = intArrayOf(
+                                Color.argb(245, minOf(255, Color.red(bgc) + 28), minOf(255, Color.green(bgc) + 28), minOf(255, Color.blue(bgc) + 28)),
+                                Color.argb(245, Color.red(bgc), Color.green(bgc), Color.blue(bgc))
+                            )
+                            val strokeW = if (isFocused) dp(borderW.roundToInt().coerceIn(0, 3)) else dp(1)
+                            setStroke(strokeW, if (isFocused) glowColor else Color.argb(70, 255, 255, 255))
                         }
                     }
-                    tileWrap.addView(tile, LinearLayout.LayoutParams(tileW, tileH))
-                    bar.addView(tileWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    haloWrap.addView(tile, LinearLayout.LayoutParams(baseW, baseH))
+                    if (isFocused && glowStyle == "bottom-ray") {
+                        haloWrap.addView(View(this).apply {
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(999).toFloat()
+                                orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                                colors = intArrayOf(Color.TRANSPARENT, glowColor, Color.TRANSPARENT)
+                            }
+                        }, LinearLayout.LayoutParams(baseW, dp(3)).apply { topMargin = dp(3) })
+                    }
+                    dockBar.addView(haloWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                         marginStart = dp(2); marginEnd = dp(2)
                     })
                 }
-                previewSmartBox.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
-                addMiniCaption(if (showDock) "الشكل: $shape  •  الحجم: ${(scale * 100).roundToInt()}%  •  التوهج: ${(glowIntensity * 100).roundToInt()}%" else "شريط التطبيقات مخفي حالياً")
+                previewSmartBox.addView(dockBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addMetricRow(if (showDock) "$shape • حجم ${(scale * 100).roundToInt()}% • توهج ${glowDp.roundToInt()}dp • $glowStyle" else "شريط التطبيقات مخفي حالياً")
             }
 
             "topbar" -> {
@@ -1270,62 +1428,61 @@ class SettingsActivity : Activity() {
                 val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
                 val circular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
                 val hidden = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_HIDDENTOPIDS, "[]"))
-                val showWeather = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTOPWEATHER, true)
-                val showWifi = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWWIFIBADGE, true)
+                val tOrder = parseStringListPref(sp, SettingsStore.KEY_TOOLSORDER, listOf("mushaf", "hadith", "radio", "device"))
                 val bar = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
-                    setPadding(dp(12), dp(14), dp(12), dp(14))
+                    setPadding(dp(10), dp(10), dp(10), dp(10))
                     background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat()
-                        setColor(Color.argb((alpha * 225f).roundToInt().coerceIn(30, 235), 18, 26, 40))
-                        setStroke(dp(1), Color.argb(110, ar, ag, ab))
+                        cornerRadius = dp(14).toFloat()
+                        setColor(Color.argb((alpha * 220f).roundToInt().coerceIn(28, 232), 18, 26, 42))
+                        setStroke(dp(1), Color.argb(95, 255, 255, 255))
                     }
                 }
-                val flow = newFlowRow(hGapDp = 5, vGapDp = 5)
-                val items = listOf(
-                    "weather" to ("☀️ 24°" to showWeather),
-                    "wifi" to ("📶 Wi-Fi" to showWifi),
-                    "radio" to ("📻 إذاعة" to !hidden.contains("radio")),
-                    "quran" to ("📖 قرآن" to !hidden.contains("quran")),
-                    "adhkar" to ("🤲 أذكار" to !hidden.contains("adhkar")),
-                    "settings" to ("⚙️ إعدادات" to !hidden.contains("settings"))
-                )
-                items.filter { it.second.second }.forEachIndexed { idx, (_, pair) ->
-                    val lbl = if (circular) pair.first.substringBefore(" ") else pair.first
-                    val b = makeMiniBadge(lbl, active = (idx == 0), circular = circular, alphaInt = (alpha * 210f).roundToInt())
-                    b.textSize = (11f * scale).coerceIn(9.5f, 12.5f)
-                    flow.addView(b)
+                val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
+                val toolLabels = mapOf("mushaf" to "📖 مصحف", "hadith" to "📜 حديث", "radio" to "📻 إذاعة", "device" to "📶 واي فاي")
+                val visibleList = ArrayList<String>()
+                if (!hidden.contains("apps")) visibleList.add("📱 تطبيقات")
+                if (!hidden.contains("tools")) visibleList.add("🧰 أدوات")
+                tOrder.forEach { tid ->
+                    val hiddenMatch = hidden.contains(tid) || (tid == "device" && hidden.contains("wifi"))
+                    if (!hiddenMatch) toolLabels[tid]?.let { visibleList.add(it) }
+                }
+                visibleList.forEachIndexed { idx, txt ->
+                    val display = if (circular) txt.substringBefore(" ") else txt
+                    flow.addView(makeGlassPill(display, active = (idx == 0), circular = circular, alphaInt = (alpha * 215f).roundToInt(), textSp = (9.5f * scale).coerceIn(8.5f, 11f)))
                 }
                 bar.addView(flow)
-                previewSmartBox.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
-                addMiniCaption("الشفافية: ${(alpha * 100).roundToInt()}%  •  الحجم: ${(scale * 100).roundToInt()}%  •  ${if (circular) "دائري" else "كبسولات"}")
+                previewSmartBox.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • حجم ${(scale * 100).roundToInt()}% • ${if (circular) "أيقونات دائرية" else "كبسولات زجاجية"}")
             }
 
             "infobar" -> {
                 val show = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTBAR, true)
                 val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.78f).coerceIn(0.2f, 1f)
                 val glass = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, true)
+                val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARNOBLUR, false)
                 val rawSlots = SettingsStore.getStringSafely(sp, SettingsStore.KEY_COMPACTBARSLOTS, "")
                 val slotArr = try { if (rawSlots.isNotBlank()) JSONArray(rawSlots) else null } catch (_: Throwable) { null }
                 val defaults = listOf("prayer", "islamicEvents", "match")
                 val labelMap = SLOT_TYPE_OPTIONS.toMap()
                 val box = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    setPadding(dp(10), dp(10), dp(10), dp(10))
                     background = GradientDrawable().apply {
-                        cornerRadius = dp(16).toFloat()
-                        setColor(Color.argb((alpha * (if (glass) 195f else 245f)).roundToInt().coerceIn(30, 245), 18, 26, 42))
-                        setStroke(dp(1), Color.argb(if (glass) 145 else 85, ar, ag, ab))
+                        cornerRadius = dp(14).toFloat()
+                        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                        val baseA = (alpha * (if (glass && !noBlur) 190f else 245f)).roundToInt().coerceIn(30, 248)
+                        colors = intArrayOf(Color.argb(baseA, 28, 40, 62), Color.argb(baseA, 14, 20, 34))
+                        setStroke(dp(1), Color.argb(if (glass) 150 else 80, ar, ag, ab))
                     }
                 }
                 if (!show) {
                     box.addView(TextView(this).apply {
                         text = "شريط المعلومات مخفي حالياً"
-                        textSize = 12.5f
+                        textSize = 11.5f
                         setTextColor(Color.rgb(203, 213, 225))
                         gravity = Gravity.CENTER
-                        setPadding(0, dp(8), 0, dp(8))
                     })
                 } else {
                     for (i in 0 until 3) {
@@ -1338,71 +1495,216 @@ class SettingsActivity : Activity() {
                             else -> type
                         }
                         val row = TextView(this).apply {
-                            text = if (visible) "●  ${labelMap[mappedType] ?: mappedType}" else "○  ${labelMap[mappedType] ?: mappedType} (مخفي)"
-                            textSize = 12f
+                            text = if (visible) "◈  ${labelMap[mappedType] ?: mappedType}" else "○  ${labelMap[mappedType] ?: mappedType} (مخفي)"
+                            textSize = 10.5f
                             typeface = Typeface.DEFAULT_BOLD
                             setTextColor(if (visible) Color.WHITE else Color.rgb(120, 134, 156))
-                            setPadding(dp(10), dp(7), dp(10), dp(7))
+                            setPadding(dp(9), dp(5), dp(9), dp(5))
                             background = GradientDrawable().apply {
-                                cornerRadius = dp(10).toFloat()
-                                setColor(Color.argb(if (visible) 130 else 55, 28, 38, 58))
+                                cornerRadius = dp(9).toFloat()
+                                setColor(Color.argb(if (visible) 125 else 45, 255, 255, 255).let { if (visible) Color.argb(120, 32, 46, 70) else Color.argb(55, 22, 30, 44) })
+                                if (visible) setStroke(dp(1), Color.argb(65, ar, ag, ab))
                             }
                         }
                         box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            if (i < 2) bottomMargin = dp(6)
+                            if (i < 2) bottomMargin = dp(4)
                         })
                     }
                 }
-                previewSmartBox.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
-                addMiniCaption("الشفافية: ${(alpha * 100).roundToInt()}%  •  ${if (glass) "تصميم زجاجي" else "تصميم معتم"}")
+                previewSmartBox.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • ${if (glass) "زجاجي" else "معتم"} • ${if (noBlur) "بدون ضبابية" else "ضبابية ناعمة"}")
             }
 
             "ticker" -> {
+                val show = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTICKERBAR, true)
                 val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERALPHA, 0.76f).coerceIn(0.2f, 1f)
                 val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
                 val adaptive = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERADAPTIVECOLOR, true)
+                val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERNOBLUR, false)
                 val speed = SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 60)
                 val forexArr = parseJsonArrayPref(sp, SettingsStore.KEY_FOREXITEMS)
                 val strip = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(14), dp(12), dp(14))
+                    setPadding(dp(10), dp(10), dp(10), dp(10))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                        val r = if (adaptive) (ar * 0.28f + 14).toInt() else 16
+                        val g = if (adaptive) (ag * 0.28f + 20).toInt() else 22
+                        val b = if (adaptive) (ab * 0.28f + 34).toInt() else 36
+                        val aInt = (alpha * (if (noBlur) 250f else 228f)).roundToInt().coerceIn(30, 250)
+                        colors = intArrayOf(Color.argb(aInt, r, g, b), Color.argb(aInt, 12, 18, 30))
+                        setStroke(dp(1), if (adaptive) Color.argb(180, ar, ag, ab) else Color.argb(85, 255, 255, 255))
+                    }
+                }
+                if (!show) {
+                    strip.addView(TextView(this).apply {
+                        text = "شريط الأخبار مخفي حالياً"
+                        textSize = 11.5f
+                        setTextColor(Color.rgb(203, 213, 225))
+                        gravity = Gravity.CENTER
+                    })
+                } else {
+                    strip.addView(TextView(this).apply {
+                        text = "📰 عاجل  •  أسعار العملات والأسواق المباشرة"
+                        textSize = (11f * scale).coerceIn(9.5f, 13.5f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        setPadding(0, 0, 0, dp(6))
+                    })
+                    val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
+                    val shown = minOf(forexArr.length(), 4)
+                    if (shown > 0) {
+                        for (i in 0 until shown) {
+                            val o = forexArr.optJSONObject(i) ?: continue
+                            flow.addView(makeGlassPill(o.optString("label", "USD"), active = (i == 0), textSp = 9f))
+                        }
+                    } else {
+                        flow.addView(makeGlassPill("USD/ILS", active = true, textSp = 9f))
+                        flow.addView(makeGlassPill("الذهب", textSp = 9f))
+                    }
+                    strip.addView(flow)
+                }
+                previewSmartBox.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • حجم ${(scale * 100).roundToInt()}% • سرعة $speed")
+            }
+
+            "radioWorship" -> {
+                val adhanVol = SettingsStore.getIntSafely(sp, SettingsStore.KEY_ADHANVOLUME, 85)
+                val radioVol = SettingsStore.getIntSafely(sp, SettingsStore.KEY_RADIOVOLUME, 80)
+                val adhanOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ADHANENABLED, true)
+                previewSmartBox.addView(makeGlassPill(if (adhanOn) "🕌 الأذان التلقائي مفعّل" else "🔕 الأذان التلقائي متوقف", active = adhanOn, textSp = 10f))
+                addGlassMeter("🔊 مستوى صوت الأذان", adhanVol / 100f)
+                addGlassMeter("📻 مستوى صوت الإذاعة", radioVol / 100f)
+            }
+
+            "screensaver" -> {
+                val ssCardA = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.65f).coerceIn(0f, 1f)
+                val ssScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.0f).coerceIn(0.6f, 1.5f)
+                val oled = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVEROLEDPROTECTION, true)
+                val miniScreen = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(14).toFloat()
-                        val r = if (adaptive) (ar * 0.25f + 12).toInt() else 16
-                        val g = if (adaptive) (ag * 0.25f + 18).toInt() else 22
-                        val b = if (adaptive) (ab * 0.25f + 30).toInt() else 34
-                        setColor(Color.argb((alpha * 238f).roundToInt().coerceIn(30, 245), r, g, b))
-                        setStroke(dp(1), if (adaptive) Color.argb(175, ar, ag, ab) else Color.argb(95, 255, 255, 255))
+                        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                        colors = intArrayOf(Color.argb(235, 8, 12, 22), Color.argb(245, 4, 6, 12))
+                        setStroke(dp(1), Color.argb(120, ar, ag, ab))
                     }
                 }
-                val sampleLine = buildString {
-                    append("📰 آخر الأخبار والأسواق")
-                    val shown = minOf(forexArr.length(), 2)
-                    for (i in 0 until shown) {
-                        val o = forexArr.optJSONObject(i) ?: continue
-                        append("  •  ").append(o.optString("label", "USD"))
-                    }
-                    if (shown == 0) append("  •  USD/ILS  •  الذهب")
-                }
-                strip.addView(TextView(this).apply {
-                    text = sampleLine
-                    textSize = (12.5f * scale).coerceIn(10f, 15.5f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.WHITE)
-                    maxLines = 2
+                miniScreen.addView(TextView(this).apply {
+                    text = previewClockView.text
+                    textSize = (22f * ssScale).coerceIn(15f, 30f)
+                    typeface = previewClockView.typeface
+                    setTextColor(accentColor)
                     gravity = Gravity.CENTER
                 })
-                previewSmartBox.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
-                addMiniCaption("الشفافية: ${(alpha * 100).roundToInt()}%  •  الحجم: ${(scale * 100).roundToInt()}%  •  السرعة: $speed")
+                miniScreen.addView(makeGlassPill(if (oled) "🛡️ حماية OLED مفعّلة" else "حماية OLED متوقفة", active = oled, textSp = 9f).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+                })
+                previewSmartBox.addView(miniScreen, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addMetricRow("شفافية البطاقة ${(ssCardA * 100).roundToInt()}% • حجم الساعة ${(ssScale * 100).roundToInt()}%")
+            }
+
+            "fonts" -> {
+                val uiTf = loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = false)
+                val sacTf = loadTypefaceSafe(SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTSACRED, "amiri"), bold = false)
+                val fScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_FONTSCALE, 1.0f).coerceIn(0.85f, 1.25f)
+                val fWeight = SettingsStore.getIntSafely(sp, SettingsStore.KEY_FONTWEIGHTMODE, 400)
+                previewSmartBox.addView(TextView(this).apply {
+                    text = "﴿ بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ﴾"
+                    typeface = sacTf
+                    textSize = (15.5f * fScale).coerceIn(12f, 20f)
+                    setTextColor(accentColor)
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(4), 0, dp(8))
+                })
+                previewSmartBox.addView(TextView(this).apply {
+                    text = "مِحور TV · قراءة واضحة ومريحة للتلفاز"
+                    typeface = uiTf
+                    textSize = (12.5f * fScale).coerceIn(10f, 16f)
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                })
+                addMetricRow("مقياس الخط ${(fScale * 100).roundToInt()}% • السُمك $fWeight")
+            }
+
+            "modes" -> {
+                val ultraPerf = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ULTRAPERFMODE, SettingsStore.isLowRamDevice(this))
+                val ultraSmooth = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ULTRASMOOTHMODE, true)
+                val customOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMODE, false)
+                val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
+                flow.addView(makeGlassPill("⚡ أداء فائق", active = ultraPerf, textSp = 9.5f))
+                flow.addView(makeGlassPill("✨ فائق السلاسة", active = ultraSmooth, textSp = 9.5f))
+                flow.addView(makeGlassPill("🎛️ مخصص", active = customOn, textSp = 9.5f))
+                previewSmartBox.addView(flow)
+                addMetricRow("النبض واللمعان مسرّعان بالعتاد (60fps)")
+            }
+
+            "notifications" -> {
+                val on = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFICATIONSENABLED, true)
+                val quiet = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFQUIETENABLED, false)
+                val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
+                flow.addView(makeGlassPill(if (on) "🔔 الإشعارات مفعّلة" else "🔕 الإشعارات متوقفة", active = on, textSp = 9.5f))
+                flow.addView(makeGlassPill(if (quiet) "🌙 ساعات هدوء مفعّلة" else "الهدوء متوقف", active = quiet, textSp = 9.5f))
+                previewSmartBox.addView(flow)
+                addMetricRow("تنبيهات المهام والمناسبات والأعياد")
+            }
+
+            else -> {
+                // Appearance / Location / Setup / Backup / Default modern glass stage
+                val swatch = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        orientation = GradientDrawable.Orientation.TL_BR
+                        colors = intArrayOf(
+                            Color.argb(225, (ar * 0.4f + 20).toInt(), (ag * 0.4f + 28).toInt(), (ab * 0.4f + 46).toInt()),
+                            pageBgColor
+                        )
+                        setStroke(dp(1), accentColor)
+                    }
+                }
+                val bgThemeName = when (SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")) {
+                    "dark" -> "داكن ثابت"
+                    "custom" -> "لون مخصص"
+                    else -> "تكيفي مع الخلفية"
+                }
+                swatch.addView(TextView(this).apply {
+                    text = "🎨 خلفية الصفحات: $bgThemeName"
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                })
+                swatch.addView(TextView(this).apply {
+                    val loc = readLocationJson()
+                    text = "📍 ${loc.optString("cityName", "أريحا")}  •  خلفية #${wpIdx + 1}"
+                    textSize = 10.5f
+                    setTextColor(Color.rgb(214, 224, 240))
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(5), 0, 0)
+                })
+                previewSmartBox.addView(swatch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                val upd = AppUpdater.getAvailableUpdate(this)
+                if (upd != null) {
+                    previewSmartBox.addView(makeGlassPill("⬆️ تحديث جديد متاح: ${upd.versionName}", active = true, textSp = 9.5f).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+                    })
+                } else {
+                    addGlassMeter("🌙 تعتيم الشاشة", dimPct.coerceIn(0f, 0.7f))
+                }
             }
         }
     }
 
-    /** Lightweight per-second update: updates ONLY clock text when Ambient preview is visible & enabled. */
+    /** Lightweight per-second update: keeps top fixed clock live across ALL sections. */
     private fun updateClockTickOnly() {
-        if (!isLivePreviewEnabled() || !::previewAmbientGroup.isInitialized || previewAmbientGroup.visibility != View.VISIBLE) {
-            return
-        }
+        if (!::previewClockView.isInitialized) return
         val sp = SettingsStore.prefs(this)
         val locObj = readLocationJson()
         val tzId = locObj.optString("timeZone", "Asia/Hebron")
@@ -2575,14 +2877,6 @@ class SettingsActivity : Activity() {
                     SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKOFFSETMINUTES, 10).toString()
                 ) { savePref(SettingsStore.KEY_IMSAKOFFSETMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:موعد الإمساك قبل الفجر (دقائق):$it") }
 
-                addToggleRow("تنبيه السحور والإمساك", SettingsStore.KEY_SUHOORREMINDERENABLED, false)
-                addToggleRow("تنبيه صوتي/بصري عند الإمساك", SettingsStore.KEY_IMSAKALERTENABLED, false)
-                addChoiceChips(
-                    "وقت التنبيه قبل الإمساك (دقائق)",
-                    listOf("5" to "5 د", "10" to "10 د", "15" to "15 د", "30" to "30 د"),
-                    SettingsStore.getIntSafely(sp, SettingsStore.KEY_IMSAKALERTMINUTES, 10).toString()
-                ) { savePref(SettingsStore.KEY_IMSAKALERTMINUTES, it.toIntOrNull() ?: 10); rerenderKeepFocus("chip:وقت التنبيه قبل الإمساك (دقائق):$it") }
-
                 detailContainer.addView(makeRowAction("📅 فتح جدول إمساكية رمضان (30 يوماً)", "فتح الجدول", focusTag = "imsak:open") {
                     startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "imsakiyyah").putExtra("accentColor", accentColor))
                 })
@@ -2785,7 +3079,6 @@ class SettingsActivity : Activity() {
         ) {
             savePref(SettingsStore.KEY_DOCKGLOWSTYLE, it)
         }
-        addToggleRow("تعطيل وميض الضغط (Ripple)", SettingsStore.KEY_DOCKRIPPLE, false)
 
         val curShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")
         addChoiceChips(
@@ -3398,9 +3691,6 @@ class SettingsActivity : Activity() {
         detailContainer.addView(makeRowAction("إعدادات الموقع (GPS)", "فتح", focusTag = "dev:loc") {
             launchFirst(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS), Intent(Settings.ACTION_SETTINGS))
         })
-        detailContainer.addView(makeRowAction("إعدادات شاشة التوقف في النظام", "فتح", focusTag = "dev:drm") {
-            ScreensaverLauncher.openDreamSettings(this)
-        })
         detailContainer.addView(makeRowAction("إدارة التطبيقات المثبتة", "فتح", focusTag = "dev:apps") {
             launchFirst(Intent(Settings.ACTION_APPLICATION_SETTINGS))
         })
@@ -3459,14 +3749,14 @@ class SettingsActivity : Activity() {
             append("الإصدار الحالي: ").append(installedVer)
             append("\nالمستودع: ").append(AppUpdater.REPO_OWNER).append("/").append(AppUpdater.REPO_NAME)
             if (pendingUpdate != null) {
-                append("\n⬆️ تحديث جديد متاح: #").append(pendingUpdate.buildNumber).append(" (").append(pendingUpdate.assetName).append(")")
+                append("\n⬆️ تحديث جديد متاح: ").append(pendingUpdate.versionName).append(" (").append(pendingUpdate.assetName).append(")")
             } else if (updateStatusText.isNotBlank()) {
                 append("\n").append(updateStatusText)
             }
         }
         addInfoCard("حالة تحديثات اللانشر", statusBody)
         addToggleRow("التحقق التلقائي من التحديثات", SettingsStore.KEY_AUTO_UPDATE_CHECK, true)
-        detailContainer.addView(makeRowAction("التحقق من التحديثات الآن", if (pendingUpdate != null) "تثبيت #${pendingUpdate.buildNumber} ⬆️" else "فحص الآن", focusTag = "stp:update") {
+        detailContainer.addView(makeRowAction("التحقق من التحديثات الآن", if (pendingUpdate != null) "تثبيت ${pendingUpdate.versionName} ⬆️" else "فحص الآن", focusTag = "stp:update") {
             if (pendingUpdate != null) {
                 AppUpdater.showUpdateDialog(this, pendingUpdate, accentColor)
             } else {

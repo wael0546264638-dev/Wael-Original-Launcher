@@ -47,7 +47,7 @@ object AppUpdater {
     const val REPO_NAME = "Wael-Original-Launcher"
 
     private const val RELEASES_API_URL =
-        "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=15"
+        "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=20"
     private const val CHECK_INTERVAL_MS = 2L * 60L * 1000L // 2 minutes
     private const val MIN_VALID_APK_BYTES = 1_000_000L
     private const val MAX_REDIRECTS = 5
@@ -293,18 +293,20 @@ object AppUpdater {
         throw IllegalStateException("Too many redirects")
     }
 
-    /** Smart throttled check (2-minute cache) executed in the background when Home opens or resumes. */
-    fun checkIfDue(context: Context, onUpdateFound: ((UpdateInfo) -> Unit)? = null) {
+    /** Smart throttled check (2-minute cache on resume; force=true on cold launch) executed off UI thread. */
+    fun checkIfDue(context: Context, force: Boolean = false, onUpdateFound: ((UpdateInfo) -> Unit)? = null) {
         val appCtx = context.applicationContext
         clearIfUpToDate(appCtx)
         if (!isAutoCheckEnabled(appCtx)) return
-        val lastMs = try {
-            SettingsStore.prefs(appCtx).getLong(SettingsStore.KEY_LAST_UPDATE_CHECK_MS, 0L)
-        } catch (_: Throwable) {
-            0L
+        if (!force) {
+            val lastMs = try {
+                SettingsStore.prefs(appCtx).getLong(SettingsStore.KEY_LAST_UPDATE_CHECK_MS, 0L)
+            } catch (_: Throwable) {
+                0L
+            }
+            val now = System.currentTimeMillis()
+            if (lastMs > 0L && now >= lastMs && (now - lastMs) < CHECK_INTERVAL_MS) return
         }
-        val now = System.currentTimeMillis()
-        if (lastMs > 0L && now >= lastMs && (now - lastMs) < CHECK_INTERVAL_MS) return
         checkNow(appCtx, manual = false, onComplete = null, onUpdateFound = onUpdateFound)
     }
 
