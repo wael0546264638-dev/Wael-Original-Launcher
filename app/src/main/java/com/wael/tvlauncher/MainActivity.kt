@@ -291,18 +291,10 @@ class MainActivity : Activity() {
                         synchronized(pendingLightCssVarsKeys) {
                             pendingLightCssVarsKeys.addAll(lightKeys)
                         }
-                        // Also apply immediately in case Chromium keeps JS live while paused.
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed) {
-                                try { applyLightCssVarsNow(lightKeys) } catch (_: Throwable) { }
-                                if (lightKeys.contains(SettingsStore.KEY_TOPBARALPHA) || lightKeys.contains(SettingsStore.KEY_TOPBARSCALE)) {
-                                    try { applyTopBarPrefs() } catch (_: Throwable) { }
-                                    try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this@MainActivity), accentColor) } catch (_: Throwable) { }
-                                    try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
-                                    try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
-                                }
-                            }
-                        }
+                        // Do NOT touch the WebView (evaluateJavascript) or the native top bar while
+                        // the WebView is paused (!isActivityResumed): Chromium can be asleep and the
+                        // call freezes the home screen. Everything is replayed in onResume() after
+                        // webView.onResume() wakes the renderer.
                     }
                     if (heavyKeys.isNotEmpty()) {
                         synchronized(pendingResumeChangedKeys) {
@@ -1097,6 +1089,13 @@ class MainActivity : Activity() {
             if (replayLightKeys.isNotEmpty()) {
                 // Zero-cost CSS custom property replay right after WebView resumes (covers Chromium paused-paint skipping).
                 try { applyLightCssVarsNow(replayLightKeys) } catch (_: Throwable) { }
+                // Replay deferred native top-bar updates too (these were intentionally skipped while paused).
+                if (replayLightKeys.contains(SettingsStore.KEY_TOPBARALPHA) || replayLightKeys.contains(SettingsStore.KEY_TOPBARSCALE)) {
+                    try { applyTopBarPrefs() } catch (_: Throwable) { }
+                    try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor) } catch (_: Throwable) { }
+                    try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+                    try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
+                }
             }
             val stamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
             val queuedKeys: Set<String>
