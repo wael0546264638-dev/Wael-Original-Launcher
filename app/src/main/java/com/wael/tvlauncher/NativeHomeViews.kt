@@ -395,4 +395,4 @@ class NativeHomeViews(private val activity: MainActivity) {
     private fun dp(v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
     private fun dpF(v: Float): Float = v * ctx.resources.displayMetrics.density
 }
-}
+

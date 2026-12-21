@@ -22,4 +22,3 @@ class ScreensaverNativeBridge(
         infoBar.applySettings()
     }
 }
-"

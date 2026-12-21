@@ -130,4 +130,3 @@ class NativeScreensaverInfoBar(private val context: Context) {
     private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
     private fun dpF(v: Float): Float = v * context.resources.displayMetrics.density
 }
-"
