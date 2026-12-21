@@ -65,7 +65,12 @@ class ScreensaverDreamService : DreamService() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
             gravity = android.view.Gravity.BOTTOM
+            bottomMargin = dp(52)
         })
+        weather.view.translationZ = dp(12).toFloat()
+        infoBar.view.translationZ = dp(12).toFloat()
+        weather.view.bringToFront()
+        infoBar.view.bringToFront()
         hostView = root
         setContentView(root)
     }

@@ -673,7 +673,7 @@ class MainActivity : Activity() {
             addView(dock, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         dockScroll = dockScroller
-        dockBottomMarginPx = (resources.displayMetrics.heightPixels * 0.044f).toInt().coerceAtLeast(dp(20))
+        dockBottomMarginPx = dp(112)
         rootLayout.addView(
             dockScroller,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -866,11 +866,20 @@ class MainActivity : Activity() {
                 leftMargin = dp(100); topMargin = resources.displayMetrics.heightPixels / 2
             })
             rootLayout.addView(nh.compactBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)).apply {
-                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; bottomMargin = dp(66)
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; bottomMargin = dp(40)
             })
             rootLayout.addView(nh.tickerBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply {
-                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; bottomMargin = dp(24)
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; bottomMargin = dp(8)
             })
+            // Keep native capsules/bars above the WebView and ghosts.
+            nh.weatherView.translationZ = dp(12).toFloat()
+            nh.adhkarView.translationZ = dp(12).toFloat()
+            nh.compactBar.translationZ = dp(12).toFloat()
+            nh.tickerBar.translationZ = dp(12).toFloat()
+            nh.weatherView.bringToFront()
+            nh.adhkarView.bringToFront()
+            nh.compactBar.bringToFront()
+            nh.tickerBar.bringToFront()
         }
 
         setContentView(rootLayout)
@@ -3261,10 +3270,10 @@ class MainActivity : Activity() {
         val rootH = root?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val sy = if (viewHeightCss > 1) rootH.toFloat() / viewHeightCss.toFloat() else resources.displayMetrics.density
         lastViewHeightCss = viewHeightCss
-        lastChromeHeightPx = if (chromeHeightCss > 0) (chromeHeightCss * sy).toInt() else dp(78)
+        lastChromeHeightPx = if (chromeHeightCss > 0) (chromeHeightCss * sy).toInt() else dp(112)
         // When the WebView bottom-chrome is hidden (native bars take over), fall back to
         // the combined height of the native compact bar + ticker so the dock never overlaps them.
-        val effectiveChrome = if (chromeHeightCss > 0) lastChromeHeightPx else dp(78)
+        val effectiveChrome = if (chromeHeightCss > 0) lastChromeHeightPx.coerceAtLeast(dp(112)) else dp(112)
         val nextMargin = (effectiveChrome + dp(1)).coerceAtLeast(dp(2))
         if (kotlin.math.abs(nextMargin - dockBottomMarginPx) >= 2) {
             dockBottomMarginPx = nextMargin

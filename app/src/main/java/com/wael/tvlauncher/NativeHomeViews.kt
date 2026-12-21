@@ -43,6 +43,7 @@ class NativeHomeViews(private val activity: MainActivity) {
     val tickerBar: FrameLayout
     private val tickerTrack: LinearLayout
     private val tickerAnimator: android.animation.ObjectAnimator
+    private var tickerSpeedPx: Float = 45f
 
     private var weatherAnimator: Animator? = null
     private var currentCondText: String = ""
@@ -70,6 +71,7 @@ class NativeHomeViews(private val activity: MainActivity) {
         weatherView = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
+            visibility = View.VISIBLE
             setPadding(dp(18), dp(9), dp(18), dp(8))
         }
         weatherIcon = ImageView(ctx).apply {
@@ -122,6 +124,7 @@ class NativeHomeViews(private val activity: MainActivity) {
         adhkarView = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            visibility = View.VISIBLE
             setPadding(dp(16), dp(8), dp(12), dp(8))
         }
         adhkarIcon = ImageView(ctx).apply {
@@ -240,13 +243,15 @@ class NativeHomeViews(private val activity: MainActivity) {
         val tAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERALPHA, 0.76f)
         val tScale = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERSCALE, 1.0f)
         val showTicker = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SHOWTICKERBAR, true)
+        val tSpeed = SettingsStore.getIntSafely(s, SettingsStore.KEY_TICKERSPEED, 45)
+        tickerSpeedPx = tSpeed.toFloat().coerceAtLeast(10f)
         tickerBar.visibility = if (showTicker) View.VISIBLE else View.GONE
         tickerBar.scaleY = tScale
         tickerBar.scaleX = tScale
         tickerBar.background = GradientDrawable().apply {
             setColor(Color.argb((tAlpha * 255).toInt().coerceIn(0, 255), 14, 18, 28))
         }
-        tickerAnimator.duration = (12000L / tScale.coerceAtLeast(0.5f)).toLong()
+        if (tickerTrack.childCount > 0) tickerTrack.post { startTicker() }
     }
 
     fun updateWeather(temp: String, cond: String, sub: String, icon: String) {
@@ -289,7 +294,9 @@ class NativeHomeViews(private val activity: MainActivity) {
     fun updateTicker(items: List<String>) {
         activity.runOnUiThread {
             tickerTrack.removeAllViews()
-            for (t in items) {
+            // Duplicate the items so the marquee loops seamlessly.
+            val all = items + items
+            for (t in all) {
                 val tv = TextView(ctx).apply {
                     text = t + "   ·   "
                     textSize = 13f
@@ -304,10 +311,15 @@ class NativeHomeViews(private val activity: MainActivity) {
 
     private fun startTicker() {
         try { tickerAnimator.cancel() } catch (_: Throwable) { }
-        tickerTrack.translationX = 0f
         val totalW = tickerTrack.measuredWidth.coerceAtLeast(1)
-        val end = -totalW.toFloat()
-        tickerAnimator.setFloatValues(0f, end)
+        val half = (totalW / 2).coerceAtLeast(1)
+        // Arabic RTL marquee: content flows rightwards (start on the left enters, moves right)
+        // so the sentence can be read from right to left like the screensaver ticker.
+        tickerTrack.translationX = -half.toFloat()
+        tickerAnimator.setFloatValues(-half.toFloat(), 0f)
+        val speed = tickerSpeedPx.coerceAtLeast(10f)
+        val duration = ((half / speed) * 1000f * 2f).toLong().coerceAtLeast(8000L)
+        tickerAnimator.duration = duration
         tickerAnimator.start()
     }
 

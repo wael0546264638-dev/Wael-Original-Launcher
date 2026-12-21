@@ -30,7 +30,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
         view = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setPadding(dp(16), dp(10), dp(16), dp(4))
             clipChildren = false
             clipToPadding = false
         }
