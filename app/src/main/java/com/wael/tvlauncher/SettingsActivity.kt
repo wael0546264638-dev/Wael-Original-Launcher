@@ -2979,7 +2979,7 @@ class SettingsActivity : Activity() {
             } else {
                 updateStatusText = "جاري البحث عن أحدث إصدار على GitHub..."
                 rerenderKeepFocus("stp:update")
-                AppUpdater.checkNow(this, manual = true) { info, msg ->
+                AppUpdater.checkNow(this, manual = true, onComplete = { info, msg ->
                     updateStatusText = msg
                     if (!isFinishing && !isDestroyed) {
                         if (info != null) {
@@ -2989,7 +2989,7 @@ class SettingsActivity : Activity() {
                             rerenderKeepFocus("stp:update")
                         }
                     }
-                }
+                })
             }
         })
     }
