@@ -569,7 +569,7 @@ class MainActivity : Activity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             isFocusable = false
             isClickable = false
-            isImportantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             try {
                 SettingsStore.loadWallpaperUnderlayBitmap(this@MainActivity)?.let { setImageBitmap(it) }
             } catch (_: Throwable) { }
