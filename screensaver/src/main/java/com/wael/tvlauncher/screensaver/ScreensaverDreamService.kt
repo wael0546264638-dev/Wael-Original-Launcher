@@ -9,12 +9,12 @@ import android.os.Handler
 import android.os.Looper
 import android.service.dreams.DreamService
 import android.view.KeyEvent
-import android.webkit.WebView
 
+/**
+ * 100% Native Kotlin Android TV DreamService (zero WebView, instant 0ms frame-0 startup).
+ */
 class ScreensaverDreamService : DreamService() {
-    private var host: ScreensaverViewHost? = null
     private var controller: ScreensaverNativeController? = null
-    private var webViewRef: WebView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var receiverRegistered = false
 
@@ -34,27 +34,7 @@ class ScreensaverDreamService : DreamService() {
 
         val nativeController = ScreensaverNativeController(this)
         controller = nativeController
-
-        val viewHost = ScreensaverViewHost(
-            context = this,
-            onRequestExit = { finish() },
-            onPageStarted = { wv -> nativeController.injectHideCss(wv) },
-            onPageLoaded = {
-                val wv = webViewRef ?: (controller?.root?.getChildAt(1) as? WebView)
-                nativeController.injectHideCss(wv)
-                nativeController.injectPoll(wv)
-                nativeController.markReady()
-            },
-            extraInterfaces = mapOf("AndroidNativeSS" to nativeController.bridge)
-        )
-        host = viewHost
-        // Create the view, attach the root, then start loading: WebView paints only after attach.
-        val wv = viewHost.createView(autoLoad = false) as WebView
-        webViewRef = wv
-
-        val root = nativeController.createRoot(wv)
-        setContentView(root)
-        viewHost.load()
+        setContentView(nativeController.createNativeRoot())
 
         if (!receiverRegistered) {
             try {
@@ -83,10 +63,7 @@ class ScreensaverDreamService : DreamService() {
             receiverRegistered = false
         }
         try { controller?.destroy() } catch (_: Throwable) { }
-        host?.destroy()
-        webViewRef = null
         controller = null
-        host = null
         super.onDetachedFromWindow()
     }
 }

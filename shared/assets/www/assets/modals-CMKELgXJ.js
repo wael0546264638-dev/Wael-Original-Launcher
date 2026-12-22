@@ -1,4 +1,4 @@
-import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U as u,_ as d,b as f,c as p,g as m,h,i as g,k as _,l as v,m as y,p as b,t as x,v as S,y as C,z as w}from"./data-catalog-DhUBFK0g.js";import{a as T,i as E,n as D,o as ee,r as O,s as te,t as k}from"./index-CWOhVHzG.js";var A=new Map;function ne(e,t){if(!t)return``;let n=A.get(e);if(n&&n.source===t)return n.url;let r=t;try{let e=t.indexOf(`,`),i=e>=0?t.slice(e+1):``;if(e>=0&&i){let e=atob(i),a=new Uint8Array(e.length);for(let t=0;t<e.length;t+=1)a[t]=e.charCodeAt(t);let o=/^data:([^;,]+)/.exec(t),s=new Blob([a],{type:o?o[1]:`image/png`}),c=URL.createObjectURL(s);n&&String(n.url).startsWith(`blob:`)&&URL.revokeObjectURL(n.url),r=c}}catch{r=t}return A.set(e,{source:t,url:r}),r}function j(e){return String(e||``).replace(/&/g,`&amp;`).replace(/</g,`&lt;`).replace(/>/g,`&gt;`).replace(/"/g,`&quot;`)}function M(e){let t=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`;switch(e){case`play`:return`${t}<circle cx="12" cy="12" r="9"></circle><path d="M10 8.5 16 12l-6 3.5z" fill="currentColor" stroke="none"></path></svg>`;case`star`:return`${t}<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3Z"></path></svg>`;case`move`:return`${t}<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"></path></svg>`;case`info`:return`${t}<circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><circle cx="12" cy="7.6" r="1" fill="currentColor" stroke="none"></circle></svg>`;case`trash`:return`${t}<path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5"></path></svg>`;case`sort`:return`${t}<path d="M4 6h16M4 12h11M4 18h7"></path></svg>`;case`reset`:return`${t}<path d="M3 4v6h6"></path><path d="M3.5 13a9 9 0 1 0 2.6-7.4L3 10"></path></svg>`;case`arrowRight`:return`${t}<path d="M5 12h14M13 6l6 6-6 6"></path></svg>`;case`arrowLeft`:return`${t}<path d="M19 12H5M11 6l-6 6 6 6"></path></svg>`;case`eye`:return`${t}<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;default:return t}}function N(e){return j(e).replace(/[﴿﴾]/g,e=>`<span class="quran-bracket">${e}</span>`)}function re(e,t){let n=a(e,t),r=(n.form||[`W`,`W`,`W`,`W`,`W`]).map(e=>{let t=e.toLowerCase();return`<span class="form-pill ${t}" title="${e===`W`?`فوز`:e===`D`?`تعادل`:`خسارة`}">${t===`w`?`ف`:t===`d`?`ت`:`خ`}</span>`}).join(``);return`
+import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U as u,_ as d,b as f,c as p,g as m,h,i as g,k as _,l as v,m as y,p as b,t as x,v as S,y as C,z as w}from"./data-catalog-DhUBFK0g.js";import{a as T,i as E,n as D,o as ee,r as O,s as te,t as k}from"./index-B-Tcw5dP.js";var A=new Map;function ne(e,t){if(!t)return``;let n=A.get(e);if(n&&n.source===t)return n.url;let r=t;try{let e=t.indexOf(`,`),i=e>=0?t.slice(e+1):``;if(e>=0&&i){let e=atob(i),a=new Uint8Array(e.length);for(let t=0;t<e.length;t+=1)a[t]=e.charCodeAt(t);let o=/^data:([^;,]+)/.exec(t),s=new Blob([a],{type:o?o[1]:`image/png`}),c=URL.createObjectURL(s);n&&String(n.url).startsWith(`blob:`)&&URL.revokeObjectURL(n.url),r=c}}catch{r=t}return A.set(e,{source:t,url:r}),r}function j(e){return String(e||``).replace(/&/g,`&amp;`).replace(/</g,`&lt;`).replace(/>/g,`&gt;`).replace(/"/g,`&quot;`)}function M(e){let t=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`;switch(e){case`play`:return`${t}<circle cx="12" cy="12" r="9"></circle><path d="M10 8.5 16 12l-6 3.5z" fill="currentColor" stroke="none"></path></svg>`;case`star`:return`${t}<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3Z"></path></svg>`;case`move`:return`${t}<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"></path></svg>`;case`info`:return`${t}<circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><circle cx="12" cy="7.6" r="1" fill="currentColor" stroke="none"></circle></svg>`;case`trash`:return`${t}<path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5"></path></svg>`;case`sort`:return`${t}<path d="M4 6h16M4 12h11M4 18h7"></path></svg>`;case`reset`:return`${t}<path d="M3 4v6h6"></path><path d="M3.5 13a9 9 0 1 0 2.6-7.4L3 10"></path></svg>`;case`arrowRight`:return`${t}<path d="M5 12h14M13 6l6 6-6 6"></path></svg>`;case`arrowLeft`:return`${t}<path d="M19 12H5M11 6l-6 6 6 6"></path></svg>`;case`eye`:return`${t}<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;default:return t}}function N(e){return j(e).replace(/[﴿﴾]/g,e=>`<span class="quran-bracket">${e}</span>`)}function re(e,t){let n=a(e,t),r=(n.form||[`W`,`W`,`W`,`W`,`W`]).map(e=>{let t=e.toLowerCase();return`<span class="form-pill ${t}" title="${e===`W`?`فوز`:e===`D`?`تعادل`:`خسارة`}">${t===`w`?`ف`:t===`d`?`ت`:`خ`}</span>`}).join(``);return`
     <div class="team-spotlight-card">
       <div class="team-spotlight-header">
         <div style="display:flex;align-items:center;gap:12px;">
@@ -68,7 +68,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
         <button type="button" class="modal-close-btn focusable" data-modal-action="close">إغلاق (Esc)</button>
       </div>
     </div>
-  `}function F(a){let{modalType:A,state:F,cityData:I,nextPrayerInfo:L,tabOrder:R,newsCategories:z,sourceNewsMap:B={},leagues:V,matches:oe,sacredItems:se,hadithList:ce=[],tvApps:H,deviceApps:U=[],surahCache:le={},mushafAudioPlaying:ue=!1,mushafCurrentTime:de=0,mushafDuration:fe=0,mushafAudioStatus:pe=`جاهز`,radioStatus:me=`متوقف`,wallpapers:he=i,wallpaperLoading:W=!1,activeLocation:ge,localTimeLabel:G=``,markets:_e=[],allStations:K=o,adhanPlaying:ve=!1,adhanStatus:ye=`جاهز`,audioAutoplayUnlocked:be=!1}=a,xe=v[F.cityId]||v.jericho,q=ge||{countryCode:`PS`,countryName:`فلسطين`,cityId:xe.id,cityName:I?.name||xe.name,lat:31.8611,lon:35.4618,timeZone:`Asia/Hebron`,method:3,source:`catalog`},Se=g(q.countryCode||`PS`);if(A===`onboarding`){let e={prayer:`مواقيت اليوم`,weather:`الطقس`,news:`الأخبار`,standings:`ترتيب الدوري`,matches:`مباريات فرقك`,sacred:`آية اليوم / حديث اليوم`,notes:`المذكرة والمهام`,birthdays:`أعياد الميلاد`,islamicEvents:`المناسبات الدينية`,nationalEvents:`المناسبات الوطنية`,globalEvents:`المناسبات العالمية`,worldNews:`الأخبار العالمية`,localNews:`الأخبار المحلية`,techNews:`الأخبار التقنية`},r=Math.max(0,Math.min(5,Number(F.onboardingStep||0))),i=[`مرحباً بك في مِحور TV`,`حدّد موقعك`,`اختر فريقك المفضل`,`اختر مصادر الأخبار`,`اختر التبويبات الظاهرة`,`جاهز للانطلاق`],a=[`ست خطوات سريعة فقط لتجهيز واجهتك: موقعك، فريقك، مصادر أخبارك، والتبويبات التي تهمّك. كل خطوة اختيارية ويمكن تخطيها الآن أو تعديلها لاحقاً من الإعدادات.`,`الموقع يضبط مواقيت الصلاة والوقت والتاريخ والطقس والأخبار المحلية والمناسبات الوطنية تلقائياً.`,`يُستخدم فريقك المفضل لترتيب تبويبي الدوري والمباريات وإبراز مبارياته أولاً.`,`اختر مصادر الأخبار التي تريد متابعتها في تبويبات الأخبار العالمية والمحلية والتقنية.`,`حدّد التبويبات التي تظهر في بطاقة المعلومات الرئيسية — ويمكنك إعادة ترتيبها لاحقاً.`,`راجع ملخّص إعداداتك، ثم ابدأ الاستخدام أو عدّل أي خطوة من الإعدادات في أي وقت.`],o=Array.isArray(F.enabledTabs)?F.enabledTabs:Object.keys(e),c=F.selectedNewsSources||{},l=F.draftCountryCode||q.countryCode||`PS`,u=g(l),d=x.map(e=>`<option value="${e.code}" ${e.code===l?`selected`:``}>${j(e.name)}</option>`).join(``),f=u.cities.map(e=>`<option value="${e.id}" ${e.id===q.cityId?`selected`:``}>${j(e.name)}</option>`).join(``),p=n[q.countryCode]||n.PS,m=Array.from(new Set([p.national.name,...p.clubs,...t])).slice(0,18),h=(e,t)=>{let n=s[e]||[],r=Array.isArray(c[e])?c[e]:[];return`
+  `}function F(a){let{modalType:A,state:F,cityData:I,nextPrayerInfo:L,tabOrder:R,newsCategories:z,sourceNewsMap:B={},leagues:V,matches:oe,sacredItems:se,hadithList:ce=[],tvApps:H,deviceApps:U=[],surahCache:le={},mushafAudioPlaying:ue=!1,mushafCurrentTime:de=0,mushafDuration:et=0,mushafAudioStatus:tt=`جاهز`,radioStatus:nt=`متوقف`,wallpapers:rt=i,wallpaperLoading:W=!1,activeLocation:it,localTimeLabel:G=``,markets:at=[],allStations:K=o,adhanPlaying:ot=!1,adhanStatus:st=`جاهز`,audioAutoplayUnlocked:ct=!1}=a,lt=v[F.cityId]||v.jericho,q=it||{countryCode:`PS`,countryName:`فلسطين`,cityId:lt.id,cityName:I?.name||lt.name,lat:31.8611,lon:35.4618,timeZone:`Asia/Hebron`,method:3,source:`catalog`},ut=g(q.countryCode||`PS`);if(A===`onboarding`){let e={prayer:`مواقيت اليوم`,weather:`الطقس`,news:`الأخبار`,standings:`ترتيب الدوري`,matches:`مباريات فرقك`,sacred:`آية اليوم / حديث اليوم`,notes:`المذكرة والمهام`,birthdays:`المناسبات والذكريات`,islamicEvents:`المناسبات الدينية`,nationalEvents:`المناسبات الوطنية`,globalEvents:`المناسبات العالمية`,worldNews:`الأخبار العالمية`,localNews:`الأخبار المحلية`,techNews:`الأخبار التقنية`},r=Math.max(0,Math.min(5,Number(F.onboardingStep||0))),i=[`مرحباً بك في مِحور TV`,`حدّد موقعك`,`اختر فريقك المفضل`,`اختر مصادر الأخبار`,`اختر التبويبات الظاهرة`,`جاهز للانطلاق`],a=[`ست خطوات سريعة فقط لتجهيز واجهتك: موقعك، فريقك، مصادر أخبارك، والتبويبات التي تهمّك. كل خطوة اختيارية ويمكن تخطيها الآن أو تعديلها لاحقاً من الإعدادات.`,`الموقع يضبط مواقيت الصلاة والوقت والتاريخ والطقس والأخبار المحلية والمناسبات الوطنية تلقائياً.`,`يُستخدم فريقك المفضل لترتيب تبويبي الدوري والمباريات وإبراز مبارياته أولاً.`,`اختر مصادر الأخبار التي تريد متابعتها في تبويبات الأخبار العالمية والمحلية والتقنية.`,`حدّد التبويبات التي تظهر في بطاقة المعلومات الرئيسية — ويمكنك إعادة ترتيبها لاحقاً.`,`راجع ملخّص إعداداتك، ثم ابدأ الاستخدام أو عدّل أي خطوة من الإعدادات في أي وقت.`],o=Array.isArray(F.enabledTabs)?F.enabledTabs:Object.keys(e),c=F.selectedNewsSources||{},l=F.draftCountryCode||q.countryCode||`PS`,u=g(l),d=x.map(e=>`<option value="${e.code}" ${e.code===l?`selected`:``}>${j(e.name)}</option>`).join(``),f=u.cities.map(e=>`<option value="${e.id}" ${e.id===q.cityId?`selected`:``}>${j(e.name)}</option>`).join(``),p=n[q.countryCode]||n.PS,m=Array.from(new Set([p.national.name,...p.clubs,...t])).slice(0,18),h=(e,t)=>{let n=s[e]||[],r=Array.isArray(c[e])?c[e]:[];return`
         <div style="display:flex;flex-direction:column;gap:6px;">
           <div style="font-size:13px;color:var(--text-secondary);font-weight:600;">${t}</div>
           <div class="onboarding-choice-grid">
@@ -338,38 +338,57 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
         </button>
       </div>
       <div class="modal-glass-panel settings-reorder-list">${n}</div>
-    `}if(A===`birthdays`){let e=R.indexOf(`birthdays`),t=E(F.birthdays||[],q.timeZone),n=Array.from({length:31},(e,t)=>t+1).map(e=>`<option value="${e}" ${Number(F.draftBdDay||1)===e?`selected`:``}>${e}</option>`).join(``),r=O.map((e,t)=>`<option value="${t+1}" ${Number(F.draftBdMonth||1)===t+1?`selected`:``}>${e}</option>`).join(``),i=t.length===0?`<div style="font-size:14px;color:var(--text-muted);padding:10px 0;">لا توجد أعياد ميلاد مسجّلة. أضف أول مناسبة من النموذج أعلاه.</div>`:t.map((e,t)=>`
+    `}if(A===`birthdays`){let e=R.indexOf(`birthdays`),t=E(F.birthdays||[],q.timeZone),n=!!F.editingBdId,r=F.draftBdType===`memorial`?`memorial`:`birthday`,i=Array.from({length:31},(e,t)=>t+1).map(e=>`<option value="${e}" ${Number(F.draftBdDay||1)===e?`selected`:``}>${e}</option>`).join(``),a=O.map((e,t)=>`<option value="${t+1}" ${Number(F.draftBdMonth||1)===t+1?`selected`:``}>${e}</option>`).join(``),o=t.length===0?`<div style="font-size:14px;color:var(--text-muted);padding:10px 0;">لا توجد مناسبات أو ذكريات مسجّلة. أضف أول مناسبة من النموذج أعلاه.</div>`:t.map((e,t)=>{let n=e.type===`memorial`,r=n?`🕯️`:`🎂`,i=n?`ذكرى وفاة ${j(e.name)}`:j(e.name),a=n?e.yearsLabel?`${e.yearsLabel} / ${e.countdownShort}`:e.countdownShort:e.countdownLabel;return`
               <div class="settings-reorder-row">
-                <div style="display:flex;align-items:center;gap:12px;">
-                  <span style="font-size:15.5px;font-weight:700;color:${t===0?`var(--accent-color)`:`var(--text-primary)`};">
-                    ${j(e.name)}
+                <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+                  <span style="font-size:16px;">${r}</span>
+                  <span style="font-size:15.5px;font-weight:700;color:${n?`#CBD5E1`:t===0?`var(--accent-color)`:`var(--text-primary)`};">
+                    ${i}
                   </span>
                   <span style="font-size:13px;color:var(--text-muted);">${e.dateLabel}</span>
                 </div>
                 <div class="settings-reorder-controls">
-                  <span class="settings-mini-btn ${t===0?`is-active`:``}">${e.countdownLabel}</span>
+                  <span class="settings-mini-btn ${t===0&&!n?`is-active`:``}">${a}</span>
+                  <button type="button" class="settings-mini-btn focusable" data-modal-action="edit-birthday" data-bd-id="${e.id}">
+                    تعديل
+                  </button>
                   <button type="button" class="settings-mini-btn focusable" data-modal-action="delete-birthday" data-bd-id="${e.id}">
                     حذف
                   </button>
                 </div>
               </div>
-            `).join(``);return`
-      ${P(`أعياد الميلاد الخاصة · العد التنازلي`,e,R.length)}
-      <div class="settings-inline-form">
+            `}).join(``);return`
+      ${P(`أعياد الميلاد وذكريات الرحيل · التذكيرات العائلية`,e,R.length)}
+      <div class="settings-inline-form" style="flex-wrap:wrap;">
+        <select id="modal-bd-type" class="settings-select-input">
+          <option value="birthday" ${r===`birthday`?`selected`:``}>🎂 عيد ميلاد</option>
+          <option value="memorial" ${r===`memorial`?`selected`:``}>🕯️ تاريخ وفاة / ذكرى رحيل</option>
+        </select>
         <input
           type="text"
           id="modal-bd-name"
           class="settings-text-input"
-          placeholder="الاسم أو المناسبة..."
+          placeholder="${r===`memorial`?`اسم الفقيد رحمه الله...`:`الاسم أو المناسبة...`}"
           value="${j(F.draftBdName||``)}"
         />
-        <select id="modal-bd-day" class="settings-select-input">${n}</select>
-        <select id="modal-bd-month" class="settings-select-input">${r}</select>
+        <select id="modal-bd-day" class="settings-select-input">${i}</select>
+        <select id="modal-bd-month" class="settings-select-input">${a}</select>
+        <input
+          type="number"
+          id="modal-bd-year"
+          class="settings-text-input"
+          style="max-width:110px;"
+          min="1900"
+          max="2100"
+          placeholder="السنة (اختياري)"
+          value="${j(F.draftBdYear||``)}"
+        />
         <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="save-new-birthday" data-form-prefix="modal">
-          إضافة عيد ميلاد
+          ${n?`حفظ التعديل`:`إضافة مناسبة`}
         </button>
+        ${n?`<button type="button" class="modal-tab-btn focusable" data-modal-action="cancel-edit-birthday">إلغاء</button>`:``}
       </div>
-      <div class="modal-glass-panel settings-reorder-list">${i}</div>
+      <div class="modal-glass-panel settings-reorder-list">${o}</div>
     `}if(A===`islamicEvents`){let e=R.indexOf(`islamicEvents`),t=ee(q.timeZone).map((e,t)=>`
         <tr class="${t===0?`is-accented`:``}">
           <td>${e.name}</td>
@@ -656,7 +675,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
             </div>
             <span style="font-size:11.5px;color:var(--text-muted);">${e.ayahCount} آية</span>
           </button>
-        `).join(``);let v=l&&Array.isArray(a.ayahs)?a.ayahs.filter(e=>String(e.text||``).includes(l)):[],y=v.length>0?v:a.ayahs||[],b=y.length>0?y.map(e=>`<span class="mushaf-verse-span focusable ${m===e.n?`is-selected`:``}" tabindex="0" role="button" data-modal-action="mushaf-focus-verse" data-ayah-num="${e.n}" aria-label="الآية ${e.n}"><span class="mushaf-verse-text">${j(e.text)}</span> <button type="button" class="mushaf-ayah-num focusable ${u===e.n?`is-active`:``}" data-modal-action="mushaf-select-ayah" data-ayah-num="${e.n}" title="الآية ${e.n}">﴿${e.n}﴾</button></span>`).join(` `):`<div style="text-align:center;padding:36px 12px;font-size:16px;color:var(--text-secondary);">جاري تحميل آيات سورة ${j(n.name)} بالرسم العثماني والتفسير الميسر...</div>`,x=F.mushafReciterId||r[0].id,S=r.find(e=>e.id===x)||r[0],C=r.map(e=>`<option value="${e.id}" ${e.id===S.id?`selected`:``}>${j(e.name)} · ${j(e.style)}</option>`).join(``),w=Number(de||0),T=Number(fe||0);return`
+        `).join(``);let v=l&&Array.isArray(a.ayahs)?a.ayahs.filter(e=>String(e.text||``).includes(l)):[],y=v.length>0?v:a.ayahs||[],b=y.length>0?y.map(e=>`<span class="mushaf-verse-span focusable ${m===e.n?`is-selected`:``}" tabindex="0" role="button" data-modal-action="mushaf-focus-verse" data-ayah-num="${e.n}" aria-label="الآية ${e.n}"><span class="mushaf-verse-text">${j(e.text)}</span> <button type="button" class="mushaf-ayah-num focusable ${u===e.n?`is-active`:``}" data-modal-action="mushaf-select-ayah" data-ayah-num="${e.n}" title="الآية ${e.n}">﴿${e.n}﴾</button></span>`).join(` `):`<div style="text-align:center;padding:36px 12px;font-size:16px;color:var(--text-secondary);">جاري تحميل آيات سورة ${j(n.name)} بالرسم العثماني والتفسير الميسر...</div>`,x=F.mushafReciterId||r[0].id,S=r.find(e=>e.id===x)||r[0],C=r.map(e=>`<option value="${e.id}" ${e.id===S.id?`selected`:``}>${j(e.name)} · ${j(e.style)}</option>`).join(``),w=Number(de||0),T=Number(et||0);return`
       <div class="mushaf-tv-shell ${o?`is-fullscreen`:``}">
         <aside class="mushaf-tv-sidebar" aria-label="${s?`التفسير الميسر`:`فهرس السور`}">
           <div class="mushaf-sidebar-header">
@@ -735,7 +754,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
           </div>
           <div class="mushaf-player-progress-wrap">
             <div class="mushaf-player-meta-row">
-              <span>تلاوة: سورة ${j(n.name)} — ${j(S.name)} (${j(pe)})</span>
+              <span>تلاوة: سورة ${j(n.name)} — ${j(S.name)} (${j(tt)})</span>
               <span id="mushaf-time-label" style="font-variant-numeric:tabular-nums;">
                 ${ie(w)} / ${T>0?ie(T):`--:--`}
               </span>
@@ -867,7 +886,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
       ${P(`الإذاعة المباشرة`)}
       <div class="modal-glass-panel" style="display:flex;flex-direction:column;gap:14px;">
         <div style="font-size:16px;font-weight:700;color:var(--accent-color);">${j(e.name)}</div>
-        <div style="font-size:13.5px;color:var(--text-secondary);">الحالة: ${j(me)} · مستوى الصوت: ${t}%</div>
+        <div style="font-size:13.5px;color:var(--text-secondary);">الحالة: ${j(nt)} · مستوى الصوت: ${t}%</div>
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable ${F.radioPlaying?`is-active`:``}" data-modal-action="toggle-radio">
             ${F.radioPlaying?`إيقاف البث`:`تشغيل الإذاعة`}
@@ -961,7 +980,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
           </div>
         </section>
       </div>
-    `}let J=F.showNavHints!==!1;v[F.cityId]||v.jericho;let Ce=Array.isArray(he)&&he.length>0?he:i,we=Ce[F.wallpaperIdx]||Ce[0],Te=Array.isArray(F.enabledTabs)?F.enabledTabs:R,Ee=Array.isArray(F.enabledAppIds)?F.enabledAppIds:H.map(e=>e.id),De={prayer:`مواقيت اليوم`,weather:`الطقس`,news:`الأخبار`,standings:`ترتيب الدوري`,matches:`مباريات فرقك`,sacred:`آية اليوم / حديث اليوم`,notes:`المذكرة والمهام`,birthdays:`أعياد الميلاد الخاصة`,islamicEvents:`المناسبات الدينية`,nationalEvents:`المناسبات الوطنية`,globalEvents:`المناسبات العالمية`,worldNews:`الأخبار العالمية`,localNews:`الأخبار المحلية`,techNews:`الأخبار التقنية`},Oe=Array.isArray(F.tabOrder)?F.tabOrder:Object.keys(De),ke=[`prayer`,`weather`,`notes`,`birthdays`,`islamicEvents`,`nationalEvents`,`globalEvents`,`standings`,`matches`,`sacred`,`worldNews`,`localNews`,`techNews`,`news`],Ae={prayer:`مواقيت الصلاة والإقامة`,weather:`الطقس والتوقعات المفصلة`,notes:`المذكرة والمهام`,birthdays:`أعياد الميلاد الخاصة`,islamicEvents:`المناسبات الدينية`,nationalEvents:`المناسبات الوطنية`,globalEvents:`المناسبات العالمية`,standings:`ترتيب الدوري`,matches:`جدول المباريات`,sacred:`آية اليوم والحديث الشريف`,worldNews:`الأخبار العالمية`,localNews:`الأخبار المحلية`,techNews:`الأخبار التقنية`,news:`الأخبار العامة`},je=Array.isArray(F.modalOrder)&&F.modalOrder.length>0?F.modalOrder:ke,Me=Array.isArray(F.hiddenModalIds)?F.hiddenModalIds:[],Ne=je.filter(e=>!Me.includes(e)),Pe=Array.isArray(F.compactBarSlots)&&F.compactBarSlots.length===3?F.compactBarSlots:[{id:`slot-1`,type:`prayer`,visible:!0},{id:`slot-2`,type:`islamicEvents`,visible:!0},{id:`slot-3`,type:`match`,visible:!0}],Fe=Pe.filter(e=>e.visible!==!1).length,Ie=Number(F.tickerAlpha??.76),Le=Number(F.tickerScale??1),Re=F.tickerSections&&typeof F.tickerSections==`object`?Object.values(F.tickerSections).filter(Boolean).length:5,Y=[{id:`device`,label:`إعدادات الجهاز`,meta:`إعدادات التلفاز الفعلية · الشاشة · الصوت · الشبكة`,linkedArea:`إعدادات Android TV الأصلية + الأذونات + الواجهة الأساسية وشاشة التوقف`,jumpLabel:`فتح إعدادات التلفاز الآن`},{id:`modes`,label:`الأوضاع`,meta:`${F.ultraSmoothMode===!1?F.balancedSmoothMode===!0?`متوسط السلاسة: مُفعّل`:F.proMode===!0?`برو: مُفعّل`:F.customMode===!0?`مخصص: مُفعّل`:`الأوضاع: متوقف`:`السلاسة الفائقة: مُفعّل`}${F.balancedPackMode===!0?` · المتوازنة: مُفعّلة`:F.safePackMode===!0?` · الآمنة: مُفعّلة`:``}${F.perfPackMode===!0?` · الأداء: مُفعّلة`:``}${F.simpleListMode===!0?` · قائمة بسيطه`:` · قائمة برو (أصلية)`}`,linkedArea:`الأوضاع (السلاسة الفائقة · الأداء · الحركات)`,jumpLabel:`الانتقال إلى الأوضاع`},{id:`location`,label:`الموقع`,meta:`${q.cityName} · ${q.countryName}`,linkedArea:`مواقيت الصلاة + الوقت والتاريخ + الطقس + الأخبار المحلية + المناسبات الوطنية`,jumpLabel:`تحديد الموقع في الواجهة`},{id:`appearance`,label:`الخلفيات والساعة`,meta:we.name,linkedArea:`الخلفية الكاملة + الساعة الرقمية + ألوان الإعدادات والواجهة`,jumpLabel:`معاينة الخلفية والساعة`},{id:`topbar`,label:`الشريط العلوي`,meta:`${Math.round((F.topbarScale??1)*100)}% · ${F.topbarCircularMode?`دائري`:`قياسي`}`,linkedArea:`الشريط العلوي (الإعدادات · التطبيقات · الأدوات · الشبكة · الطقس)`,jumpLabel:`تحديد الشريط العلوي`},{id:`card`,label:`البطاقة والتبويبات`,meta:`${Te.length} / ${Oe.length} تبويب`,linkedArea:`بطاقة المعلومات الرئيسية يمين الشاشة`,jumpLabel:`الانتقال إلى البطاقة`},{id:`modals`,label:`نوافذ التوسعة`,meta:`${Ne.length} / ${je.length} نافذة · ${F.modalAutoRotate===!1?`ثابت`:`تقليب ${Number(F.modalRotateSeconds||12)}ث`}`,linkedArea:`النوافذ التفصيلية المنبثقة فوق الخلفية`,jumpLabel:`فتح نافذة البطاقة الحالية`},{id:`dock`,label:`شريط التطبيقات المفضلة`,meta:F.showAppDock===!1?`مخفي`:`${Ee.length} مفضلة · ${Math.round(Number(F.dockScale??1)*100)}%`,linkedArea:`شريط التطبيقات السريع أسفل الوسط`,jumpLabel:`الانتقال إلى التطبيقات`},{id:`infobar`,label:`شريط المعلومات`,meta:F.showCompactBar===!1?`مخفي`:`${Fe} / 3 عناصر`,linkedArea:`شريط المعلومات المختصر فوق الشريط المتحرك`,jumpLabel:`تحديد شريط المعلومات`},{id:`ticker`,label:`الشريط المتحرك`,meta:`${F.tickerNoBlur?`شفاف كامل`:`${Math.round(Ie*100)}%`} · ${Math.round(Le*100)}% · ${Re} أقسام`,linkedArea:`الشريط المتحرك أسفل الشاشة (الأسعار والفوركس والأخبار)`,jumpLabel:`تحديد الشريط المتحرك`},{id:`fonts`,label:`الخطوط`,meta:`${S.find(e=>e.id===(F.fontUi||`tajawal`))?.label.split(` `)[0]||`تجوال`} · ${Math.round(Number(F.fontScale??1)*100)}%`,linkedArea:`خط الواجهة + خط الآيات والأحاديث + خط الساعة`,jumpLabel:`معاينة الخطوط في الواجهة`},{id:`radioWorship`,label:`الإذاعة والعبادة`,meta:`${F.radioPlaying?`يبث الآن`:`إذاعة متوقفة`} · ${F.adhanScope===`off`||F.adhanEnabled===!1?`الأذان متوقف`:`الأذان مفعّل`}`,linkedArea:`الزر العلوي للإذاعة + شاشة التوقف + تنبيهات الأذان والمواقيت`,jumpLabel:`تحديد زر الإذاعة العلوي`},{id:`notifications`,label:`الإشعارات`,meta:F.notificationsEnabled===!1?`ملغاة`:`${[F.notifTasks,F.notifBirthdays,F.notifNational,F.notifGlobal,F.notifIslamic].filter(e=>e!==!1).length} فئات · قبل ${Number(F.notifLeadDays??1)} يوم ${Number(F.notifLeadHours??0)} س`,linkedArea:`التذكيرات والمهام + أعياد الميلاد + المناسبات الوطنية والعالمية والدينية + شريط التنبيهات العلوي`,jumpLabel:`معاينة شريط التنبيهات`},{id:`screensaver`,label:`شاشة التوقف`,meta:`${F.screensaverEnabled===!1?`متوقفة`:`${F.screensaverTimeout||5} د`} · ${F.screensaverClockStyle===`analog-simple`?`عقارب بسيطة`:F.screensaverClockStyle===`analog-classic`?`عقارب كلاسيكية`:`رقمية`} · ${F.screensaverOledProtection?`حماية OLED`:`عادي`}`,linkedArea:`شاشة التوقف المحيطية + حماية شاشات OLED من التطبيع + إيقاف الشاشة التلقائي`,jumpLabel:`معاينة شاشة التوقف الآن`},{id:`setup`,label:`الإعداد الكامل`,meta:`الإعداد الكامل عبر ADB المحلي · شاشة التوقف · الواجهة الأساسية · التراجع`,linkedArea:`إعدادات التلفاز الفعلية · الواجهة الأساسية · شاشة التوقف`,jumpLabel:`فتح الإعداد`},{id:`backup`,label:`النسخ الاحتياطي والفحص`,meta:`نسخة احتياطية · استعادة · إعادة ضبط · فحص داخلي`,linkedArea:`النسخ الاحتياطي والفحص`,jumpLabel:`فتح النسخ الاحتياطي`}],X=Math.max(0,Math.min(Y.length-1,Number(F.settingsSectionIdx||0)));Y[X]?.id===`device`&&(X=Math.min(Y.length-1,X+1));let Z=Y[X],ze=Y.map((e,t)=>`
+    `}let J=F.showNavHints!==!1;v[F.cityId]||v.jericho;let dt=Array.isArray(rt)&&rt.length>0?rt:i,en=dt[F.wallpaperIdx]||dt[0],tn=Array.isArray(F.enabledTabs)?F.enabledTabs:R,nn=Array.isArray(F.enabledAppIds)?F.enabledAppIds:H.map(e=>e.id),rn={prayer:`مواقيت اليوم`,weather:`الطقس`,news:`الأخبار`,standings:`ترتيب الدوري`,matches:`مباريات فرقك`,sacred:`آية اليوم / حديث اليوم`,notes:`المذكرة والمهام`,birthdays:`أعياد الميلاد والذكريات`,islamicEvents:`المناسبات الدينية`,nationalEvents:`المناسبات الوطنية`,globalEvents:`المناسبات العالمية`,worldNews:`الأخبار العالمية`,localNews:`الأخبار المحلية`,techNews:`الأخبار التقنية`},an=Array.isArray(F.tabOrder)?F.tabOrder:Object.keys(rn),on=[`prayer`,`weather`,`notes`,`birthdays`,`islamicEvents`,`nationalEvents`,`globalEvents`,`standings`,`matches`,`sacred`,`worldNews`,`localNews`,`techNews`,`news`],sn={prayer:`مواقيت الصلاة والإقامة`,weather:`الطقس والتوقعات المفصلة`,notes:`المذكرة والمهام`,birthdays:`أعياد الميلاد والذكريات`,islamicEvents:`المناسبات الدينية`,nationalEvents:`المناسبات الوطنية`,globalEvents:`المناسبات العالمية`,standings:`ترتيب الدوري`,matches:`جدول المباريات`,sacred:`آية اليوم والحديث الشريف`,worldNews:`الأخبار العالمية`,localNews:`الأخبار المحلية`,techNews:`الأخبار التقنية`,news:`الأخبار العامة`},cn=Array.isArray(F.modalOrder)&&F.modalOrder.length>0?F.modalOrder:on,ln=Array.isArray(F.hiddenModalIds)?F.hiddenModalIds:[],un=cn.filter(e=>!ln.includes(e)),dn=Array.isArray(F.compactBarSlots)&&F.compactBarSlots.length===3?F.compactBarSlots:[{id:`slot-1`,type:`prayer`,visible:!0},{id:`slot-2`,type:`islamicEvents`,visible:!0},{id:`slot-3`,type:`match`,visible:!0}],er=dn.filter(e=>e.visible!==!1).length,tr=Number(F.tickerAlpha??.76),nr=Number(F.tickerScale??1),rr=F.tickerSections&&typeof F.tickerSections==`object`?Object.values(F.tickerSections).filter(Boolean).length:5,Y=[{id:`device`,label:`إعدادات الجهاز`,meta:`إعدادات التلفاز الفعلية · الشاشة · الصوت · الشبكة`,linkedArea:`إعدادات Android TV الأصلية + الأذونات + الواجهة الأساسية وشاشة التوقف`,jumpLabel:`فتح إعدادات التلفاز الآن`},{id:`modes`,label:`الأوضاع`,meta:`${F.ultraSmoothMode===!1?F.balancedSmoothMode===!0?`متوسط السلاسة: مُفعّل`:F.proMode===!0?`برو: مُفعّل`:F.customMode===!0?`مخصص: مُفعّل`:`الأوضاع: متوقف`:`السلاسة الفائقة: مُفعّل`}${F.balancedPackMode===!0?` · المتوازنة: مُفعّلة`:F.safePackMode===!0?` · الآمنة: مُفعّلة`:``}${F.perfPackMode===!0?` · الأداء: مُفعّلة`:``}${F.simpleListMode===!0?` · قائمة بسيطه`:` · قائمة برو (أصلية)`}`,linkedArea:`الأوضاع (السلاسة الفائقة · الأداء · الحركات)`,jumpLabel:`الانتقال إلى الأوضاع`},{id:`location`,label:`الموقع`,meta:`${q.cityName} · ${q.countryName}`,linkedArea:`مواقيت الصلاة + الوقت والتاريخ + الطقس + الأخبار المحلية + المناسبات الوطنية`,jumpLabel:`تحديد الموقع في الواجهة`},{id:`appearance`,label:`الخلفيات والساعة`,meta:en.name,linkedArea:`الخلفية الكاملة + الساعة الرقمية + ألوان الإعدادات والواجهة`,jumpLabel:`معاينة الخلفية والساعة`},{id:`topbar`,label:`الشريط العلوي`,meta:`${Math.round((F.topbarScale??1)*100)}% · ${F.topbarCircularMode?`دائري`:`قياسي`}`,linkedArea:`الشريط العلوي (الإعدادات · التطبيقات · الأدوات · الشبكة · الطقس)`,jumpLabel:`تحديد الشريط العلوي`},{id:`card`,label:`البطاقة والتبويبات`,meta:`${tn.length} / ${an.length} تبويب`,linkedArea:`بطاقة المعلومات الرئيسية يمين الشاشة`,jumpLabel:`الانتقال إلى البطاقة`},{id:`modals`,label:`نوافذ التوسعة`,meta:`${un.length} / ${cn.length} نافذة · ${F.modalAutoRotate===!1?`ثابت`:`تقليب ${Number(F.modalRotateSeconds||12)}ث`}`,linkedArea:`النوافذ التفصيلية المنبثقة فوق الخلفية`,jumpLabel:`فتح نافذة البطاقة الحالية`},{id:`dock`,label:`شريط التطبيقات المفضلة`,meta:F.showAppDock===!1?`مخفي`:`${nn.length} مفضلة · ${Math.round(Number(F.dockScale??1)*100)}%`,linkedArea:`شريط التطبيقات السريع أسفل الوسط`,jumpLabel:`الانتقال إلى التطبيقات`},{id:`infobar`,label:`شريط المعلومات`,meta:F.showCompactBar===!1?`مخفي`:`${er} / 3 عناصر`,linkedArea:`شريط المعلومات المختصر فوق الشريط المتحرك`,jumpLabel:`تحديد شريط المعلومات`},{id:`ticker`,label:`الشريط المتحرك`,meta:`${F.tickerNoBlur?`شفاف كامل`:`${Math.round(tr*100)}%`} · ${Math.round(nr*100)}% · ${rr} أقسام`,linkedArea:`الشريط المتحرك أسفل الشاشة (الأسعار والفوركس والأخبار)`,jumpLabel:`تحديد الشريط المتحرك`},{id:`fonts`,label:`الخطوط`,meta:`${S.find(e=>e.id===(F.fontUi||`tajawal`))?.label.split(` `)[0]||`تجوال`} · ${Math.round(Number(F.fontScale??1)*100)}%`,linkedArea:`خط الواجهة + خط الآيات والأحاديث + خط الساعة`,jumpLabel:`معاينة الخطوط في الواجهة`},{id:`radioWorship`,label:`الإذاعة والعبادة`,meta:`${F.radioPlaying?`يبث الآن`:`إذاعة متوقفة`} · ${F.adhanScope===`off`||F.adhanEnabled===!1?`الأذان متوقف`:`الأذان مفعّل`}`,linkedArea:`الزر العلوي للإذاعة + شاشة التوقف + تنبيهات الأذان والمواقيت`,jumpLabel:`تحديد زر الإذاعة العلوي`},{id:`notifications`,label:`الإشعارات`,meta:F.notificationsEnabled===!1?`ملغاة`:`${[F.notifTasks,F.notifBirthdays,F.notifNational,F.notifGlobal,F.notifIslamic].filter(e=>e!==!1).length} فئات · قبل ${Number(F.notifLeadDays??1)} يوم ${Number(F.notifLeadHours??0)} س`,linkedArea:`التذكيرات والمهام + أعياد الميلاد + المناسبات الوطنية والعالمية والدينية + شريط التنبيهات العلوي`,jumpLabel:`معاينة شريط التنبيهات`},{id:`screensaver`,label:`شاشة التوقف`,meta:`${F.screensaverEnabled===!1?`متوقفة`:`${F.screensaverTimeout||5} د`} · ${F.screensaverClockStyle===`analog-simple`?`عقارب بسيطة`:F.screensaverClockStyle===`analog-classic`?`عقارب كلاسيكية`:`رقمية`} · ${F.screensaverOledProtection?`حماية OLED`:`عادي`}`,linkedArea:`شاشة التوقف المحيطية + حماية شاشات OLED من التطبيع + إيقاف الشاشة التلقائي`,jumpLabel:`معاينة شاشة التوقف الآن`},{id:`setup`,label:`الإعداد الكامل`,meta:`الإعداد الكامل عبر ADB المحلي · شاشة التوقف · الواجهة الأساسية · التراجع`,linkedArea:`إعدادات التلفاز الفعلية · الواجهة الأساسية · شاشة التوقف`,jumpLabel:`فتح الإعداد`},{id:`backup`,label:`النسخ الاحتياطي والفحص`,meta:`نسخة احتياطية · استعادة · إعادة ضبط · فحص داخلي`,linkedArea:`النسخ الاحتياطي والفحص`,jumpLabel:`فتح النسخ الاحتياطي`}],X=Math.max(0,Math.min(Y.length-1,Number(F.settingsSectionIdx||0)));Y[X]?.id===`device`&&(X=Math.min(Y.length-1,X+1));let Z=Y[X],ir=Y.map((e,t)=>`
       <button
         type="button"
         class="settings-nav-item focusable ${t===X?`is-active`:``}"
@@ -979,7 +998,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
       >
         <span class="settings-nav-label">✨ معالج الترحيب ${F.onboardingDone===!1?`(لم يكتمل)`:`(إعادة)`}</span>
       </button>
-    `,Be={device:`📺`,modes:`⚡`,location:`📍`,appearance:`🎨`,topbar:`📊`,card:`🗂️`,modals:`🪟`,dock:`📌`,infobar:`ℹ️`,ticker:`📰`,fonts:`🔤`,radioWorship:`📻`,notifications:`🔔`,screensaver:`💤`,setup:`🛠️`,backup:`💾`},Q=``;if(Z.id===`modes`)Q=`
+    `,ar={device:`📺`,modes:`⚡`,location:`📍`,appearance:`🎨`,topbar:`📊`,card:`🗂️`,modals:`🪟`,dock:`📌`,infobar:`ℹ️`,ticker:`📰`,fonts:`🔤`,radioWorship:`📻`,notifications:`🔔`,screensaver:`💤`,setup:`🛠️`,backup:`💾`},Q=``;if(Z.id===`modes`)Q=`
       <div class="settings-group-block">
         <div class="settings-group-title">أصوات الواجهة</div>
         <div class="modal-tabs-strip">
@@ -1193,7 +1212,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
         </div>
         ${s}
       </div>
-    `}else if(Z.id===`appearance`){let e=Ce.map((e,t)=>`
+    `}else if(Z.id===`appearance`){let e=dt.map((e,t)=>`
       <button
         type="button"
         class="wallpaper-thumb-btn focusable ${t===F.wallpaperIdx?`is-active`:``}"
@@ -1249,7 +1268,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
           <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="fetch-wp-all" ${W?`disabled`:``}>
             ${W?`جاري الفحص والجلب...`:`جلب من جميع المواقع معاً`}
           </button>
-          ${Ce.length>i.length?`<button type="button" class="modal-tab-btn focusable" data-modal-action="reset-wallpapers">استعادة الافتراضية</button>`:``}
+          ${dt.length>i.length?`<button type="button" class="modal-tab-btn focusable" data-modal-action="reset-wallpapers">استعادة الافتراضية</button>`:``}
         </div>
         <div class="wallpaper-picker-grid">${e}</div>
       </div>
@@ -1450,11 +1469,11 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
           ${i.map((e,t)=>o(e,`tool`,t,i.length)).join(``)}
         </div>
       </div>
-    `}else if(Z.id===`card`){let e=Number(F.cardRotateSeconds||10),r=Math.round((F.cardScale??1)*100),i=Math.round((F.cardAlpha??.78)*100),a=Math.round((F.cardGlow??.6)*100),o=Math.round((F.cardLight??1)*100),c=Number(F.cardFrame??1.3),l=Array.isArray(F.notesTasks)?F.notesTasks:[],d=E(F.birthdays||[],q.timeZone),f=F.selectedNewsSources||{},p=Array.from({length:31},(e,t)=>t+1).map(e=>`<option value="${e}" ${Number(F.draftBdDay||1)===e?`selected`:``}>${e}</option>`).join(``),m=O.map((e,t)=>`<option value="${t+1}" ${Number(F.draftBdMonth||1)===t+1?`selected`:``}>${e}</option>`).join(``),g=Oe.map((e,t)=>{let n=Te.includes(e);return`
+    `}else if(Z.id===`card`){let e=Number(F.cardRotateSeconds||10),r=Math.round((F.cardScale??1)*100),i=Math.round((F.cardAlpha??.78)*100),a=Math.round((F.cardGlow??.6)*100),o=Math.round((F.cardLight??1)*100),c=Number(F.cardFrame??1.3),l=Array.isArray(F.notesTasks)?F.notesTasks:[],d=E(F.birthdays||[],q.timeZone),f=F.selectedNewsSources||{},p=Array.from({length:31},(e,t)=>t+1).map(e=>`<option value="${e}" ${Number(F.draftBdDay||1)===e?`selected`:``}>${e}</option>`).join(``),m=O.map((e,t)=>`<option value="${t+1}" ${Number(F.draftBdMonth||1)===t+1?`selected`:``}>${e}</option>`).join(``),g=an.map((e,t)=>{let n=tn.includes(e);return`
           <div class="settings-reorder-row">
             <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-              <span style="font-size:14px;font-weight:600;">${De[e]||e}</span>
-              ${e===`notes`?`<button type="button" class="settings-mini-btn is-active focusable" data-modal-action="toggle-add-note-form">+ إضافة مذكرة/مهمة</button>`:e===`birthdays`?`<button type="button" class="settings-mini-btn is-active focusable" data-modal-action="toggle-add-birthday-form">+ إضافة عيد ميلاد</button>`:``}
+              <span style="font-size:14px;font-weight:600;">${rn[e]||e}</span>
+              ${e===`notes`?`<button type="button" class="settings-mini-btn is-active focusable" data-modal-action="toggle-add-note-form">+ إضافة مذكرة/مهمة</button>`:e===`birthdays`?`<button type="button" class="settings-mini-btn is-active focusable" data-modal-action="toggle-add-birthday-form">+ إضافة مناسبة / ذكرى رحيل</button>`:``}
             </div>
             <div class="settings-reorder-controls">
               <button
@@ -1471,7 +1490,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
                 data-modal-action="move-card-tab"
                 data-tab-key="${e}"
                 data-dir="next"
-                ${t===Oe.length-1?`disabled style="opacity:0.4;"`:``}
+                ${t===an.length-1?`disabled style="opacity:0.4;"`:``}
               >▼ أسفل</button>
               <button
                 type="button"
@@ -1595,7 +1614,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
       </div>
 
       <div class="settings-group-block">
-        <div class="settings-group-title">المذكرة والمهام وأعياد الميلاد الخاصة</div>
+        <div class="settings-group-title">المذكرة والمهام وأعياد الميلاد وذكريات الرحيل</div>
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable ${F.showAddNoteForm?`is-active`:``}" data-modal-action="toggle-add-note-form">
             + إضافة مذكرة أو مهمة جديدة (${l.length})
@@ -1604,10 +1623,10 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
             إدارة المهام والمذكرات
           </button>
           <button type="button" class="modal-tab-btn focusable ${F.showAddBirthdayForm?`is-active`:``}" data-modal-action="toggle-add-birthday-form">
-            + إضافة عيد ميلاد (${d.length})
+            + إضافة عيد ميلاد / ذكرى رحيل (${d.length})
           </button>
           <button type="button" class="modal-tab-btn focusable" data-modal-action="open-target-modal" data-target="birthdays">
-            عرض عداد أعياد الميلاد
+            عرض وإدارة التذكيرات
           </button>
         </div>
 
@@ -1628,23 +1647,37 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
                 </button>
               </div>`:``}
 
-        ${F.showAddBirthdayForm?`<div class="settings-inline-form">
+        ${F.showAddBirthdayForm?`<div class="settings-inline-form" style="flex-wrap:wrap;">
+                <select id="settings-bd-type" class="settings-select-input">
+                  <option value="birthday" ${F.draftBdType===`memorial`?``:`selected`}>🎂 عيد ميلاد</option>
+                  <option value="memorial" ${F.draftBdType===`memorial`?`selected`:``}>🕯️ تاريخ وفاة / ذكرى رحيل</option>
+                </select>
                 <input
                   type="text"
                   id="settings-bd-name"
                   class="settings-text-input"
-                  placeholder="الاسم (مثال: أحمد / ذكرى زواج)..."
+                  placeholder="الاسم أو المناسبة..."
                   value="${j(F.draftBdName||``)}"
                 />
                 <select id="settings-bd-day" class="settings-select-input">${p}</select>
                 <select id="settings-bd-month" class="settings-select-input">${m}</select>
+                <input
+                  type="number"
+                  id="settings-bd-year"
+                  class="settings-text-input"
+                  style="max-width:110px;"
+                  min="1900"
+                  max="2100"
+                  placeholder="السنة (اختياري)"
+                  value="${j(F.draftBdYear||``)}"
+                />
                 <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="save-new-birthday" data-form-prefix="settings">
-                  حفظ عيد الميلاد
+                  حفظ المناسبة
                 </button>
               </div>`:``}
 
-        ${d.length>0?`<div style="font-size:13px;color:var(--accent-color);">
-                أقرب عيد ميلاد: ${j(d[0].name)} (${d[0].dateLabel} · ${d[0].countdownLabel})
+        ${d.length>0?`<div style="font-size:13px;color:${d[0].type===`memorial`?`var(--text-secondary)`:`var(--accent-color)`};">
+                ${d[0].type===`memorial`?`🕯️ أقرب ذكرى رحيل:`:`🎂 أقرب مناسبة:`} ${j(d[0].displayTitle||d[0].name)} (${d[0].dateLabel} · ${d[0].countdownLabel})
               </div>`:``}
       </div>
 
@@ -1788,12 +1821,12 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
           `).join(``)||`<div style="color:var(--text-secondary);">لا توجد صور</div>`}
         </div>
       </div>
-    `}else if(Z.id===`modals`){let e=F.modalVeilMode||`balanced`,t=F.modalAutoRotate!==!1,n=Number(F.modalRotateSeconds||12),r=je.map((e,t)=>{let n=!Me.includes(e);return`
+    `}else if(Z.id===`modals`){let e=F.modalVeilMode||`balanced`,t=F.modalAutoRotate!==!1,n=Number(F.modalRotateSeconds||12),r=cn.map((e,t)=>{let n=!ln.includes(e);return`
           <div class="settings-reorder-row">
-            <span style="font-size:14px;font-weight:700;">${t+1}. ${Ae[e]||e}</span>
+            <span style="font-size:14px;font-weight:700;">${t+1}. ${sn[e]||e}</span>
             <div class="settings-reorder-controls">
               <button type="button" class="settings-mini-btn focusable" data-modal-action="move-modal-window" data-modal-id="${e}" data-dir="prev" ${t===0?`disabled`:``}>▲</button>
-              <button type="button" class="settings-mini-btn focusable" data-modal-action="move-modal-window" data-modal-id="${e}" data-dir="next" ${t===je.length-1?`disabled`:``}>▼</button>
+              <button type="button" class="settings-mini-btn focusable" data-modal-action="move-modal-window" data-modal-id="${e}" data-dir="next" ${t===cn.length-1?`disabled`:``}>▼</button>
               <button type="button" class="settings-mini-btn focusable ${n?`is-active`:``}" data-modal-action="toggle-modal-visibility" data-modal-id="${e}">
                 ${n?`ظاهرة`:`مخفية`}
               </button>
@@ -1838,9 +1871,9 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
       <div class="settings-group-block">
         <div class="settings-group-title">فتح ومعاينة نوافذ التوسعة المفعّلة (حسب الترتيب)</div>
         <div class="modal-tabs-strip">
-          ${Ne.map(e=>`
+          ${un.map(e=>`
               <button type="button" class="modal-tab-btn focusable" data-modal-action="open-target-modal" data-target="${e}">
-                ${Ae[e]||e}
+                ${sn[e]||e}
               </button>
             `).join(``)}
         </div>
@@ -1850,7 +1883,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
         <div class="settings-group-title">إعادة ترتيب وإظهار وإخفاء كل نافذة توسعة</div>
         <div class="settings-reorder-list">${r}</div>
       </div>
-    `}else if(Z.id===`dock`){let e=Math.round(Number(F.dockScale??1)*100),t=Math.round(Number(F.dockFocusScale??1.08)*100),n=Number(F.dockGlow??.45),r=Math.round(n*100),i=[`app`,`custom`].includes(F.dockGlowColorMode)?F.dockGlowColorMode:`adaptive`,a=F.dockGlowColorHex||`#38bdf8`,o=Math.min(1,Math.max(0,Number(F.dockBgAlpha??0))),s=Math.round(o*100),c=Math.round(Number(F.dockRoundness??25)),l=F.dockShape||`custom`,u=[{hex:`#38bdf8`,name:`سماوي`},{hex:`#fbbf24`,name:`ذهبي`},{hex:`#34d399`,name:`زمردي`},{hex:`#a78bfa`,name:`بنفسجي`},{hex:`#fb7185`,name:`وردي`},{hex:`#ef4444`,name:`أحمر`},{hex:`#f97316`,name:`برتقالي`},{hex:`#e2e8f0`,name:`أبيض فضي`}],d={adaptive:`تكيّفي مع الخلفية`,app:`ديناميكي بلون التطبيقات`,custom:`يدوي بلون محدد`},f={custom:`تدرج حر (${c}%)`,sharp:`مستطيل حاد`,rounded:`مستطيل ناعم`,pill:`كبسولة بيضاوية`,circle:`دائري كامل`,chamfer:`معين مشطوف`,hexagon:`سداسي هندسي`,leaf:`ورقة مائلة`},p=[{id:`sharp`,label:`مستطيل حاد`},{id:`rounded`,label:`مستطيل ناعم`},{id:`pill`,label:`كبسولة`},{id:`circle`,label:`دائري كامل`},{id:`chamfer`,label:`مشطوف`},{id:`hexagon`,label:`سداسي`},{id:`leaf`,label:`ورقة مائلة`}],m=new Map(H.map(e=>[e.id,e])),h=(Array.isArray(F.dockOrder)&&F.dockOrder.length>0?F.dockOrder:Ee).filter(e=>Ee.includes(e)&&m.has(e));for(let e of Ee)!h.includes(e)&&m.has(e)&&h.push(e);let g=h.map((e,t)=>{let n=m.get(e);return n?`
+    `}else if(Z.id===`dock`){let e=Math.round(Number(F.dockScale??1)*100),t=Math.round(Number(F.dockFocusScale??1.08)*100),n=Number(F.dockGlow??.45),r=Math.round(n*100),i=[`app`,`custom`].includes(F.dockGlowColorMode)?F.dockGlowColorMode:`adaptive`,a=F.dockGlowColorHex||`#38bdf8`,o=Math.min(1,Math.max(0,Number(F.dockBgAlpha??0))),s=Math.round(o*100),c=Math.round(Number(F.dockRoundness??25)),l=F.dockShape||`custom`,u=[{hex:`#38bdf8`,name:`سماوي`},{hex:`#fbbf24`,name:`ذهبي`},{hex:`#34d399`,name:`زمردي`},{hex:`#a78bfa`,name:`بنفسجي`},{hex:`#fb7185`,name:`وردي`},{hex:`#ef4444`,name:`أحمر`},{hex:`#f97316`,name:`برتقالي`},{hex:`#e2e8f0`,name:`أبيض فضي`}],d={adaptive:`تكيّفي مع الخلفية`,app:`ديناميكي بلون التطبيقات`,custom:`يدوي بلون محدد`},f={custom:`تدرج حر (${c}%)`,sharp:`مستطيل حاد`,rounded:`مستطيل ناعم`,pill:`كبسولة بيضاوية`,circle:`دائري كامل`,chamfer:`معين مشطوف`,hexagon:`سداسي هندسي`,leaf:`ورقة مائلة`},p=[{id:`sharp`,label:`مستطيل حاد`},{id:`rounded`,label:`مستطيل ناعم`},{id:`pill`,label:`كبسولة`},{id:`circle`,label:`دائري كامل`},{id:`chamfer`,label:`مشطوف`},{id:`hexagon`,label:`سداسي`},{id:`leaf`,label:`ورقة مائلة`}],m=new Map(H.map(e=>[e.id,e])),h=(Array.isArray(F.dockOrder)&&F.dockOrder.length>0?F.dockOrder:nn).filter(e=>nn.includes(e)&&m.has(e));for(let e of nn)!h.includes(e)&&m.has(e)&&h.push(e);let g=h.map((e,t)=>{let n=m.get(e);return n?`
           <div class="settings-reorder-row">
             <div style="display:flex;align-items:center;gap:10px;min-width:0;">
               <span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:${j(n.bg)};color:${j(n.color)};flex-shrink:0;">
@@ -2069,7 +2102,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
           <button type="button" class="modal-tab-btn focusable" data-modal-action="cycle-exp-glow-color">لون الوهج: ${F.expGlowColorMode===`unified`?`موحد`:`ديناميكي`}</button>
         </div>
       </div>
-      `)}else if(Z.id===`infobar`){let e=[{id:`prayer`,label:`الصلاة القادمة والإقامة`},{id:`islamicEvents`,label:`المناسبات الدينية القادمة (رمضان والأعياد)`},{id:`match`,label:`المباراة القادمة لفرقك`},{id:`notes`,label:`المذكرة والمهام`},{id:`birthdays`,label:`أعياد الميلاد القادمة (بالعداد)`},{id:`nationalEvents`,label:`المناسبات الوطنية`},{id:`globalEvents`,label:`المناسبات العالمية`},{id:`weather`,label:`حالة الطقس الحالية`}],t=[`المكان الأول (يمين)`,`المكان الثاني (الوسط)`,`المكان الثالث (يسار)`],n=Pe.map((n,r)=>{let i=n.visible!==!1,a=e.map(e=>`<option value="${e.id}" ${n.type===e.id?`selected`:``}>${e.label}</option>`).join(``);return`
+      `)}else if(Z.id===`infobar`){let e=[{id:`prayer`,label:`الصلاة القادمة والإقامة`},{id:`islamicEvents`,label:`المناسبات الدينية القادمة (رمضان والأعياد)`},{id:`match`,label:`المباراة القادمة لفرقك`},{id:`notes`,label:`المذكرة والمهام`},{id:`birthdays`,label:`أعياد الميلاد القادمة (بالعداد)`},{id:`nationalEvents`,label:`المناسبات الوطنية`},{id:`globalEvents`,label:`المناسبات العالمية`},{id:`weather`,label:`حالة الطقس الحالية`}],t=[`المكان الأول (يمين)`,`المكان الثاني (الوسط)`,`المكان الثالث (يسار)`],n=dn.map((n,r)=>{let i=n.visible!==!1,a=e.map(e=>`<option value="${e.id}" ${n.type===e.id?`selected`:``}>${e.label}</option>`).join(``);return`
           <div class="settings-slot-row">
             <span class="settings-slot-badge">${t[r]||`الخانة ${r+1}`}</span>
             <select
@@ -2081,7 +2114,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
             </select>
             <div class="settings-reorder-controls">
               <button type="button" class="settings-mini-btn focusable" data-modal-action="move-info-slot" data-slot-idx="${r}" data-dir="prev" ${r===0?`disabled`:``}>يمين ▲</button>
-              <button type="button" class="settings-mini-btn focusable" data-modal-action="move-info-slot" data-slot-idx="${r}" data-dir="next" ${r===Pe.length-1?`disabled`:``}>يسار ▼</button>
+              <button type="button" class="settings-mini-btn focusable" data-modal-action="move-info-slot" data-slot-idx="${r}" data-dir="next" ${r===dn.length-1?`disabled`:``}>يسار ▼</button>
               <button type="button" class="settings-mini-btn focusable ${i?`is-active`:``}" data-modal-action="toggle-info-slot-visibility" data-slot-idx="${r}">
                 ${i?`ظاهرة`:`مخفية`}
               </button>
@@ -2123,7 +2156,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
         <div class="settings-group-title">تبديل أماكن الخانات الـ 3 واستبدال كل معلومة وإظهارها أو إخفائها</div>
         <div class="settings-reorder-list">${n}</div>
       </div>
-    `}else if(Z.id===`ticker`){let e=Number(F.tickerSpeed||45),t=Math.round(Le*100),n=Math.round(Ie*100),r=F.tickerNoBlur?0:n,i=100-r,a=F.tickerSections||{markets:!0,localNews:!0,worldNews:!0,techNews:!0,sportsNews:!0},o=Array.isArray(F.forexItems)&&F.forexItems.length>0?F.forexItems:w,s=new Map((Array.isArray(_e)?_e:[]).map(e=>[e.id||e.label,e])),c=Se.currencyCode||`ILS`,l=Se.currencyName||`العملة المحلية`,u=Se.currencySymbol||c,d=F.draftForexBase||`USD`,p=F.draftForexQuote||c,m=f.map(e=>`<option value="${e.code}" ${e.code===d?`selected`:``}>${j(e.name)} (${e.code})</option>`).join(``),h=f.map(e=>`<option value="${e.code}" ${e.code===p?`selected`:``}>${j(e.name)} (${e.code})</option>`).join(``),g=[{key:`markets`,label:`الأسواق والفوركس والعملات`},{key:`localNews`,label:`الأخبار المحلية (${j(Se.name)})`},{key:`worldNews`,label:`الأخبار العالمية`},{key:`techNews`,label:`الأخبار التقنية`},{key:`sportsNews`,label:`أخبار الرياضة`}],_=o.map((e,t)=>{let n=s.get(e.id)||s.get(e.label),r=n?.value||e.value||`مباشر`,i=n?.delta||e.delta||``;return`
+    `}else if(Z.id===`ticker`){let e=Number(F.tickerSpeed||45),t=Math.round(nr*100),n=Math.round(tr*100),r=F.tickerNoBlur?0:n,i=100-r,a=F.tickerSections||{markets:!0,localNews:!0,worldNews:!0,techNews:!0,sportsNews:!0},o=Array.isArray(F.forexItems)&&F.forexItems.length>0?F.forexItems:w,s=new Map((Array.isArray(at)?at:[]).map(e=>[e.id||e.label,e])),c=ut.currencyCode||`ILS`,l=ut.currencyName||`العملة المحلية`,u=ut.currencySymbol||c,d=F.draftForexBase||`USD`,p=F.draftForexQuote||c,m=f.map(e=>`<option value="${e.code}" ${e.code===d?`selected`:``}>${j(e.name)} (${e.code})</option>`).join(``),h=f.map(e=>`<option value="${e.code}" ${e.code===p?`selected`:``}>${j(e.name)} (${e.code})</option>`).join(``),g=[{key:`markets`,label:`الأسواق والفوركس والعملات`},{key:`localNews`,label:`الأخبار المحلية (${j(ut.name)})`},{key:`worldNews`,label:`الأخبار العالمية`},{key:`techNews`,label:`الأخبار التقنية`},{key:`sportsNews`,label:`أخبار الرياضة`}],_=o.map((e,t)=>{let n=s.get(e.id)||s.get(e.label),r=n?.value||e.value||`مباشر`,i=n?.delta||e.delta||``;return`
           <div class="settings-reorder-row">
             <div style="display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap;">
               <span style="font-size:14px;font-weight:700;">${t+1}. ${j(e.label)}</span>
@@ -2361,7 +2394,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
       <div class="settings-group-block">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div class="settings-group-title">1. مشغّل الإذاعة المباشرة (الزر العلوي للتشغيل والإيقاف السريع)</div>
-          <div class="settings-counter-pill">${j(e.name)} · ${j(me)} · ${t}%</div>
+          <div class="settings-counter-pill">${j(e.name)} · ${j(nt)} · ${t}%</div>
         </div>
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable ${F.radioPlaying?`is-active`:``}" data-modal-action="toggle-radio">
@@ -2445,7 +2478,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div class="settings-group-title">3. الأذان والصلاة (مربوط بدقة بموقع: ${j(q.cityName)} · ${j(q.countryName)})</div>
           <div class="settings-counter-pill">
-            ${h===`off`?`متوقف`:`يعمل · التالي: ${L.prayer.name} ${j(L.prayer.adhan)}`} · ${j(G)} · ${be?`الصوت التلقائي جاهز`:`اضغط أي زر لتفعيل الصوت`}
+            ${h===`off`?`متوقف`:`يعمل · التالي: ${L.prayer.name} ${j(L.prayer.adhan)}`} · ${j(G)} · ${ct?`الصوت التلقائي جاهز`:`اضغط أي زر لتفعيل الصوت`}
           </div>
         </div>
 
@@ -2652,8 +2685,8 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
                 المؤذن: ${j(ee.name)} · الفجر: ${j(te.name)} · الحساب: ${j(N)}
               </span>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="modal-tab-btn focusable ${ve?`is-active`:``}" data-modal-action="${ve?`stop-adhan`:`test-adhan`}">
-                  ${ve?`إيقاف التجربة (${j(ye)})`:`تجربة الأذان الآن`}
+                <button type="button" class="modal-tab-btn focusable ${ot?`is-active`:``}" data-modal-action="${ot?`stop-adhan`:`test-adhan`}">
+                  ${ot?`إيقاف التجربة (${j(st)})`:`تجربة الأذان الآن`}
                 </button>
                 <button type="button" class="modal-tab-btn focusable" data-modal-action="test-fajr-adhan">
                   تجربة أذان الفجر
@@ -2690,7 +2723,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
             </div>
           `}
       </div>
-    `}else if(Z.id===`notifications`){let e=F.notificationsEnabled!==!1,t=Number(F.notifLeadDays??1),n=Number(F.notifLeadHours??0),r=Number(F.notifRepeatCount??2),i=Number(F.notifRepeatEveryMinutes??30),a=Number(F.notifTasksReminderHour??20),o=!!F.notifQuietEnabled,s=Number(F.notifQuietStart??23),c=Number(F.notifQuietEnd??7),l=F.notifSound!==!1,u=[{flag:`notifTasks`,label:`⏰ التذكيرات والمهام اليومية`,active:F.notifTasks!==!1},{flag:`notifBirthdays`,label:`🎂 أعياد الميلاد القادمة`,active:F.notifBirthdays!==!1},{flag:`notifNational`,label:`🏳️ المناسبات الوطنية`,active:F.notifNational!==!1},{flag:`notifGlobal`,label:`🌍 المناسبات العالمية`,active:F.notifGlobal!==!1},{flag:`notifIslamic`,label:`🕌 المناسبات الدينية`,active:F.notifIslamic!==!1}],d=u.filter(e=>e.active).length,f=[];F.notifBirthdays!==!1&&E(F.birthdays||[],q.timeZone).slice(0,2).forEach(e=>{f.push({label:`عيد ميلاد ${e.name}`,meta:`${e.dateLabel} · ${e.countdownLabel}`,days:e.daysLeft})}),F.notifNational!==!1&&te(q.countryCode,q.countryName,q.timeZone).slice(0,2).forEach(e=>{f.push({label:e.name,meta:`${e.gregDateLabel} · ${e.countdownLabel}`,days:e.daysLeft})}),F.notifGlobal!==!1&&T(q.timeZone).slice(0,2).forEach(e=>{f.push({label:e.name,meta:`${e.gregDateLabel} · ${e.countdownLabel}`,days:e.daysLeft})}),F.notifIslamic!==!1&&ee(q.timeZone).slice(0,2).forEach(e=>{f.push({label:e.name,meta:`${e.gregDateLabel} · ${e.countdownLabel}`,days:e.daysLeft})}),f.sort((e,t)=>e.days-t.days);let p=f.slice(0,4),m=e=>`${String(e).padStart(2,`0`)}:00`,h=e=>e===0?`يوم الحدث`:e===1?`يوم واحد`:e===2?`يومان`:e<=10?`${e} أيام`:`${e} يوماً`,g=e=>e===0?`بدون ساعات`:e===1?`ساعة واحدة`:e===2?`ساعتان`:e<=10?`${e} ساعات`:`${e} ساعة`,_=e=>e===1?`مرة واحدة`:e===2?`مرتان`:e<=10?`${e} مرات`:`${e} مرة`,v=e=>e>=60?e===60?`ساعة واحدة`:e===120?`ساعتان`:`${e/60} ساعات`:`${e} دقيقة`,y=(e,t,n,r)=>`<button type="button" class="modal-tab-btn focusable ${n?`is-active`:``}" data-modal-action="set-notif-option" data-key="${e}" data-value="${t}">${r}</button>`;Q=`
+    `}else if(Z.id===`notifications`){let e=F.notificationsEnabled!==!1,t=Number(F.notifLeadDays??1),n=Number(F.notifLeadHours??0),r=Number(F.notifRepeatCount??2),i=Number(F.notifRepeatEveryMinutes??30),a=Number(F.notifTasksReminderHour??20),o=!!F.notifQuietEnabled,s=Number(F.notifQuietStart??23),c=Number(F.notifQuietEnd??7),l=F.notifSound!==!1,u=[{flag:`notifTasks`,label:`⏰ التذكيرات والمهام اليومية`,active:F.notifTasks!==!1},{flag:`notifBirthdays`,label:`🎂 أعياد الميلاد القادمة`,active:F.notifBirthdays!==!1},{flag:`notifNational`,label:`🏳️ المناسبات الوطنية`,active:F.notifNational!==!1},{flag:`notifGlobal`,label:`🌍 المناسبات العالمية`,active:F.notifGlobal!==!1},{flag:`notifIslamic`,label:`🕌 المناسبات الدينية`,active:F.notifIslamic!==!1}],d=u.filter(e=>e.active).length,f=[];F.notifBirthdays!==!1&&E(F.birthdays||[],q.timeZone).slice(0,2).forEach(e=>{f.push({label:e.type===`memorial`?`🕯️ ذكرى وفاة ${e.name}`:`عيد ميلاد ${e.name}`,meta:`${e.dateLabel} · ${e.countdownLabel}`,days:e.daysLeft})}),F.notifNational!==!1&&te(q.countryCode,q.countryName,q.timeZone).slice(0,2).forEach(e=>{f.push({label:e.name,meta:`${e.gregDateLabel} · ${e.countdownLabel}`,days:e.daysLeft})}),F.notifGlobal!==!1&&T(q.timeZone).slice(0,2).forEach(e=>{f.push({label:e.name,meta:`${e.gregDateLabel} · ${e.countdownLabel}`,days:e.daysLeft})}),F.notifIslamic!==!1&&ee(q.timeZone).slice(0,2).forEach(e=>{f.push({label:e.name,meta:`${e.gregDateLabel} · ${e.countdownLabel}`,days:e.daysLeft})}),f.sort((e,t)=>e.days-t.days);let p=f.slice(0,4),m=e=>`${String(e).padStart(2,`0`)}:00`,h=e=>e===0?`يوم الحدث`:e===1?`يوم واحد`:e===2?`يومان`:e<=10?`${e} أيام`:`${e} يوماً`,g=e=>e===0?`بدون ساعات`:e===1?`ساعة واحدة`:e===2?`ساعتان`:e<=10?`${e} ساعات`:`${e} ساعة`,_=e=>e===1?`مرة واحدة`:e===2?`مرتان`:e<=10?`${e} مرات`:`${e} مرة`,v=e=>e>=60?e===60?`ساعة واحدة`:e===120?`ساعتان`:`${e/60} ساعات`:`${e} دقيقة`,y=(e,t,n,r)=>`<button type="button" class="modal-tab-btn focusable ${n?`is-active`:``}" data-modal-action="set-notif-option" data-key="${e}" data-value="${t}">${r}</button>`;Q=`
       <div class="settings-group-block">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div class="settings-group-title">التشغيل العام للإشعارات</div>
@@ -3192,7 +3225,7 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
       ${P(`الإعدادات · تخصيص الواجهة الرئيسية`,-1,6,J)}
       <div class="settings-split-layout">
         <aside class="settings-nav-pane" aria-label="أقسام الإعدادات الرئيسية">
-          ${ze}
+          ${ir}
         </aside>
         <section class="settings-detail-pane" aria-live="polite">
           <div class="settings-detail-header">
@@ -3212,14 +3245,14 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
           ${Q}${e}
         </section>
       </div>
-    `}let Ve=F.settingsView===`detail`&&Z.id!==`device`,He=Ve&&Q?ae(Q):[],Ue=Ve&&F.settingsGroupSec===Z.id&&Number.isInteger(F.settingsGroupIdx)?Number(F.settingsGroupIdx):null,We=Ue!==null&&He[Ue]?Ue:null,Ge=Ve&&He.length>1&&We===null;if(!Ve){let e=Y.map((e,t)=>`
+    `}let or=F.settingsView===`detail`&&Z.id!==`device`,sr=or&&Q?ae(Q):[],cr=or&&F.settingsGroupSec===Z.id&&Number.isInteger(F.settingsGroupIdx)?Number(F.settingsGroupIdx):null,lr=cr!==null&&sr[cr]?cr:null,ur=or&&sr.length>1&&lr===null;if(!or){let e=Y.map((e,t)=>`
         <button
           type="button"
           class="settings-nav-item focusable"
           data-modal-action="${e.id===`device`?`open-real-device-settings`:`select-settings-section`}"
           ${e.id===`device`?``:`data-idx="${t}"`}
         >
-          <span class="settings-nav-label"><span class="settings-nav-icon">${Be[e.id]||`⚙️`}</span>${e.label}</span>
+          <span class="settings-nav-label"><span class="settings-nav-icon">${ar[e.id]||`⚙️`}</span>${e.label}</span>
         </button>
       `).join(``)+`
         <button
@@ -3234,13 +3267,13 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
       <div class="settings-accordion-list ${F.gridListMode===!0?`is-grid-list`:F.simpleListMode===!0?`is-simple-list`:`is-pro-list`}" aria-label="أقسام الإعدادات">
         ${e}
       </div>
-    `}let Ke=Z.id===`device`?`<button type="button" class="modal-tab-btn focusable is-active" data-modal-action="open-real-device-settings">فتح إعدادات الجهاز</button>`:``,qe=`<span class="settings-nav-icon">${Be[Z.id]||`⚙️`}</span> ${Z.label}`;if(Ge)return`
+    `}let dr=Z.id===`device`?`<button type="button" class="modal-tab-btn focusable is-active" data-modal-action="open-real-device-settings">فتح إعدادات الجهاز</button>`:``,ei=`<span class="settings-nav-icon">${ar[Z.id]||`⚙️`}</span> ${Z.label}`;if(ur)return`
       ${P(`الإعدادات`,-1,6,J)}
       <div class="settings-detail-view">
         <button type="button" class="settings-back-btn focusable" data-modal-action="settings-back">◀ رجوع</button>
-        <div class="settings-detail-title">${qe}</div>
+        <div class="settings-detail-title">${ei}</div>
         <div class="settings-group-list ${F.gridListMode===!0?`is-grid`:``}" aria-label="عناوين ${j(Z.label)}">
-          ${He.map((e,t)=>`
+          ${sr.map((e,t)=>`
             <button
               type="button"
               class="settings-group-item focusable ${t===F.settingsLastGroup?`is-last`:``}"
@@ -3254,12 +3287,12 @@ import{A as e,C as t,D as n,F as r,H as i,K as a,L as o,M as s,P as c,S as l,U a
           `).join(``)}
         </div>
       </div>
-    `;let $=We===null?null:He[We],Je=$?$.html:Q;return`
+    `;let $=lr===null?null:sr[lr],ti=$?$.html:Q;return`
     ${P(`الإعدادات`,-1,6,J)}
     <div class="settings-detail-view">
       <button type="button" class="settings-back-btn focusable" data-modal-action="settings-back">◀ رجوع</button>
-      <div class="settings-detail-title">${qe}</div>
+      <div class="settings-detail-title">${ei}</div>
       ${$?`<div class="settings-group-crumb">${j($.title)}</div>`:``}
-      <div class="settings-inline-body${$?` is-single-group`:``}${$&&$.dense?` is-dense-grid`:``}">${Je}${Ke}</div>
+      <div class="settings-inline-body${$?` is-single-group`:``}${$&&$.dense?` is-dense-grid`:``}">${ti}${dr}</div>
     </div>
   `}function ae(e){if(!e||typeof document>`u`)return[];let t=document.createElement(`div`);t.innerHTML=e;let n=[],r=[],i=(e,t)=>{let r=e.querySelectorAll(`.focusable`).length,i=(e.textContent||``).trim().length>=12;if(r===0&&!i)return;let a=r>=10&&!e.querySelector(`input, select, textarea`)&&!!e.querySelector(`.settings-reorder-list`);n.push({title:t,count:r,html:e.outerHTML,dense:a})},a=()=>{if(r.length===0)return;let e=document.createElement(`div`);e.className=`settings-group-block`,r.forEach(t=>e.appendChild(t)),r=[],i(e,`الخيارات العامة`)};Array.from(t.children).forEach(e=>{let t=e;if(!t.classList.contains(`settings-group-block`)){r.push(t);return}a();let n=t.querySelector(`.settings-group-title`),o=n?(n.textContent||``).trim():``;n&&o&&n.remove(),i(t,o||`الخيارات العامة`)}),a();let o=new Map;return n.forEach(e=>{let t=(o.get(e.title)||0)+1;o.set(e.title,t),t>1&&(e.title=`${e.title} (${t})`)}),n}export{F as renderModalContent};

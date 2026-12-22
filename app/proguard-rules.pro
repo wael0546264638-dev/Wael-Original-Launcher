@@ -21,6 +21,13 @@
 -keep class com.wael.tvlauncher.screensaver.NativeScreensaverTicker { *; }
 -keep class com.wael.tvlauncher.screensaver.ScreensaverNativeController { *; }
 -keep class com.wael.tvlauncher.screensaver.ScreensaverNativeBridge { *; }
+-keep class com.wael.tvlauncher.shared.NativeResourcePool { *; }
+-keep class com.wael.tvlauncher.shared.NativeDataEngine { *; }
+-keep class com.wael.tvlauncher.shared.NativeDataEngine$* { *; }
+-keep class com.wael.tvlauncher.shared.NativeEventsHelper { *; }
+-keep class com.wael.tvlauncher.shared.AnalogClockView { *; }
+-keep class com.wael.tvlauncher.shared.NativeClockWidget { *; }
+-keep class com.wael.tvlauncher.shared.NativeCenterCardView { *; }
 
 # Keep Android entry points referenced by AndroidManifest.xml and reflection
 -keep public class * extends android.app.Activity

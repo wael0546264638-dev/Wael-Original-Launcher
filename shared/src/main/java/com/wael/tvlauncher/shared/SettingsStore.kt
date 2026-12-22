@@ -408,8 +408,76 @@ object SettingsStore {
     @Volatile
     private var restoreChecked = false
 
+    private val prefsCache = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    @Volatile
+    private var prefsCacheLoaded = false
+    @Volatile
+    private var prefsListenerRegistered = false
+    private val NULL_SENTINEL = Any()
+
+    private val prefsChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+        if (key == null) {
+            prefsCache.clear()
+            prefsCacheLoaded = false
+            return@OnSharedPreferenceChangeListener
+        }
+        try {
+            val v = sp.all[key]
+            if (v == null) prefsCache[key] = NULL_SENTINEL else prefsCache[key] = v
+        } catch (_: Throwable) {
+            prefsCache.remove(key)
+        }
+    }
+
+    private fun ensurePrefsCache(sp: SharedPreferences) {
+        if (!prefsListenerRegistered) {
+            synchronized(prefsCache) {
+                if (!prefsListenerRegistered) {
+                    try {
+                        sp.registerOnSharedPreferenceChangeListener(prefsChangeListener)
+                        prefsListenerRegistered = true
+                    } catch (_: Throwable) { }
+                }
+            }
+        }
+        if (!prefsCacheLoaded) {
+            synchronized(prefsCache) {
+                if (!prefsCacheLoaded) {
+                    try {
+                        val all = sp.all
+                        prefsCache.clear()
+                        for ((k, v) in all) {
+                            if (v != null) prefsCache[k] = v
+                        }
+                        prefsCacheLoaded = true
+                    } catch (_: Throwable) { }
+                }
+            }
+        }
+    }
+
+    private fun readCached(sp: SharedPreferences, key: String): Any? {
+        ensurePrefsCache(sp)
+        val cached = prefsCache[key]
+        if (cached === NULL_SENTINEL) return null
+        if (cached != null) return cached
+        val raw = try { sp.all[key] } catch (_: Throwable) { null }
+        prefsCache[key] = raw ?: NULL_SENTINEL
+        return raw
+    }
+
+    private fun putCacheValue(key: String, value: Any?) {
+        if (value == null) prefsCache[key] = NULL_SENTINEL else prefsCache[key] = value
+    }
+
+    /** Explicitly clear the in-memory preferences index if needed under reset. */
+    fun invalidatePrefsCache() {
+        prefsCache.clear()
+        prefsCacheLoaded = false
+    }
+
     fun getIntSafely(sp: SharedPreferences, key: String, def: Int): Int {
-        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        val raw = readCached(sp, key) ?: return def
         return when (raw) {
             is Int -> raw
             is Long -> raw.toInt()
@@ -421,7 +489,7 @@ object SettingsStore {
     }
 
     fun getFloatSafely(sp: SharedPreferences, key: String, def: Float): Float {
-        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        val raw = readCached(sp, key) ?: return def
         return when (raw) {
             is Float -> raw
             is Int -> raw.toFloat()
@@ -433,7 +501,7 @@ object SettingsStore {
     }
 
     fun getBooleanSafely(sp: SharedPreferences, key: String, def: Boolean): Boolean {
-        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        val raw = readCached(sp, key) ?: return def
         return when (raw) {
             is Boolean -> raw
             is Number -> raw.toDouble() != 0.0
@@ -443,12 +511,12 @@ object SettingsStore {
     }
 
     fun getStringSafely(sp: SharedPreferences, key: String, def: String = ""): String {
-        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        val raw = readCached(sp, key) ?: return def
         return raw.toString()
     }
 
     fun getLongSafely(sp: SharedPreferences, key: String, def: Long): Long {
-        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        val raw = readCached(sp, key) ?: return def
         return when (raw) {
             is Long -> raw
             is Int -> raw.toLong()
@@ -835,34 +903,47 @@ object SettingsStore {
                     null -> {
                         edit.remove(k)
                         webObj.remove(k)
+                        putCacheValue(k, null)
                     }
                     is Boolean -> {
                         edit.putBoolean(k, v)
                         webObj.put(k, v)
+                        putCacheValue(k, v)
                     }
                     is Int -> {
                         edit.putInt(k, v)
                         webObj.put(k, v)
+                        putCacheValue(k, v)
                     }
                     is Long -> {
-                        if (v in Int.MIN_VALUE..Int.MAX_VALUE) edit.putInt(k, v.toInt())
-                        else edit.putLong(k, v)
+                        if (v in Int.MIN_VALUE..Int.MAX_VALUE) {
+                            edit.putInt(k, v.toInt())
+                            putCacheValue(k, v.toInt())
+                        } else {
+                            edit.putLong(k, v)
+                            putCacheValue(k, v)
+                        }
                         webObj.put(k, v)
                     }
                     is Float -> {
                         edit.putFloat(k, v)
                         webObj.put(k, v.toDouble())
+                        putCacheValue(k, v)
                     }
                     is Double -> {
                         edit.putFloat(k, v.toFloat())
                         webObj.put(k, v)
+                        putCacheValue(k, v.toFloat())
                     }
                     is org.json.JSONArray, is org.json.JSONObject -> {
-                        edit.putString(k, v.toString())
+                        val s = v.toString()
+                        edit.putString(k, s)
                         webObj.put(k, v)
+                        putCacheValue(k, s)
                     }
                     is String -> {
                         edit.putString(k, v)
+                        putCacheValue(k, v)
                         val trimmed = v.trim()
                         if ((trimmed.startsWith("[") && trimmed.endsWith("]"))) {
                             try { webObj.put(k, org.json.JSONArray(trimmed)) } catch (_: Throwable) { webObj.put(k, v) }
@@ -873,18 +954,23 @@ object SettingsStore {
                         }
                     }
                     else -> {
-                        edit.putString(k, v.toString())
-                        webObj.put(k, v.toString())
+                        val s = v.toString()
+                        edit.putString(k, s)
+                        webObj.put(k, s)
+                        putCacheValue(k, s)
                     }
                 }
             }
             if (updates.containsKey(KEY_DOCKORDER)) {
                 edit.putBoolean(KEY_DOCK_CONFIGURED, true)
                 webObj.put(KEY_DOCK_CONFIGURED, true)
+                putCacheValue(KEY_DOCK_CONFIGURED, true)
             }
             val affectsHome = updates.keys.any { !isNonHomeKey(it) } || updates.containsKey(KEY_DOCKORDER)
             if (affectsHome) {
-                edit.putLong("__last_updated_ms", System.currentTimeMillis())
+                val ts = System.currentTimeMillis()
+                edit.putLong("__last_updated_ms", ts)
+                putCacheValue("__last_updated_ms", ts)
             }
             putWebPrefsJson(context, webObj.toString(), commitSync = commitSync)
             if (commitSync) edit.commit() else edit.apply()
@@ -978,27 +1064,29 @@ object SettingsStore {
                 if (same && (sp.contains(k) || v === org.json.JSONObject.NULL)) continue
                 changedKeys.add(k)
                 when (v) {
-                    is Boolean -> { edit.putBoolean(k, v); mergedWeb.put(k, v) }
-                    is Int -> { edit.putInt(k, v); mergedWeb.put(k, v) }
+                    is Boolean -> { edit.putBoolean(k, v); mergedWeb.put(k, v); putCacheValue(k, v) }
+                    is Int -> { edit.putInt(k, v); mergedWeb.put(k, v); putCacheValue(k, v) }
                     is Long -> {
-                        if (v in Int.MIN_VALUE..Int.MAX_VALUE) edit.putInt(k, v.toInt())
-                        else edit.putLong(k, v)
+                        if (v in Int.MIN_VALUE..Int.MAX_VALUE) { edit.putInt(k, v.toInt()); putCacheValue(k, v.toInt()) }
+                        else { edit.putLong(k, v); putCacheValue(k, v) }
                         mergedWeb.put(k, v)
                     }
                     is Double -> {
                         if (v.isFinite() && v == kotlin.math.floor(v) && v >= Int.MIN_VALUE && v <= Int.MAX_VALUE) {
                             edit.putInt(k, v.toInt())
+                            putCacheValue(k, v.toInt())
                         } else {
                             edit.putFloat(k, v.toFloat())
+                            putCacheValue(k, v.toFloat())
                         }
                         mergedWeb.put(k, v)
                     }
-                    is Float -> { edit.putFloat(k, v); mergedWeb.put(k, v.toDouble()) }
-                    is Number -> { edit.putFloat(k, v.toFloat()); mergedWeb.put(k, v) }
-                    is org.json.JSONObject, is org.json.JSONArray -> { edit.putString(k, v.toString()); mergedWeb.put(k, v) }
-                    org.json.JSONObject.NULL -> { edit.remove(k); mergedWeb.remove(k) }
-                    is String -> { edit.putString(k, v); mergedWeb.put(k, v) }
-                    else -> { edit.putString(k, v.toString()); mergedWeb.put(k, v.toString()) }
+                    is Float -> { edit.putFloat(k, v); mergedWeb.put(k, v.toDouble()); putCacheValue(k, v) }
+                    is Number -> { edit.putFloat(k, v.toFloat()); mergedWeb.put(k, v); putCacheValue(k, v.toFloat()) }
+                    is org.json.JSONObject, is org.json.JSONArray -> { val s = v.toString(); edit.putString(k, s); mergedWeb.put(k, v); putCacheValue(k, s) }
+                    org.json.JSONObject.NULL -> { edit.remove(k); mergedWeb.remove(k); putCacheValue(k, null) }
+                    is String -> { edit.putString(k, v); mergedWeb.put(k, v); putCacheValue(k, v) }
+                    else -> { val s = v.toString(); edit.putString(k, s); mergedWeb.put(k, s); putCacheValue(k, s) }
                 }
             }
             if (changedKeys.isEmpty()) return emptySet()
@@ -1389,17 +1477,41 @@ object SettingsStore {
             val bh = bounds.outHeight.coerceAtLeast(1)
             while (bw / (sample * 2) >= reqW && bh / (sample * 2) >= reqH) sample *= 2
 
+            // Use RGB_565 (50% RAM savings) for opaque wallpapers; preserve ARGB_8888 only if custom file may carry alpha.
+            val isOpaque = if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
+                true
+            } else {
+                val fn = localFiles[idx - BUNDLED_WALLPAPER_ASSETS.size].name.lowercase()
+                !(fn.endsWith(".png") || fn.endsWith(".webp"))
+            }
             val opts = android.graphics.BitmapFactory.Options().apply {
                 inSampleSize = sample
-                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                inPreferredConfig = if (isOpaque) {
+                    android.graphics.Bitmap.Config.RGB_565
+                } else {
+                    android.graphics.Bitmap.Config.ARGB_8888
+                }
+                inDither = isOpaque
+                inMutable = false
             }
-            val decoded = if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
+            val rawDecoded = if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
                 context.assets.open(BUNDLED_WALLPAPER_ASSETS[idx]).use { ins ->
                     android.graphics.BitmapFactory.decodeStream(ins, null, opts)
                 }
             } else {
                 val f = localFiles[idx - BUNDLED_WALLPAPER_ASSETS.size]
                 android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
+            }
+            // Exact screen-fit downscale if decoded bitmap still exceeds display bounds by >1.25x.
+            val decoded = if (rawDecoded != null && (rawDecoded.width > reqW * 1.25f || rawDecoded.height > reqH * 1.25f)) {
+                val scale = kotlin.math.max(reqW.toFloat() / rawDecoded.width, reqH.toFloat() / rawDecoded.height)
+                val targetW = (rawDecoded.width * scale).toInt().coerceAtLeast(1)
+                val targetH = (rawDecoded.height * scale).toInt().coerceAtLeast(1)
+                val scaled = android.graphics.Bitmap.createScaledBitmap(rawDecoded, targetW, targetH, true)
+                if (scaled !== rawDecoded) rawDecoded.recycle()
+                scaled
+            } else {
+                rawDecoded
             }
             if (decoded != null) {
                 cachedWallpaperKey = sourceKey

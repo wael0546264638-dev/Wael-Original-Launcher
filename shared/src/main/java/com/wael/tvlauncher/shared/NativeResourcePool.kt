@@ -1,0 +1,174 @@
+package com.wael.tvlauncher.shared
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.View
+import android.view.ViewPropertyAnimator
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Shared native resource pool to prevent repeated Typeface/Paint/Drawable allocations
+ * during scrolling, slider dragging, ticker animation, and card transitions.
+ * Also provides temporary Hardware Layer management to keep VRAM minimal on TV boxes.
+ */
+object NativeResourcePool {
+    private val typefaceCache = ConcurrentHashMap<String, Typeface>()
+    private val paintCache = ConcurrentHashMap<String, Paint>()
+
+    /** Font IDs matching SettingsStore KEY_FONTCLOCK / KEY_FONTUI / KEY_FONTSACRED. */
+    fun getFont(context: Context, fontId: String?, bold: Boolean = false): Typeface {
+        val id = (fontId ?: "tajawal").trim().lowercase()
+        val key = "$id|$bold"
+        typefaceCache[key]?.let { return it }
+
+        val assetPath = when (id) {
+            "amiri", "amiri-regular" -> if (bold) "fonts/Amiri-Bold.ttf" else "fonts/Amiri-Regular.ttf"
+            "amiri-bold" -> "fonts/Amiri-Bold.ttf"
+            "amiri-quran", "quran" -> "fonts/AmiriQuran-Regular.ttf"
+            "ruqaa", "aref-ruqaa", "arefruqaa" -> if (bold) "fonts/ArefRuqaa-Bold.ttf" else "fonts/ArefRuqaa-Regular.ttf"
+            "kufi", "reem-kufi", "reemkufi" -> "fonts/ReemKufi.ttf"
+            "diwani", "rakkas" -> "fonts/Rakkas-Regular.ttf"
+            else -> null
+        }
+
+        val resolved = if (assetPath != null) {
+            try {
+                Typeface.createFromAsset(context.applicationContext.assets, assetPath)
+            } catch (_: Throwable) {
+                if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+        } else {
+            if (bold) Typeface.create("sans-serif-medium", Typeface.BOLD)
+            else Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        typefaceCache[key] = resolved
+        return resolved
+    }
+
+    /** Clock-style-specific typeface mapper (supports all 10 clock styles cleanly). */
+    fun getClockFont(context: Context, clockStyle: String?, fontClockPref: String?): Typeface {
+        return when ((clockStyle ?: "classic").trim().lowercase()) {
+            "amiri" -> getFont(context, "amiri", bold = true)
+            "ruqaa" -> getFont(context, "ruqaa", bold = true)
+            "kufi" -> getFont(context, "kufi", bold = false)
+            "diwani" -> getFont(context, "diwani", bold = false)
+            "arabic-thin" -> getFont(context, fontClockPref, bold = false)
+            "digital-bold", "classic-balanced", "classic" -> getFont(context, fontClockPref, bold = true)
+            else -> getFont(context, fontClockPref, bold = true)
+        }
+    }
+
+    /** Reusable configured Paint keyed by purpose string (UI thread usage). */
+    fun obtainPaint(key: String, configure: Paint.() -> Unit): Paint {
+        val existing = paintCache[key]
+        if (existing != null) {
+            existing.configure()
+            return existing
+        }
+        val created = Paint(Paint.ANTI_ALIAS_FLAG).apply(configure)
+        paintCache[key] = created
+        return created
+    }
+
+    /** Create or mutate a glassmorphic rounded GradientDrawable (minSdk 23 safe). */
+    fun applyGlassBackground(
+        existing: GradientDrawable?,
+        fillTop: Int,
+        fillBottom: Int,
+        cornerRadiusPx: Float,
+        strokeWidthPx: Int = 0,
+        strokeColor: Int = Color.TRANSPARENT,
+        orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TOP_BOTTOM
+    ): GradientDrawable {
+        val gd = existing ?: GradientDrawable()
+        gd.shape = GradientDrawable.RECTANGLE
+        gd.orientation = orientation
+        gd.colors = intArrayOf(fillTop, fillBottom)
+        gd.cornerRadius = cornerRadiusPx
+        gd.setStroke(strokeWidthPx, strokeColor)
+        return gd
+    }
+
+    /** Blend two ARGB colors by fraction t in [0..1]. */
+    fun mixColor(from: Int, to: Int, t: Float): Int {
+        val f = t.coerceIn(0f, 1f)
+        val inv = 1f - f
+        val a = (Color.alpha(from) * inv + Color.alpha(to) * f).toInt().coerceIn(0, 255)
+        val r = (Color.red(from) * inv + Color.red(to) * f).toInt().coerceIn(0, 255)
+        val g = (Color.green(from) * inv + Color.green(to) * f).toInt().coerceIn(0, 255)
+        val b = (Color.blue(from) * inv + Color.blue(to) * f).toInt().coerceIn(0, 255)
+        return Color.argb(a, r, g, b)
+    }
+
+    /** Return ARGB color with replaced alpha [0..1]. */
+    fun withAlpha(color: Int, alpha: Float): Int {
+        val a = (alpha.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+        return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
+    }
+
+    /** Convert Western digits to Eastern Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩) if requested. */
+    fun localizeDigits(input: String, eastern: Boolean): String {
+        if (!eastern || input.isEmpty()) return input
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            if (ch in '0'..'9') {
+                sb.append(('٠'.code + (ch - '0')).toChar())
+            } else {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Enables LAYER_TYPE_HARDWARE only while the ViewPropertyAnimator is running,
+     * then immediately restores LAYER_TYPE_NONE on finish/cancel to save TV GPU VRAM.
+     */
+    fun runWithTemporaryLayer(view: View, configure: ViewPropertyAnimator.() -> Unit) {
+        try {
+            view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        } catch (_: Throwable) { }
+        val anim = view.animate()
+        anim.configure()
+        anim.setListener(object : AnimatorListenerAdapter() {
+            private fun reset() {
+                try {
+                    view.setLayerType(View.LAYER_TYPE_NONE, null)
+                } catch (_: Throwable) { }
+                anim.setListener(null)
+            }
+
+            override fun onAnimationEnd(animation: Animator) = reset()
+            override fun onAnimationCancel(animation: Animator) = reset()
+        })
+        anim.start()
+    }
+
+    /** Attaches temporary HW layer lifecycle to any standalone ValueAnimator. */
+    fun attachTemporaryLayer(view: View, animator: ValueAnimator) {
+        animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationStart(animation: Animator) {
+                try { view.setLayerType(View.LAYER_TYPE_HARDWARE, null) } catch (_: Throwable) { }
+            }
+
+            override fun onAnimationEnd(animation: Animator) {
+                try { view.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
+            }
+
+            override fun onAnimationCancel(animation: Animator) {
+                try { view.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
+            }
+        })
+    }
+
+    /** Clear cached Paint objects under severe memory pressure. */
+    fun trimMemory() {
+        paintCache.clear()
+    }
+}

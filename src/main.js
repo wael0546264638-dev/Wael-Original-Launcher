@@ -6234,6 +6234,18 @@ function setCardTabsActive(active) {
   const card = document.getElementById('main-info-card');
   cardTabsActive = Boolean(active) && Boolean(card);
   if (card) card.classList.toggle('is-tabs-active', cardTabsActive);
+  try {
+    const shouldRun =
+      !homePaused &&
+      !document.hidden &&
+      state.showMainCard !== false &&
+      state.autoRotate &&
+      !state.modalType &&
+      !cardTabsActive &&
+      !isCardFocusInside() &&
+      (!state.toolsOpen || state.toolsPinnedOpen);
+    syncCardProgress(getCardRotateMs(), shouldRun);
+  } catch (e) {}
   if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
 }
 
@@ -10365,14 +10377,25 @@ function syncCardProgress(rotateMs, running) {
   return cardProgressAnim;
 }
 
-/** Restart the rotate bar for a newly shown tab. */
+/** Restart the rotate bar for a newly shown tab, respecting paused/hold states. */
 function resetCardProgress() {
   cardElapsedMs = 0;
   if (!cardProgressAnim) return;
   cardProgressAnim.currentTime = 0;
-  // onfinish leaves the animation finished; play() from that state does nothing, so
-  // restart explicitly and let the next tick pause it if rotation must stop.
-  if (cardProgressAnim.playState !== 'running') cardProgressAnim.play();
+  const shouldRun =
+    !homePaused &&
+    !document.hidden &&
+    state.showMainCard !== false &&
+    state.autoRotate &&
+    !state.modalType &&
+    !cardTabsActive &&
+    !isCardFocusInside() &&
+    (!state.toolsOpen || state.toolsPinnedOpen);
+  if (shouldRun) {
+    if (cardProgressAnim.playState !== 'running') cardProgressAnim.play();
+  } else {
+    if (cardProgressAnim.playState === 'running') cardProgressAnim.pause();
+  }
 }
 
 let _animFrameRequested = false;
@@ -11890,7 +11913,11 @@ window.addEventListener('storage', (e) => {
     };
     /** @type {any} */ (window).sauditvHold = (on) => {
       try {
-        if (typeof setCardTabsActive === 'function') setCardTabsActive(Boolean(on));
+        const hold = Boolean(on);
+        if (typeof setCardTabsActive === 'function') setCardTabsActive(hold);
+        if (hold && typeof syncCardProgress === 'function') {
+          syncCardProgress(getCardRotateMs(), false);
+        }
       } catch (e) {}
     };
     /** @type {any} */ (window).sauditvCurrentPanel = () => {

@@ -8,20 +8,30 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
+import com.wael.tvlauncher.shared.NativeCenterCardView
+import com.wael.tvlauncher.shared.NativeClockWidget
+import com.wael.tvlauncher.shared.NativeDataEngine
+import com.wael.tvlauncher.shared.NativeEventsHelper
+import com.wael.tvlauncher.shared.NativeResourcePool
+import com.wael.tvlauncher.shared.PrayerTimeCalculator
 import com.wael.tvlauncher.shared.SettingsStore
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
 
 /**
- * Shared native overlay controller for the screensaver (DreamService + PreviewActivity).
- * Renders weather, adhkar, info bar and ticker natively, hides the converted web copies,
- * feeds data from the WebView every 800ms, and applies OLED drift to the weather capsule.
+ * 100% Native Kotlin controller for the Screensaver (DreamService + PreviewActivity).
+ * ZERO WebView, ZERO POLL_JS, ZERO setInterval!
+ * Renders Wallpaper + Dim + Weather + Clock (10 styles) + Adhkar + Center Card (15 tabs)
+ * + InfoBar + Ticker entirely via Android Native Views driven by NativeDataEngine Push Events.
  */
-class ScreensaverNativeController(private val context: Context) {
+class ScreensaverNativeController(private val context: Context) : NativeDataEngine.DataListener {
 
     val root: FrameLayout = FrameLayout(context).apply {
-        // Subtle dark gradient instead of pure black while the WebView paints its first frame.
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
         background = GradientDrawable(
             GradientDrawable.Orientation.BOTTOM_TOP,
             intArrayOf(Color.rgb(10, 14, 24), Color.rgb(22, 32, 54))
@@ -30,9 +40,14 @@ class ScreensaverNativeController(private val context: Context) {
         clipToPadding = false
     }
 
-    private var dataReady: Boolean = true
     private var wallpaperUnderlay: ImageView? = null
+    private var dimOverlay: View? = null
     private var lastWallpaperKey: String = ""
+
+    private val centerStage = LinearLayout(context)
+    private val clockColumn = LinearLayout(context)
+    val clockWidget = NativeClockWidget(context, isScreensaver = true)
+    val centerCard = NativeCenterCardView(context, isScreensaver = true)
 
     val weather = NativeScreensaverWeather(context)
     val adhkar = NativeScreensaverAdhkar(context)
@@ -42,12 +57,18 @@ class ScreensaverNativeController(private val context: Context) {
     private val handler = Handler(Looper.getMainLooper())
     private val prefs get() = SettingsStore.prefs(context)
 
-    private var adhkarLeftCss: Float = 0f
-    private var adhkarTopCss: Float = 0f
-    private var adhkarWidthCss: Float = 0f
-    private var adhkarHeightCss: Float = 0f
-    private var adhkarViewHeightCss: Float = 0f
-    private var hasAdhkarRect: Boolean = false
+    private var adhkarIdx = 0
+    private val adhkarRotateRunnable = object : Runnable {
+        override fun run() {
+            val snap = NativeDataEngine.getSnapshot(context)
+            if (snap.adhkar.isNotEmpty()) {
+                val item = snap.adhkar[adhkarIdx % snap.adhkar.size]
+                adhkarIdx += 1
+                adhkar.hydrateNow(item.title, item.meta)
+            }
+            handler.postDelayed(this, 22_000L)
+        }
+    }
 
     private var oledStep = 0
     private var driftX = 0f
@@ -71,37 +92,10 @@ class ScreensaverNativeController(private val context: Context) {
         }
     }
 
-    val bridge = ScreensaverNativeBridge(
-        weather = weather,
-        infoBar = infoBar,
-        adhkar = adhkar,
-        ticker = ticker,
-        onAdhkarRect = { l, t, w, h, vh ->
-            if (w > 1f && h > 1f) SettingsStore.saveNativeAdhkarRect(context, l, t, w, h, vh)
-            handler.post {
-                val changed = kotlin.math.abs(adhkarLeftCss - l) >= 1f ||
-                    kotlin.math.abs(adhkarTopCss - t) >= 1f ||
-                    kotlin.math.abs(adhkarViewHeightCss - vh) >= 1f ||
-                    !hasAdhkarRect
-                adhkarLeftCss = l
-                adhkarTopCss = t
-                adhkarWidthCss = w
-                adhkarHeightCss = h
-                adhkarViewHeightCss = vh
-                hasAdhkarRect = w > 1f && h > 1f
-                if (changed) layoutAdhkar()
-            }
-        },
-        onSettingsApplied = { handler.post { applySettings() } }
-    )
-
-    private var attachedWebView: WebView? = null
-
-    fun createRoot(webView: WebView): FrameLayout {
-        attachedWebView = webView
+    fun createNativeRoot(): FrameLayout {
         root.removeAllViews()
 
-        // Immediate native wallpaper underlay directly behind the transparent WebView (zero black flash).
+        // 1) Native Wallpaper Underlay (display-sized RGB_565 decoded in SettingsStore)
         lastWallpaperKey = SettingsStore.getActiveWallpaperCacheKey(context)
         val wpView = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -113,20 +107,45 @@ class ScreensaverNativeController(private val context: Context) {
             } catch (_: Throwable) { }
         }
         wallpaperUnderlay = wpView
-        root.addView(
-            wpView,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
+        root.addView(wpView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // Hydrate ALL 4 native overlays synchronously from local cache (0ms simultaneous frame-0 display).
-        hydrateFromLocalCache()
+        // 2) Subtle Screen Dim Overlay (honors KEY_SCREENDIM)
+        val dim = View(context).apply {
+            isFocusable = false
+            isClickable = false
+        }
+        dimOverlay = dim
+        root.addView(dim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        root.addView(
-            webView,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
+        // 3) Center Stage (Clock + Adhkar on one side, 15-tab NativeCenterCardView on the other)
+        centerStage.removeAllViews()
+        centerStage.orientation = LinearLayout.HORIZONTAL
+        centerStage.gravity = Gravity.CENTER_VERTICAL
+        centerStage.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        centerStage.clipChildren = false
+        centerStage.clipToPadding = false
+        centerStage.setPadding(dp(42), dp(54), dp(42), dp(104))
 
-        // Weather capsule: exact web position top:10px left:14px.
+        clockColumn.removeAllViews()
+        clockColumn.orientation = LinearLayout.VERTICAL
+        clockColumn.gravity = Gravity.CENTER
+        clockColumn.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        clockColumn.clipChildren = false
+        clockColumn.clipToPadding = false
+        clockColumn.addView(clockWidget, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        (adhkar.view.parent as? ViewGroup)?.removeView(adhkar.view)
+        clockColumn.addView(adhkar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(18)
+        })
+
+        rebuildStageOrder()
+        root.addView(centerStage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // 4) Weather capsule top-left (exact parity top:10dp, left:14dp)
+        (weather.view.parent as? ViewGroup)?.removeView(weather.view)
         root.addView(
             weather.view,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -136,19 +155,9 @@ class ScreensaverNativeController(private val context: Context) {
             }
         )
 
-        // Adhkar capsule: pinned to cached web slot immediately at frame 0 if available.
-        root.addView(
-            adhkar.view,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.TOP or Gravity.LEFT
-                leftMargin = dp(100)
-                topMargin = dp(400)
-            }
-        )
-        if (hasAdhkarRect) layoutAdhkar() else adhkar.view.visibility = View.INVISIBLE
-
-        // Info bar sits flush above the native ticker.
+        // 5) Info bar flush above ticker (0dp gap)
         val tickerH = ticker.visibleHeightPx()
+        (infoBar.view.parent as? ViewGroup)?.removeView(infoBar.view)
         root.addView(
             infoBar.view,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -157,8 +166,8 @@ class ScreensaverNativeController(private val context: Context) {
             }
         )
 
-        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutAdhkar() }
-
+        // 6) Ticker bar flush at bottom (0dp gap)
+        (ticker.view.parent as? ViewGroup)?.removeView(ticker.view)
         root.addView(
             ticker.view,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (tickerH > 0) tickerH else dp(1)).apply {
@@ -167,74 +176,74 @@ class ScreensaverNativeController(private val context: Context) {
             }
         )
 
-        // No elevation on the bottom bars: keeps the info bar flush on the ticker (0dp gap).
         weather.view.elevation = 0f
-        weather.view.translationZ = 0f
-        adhkar.view.elevation = 0f
-        adhkar.view.translationZ = 0f
         infoBar.view.elevation = 0f
-        infoBar.view.translationZ = 0f
         ticker.view.elevation = 0f
-        ticker.view.translationZ = 0f
         weather.view.bringToFront()
         infoBar.view.bringToFront()
         ticker.view.bringToFront()
 
+        // Hydrate instantaneously from local NativeDataEngine snapshot (0ms frame-0)
+        applySnapshot(NativeDataEngine.getSnapshot(context))
         applySettings()
+
+        // Subscribe to Push Events (NO polling timer!) and kick one polite background refresh
+        NativeDataEngine.addListener(this)
+        NativeDataEngine.syncAllAsync(context, force = false)
+
+        handler.removeCallbacks(adhkarRotateRunnable)
+        handler.postDelayed(adhkarRotateRunnable, 22_000L)
         startDrift()
         return root
     }
 
-    private fun hydrateFromLocalCache() {
+    private fun rebuildStageOrder() {
+        val swapped = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERSWAPLAYOUT, false)
+        centerStage.removeAllViews()
+        (centerCard.parent as? ViewGroup)?.removeView(centerCard)
+        (clockColumn.parent as? ViewGroup)?.removeView(clockColumn)
+
+        val clockLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            marginStart = dp(18)
+            marginEnd = dp(18)
+        }
+        val cardLp = LinearLayout.LayoutParams(0, dp(296), 1.08f).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            marginStart = dp(18)
+            marginEnd = dp(18)
+        }
+        if (swapped) {
+            centerStage.addView(clockColumn, clockLp)
+            centerStage.addView(centerCard, cardLp)
+        } else {
+            centerStage.addView(centerCard, cardLp)
+            centerStage.addView(clockColumn, clockLp)
+        }
+    }
+
+    override fun onDataUpdated(snapshot: NativeDataEngine.LiveSnapshot) {
+        handler.post { applySnapshot(snapshot) }
+    }
+
+    private fun applySnapshot(snap: NativeDataEngine.LiveSnapshot) {
         try {
-            val snap = SettingsStore.loadNativeOverlaySnapshot(context)
-            if (snap.accentRgb != 0 && SettingsStore.getStringSafely(prefs, SettingsStore.KEY_THEMECOLORMODE, "adaptive") == "adaptive") {
-                weather.setAccentColor(snap.accentRgb)
-                adhkar.setAccentColor(snap.accentRgb)
-                infoBar.setAccentColor(snap.accentRgb)
-                ticker.setAccentColor(snap.accentRgb)
+            weather.hydrateNow(snap.weather.tempText, snap.weather.condition, snap.weather.highLowText, snap.weather.iconKey)
+            centerCard.updateData(snap)
+            if (snap.adhkar.isNotEmpty()) {
+                val item = snap.adhkar[adhkarIdx % snap.adhkar.size]
+                adhkar.hydrateNow(item.title, item.meta)
             }
-            if (snap.weatherTemp.isNotBlank()) {
-                weather.hydrateNow(snap.weatherTemp, snap.weatherCond, snap.weatherSub, snap.weatherIcon)
-            }
-            if (snap.adhkarTitle.isNotBlank()) {
-                adhkar.hydrateNow(snap.adhkarTitle, snap.adhkarMeta)
-            }
-            if (snap.hasAdhkarRect) {
-                adhkarLeftCss = snap.adhkarLeftCss
-                adhkarTopCss = snap.adhkarTopCss
-                adhkarWidthCss = snap.adhkarWidthCss
-                adhkarHeightCss = snap.adhkarHeightCss
-                adhkarViewHeightCss = snap.adhkarViewHeightCss
-                hasAdhkarRect = true
-            }
-            val infoJson = snap.ssInfoJson.ifBlank { snap.compactJson }
-            if (infoJson.length > 2) {
-                infoBar.hydrateItemsNow(infoJson)
-            }
-            if (snap.tickerJson.length > 2) {
-                ticker.hydrateTickerNow(snap.tickerJson)
-            }
+            infoBar.hydrateItemsNow(buildInfoBarJson(snap))
+            ticker.hydrateTickerNow(buildTickerJson(snap))
         } catch (_: Throwable) { }
     }
 
-    /** Called once the web page is loaded (overlays are already visible at 0ms from cache). */
-    fun markReady() {
-        dataReady = true
-        applyOverlayVisibility()
-    }
+    private fun buildInfoBarJson(snap: NativeDataEngine.LiveSnapshot): String =
+        NativeDataEngine.buildInfoBarSlotsJson(context, snap, isScreensaver = true)
 
-    private fun applyOverlayVisibility() {
-        val showTicker = ticker.visibleHeightPx() > 0
-        val showInfo = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
-        if (weather.view.visibility != View.VISIBLE) weather.view.visibility = View.VISIBLE
-        val wantAdhkar = if (hasAdhkarRect) View.VISIBLE else View.INVISIBLE
-        if (adhkar.view.visibility != wantAdhkar) adhkar.view.visibility = wantAdhkar
-        val wantInfo = if (showInfo) View.VISIBLE else View.GONE
-        if (infoBar.view.visibility != wantInfo) infoBar.view.visibility = wantInfo
-        val wantTicker = if (showTicker) View.VISIBLE else View.GONE
-        if (ticker.view.visibility != wantTicker) ticker.view.visibility = wantTicker
-    }
+    private fun buildTickerJson(snap: NativeDataEngine.LiveSnapshot): String =
+        NativeDataEngine.buildTickerItemsJson(context, snap)
 
     fun applySettings() {
         val wpKey = SettingsStore.getActiveWallpaperCacheKey(context)
@@ -247,13 +256,31 @@ class ScreensaverNativeController(private val context: Context) {
                 } catch (_: Throwable) { }
             }.start()
         }
+
+        val accent = SettingsStore.resolveAccentColor(context)
+        val dimAlpha = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_SCREENDIM, 0.0f).coerceIn(0f, 0.78f)
+        dimOverlay?.setBackgroundColor(Color.argb((dimAlpha * 255f).toInt(), 0, 0, 0))
+
+        weather.setAccentColor(accent)
+        adhkar.setAccentColor(accent)
+        infoBar.setAccentColor(accent)
+        ticker.setAccentColor(accent)
+        clockWidget.setAccentColor(accent)
+        centerCard.setAccentColor(accent)
+
         weather.applySettings()
         adhkar.applySettings()
         infoBar.applySettings()
         ticker.applySettings()
+        clockWidget.applySettings()
+        centerCard.applySettings()
+        val snap = NativeDataEngine.getSnapshot(context)
+        infoBar.hydrateItemsNow(buildInfoBarJson(snap))
+        ticker.hydrateTickerNow(buildTickerJson(snap))
+        rebuildStageOrder()
+
         refreshLayout()
         updateDriftState()
-        applyOverlayVisibility()
     }
 
     private fun refreshLayout() {
@@ -276,28 +303,11 @@ class ScreensaverNativeController(private val context: Context) {
                 infoBar.view.requestLayout()
             }
         }
-        layoutAdhkar()
-        applyOverlayVisibility()
-    }
-
-    private fun layoutAdhkar() {
-        val lp = adhkar.view.layoutParams as? FrameLayout.LayoutParams ?: return
-        if (!hasAdhkarRect) {
-            if (adhkar.view.visibility != View.INVISIBLE) adhkar.view.visibility = View.INVISIBLE
-            return
-        }
-        val rootH = root.height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
-        val scale = if (adhkarViewHeightCss > 1f) rootH.toFloat() / adhkarViewHeightCss else context.resources.displayMetrics.density
-        val nextLeft = (adhkarLeftCss * scale).toInt().coerceAtLeast(0)
-        val nextTop = (adhkarTopCss * scale).toInt().coerceAtLeast(0)
-        if (lp.leftMargin != nextLeft || lp.topMargin != nextTop || lp.gravity != (Gravity.TOP or Gravity.LEFT)) {
-            lp.gravity = Gravity.TOP or Gravity.LEFT
-            lp.leftMargin = nextLeft
-            lp.topMargin = nextTop
-            adhkar.view.layoutParams = lp
-            adhkar.view.requestLayout()
-        }
-        if (adhkar.view.visibility != View.VISIBLE) adhkar.view.visibility = View.VISIBLE
+        val showInfo = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
+        infoBar.view.visibility = if (showInfo) View.VISIBLE else View.GONE
+        ticker.view.visibility = if (tickerH > 0) View.VISIBLE else View.GONE
+        weather.view.visibility = View.VISIBLE
+        adhkar.view.visibility = View.VISIBLE
     }
 
     private fun updateDriftState() {
@@ -310,11 +320,12 @@ class ScreensaverNativeController(private val context: Context) {
     }
 
     private fun applyDrift() {
-        weather.view.animate()
-            .translationX(driftX)
-            .translationY(driftY)
-            .setDuration(1200L)
-            .start()
+        NativeResourcePool.runWithTemporaryLayer(weather.view) {
+            translationX(driftX).translationY(driftY).setDuration(1200L)
+        }
+        NativeResourcePool.runWithTemporaryLayer(centerStage) {
+            translationX(driftX * 0.7f).translationY(driftY * 0.7f).setDuration(1200L)
+        }
     }
 
     private fun startDrift() {
@@ -322,157 +333,19 @@ class ScreensaverNativeController(private val context: Context) {
         handler.postDelayed(driftRunnable, 180_000L)
     }
 
-    fun injectHideCss(wv: WebView?) {
-        try { wv?.evaluateJavascript(HIDE_CSS_JS, null) } catch (_: Throwable) { }
-    }
-
-    fun injectPoll(wv: WebView?) {
-        try { wv?.evaluateJavascript(POLL_JS, null) } catch (_: Throwable) { }
-    }
-
     fun destroy() {
+        NativeDataEngine.removeListener(this)
         handler.removeCallbacks(driftRunnable)
+        handler.removeCallbacks(adhkarRotateRunnable)
         handler.removeCallbacksAndMessages(null)
+        try { clockWidget.stopTicking() } catch (_: Throwable) { }
+        try { centerCard.destroy() } catch (_: Throwable) { }
         try { weather.destroy() } catch (_: Throwable) { }
         try { adhkar.destroy() } catch (_: Throwable) { }
         try { ticker.destroy() } catch (_: Throwable) { }
-        attachedWebView = null
         root.removeAllViews()
     }
 
     private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
     private fun dpF(v: Float): Float = v * context.resources.displayMetrics.density
-
-    companion object {
-        private val HIDE_CSS_JS = """
-            (function(){
-              try {
-                if (!document.getElementById('native-ss-hide-style')) {
-                  var s = document.createElement('style');
-                  s.id = 'native-ss-hide-style';
-                  s.textContent = '.ss-weather,#btn-weather,.adhkar-pill,.compact-info-bar,#compact-info-bar,.ticker-bar,#screensaver-overlay,#screensaver-bottom-ambient{visibility:hidden!important;opacity:0!important;pointer-events:none!important}#screensaver-overlay,#screensaver-bottom-ambient{display:none!important}html,body,.wallpaper-stage{background:transparent!important}';
-                  (document.head || document.documentElement).appendChild(s);
-                }
-              } catch(e) {}
-            })();
-        """.trimIndent()
-
-        private val POLL_JS = """
-            (function(){
-              try {
-                if (!document.getElementById('native-ss-hide-style')) {
-                  var s = document.createElement('style');
-                  s.id = 'native-ss-hide-style';
-                  s.textContent = '.ss-weather,#btn-weather,.adhkar-pill,.compact-info-bar,#compact-info-bar,.ticker-bar,#screensaver-overlay,#screensaver-bottom-ambient{visibility:hidden!important;opacity:0!important;pointer-events:none!important}#screensaver-overlay,#screensaver-bottom-ambient{display:none!important}html,body,.wallpaper-stage{background:transparent!important}';
-                  (document.head || document.documentElement).appendChild(s);
-                }
-              } catch(e) {}
-              function txt(id) {
-                var el = document.getElementById(id);
-                return el ? (el.textContent || '').trim() : '';
-              }
-              var _ls = window.__ssLastNat || (window.__ssLastNat = {});
-              function pushSsData() {
-                var b = window.AndroidNativeSS;
-                if (!b) return;
-                try {
-                  var t = document.getElementById('top-weather-temp') || document.getElementById('ss-weather-temp');
-                  var c = document.getElementById('top-weather-cond') || document.getElementById('ss-weather-cond');
-                  var sub = document.getElementById('top-weather-sub') || document.getElementById('ss-weather-sub');
-                  var ic = document.getElementById('top-weather-icon') || document.getElementById('ss-weather-icon');
-                  if (t && b.updateWeather) {
-                    var wt = (t.textContent || '').trim();
-                    var wc = c ? (c.textContent || '').trim() : '';
-                    var ws = sub ? (sub.textContent || '').trim() : '';
-                    var wi = ic ? (ic.innerHTML || '') : '';
-                    var wKey = wt + '|' + wc + '|' + ws + '|' + wi.length;
-                    if (wKey !== _ls.w && wt) { _ls.w = wKey; b.updateWeather(wt, wc, ws, wi); }
-                  }
-                } catch(e) {}
-                try {
-                  if (b.updateAdhkar) {
-                    var al = txt('adhkar-label'), am = txt('adhkar-meta');
-                    var aKey = al + '|' + am;
-                    if (aKey !== _ls.a && al) { _ls.a = aKey; b.updateAdhkar(al, am); }
-                  }
-                } catch(e) {}
-                try {
-                  var ael = document.getElementById('btn-adhkar');
-                  if (ael && b.updateAdhkarRect) {
-                    var r = ael.getBoundingClientRect();
-                    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
-                    var rKey = Math.round(r.left) + '|' + Math.round(r.top) + '|' + Math.round(r.width) + '|' + vh;
-                    if (r.width > 1 && rKey !== _ls.r) { _ls.r = rKey; b.updateAdhkarRect(r.left, r.top, r.width, r.height, vh); }
-                  }
-                } catch(e) {}
-                try {
-                  var nodes = [].slice.call(document.querySelectorAll('#compact-info-bar .compact-info-item'));
-                  if (nodes.length && b.updateInfoBar) {
-                    var rich = nodes.map(function(e){
-                      var slotType = e.getAttribute('data-slot-type') || '';
-                      if (!slotType) {
-                        if (e.id === 'info-next-prayer') slotType = 'prayer';
-                        else if (e.id === 'info-occasion') slotType = 'islamicEvents';
-                        else if (e.id === 'info-match') slotType = 'match';
-                      }
-                      var lblEl = e.querySelector('.ss-info-label');
-                      var valEl = e.querySelector('.ss-info-value');
-                      var subEl = e.querySelector('.ss-info-sub');
-                      var lbl = lblEl ? (lblEl.textContent || '').trim() : (e.getAttribute('data-slot-label') || '');
-                      var val = valEl ? (valEl.textContent || '').trim() : (e.getAttribute('data-slot-value') || '');
-                      var sb  = subEl ? (subEl.textContent || '').trim() : (e.getAttribute('data-slot-sub') || '');
-                      if (!val) {
-                        var full = (e.textContent || '').trim();
-                        var parts = full.split('·').map(function(x){ return x.trim(); }).filter(Boolean);
-                        val = parts[0] || full;
-                        if (!sb) sb = parts.slice(1).join(' · ');
-                      }
-                      return { t: slotType || 'prayer', l: lbl, v: val, s: sb };
-                    });
-                    var iJson = JSON.stringify(rich);
-                    if (iJson !== _ls.i) { _ls.i = iJson; b.updateInfoBar(iJson); }
-                  }
-                } catch(e) {}
-                try {
-                  var grp = document.querySelector('#ticker-track .ticker-group');
-                  var tnodes = grp ? [].slice.call(grp.querySelectorAll('.ticker-item')) : [];
-                  if (tnodes.length && b.updateTicker) {
-                    var tcells = tnodes.map(function(e){
-                      var kind = e.getAttribute('data-kind') || 'text';
-                      if (kind === 'market') {
-                        var ch = e.children;
-                        var dEl = ch[2];
-                        var dTxt = (dEl && !dEl.hidden) ? (dEl.textContent || '').trim() : '';
-                        var isDown = dEl && dEl.className && dEl.className.indexOf('is-down') !== -1;
-                        return { k: 'market', l: ch[0] ? (ch[0].textContent || '').trim() : '', v: ch[1] ? (ch[1].textContent || '').trim() : '', d: dTxt, tr: isDown ? 'down' : 'up' };
-                      } else if (kind === 'news') {
-                        var ch2 = e.children;
-                        return { k: 'news', b: ch2[0] ? (ch2[0].textContent || '').trim() : '', text: ch2[1] ? (ch2[1].textContent || '').trim() : '' };
-                      }
-                      return { k: 'text', text: (e.textContent || '').trim() };
-                    });
-                    var tJson = JSON.stringify(tcells);
-                    if (tJson !== _ls.t) { _ls.t = tJson; b.updateTicker(tJson); }
-                  }
-                } catch(e) {}
-                try {
-                  var acc = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb') || '';
-                  if (acc && acc !== _ls.acc) {
-                    var ap = acc.split(',').map(function(x){ return parseInt(x.trim(), 10); });
-                    if (ap.length === 3 && !isNaN(ap[0]) && b.updateAccent) {
-                      _ls.acc = acc;
-                      b.updateAccent(ap[0], ap[1], ap[2]);
-                    }
-                  }
-                } catch(e) {}
-              }
-              pushSsData();
-              setTimeout(pushSsData, 250);
-              setTimeout(pushSsData, 900);
-              if (!window.__ssNativePoll) {
-                window.__ssNativePoll = setInterval(pushSsData, 2500);
-              }
-            })();
-        """.trimIndent()
-    }
 }

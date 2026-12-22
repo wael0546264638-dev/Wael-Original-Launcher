@@ -1,0 +1,410 @@
+package com.wael.tvlauncher.shared
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONObject
+import java.util.Calendar
+import java.util.Locale
+
+/**
+ * 100% Native Kotlin Clock Widget used by both Home and Screensaver.
+ * Supports all 10 styles:
+ * classic, arabic-thin, digital-bold, classic-balanced, amiri, ruqaa, kufi, diwani,
+ * analog-simple, analog-classic
+ * plus adaptive gradient direction, Eastern/Western numerals, 12h/24h, Hijri + Gregorian date,
+ * next prayer countdown line, Ramadan countdown, and font/scale/opacity prefs.
+ */
+class NativeClockWidget(
+    private val context: Context,
+    private val isScreensaver: Boolean = false
+) : LinearLayout(context) {
+
+    private val analogView = AnalogClockView(context)
+    private val digitalRow = LinearLayout(context)
+    private val timeView = TextView(context)
+    private val periodView = TextView(context)
+    private val dateView = TextView(context)
+    private val prayerLineView = TextView(context)
+    private val ramadanBadge = TextView(context)
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var running = false
+
+    private var accentColor: Int = Color.rgb(56, 189, 248)
+    private var clockStyle: String = "classic"
+    private var useGradient: Boolean = false
+    private var gradDirection: String = "to-bottom"
+    private var use24Hour: Boolean = false
+    private var easternDigits: Boolean = false
+    private var dateFormat: String = "both"
+    private var clockScale: Float = 1.0f
+    private var clockAlpha: Float = 1.0f
+    private var showPrayerLine: Boolean = true
+    private var fontClockPref: String = "tajawal"
+    private var lastMinuteKey: Int = -1
+    private var lastShaderSig: String = ""
+
+    private val arabicMonthsGreg = arrayOf(
+        "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+        "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+    )
+    private val arabicDays = arrayOf(
+        "", "الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"
+    )
+
+    private val tickRunnable = object : Runnable {
+        override fun run() {
+            if (!running) return
+            updateClockNow()
+            val analog = isAnalogStyle(clockStyle)
+            val nowMs = System.currentTimeMillis()
+            val delay = if (analog) {
+                (1000L - (nowMs % 1000L)).coerceIn(200L, 1000L)
+            } else {
+                (60_000L - (nowMs % 60_000L)).coerceIn(1000L, 60_000L)
+            }
+            handler.postDelayed(this, delay)
+        }
+    }
+
+    init {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        clipChildren = false
+        clipToPadding = false
+        isFocusable = false
+        isClickable = false
+
+        val dialSize = dp(if (isScreensaver) 176 else 148)
+        addView(analogView, LayoutParams(dialSize, dialSize).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(6)
+        })
+
+        digitalRow.orientation = HORIZONTAL
+        digitalRow.gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+        digitalRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        digitalRow.clipChildren = false
+        digitalRow.clipToPadding = false
+
+        timeView.includeFontPadding = false
+        timeView.setTextColor(Color.WHITE)
+        timeView.setShadowLayer(dpF(14f), 0f, dpF(4f), Color.argb(145, 0, 0, 0))
+        timeView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            applyClockGradientIfNeeded(force = false)
+        }
+
+        periodView.includeFontPadding = false
+        periodView.setTextColor(Color.argb(215, 232, 240, 255))
+        periodView.setShadowLayer(dpF(8f), 0f, dpF(2f), Color.argb(135, 0, 0, 0))
+        periodView.setPadding(dp(6), 0, 0, dp(10))
+
+        digitalRow.addView(timeView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        digitalRow.addView(periodView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(digitalRow, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+
+        dateView.includeFontPadding = false
+        dateView.gravity = Gravity.CENTER
+        dateView.setTextColor(Color.argb(232, 240, 246, 255))
+        dateView.setShadowLayer(dpF(8f), 0f, dpF(2f), Color.argb(165, 0, 0, 0))
+        dateView.setPadding(dp(8), dp(2), dp(8), 0)
+        addView(dateView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+
+        prayerLineView.includeFontPadding = false
+        prayerLineView.gravity = Gravity.CENTER
+        prayerLineView.setTextColor(Color.argb(220, 224, 238, 255))
+        prayerLineView.setShadowLayer(dpF(6f), 0f, dpF(2f), Color.argb(165, 0, 0, 0))
+        prayerLineView.setPadding(dp(10), dp(4), dp(10), 0)
+        addView(prayerLineView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+
+        ramadanBadge.includeFontPadding = false
+        ramadanBadge.gravity = Gravity.CENTER
+        ramadanBadge.setTextColor(Color.rgb(255, 244, 214))
+        ramadanBadge.setPadding(dp(12), dp(3), dp(12), dp(3))
+        ramadanBadge.visibility = View.GONE
+        addView(ramadanBadge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(4)
+        })
+
+        applySettings()
+    }
+
+    fun setAccentColor(color: Int) {
+        if (accentColor != color) {
+            accentColor = color
+            analogView.accentColor = color
+            lastShaderSig = ""
+            applyClockGradientIfNeeded(force = true)
+            updateRamadanBadgeStyle()
+            updateClockNow()
+        }
+    }
+
+    fun applySettings() {
+        val sp = SettingsStore.prefs(context)
+        clockStyle = if (isScreensaver) {
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, "analog-simple")
+        } else {
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKSTYLE, "classic")
+        }.trim().lowercase(Locale.US)
+
+        fontClockPref = SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTCLOCK, "tajawal")
+        useGradient = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CLOCKADAPTIVECOLOR, false)
+        gradDirection = if (isScreensaver) {
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_SSCLOCKGRADIENTDIRECTION, "to-bottom")
+        } else {
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKGRADIENTDIRECTION, "to-bottom")
+        }
+        use24Hour = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
+        easternDigits = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "western") == "eastern"
+        dateFormat = if (isScreensaver) {
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERDATEFORMAT, "both")
+        } else {
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_DATEFORMAT, "both")
+        }
+        clockScale = if (isScreensaver) {
+            SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.0f).coerceIn(0.65f, 1.6f)
+        } else {
+            1.0f
+        }
+        clockAlpha = if (isScreensaver) {
+            SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKALPHA, 1.0f).coerceIn(0.25f, 1.0f)
+        } else {
+            1.0f
+        }
+        showPrayerLine = if (isScreensaver) {
+            SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE, true)
+        } else {
+            true
+        }
+
+        val isAnalog = isAnalogStyle(clockStyle)
+        analogView.visibility = if (isAnalog) View.VISIBLE else View.GONE
+        digitalRow.visibility = if (isAnalog) View.GONE else View.VISIBLE
+
+        val tf = NativeResourcePool.getClockFont(context, clockStyle, fontClockPref)
+        val uiTf = NativeResourcePool.getFont(context, SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = false)
+        val uiBoldTf = NativeResourcePool.getFont(context, SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = true)
+
+        analogView.isClassic = (clockStyle == "analog-classic")
+        analogView.accentColor = accentColor
+        analogView.clockTypeface = tf
+
+        val baseTimeSp = when (clockStyle) {
+            "arabic-thin" -> if (isScreensaver) 82f else 68f
+            "digital-bold" -> if (isScreensaver) 86f else 70f
+            "classic-balanced" -> if (isScreensaver) 78f else 64f
+            "amiri" -> if (isScreensaver) 84f else 68f
+            "ruqaa" -> if (isScreensaver) 82f else 66f
+            "kufi" -> if (isScreensaver) 74f else 60f
+            "diwani" -> if (isScreensaver) 86f else 70f
+            else -> if (isScreensaver) 80f else 66f
+        } * clockScale
+
+        timeView.typeface = tf
+        timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseTimeSp)
+        timeView.letterSpacing = if (clockStyle == "arabic-thin") 0.04f else -0.01f
+
+        periodView.typeface = uiBoldTf
+        periodView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (19f * clockScale).coerceIn(12f, 30f))
+        periodView.visibility = if (use24Hour) View.GONE else View.VISIBLE
+
+        val dialPx = dp((if (isScreensaver) 176 else 142) * clockScale)
+        (analogView.layoutParams as? LayoutParams)?.let { lp ->
+            if (lp.width != dialPx || lp.height != dialPx) {
+                lp.width = dialPx
+                lp.height = dialPx
+                analogView.layoutParams = lp
+            }
+        }
+
+        dateView.typeface = uiTf
+        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (isScreensaver) 17f else 15.5f) * clockScale.coerceIn(0.8f, 1.25f))
+        dateView.visibility = if (dateFormat == "none") View.GONE else View.VISIBLE
+
+        prayerLineView.typeface = uiBoldTf
+        prayerLineView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (isScreensaver) 14.5f else 13.5f) * clockScale.coerceIn(0.8f, 1.25f))
+        prayerLineView.visibility = if (showPrayerLine) View.VISIBLE else View.GONE
+
+        ramadanBadge.typeface = uiBoldTf
+        ramadanBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        updateRamadanBadgeStyle()
+
+        alpha = clockAlpha
+        lastShaderSig = ""
+        lastMinuteKey = -1
+        updateClockNow()
+        applyClockGradientIfNeeded(force = true)
+
+        if (running) {
+            handler.removeCallbacks(tickRunnable)
+            handler.post(tickRunnable)
+        }
+    }
+
+    private fun updateRamadanBadgeStyle() {
+        ramadanBadge.background = NativeResourcePool.applyGlassBackground(
+            existing = ramadanBadge.background as? android.graphics.drawable.GradientDrawable,
+            fillTop = NativeResourcePool.withAlpha(accentColor, 0.28f),
+            fillBottom = Color.argb(110, 14, 20, 34),
+            cornerRadiusPx = dpF(999f),
+            strokeWidthPx = dp(1),
+            strokeColor = NativeResourcePool.withAlpha(accentColor, 0.55f)
+        )
+    }
+
+    private fun applyClockGradientIfNeeded(force: Boolean) {
+        if (!useGradient) {
+            if (timeView.paint.shader != null || force) {
+                timeView.paint.shader = null
+                timeView.setTextColor(Color.WHITE)
+                timeView.invalidate()
+            }
+            lastShaderSig = "solid"
+            return
+        }
+        val w = timeView.width.toFloat()
+        val h = timeView.height.toFloat()
+        if (w <= 1f || h <= 1f) return
+        val sig = "$gradDirection|$accentColor|${w.toInt()}x${h.toInt()}"
+        if (!force && sig == lastShaderSig) return
+        lastShaderSig = sig
+
+        val topCol = Color.WHITE
+        val botCol = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.18f)
+        val (x0, y0, x1, y1) = when (gradDirection) {
+            "to-top" -> floatArrayOf(0f, h, 0f, 0f)
+            "to-right" -> floatArrayOf(0f, 0f, w, 0f)
+            "diagonal" -> floatArrayOf(0f, 0f, w, h)
+            else -> floatArrayOf(0f, 0f, 0f, h)
+        }.let { Quad(it[0], it[1], it[2], it[3]) }
+
+        timeView.paint.shader = LinearGradient(x0, y0, x1, y1, topCol, botCol, Shader.TileMode.CLAMP)
+        timeView.invalidate()
+    }
+
+    private data class Quad(val a: Float, val b: Float, val c: Float, val d: Float)
+
+    fun updateClockNow() {
+        val sp = SettingsStore.prefs(context)
+        val locRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LOCATION, "")
+        val loc = try { JSONObject(locRaw) } catch (_: Throwable) { JSONObject() }
+        val tzId = loc.optString("timeZone", "auto")
+        val tz = PrayerTimeCalculator.resolveTimeZone(tzId)
+        val cal = Calendar.getInstance(tz)
+        val h24 = cal.get(Calendar.HOUR_OF_DAY)
+        val min = cal.get(Calendar.MINUTE)
+        val sec = cal.get(Calendar.SECOND)
+
+        if (isAnalogStyle(clockStyle)) {
+            analogView.setTime(h24, min, sec)
+        } else {
+            val formatted = if (use24Hour) {
+                String.format(Locale.US, "%02d:%02d", h24, min)
+            } else {
+                val h12 = if (h24 % 12 == 0) 12 else h24 % 12
+                String.format(Locale.US, "%d:%02d", h12, min)
+            }
+            timeView.text = NativeResourcePool.localizeDigits(formatted, easternDigits)
+            periodView.text = if (h24 >= 12) "م" else "ص"
+            applyClockGradientIfNeeded(force = false)
+        }
+
+        val minKey = h24 * 60 + min + cal.get(Calendar.DAY_OF_YEAR) * 2000
+        if (minKey == lastMinuteKey) return
+        lastMinuteKey = minKey
+
+        val hijriOffset = SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0)
+        val hInfo = PrayerTimeCalculator.hijriDateFor(cal.timeInMillis, tzId, hijriOffset)
+        val dayName = arabicDays.getOrElse(cal.get(Calendar.DAY_OF_WEEK)) { "" }
+        val gDay = cal.get(Calendar.DAY_OF_MONTH)
+        val gMonth = arabicMonthsGreg.getOrElse(cal.get(Calendar.MONTH)) { "" }
+        val gYear = cal.get(Calendar.YEAR)
+
+        val dateText = when (dateFormat) {
+            "hijri" -> "${hInfo.weekdayAr} · ${hInfo.day} ${hInfo.monthName} ${hInfo.year} هـ"
+            "gregorian" -> "$dayName · $gDay $gMonth $gYear"
+            "none" -> ""
+            else -> "$dayName · ${hInfo.day} ${hInfo.monthName} ${hInfo.year} هـ · $gDay $gMonth"
+        }
+        dateView.text = NativeResourcePool.localizeDigits(dateText, easternDigits)
+
+        if (showPrayerLine) {
+            val lat = loc.optDouble("lat", 31.8667)
+            val lon = loc.optDouble("lon", 35.45)
+            val method = SettingsStore.getIntSafely(sp, SettingsStore.KEY_PRAYERMETHOD, 4)
+            val offsets = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYEROFFSETS, "{}")
+            val prayers = PrayerTimeCalculator.calculate(lat, lon, tzId, method, cal.timeInMillis, offsets)
+            val nowMin = h24 * 60 + min
+            val nextP = prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin }
+                ?: prayers.firstOrNull { it.id == "fajr" }
+            if (nextP != null) {
+                val diff = if (nextP.minutes >= nowMin) nextP.minutes - nowMin else (1440 - nowMin) + nextP.minutes
+                val dh = diff / 60
+                val dm = diff % 60
+                val remain = when {
+                    dh > 0 && dm > 0 -> "بعد $dh س و $dm د"
+                    dh > 0 -> "بعد $dh ساعة"
+                    else -> "بعد $dm دقيقة"
+                }
+                val adhanStr = PrayerTimeCalculator.formatTime(nextP.minutes, use24Hour)
+                prayerLineView.text = NativeResourcePool.localizeDigits("الصلاة القادمة: ${nextP.name} $adhanStr · $remain", easternDigits)
+            }
+        }
+
+        val daysRam = PrayerTimeCalculator.daysUntilRamadan(tzId, hijriOffset)
+        if (daysRam != null && daysRam in 0..60) {
+            ramadanBadge.visibility = View.VISIBLE
+            ramadanBadge.text = if (daysRam == 0) "رمضان مبارك" else "باقي على رمضان $daysRam يوماً"
+        } else {
+            ramadanBadge.visibility = View.GONE
+        }
+    }
+
+    fun startTicking() {
+        if (running) return
+        running = true
+        lastMinuteKey = -1
+        handler.removeCallbacks(tickRunnable)
+        handler.post(tickRunnable)
+    }
+
+    fun stopTicking() {
+        running = false
+        handler.removeCallbacks(tickRunnable)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        startTicking()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopTicking()
+        super.onDetachedFromWindow()
+    }
+
+    private fun isAnalogStyle(style: String): Boolean =
+        style == "analog-simple" || style == "analog-classic"
+
+    private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+    private fun dp(v: Float): Int = (v * context.resources.displayMetrics.density).toInt()
+    private fun dpF(v: Float): Float = v * context.resources.displayMetrics.density
+}

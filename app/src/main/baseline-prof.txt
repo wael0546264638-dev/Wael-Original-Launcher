@@ -1,6 +1,10 @@
-# Valid ART profgen HRF class rules for hot launcher startup paths
+# Valid ART profgen HRF class rules for hot 100% Native launcher startup paths
 Lcom/wael/tvlauncher/MainActivity;
 Lcom/wael/tvlauncher/AppsGridActivity;
+Lcom/wael/tvlauncher/SettingsActivity;
+Lcom/wael/tvlauncher/ScreensaverPreviewActivity;
+Lcom/wael/tvlauncher/LiveDataSyncService;
+Lcom/wael/tvlauncher/NativeHomeViews;
 Lcom/wael/tvlauncher/FocusEngine;
 Lcom/wael/tvlauncher/FocusEngine$DpadGuard;
 Lcom/wael/tvlauncher/ColorEngine;
@@ -8,6 +12,20 @@ Lcom/wael/tvlauncher/DockIconCache;
 Lcom/wael/tvlauncher/CompactAppMenu;
 Lcom/wael/tvlauncher/updater/AppUpdater;
 Lcom/wael/tvlauncher/shared/SettingsStore;
+Lcom/wael/tvlauncher/shared/NativeResourcePool;
+Lcom/wael/tvlauncher/shared/NativeDataEngine;
+Lcom/wael/tvlauncher/shared/NativeEventsHelper;
+Lcom/wael/tvlauncher/shared/PrayerTimeCalculator;
+Lcom/wael/tvlauncher/shared/GlassBarDrawable;
+Lcom/wael/tvlauncher/shared/AnalogClockView;
+Lcom/wael/tvlauncher/shared/NativeClockWidget;
+Lcom/wael/tvlauncher/shared/NativeCenterCardView;
+Lcom/wael/tvlauncher/screensaver/ScreensaverDreamService;
+Lcom/wael/tvlauncher/screensaver/ScreensaverNativeController;
+Lcom/wael/tvlauncher/screensaver/NativeScreensaverWeather;
+Lcom/wael/tvlauncher/screensaver/NativeScreensaverAdhkar;
+Lcom/wael/tvlauncher/screensaver/NativeScreensaverInfoBar;
+Lcom/wael/tvlauncher/screensaver/NativeScreensaverTicker;
 Lcom/wael/tvlauncher/home/HomeModule;
 Lcom/wael/tvlauncher/bridge/SettingsBridge;
 Lcom/wael/tvlauncher/bridge/SystemBridge;

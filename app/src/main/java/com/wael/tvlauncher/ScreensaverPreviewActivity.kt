@@ -13,14 +13,13 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.Window
 import android.view.WindowManager
-import android.webkit.WebView
 import com.wael.tvlauncher.screensaver.ScreensaverNativeController
-import com.wael.tvlauncher.screensaver.ScreensaverViewHost
 
+/**
+ * 100% Native Kotlin Screensaver Preview Activity (zero WebView, zero black flash).
+ */
 class ScreensaverPreviewActivity : Activity() {
-    private var host: ScreensaverViewHost? = null
     private var controller: ScreensaverNativeController? = null
-    private var webViewRef: WebView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var receiverRegistered = false
 
@@ -37,30 +36,13 @@ class ScreensaverPreviewActivity : Activity() {
             WindowManager.LayoutParams.FLAG_FULLSCREEN,
             WindowManager.LayoutParams.FLAG_FULLSCREEN
         )
-        window.decorView.setBackgroundColor(Color.rgb(14, 20, 34))
+        window.decorView.setBackgroundColor(Color.rgb(10, 14, 24))
 
         val nativeController = ScreensaverNativeController(this)
         controller = nativeController
-
-        val viewHost = ScreensaverViewHost(
-            context = this,
-            onRequestExit = { finish(); overridePendingTransition(0, 0) },
-            onPageStarted = { wv -> nativeController.injectHideCss(wv) },
-            onPageLoaded = {
-                val wv = webViewRef ?: (nativeController.root.getChildAt(0) as? WebView)
-                nativeController.injectHideCss(wv)
-                nativeController.injectPoll(wv)
-                nativeController.markReady()
-            },
-            extraInterfaces = mapOf("AndroidNativeSS" to nativeController.bridge)
-        )
-        host = viewHost
-        val wv = viewHost.createView(autoLoad = false) as WebView
-        webViewRef = wv
-        val root = nativeController.createRoot(wv)
+        val root = nativeController.createNativeRoot()
         setContentView(root)
         root.requestFocus()
-        viewHost.load()
 
         if (!receiverRegistered) {
             try {
@@ -81,6 +63,7 @@ class ScreensaverPreviewActivity : Activity() {
         return true
     }
 
+    @Deprecated("Handled directly")
     override fun onBackPressed() {
         finish()
         overridePendingTransition(0, 0)
@@ -92,10 +75,7 @@ class ScreensaverPreviewActivity : Activity() {
             receiverRegistered = false
         }
         try { controller?.destroy() } catch (_: Throwable) { }
-        host?.destroy()
         controller = null
-        webViewRef = null
-        host = null
         super.onDestroy()
     }
 }

@@ -30,7 +30,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.webkit.WebView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -40,12 +39,15 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.wael.tvlauncher.athan.AthanScheduler
-import com.wael.tvlauncher.bridge.AdhanBridge
-import com.wael.tvlauncher.bridge.SettingsBridge
 import com.wael.tvlauncher.bridge.SystemBridge
-import com.wael.tvlauncher.home.HomeModule
 import com.wael.tvlauncher.setup.FullSetupState
 import com.wael.tvlauncher.setup.SetupActivity
+import com.wael.tvlauncher.shared.NativeCenterCardView
+import com.wael.tvlauncher.shared.NativeClockWidget
+import com.wael.tvlauncher.shared.NativeDataEngine
+import com.wael.tvlauncher.shared.NativeEventsHelper
+import com.wael.tvlauncher.shared.NativeResourcePool
+import com.wael.tvlauncher.shared.PrayerTimeCalculator
 import com.wael.tvlauncher.shared.SettingsStore
 import com.wael.tvlauncher.updater.AppUpdater
 import org.json.JSONArray
@@ -53,7 +55,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
-class MainActivity : Activity() {
+class MainActivity : Activity(), NativeDataEngine.DataListener {
     companion object {
         const val EXTRA_SKIP_ONBOARDING_ONCE = "skip_onboarding_once"
         @Volatile
@@ -74,9 +76,14 @@ class MainActivity : Activity() {
 
     private enum class RectTarget { CARD, ADHKAR, WEATHER }
 
-    private var webView: WebView? = null
     private var root: FrameLayout? = null
     private var wallpaperUnderlay: ImageView? = null
+    private var dimOverlay: View? = null
+    private var centerStage: LinearLayout? = null
+    private var clockColumn: LinearLayout? = null
+    private var clockWidget: NativeClockWidget? = null
+    private var centerCard: NativeCenterCardView? = null
+    private var adhkarIdx = 0
     private lateinit var topBar: LinearLayout
     private lateinit var toolsInline: LinearLayout
     private lateinit var dock: LinearLayout
@@ -176,21 +183,18 @@ class MainActivity : Activity() {
     private val pendingResumeChangedKeys = LinkedHashSet<String>()
     private val pendingLightCssVarsKeys = LinkedHashSet<String>()
     private var pendingBatchFullSync = false
-    private var pendingWebBatchKeysJson = "[]"
     private val rescueHandler = Handler(Looper.getMainLooper())
     private val dpadGuard = FocusEngine.DpadGuard()
-    private val deferredWebSyncRunnable = Runnable {
-        if (!isFinishing && !isDestroyed && isActivityResumed) {
-            val keysJson = pendingWebBatchKeysJson
-            pendingWebBatchKeysJson = "[]"
-            evalHomeJs("window.__onNativePrefsBatch && window.__onNativePrefsBatch({keys:$keysJson});")
-        }
-    }
-    private var rescueOverlay: View? = null
-    private var homeWebLoaded = false
-    private val rescueTimeoutRunnable = Runnable {
-        if (!homeWebLoaded && !cardRectReady && !isFinishing && !isDestroyed) {
-            showRescueOverlay()
+    private val adhkarRotateRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed || !isActivityResumed) return
+            val snap = NativeDataEngine.getSnapshot(this@MainActivity)
+            if (snap.adhkar.isNotEmpty()) {
+                val item = snap.adhkar[adhkarIdx % snap.adhkar.size]
+                adhkarIdx += 1
+                nativeHome?.updateAdhkar(item.title, item.meta)
+            }
+            rescueHandler.postDelayed(this, 22_000L)
         }
     }
 
@@ -266,13 +270,14 @@ class MainActivity : Activity() {
     private fun applyLightCssVarsNow(keys: Set<String>) {
         if (keys.isEmpty()) return
         val sp = SettingsStore.prefs(this)
-        val json = buildLightCssVarsJson(sp, keys)
-        if (json != "{}") {
-            evalHomeJs("window.__applyLightCssVars && window.__applyLightCssVars($json);")
-        }
         try {
+            val dimAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENDIM, 0.0f).coerceIn(0f, 0.78f)
+            dimOverlay?.setBackgroundColor(Color.argb((dimAlpha * 255f).toInt(), 0, 0, 0))
+            clockWidget?.applySettings()
+            centerCard?.applySettings()
             nativeHome?.applySettings()
             updateNativeBottomLayout()
+            layoutNativeStageAndGhosts()
         } catch (_: Throwable) { }
     }
 
@@ -309,10 +314,7 @@ class MainActivity : Activity() {
                         synchronized(pendingLightCssVarsKeys) {
                             pendingLightCssVarsKeys.addAll(lightKeys)
                         }
-                        // Do NOT touch the WebView (evaluateJavascript) or the native top bar while
-                        // the WebView is paused (!isActivityResumed): Chromium can be asleep and the
-                        // call freezes the home screen. Everything is replayed in onResume() after
-                        // webView.onResume() wakes the renderer.
+                        // Applied on resume when native views wake up.
                     }
                     if (heavyKeys.isNotEmpty()) {
                         synchronized(pendingResumeChangedKeys) {
@@ -422,12 +424,6 @@ class MainActivity : Activity() {
                 it == SettingsStore.KEY_SUHOORREMINDERENABLED || it == SettingsStore.KEY_IMSAKALERTENABLED
         }
         val needsWeather = effectiveFull || heavyKeys.contains(SettingsStore.KEY_CITYID) || heavyKeys.contains(SettingsStore.KEY_LOCATION)
-        val needsWebSync = effectiveFull || heavyKeys.any { k ->
-            !(k.startsWith("dock") ||
-                k == SettingsStore.KEY_DOCK_CONFIGURED ||
-                k == SettingsStore.KEY_SMARTFAVORITESENABLED ||
-                SettingsStore.isNonHomeKey(k))
-        }
 
         if (needsTopBar) {
             try { applyTopBarPrefs() } catch (_: Throwable) { }
@@ -446,21 +442,22 @@ class MainActivity : Activity() {
             }
             try { refreshDockLiveStyles() } catch (_: Throwable) { }
         }
-        if (needsWebSync) {
-            pendingWebBatchKeysJson = if (effectiveFull) "null" else keysToJsonArrayString(heavyKeys)
-            rescueHandler.removeCallbacks(deferredWebSyncRunnable)
-            // Post right after Frame 1 paints so returning from Settings feels instant (0ms freeze).
-            rescueHandler.postDelayed(deferredWebSyncRunnable, 16L)
-            pendingWebSyncOnResume = false
-        }
-        try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
-        try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
-        try { updateRadioButton() } catch (_: Throwable) { }
         try {
+            val dimAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENDIM, 0.0f).coerceIn(0f, 0.78f)
+            dimOverlay?.setBackgroundColor(Color.argb((dimAlpha * 255f).toInt(), 0, 0, 0))
+            clockWidget?.setAccentColor(accentColor)
+            clockWidget?.applySettings()
+            centerCard?.setAccentColor(accentColor)
+            centerCard?.applySettings()
+            rebuildNativeStageOrder()
             nativeHome?.setAccentColor(accentColor)
             nativeHome?.applySettings()
             updateNativeBottomLayout()
+            layoutNativeStageAndGhosts()
         } catch (_: Throwable) { }
+        try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+        try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
+        try { updateRadioButton() } catch (_: Throwable) { }
         if (effectiveFull || heavyKeys.contains(SettingsStore.KEY_WALLPAPERIDX) || heavyKeys.contains(SettingsStore.KEY_CUSTOMWALLPAPERS)) {
             refreshWallpaperUnderlay()
         }
@@ -473,7 +470,7 @@ class MainActivity : Activity() {
                     val now = System.currentTimeMillis()
                     if (now - lastWeatherSyncMs > 15_000L) {
                         lastWeatherSyncMs = now
-                        try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
+                        try { NativeDataEngine.syncAllAsync(this, force = true) } catch (_: Throwable) { }
                     }
                 }
             }
@@ -584,6 +581,16 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
 
+        // Native dimming overlay honoring KEY_SCREENDIM
+        val dim = View(this).apply {
+            isFocusable = false
+            isClickable = false
+            val dAlpha = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_SCREENDIM, 0.0f).coerceIn(0f, 0.78f)
+            setBackgroundColor(Color.argb((dAlpha * 255f).toInt(), 0, 0, 0))
+        }
+        dimOverlay = dim
+        rootLayout.addView(dim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
         // Native rendering of weather/adhkar/compact-bar/ticker with exact web parity.
         nativeHome = NativeHomeViews(this) {
             runOnUiThread {
@@ -594,13 +601,34 @@ class MainActivity : Activity() {
         }
         try { nativeHome?.applySettings() } catch (_: Throwable) { }
 
-        // Passive home WebView + full unified JS bridges (strictly unfocusable).
-        val wv = buildHomeWebView()
-        webView = wv
-        rootLayout.addView(
-            wv,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
+        // 100% Native Center Stage: Clock (10 styles) + Adhkar on one side, Center Card (15 tabs) on the other.
+        val cw = NativeClockWidget(this, isScreensaver = false).apply { setAccentColor(accentColor) }
+        clockWidget = cw
+        val cc = NativeCenterCardView(this, isScreensaver = false).apply { setAccentColor(accentColor) }
+        centerCard = cc
+        val cCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            clipChildren = false
+            clipToPadding = false
+            addView(cw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            })
+        }
+        clockColumn = cCol
+        val stage = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(42), dp(64), dp(42), dp(170))
+        }
+        centerStage = stage
+        rootLayout.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rebuildNativeStageOrder()
+        stage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutNativeStageAndGhosts() }
 
         // Top Bar: preserved 4 primary buttons + inline expanding Tools strip.
         topBar = LinearLayout(this).apply {
@@ -753,8 +781,7 @@ class MainActivity : Activity() {
             setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) collapseToolsIfUnpinned()
                 if (!hasFocus) exitCardTabs()
-                evalHomeJs("window.sauditvSetFocused && window.sauditvSetFocused($hasFocus);")
-                evalHomeJs("window.setCardHovered && window.setCardHovered($hasFocus);")
+                centerCard?.setFocusedVisual(hasFocus)
             }
             setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
@@ -824,7 +851,6 @@ class MainActivity : Activity() {
             setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) collapseToolsIfUnpinned()
                 nativeHome?.setAdhkarFocused(hasFocus)
-                evalHomeJs("window.sauditvAdFocused && window.sauditvAdFocused($hasFocus);")
             }
             setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
@@ -879,10 +905,8 @@ class MainActivity : Activity() {
             setOnClickListener { openDetail("weather") }
             setOnFocusChangeListener { v, hasFocus ->
                 if (hasFocus) collapseToolsIfUnpinned()
-                // Single clean focus frame rendered inside WebView #btn-weather (no duplicate Android stroke).
                 v.background = null
                 nativeHome?.setWeatherFocused(hasFocus)
-                evalHomeJs("window.sauditvWeatherFocused && window.sauditvWeatherFocused($hasFocus);")
             }
             setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
@@ -929,12 +953,13 @@ class MainActivity : Activity() {
                 leftMargin = dp(14)
                 topMargin = dp(10)
             })
-            rootLayout.addView(nh.adhkarView, FrameLayout.LayoutParams(
+            // Adhkar capsule mounts cleanly right inside clockColumn below the native clock.
+            (nh.adhkarView.parent as? ViewGroup)?.removeView(nh.adhkarView)
+            clockColumn?.addView(nh.adhkarView, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                gravity = Gravity.TOP or Gravity.LEFT
-                leftMargin = dp(100)
-                topMargin = resources.displayMetrics.heightPixels / 2
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(16)
             })
             rootLayout.addView(nh.compactBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1001,8 +1026,14 @@ class MainActivity : Activity() {
             }
         }
 
-        scheduleRescueWatchdog()
-        wv.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+        // Instant 0ms frame-0 data hydration + Push Event subscription (ZERO WebView!)
+        applyLiveSnapshot(NativeDataEngine.getSnapshot(this))
+        NativeDataEngine.addListener(this)
+        rescueHandler.removeCallbacks(adhkarRotateRunnable)
+        rescueHandler.postDelayed(adhkarRotateRunnable, 22_000L)
+        cardRectReady = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWMAINCARD, true)
+        adhkarRectReady = true
+        weatherRectReady = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWTOPWEATHER, true)
 
         applyTopBarPrefs()
         buildDock()
@@ -1010,6 +1041,7 @@ class MainActivity : Activity() {
         updateRadioButton()
         updateUpdateButtonVisibility()
         updateFocusChains()
+        rootLayout.post { layoutNativeStageAndGhosts() }
         // Check for updates politely in background after startup settles (never contend with frame 0).
         rescueHandler.postDelayed({
             if (isFinishing || isDestroyed) return@postDelayed
@@ -1026,276 +1058,92 @@ class MainActivity : Activity() {
         topBar.post { firstTopPill()?.requestFocus() }
     }
 
-    private fun buildHomeWebView(): WebView = HomeModule.createWebView(
-        context = this,
-        onCardRect = { json -> runOnUiThread { applyRect(json, RectTarget.CARD) } },
-        onAdhkarRect = { json -> runOnUiThread { applyRect(json, RectTarget.ADHKAR) } },
-        onWeatherRect = { json -> runOnUiThread { applyRect(json, RectTarget.WEATHER) } },
-        onAccentColor = { rgb -> runOnUiThread { applyAccentColor(rgb) } },
-        onOpenDetail = { panel -> runOnUiThread { openDetail(panel) } },
-        onPanelChanged = { panel -> if (panel.isNotBlank()) currentPanel = panel },
-        onBottomChromeHeight = { chromeH, viewH -> runOnUiThread { updateDockBottomMargin(chromeH, viewH) } },
-        onRenderGone = { dead -> runOnUiThread { if (dead == webView) recreateHomeWebView() } },
-        onPageLoaded = { runOnUiThread { markHomeWebReady() } },
-        extraInterfaces = mapOf(
-            "AndroidSettings" to SettingsBridge(this),
-            "AndroidTV" to SystemBridge(this),
-            "AdhanTV" to AdhanBridge(this),
-            "AndroidNativeHome" to NativeHomeBridge(nativeHome ?: NativeHomeViews(this))
-        )
-    ).apply {
-        isSoundEffectsEnabled = false
-        isFocusable = false
-        isFocusableInTouchMode = false
-        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+    private fun rebuildNativeStageOrder() {
+        val stage = centerStage ?: return
+        val cw = clockColumn ?: return
+        val cc = centerCard ?: return
+        val swapped = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_SWAPCENTERSTAGE, false)
+        stage.removeAllViews()
+        (cc.parent as? ViewGroup)?.removeView(cc)
+        (cw.parent as? ViewGroup)?.removeView(cw)
+        val clockLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            marginStart = dp(18)
+            marginEnd = dp(18)
+        }
+        val cardLp = LinearLayout.LayoutParams(0, dp(256), 1.06f).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            marginStart = dp(18)
+            marginEnd = dp(18)
+        }
+        if (swapped) {
+            stage.addView(cw, clockLp)
+            stage.addView(cc, cardLp)
+        } else {
+            stage.addView(cc, cardLp)
+            stage.addView(cw, clockLp)
+        }
+        stage.post { layoutNativeStageAndGhosts() }
     }
 
-    /** Rebuild the passive display WebView after a renderer crash instead of exiting the launcher. */
-    private fun recreateHomeWebView() {
-        if (isFinishing) return
+    private fun layoutNativeStageAndGhosts() {
         val rootLayout = root ?: return
-        val old = webView ?: return
-        webView = null
-        try {
-            rootLayout.removeView(old)
-        } catch (_: Throwable) {
-        }
-        try {
-            old.removeJavascriptInterface("AndroidHome")
-            old.removeJavascriptInterface("AndroidSettings")
-            old.removeJavascriptInterface("AndroidTV")
-            old.removeJavascriptInterface("AdhanTV")
-            old.destroy()
-        } catch (_: Throwable) {
-        }
-        val wv = buildHomeWebView()
-        webView = wv
-        val insertIdx = if (wallpaperUnderlay != null && rootLayout.indexOfChild(wallpaperUnderlay) == 0) 1 else 0
-        rootLayout.addView(
-            wv,
-            insertIdx,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
-        cardRectReady = false
-        homeWebLoaded = false
-        scheduleRescueWatchdog()
-        wv.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
-        updateFocusChains()
-        evalHomeJs("window.__onNativePrefsChanged && window.__onNativePrefsChanged();")
-    }
+        val locRoot = IntArray(2)
+        rootLayout.getLocationInWindow(locRoot)
 
-    private fun scheduleRescueWatchdog() {
-        rescueHandler.removeCallbacks(rescueTimeoutRunnable)
-        rescueHandler.postDelayed(rescueTimeoutRunnable, 15_000L)
-    }
-
-    private fun markHomeWebReady() {
-        homeWebLoaded = true
-        rescueHandler.removeCallbacks(rescueTimeoutRunnable)
-        val ov = rescueOverlay
-        if (ov != null) {
-            rescueOverlay = null
-            try { root?.removeView(ov) } catch (_: Throwable) { }
-        }
-        // Hide ONLY the visual paint of WebView-rendered copies (keep layout boxes intact
-        // so getBoundingClientRect() keeps reporting real positions for native capsules & ghosts!).
-        try {
-            evalHomeJs("""
-                (function(){
-                  try {
-                    if (!document.getElementById('native-home-hide-style')) {
-                      var s = document.createElement('style');
-                      s.id = 'native-home-hide-style';
-                      s.textContent = '#btn-weather,.ss-weather,.adhkar-pill,#compact-info-bar,.compact-info-bar,.ticker-bar,#screensaver-overlay,#screensaver-bottom-ambient{visibility:hidden!important;opacity:0!important;pointer-events:none!important}#screensaver-overlay,#screensaver-bottom-ambient{display:none!important}html,body,.wallpaper-stage{background:transparent!important}';
-                      document.head.appendChild(s);
-                    }
-                  } catch(e) {}
-                  var _lh = window.__homeLastNat || (window.__homeLastNat = {});
-                  function pushNativeHomeData() {
-                    if (window.__homePaused) return;
-                    var b = window.AndroidNativeHome;
-                    if (!b) return;
-                    try {
-                      var t = document.getElementById('top-weather-temp');
-                      var c = document.getElementById('top-weather-cond');
-                      var sub = document.getElementById('top-weather-sub');
-                      var ic = document.getElementById('top-weather-icon');
-                      var wt = t ? (t.textContent || '').trim() : '';
-                      var wc = c ? (c.textContent || '').trim() : '';
-                      var ws = sub ? (sub.textContent || '').trim() : '';
-                      var wi = ic ? (ic.innerHTML || '') : '';
-                      var wKey = wt + '|' + wc + '|' + ws + '|' + wi.length;
-                      if (wt && wKey !== _lh.w) { _lh.w = wKey; b.updateWeather(wt, wc, ws, wi); }
-                    } catch(e) {}
-                    try {
-                      var l = document.getElementById('adhkar-label');
-                      var m = document.getElementById('adhkar-meta');
-                      var al = l ? (l.textContent || '').trim() : '';
-                      var am = m ? (m.textContent || '').trim() : '';
-                      var aKey = al + '|' + am;
-                      if (al && aKey !== _lh.a && b.updateAdhkar) { _lh.a = aKey; b.updateAdhkar(al, am); }
-                    } catch(e) {}
-                    try {
-                      var nodes = [].slice.call(document.querySelectorAll('#compact-info-bar .compact-info-item'));
-                      if (nodes.length && b.updateCompactRich) {
-                        var rich = nodes.map(function(e){
-                          var slotType = e.getAttribute('data-slot-type') || '';
-                          if (!slotType) {
-                            if (e.id === 'info-next-prayer') slotType = 'prayer';
-                            else if (e.id === 'info-occasion') slotType = 'islamicEvents';
-                            else if (e.id === 'info-match') slotType = 'match';
-                          }
-                          var lbl = e.getAttribute('data-slot-label') || '';
-                          var val = e.getAttribute('data-slot-value') || '';
-                          var sb  = e.getAttribute('data-slot-sub') || '';
-                          var txt = (e.textContent || '').trim();
-                          if (!val) {
-                            var parts = txt.split('·').map(function(x){ return x.trim(); }).filter(Boolean);
-                            val = parts[0] || txt;
-                            if (!sb) sb = parts.slice(1).join(' · ');
-                          }
-                          return { t: slotType || 'prayer', l: lbl, v: val, s: sb, text: txt };
-                        });
-                        var cJson = JSON.stringify(rich);
-                        if (cJson !== _lh.c) { _lh.c = cJson; b.updateCompactRich(cJson); }
-                      }
-                    } catch(e) {}
-                    try {
-                      var grp = document.querySelector('#ticker-track .ticker-group');
-                      var tnodes = grp ? [].slice.call(grp.querySelectorAll('.ticker-item')) : [];
-                      if (tnodes.length && b.updateTickerRich) {
-                        var tcells = tnodes.map(function(e){
-                          var kind = e.getAttribute('data-kind') || 'text';
-                          if (kind === 'market') {
-                            var ch = e.children;
-                            var dEl = ch[2];
-                            var dTxt = (dEl && !dEl.hidden) ? (dEl.textContent || '').trim() : '';
-                            var isDown = dEl && dEl.className && dEl.className.indexOf('is-down') !== -1;
-                            return { k: 'market', l: ch[0] ? (ch[0].textContent || '').trim() : '', v: ch[1] ? (ch[1].textContent || '').trim() : '', d: dTxt, tr: isDown ? 'down' : 'up' };
-                          } else if (kind === 'news') {
-                            var ch2 = e.children;
-                            return { k: 'news', b: ch2[0] ? (ch2[0].textContent || '').trim() : '', text: ch2[1] ? (ch2[1].textContent || '').trim() : '' };
-                          }
-                          return { k: 'text', text: (e.textContent || '').trim() };
-                        });
-                        var tJson = JSON.stringify(tcells);
-                        if (tJson !== _lh.t) { _lh.t = tJson; b.updateTickerRich(tJson); }
-                      }
-                    } catch(e) {}
-                    try {
-                      var acc = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb') || '';
-                      if (acc && acc !== _lh.acc) {
-                        var ap = acc.split(',').map(function(x){ return parseInt(x.trim(), 10); });
-                        if (ap.length === 3 && !isNaN(ap[0]) && b.updateAccent) {
-                          _lh.acc = acc;
-                          b.updateAccent(ap[0], ap[1], ap[2]);
-                        }
-                      }
-                    } catch(e) {}
-                  }
-                  pushNativeHomeData();
-                  setTimeout(pushNativeHomeData, 250);
-                  setTimeout(pushNativeHomeData, 900);
-                  if (!window.__nativePoll) {
-                    window.__nativePoll = setInterval(pushNativeHomeData, 2500);
-                  }
-                })();
-            """.trimIndent())
-            nativeHome?.applySettings()
-            updateNativeBottomLayout()
-        } catch (_: Throwable) { }
-    }
-
-    private fun showRescueOverlay() {
-        if (rescueOverlay != null) return
-        val rootLayout = root ?: return
-        val overlay = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(Color.argb(246, 10, 14, 22))
-            setPadding(dp(48), dp(36), dp(48), dp(36))
-            isClickable = true
-            isFocusable = false
-        }
-        overlay.addView(TextView(this).apply {
-            text = "شاشة الإنقاذ السريع"
-            setTextColor(Color.parseColor("#F59E0B"))
-            textSize = 26f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        })
-        overlay.addView(TextView(this).apply {
-            text = "استغرق تحميل الواجهة الرئيسية أكثر من 15 ثانية.\nيمكنك استعادة الشاشة الأصلية فوراً أو تحديث WebView أو فتح إعدادات الجهاز."
-            setTextColor(Color.parseColor("#DCE7F5"))
-            textSize = 15.5f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(24))
-        })
-
-        fun rescueBtn(label: String, accent: Boolean, onClick: () -> Unit): Button {
-            return Button(this).apply {
-                text = label
-                isAllCaps = false
-                isFocusable = true
-                isFocusableInTouchMode = true
-                isSoundEffectsEnabled = false
-                textSize = 15f
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(26), dp(12), dp(26), dp(12))
-                layoutParams = LinearLayout.LayoutParams(
-                    dp(340), ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(12) }
-                fun style(focused: Boolean) {
-                    val fill = when {
-                        focused -> Color.WHITE
-                        accent -> Color.parseColor("#38BDF8")
-                        else -> Color.parseColor("#1B2433")
-                    }
-                    setTextColor(if (focused || accent) Color.parseColor("#0B1220") else Color.WHITE)
-                    background = GradientDrawable().apply {
-                        cornerRadius = dpF(12f)
-                        setColor(fill)
-                        setStroke(dp(if (focused) 2 else 1), if (focused) Color.WHITE else Color.parseColor("#334155"))
-                    }
+        fun alignGhostTo(ghost: View?, target: View?) {
+            if (ghost == null || target == null || target.visibility != View.VISIBLE || target.width <= 2 || target.height <= 2) return
+            val loc = IntArray(2)
+            target.getLocationInWindow(loc)
+            val l = (loc[0] - locRoot[0]).coerceAtLeast(0)
+            val t = (loc[1] - locRoot[1]).coerceAtLeast(0)
+            val w = target.width
+            val h = target.height
+            val lp = ghost.layoutParams as? FrameLayout.LayoutParams
+            if (lp == null || lp.leftMargin != l || lp.topMargin != t || lp.width != w || lp.height != h) {
+                ghost.layoutParams = FrameLayout.LayoutParams(w, h).apply {
+                    gravity = Gravity.TOP or Gravity.LEFT
+                    leftMargin = l
+                    topMargin = t
                 }
-                style(false)
-                setOnFocusChangeListener { _, f -> style(f) }
-                setOnClickListener { onClick() }
+                ghost.requestLayout()
             }
         }
 
-        val btnRevert = rescueBtn("1. إرجاع الشاشة الأصلية فوراً", accent = true) {
-            try {
-                SettingsStore.setHomeSetupCompleted(this, false)
-                startActivity(Intent(this, SetupActivity::class.java).putExtra("undo", true))
-            } catch (_: Throwable) {
-                try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } catch (_: Throwable) { }
+        val showCard = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_SHOWMAINCARD, true)
+        cardGhost?.visibility = if (showCard) View.VISIBLE else View.GONE
+        cardRectReady = showCard
+        alignGhostTo(cardGhost, centerCard)
+
+        val showWeather = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_SHOWTOPWEATHER, true)
+        nativeHome?.weatherView?.visibility = if (showWeather) View.VISIBLE else View.GONE
+        weatherGhost?.visibility = if (showWeather) View.VISIBLE else View.GONE
+        weatherRectReady = showWeather
+        alignGhostTo(weatherGhost, nativeHome?.weatherView)
+
+        adhkarGhost?.visibility = View.VISIBLE
+        adhkarRectReady = true
+        alignGhostTo(adhkarGhost, nativeHome?.adhkarView)
+        updateFocusChains()
+    }
+
+    override fun onDataUpdated(snapshot: NativeDataEngine.LiveSnapshot) {
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) applyLiveSnapshot(snapshot)
+        }
+    }
+
+    private fun applyLiveSnapshot(snap: NativeDataEngine.LiveSnapshot) {
+        try {
+            centerCard?.updateData(snap)
+            nativeHome?.updateWeather(snap.weather.tempText, snap.weather.condition, snap.weather.highLowText, snap.weather.iconKey)
+            if (snap.adhkar.isNotEmpty()) {
+                val item = snap.adhkar[adhkarIdx % snap.adhkar.size]
+                nativeHome?.updateAdhkar(item.title, item.meta)
             }
-        }
-        val btnWebView = rescueBtn("2. تحديث WebView", accent = false) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.webview")))
-            } catch (_: Throwable) {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")))
-                } catch (_: Throwable) { }
-            }
-        }
-        val btnSettings = rescueBtn("3. فتح إعدادات الجهاز", accent = false) {
-            try {
-                startActivity(Intent(Settings.ACTION_SETTINGS))
-            } catch (_: Throwable) { }
-        }
-        overlay.addView(btnRevert)
-        overlay.addView(btnWebView)
-        overlay.addView(btnSettings)
-        rescueOverlay = overlay
-        rootLayout.addView(
-            overlay,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
-        btnRevert.post { btnRevert.requestFocus() }
+            nativeHome?.updateCompactRich(NativeDataEngine.buildInfoBarSlotsJson(this, snap, isScreensaver = false))
+            nativeHome?.updateTickerRich(NativeDataEngine.buildTickerItemsJson(this, snap))
+        } catch (_: Throwable) { }
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -1316,8 +1164,10 @@ class MainActivity : Activity() {
         isActivityResumed = true
         com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = true
         applyImmersiveFullscreen()
-        try { webView?.onResume() } catch (_: Throwable) { }
-        evalHomeJs("window.__homePaused = false; window.__setHomePaused && window.__setHomePaused(false);")
+        try { clockWidget?.startTicking() } catch (_: Throwable) { }
+        try { centerCard?.setHostPaused(false) } catch (_: Throwable) { }
+        rescueHandler.removeCallbacks(adhkarRotateRunnable)
+        rescueHandler.postDelayed(adhkarRotateRunnable, 22_000L)
         try { nativeHome?.resumeAnimations() } catch (_: Throwable) { }
         if (homeInitialized) {
             val replayLightKeys: Set<String>
@@ -1351,10 +1201,8 @@ class MainActivity : Activity() {
                 applyBatchedPrefsToHome(queuedKeys, isFullSync = queuedFull || (queuedKeys.isEmpty() && stamp != lastPrefsStamp))
             } else if (pendingWebSyncOnResume) {
                 pendingWebSyncOnResume = false
-                pendingWebBatchKeysJson = "null"
-                rescueHandler.removeCallbacks(deferredWebSyncRunnable)
-                // Defer WebView DOM re-sync briefly so Home transition renders frame 1 with zero freeze.
-                rescueHandler.postDelayed(deferredWebSyncRunnable, 16L)
+                try { clockWidget?.applySettings() } catch (_: Throwable) { }
+                try { centerCard?.applySettings() } catch (_: Throwable) { }
             }
             AppUpdater.clearIfUpToDate(this)
             updateHomeSetupButtonVisibility()
@@ -1373,22 +1221,21 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         isActivityResumed = false
-        rescueHandler.removeCallbacks(deferredWebSyncRunnable)
+        rescueHandler.removeCallbacks(adhkarRotateRunnable)
         com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = false
         CompactAppMenu.dismiss(this, invokeDismissCallback = false)
-        // Pause only this Activity's WebView & reusable dock animators (do NOT call pauseTimers() globally
-        // so ScreensaverDreamService stays completely unaffected if sharing the process).
         stopReusableDockAnimators()
+        try { clockWidget?.stopTicking() } catch (_: Throwable) { }
+        try { centerCard?.setHostPaused(true) } catch (_: Throwable) { }
         try { nativeHome?.pauseAnimations() } catch (_: Throwable) { }
-        evalHomeJs("window.__homePaused = true; window.__setHomePaused && window.__setHomePaused(true);")
-        try { webView?.onPause() } catch (_: Throwable) { }
         super.onPause()
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            evalHomeJs("window.__setHomePaused && window.__setHomePaused(true);")
+            try { centerCard?.setHostPaused(true) } catch (_: Throwable) { }
+            NativeResourcePool.trimMemory()
         }
         // Keep dock icon & color caches warm during normal app switches (UI_HIDDEN)
         // so pressing HOME never stalls re-decoding icons; evict only under real pressure.
@@ -1414,19 +1261,19 @@ class MainActivity : Activity() {
         if (!homeInitialized) return
         if (CompactAppMenu.isShowing(this)) return
         val cur = currentFocus
-        if (cur == null || !cur.isAttachedToWindow || cur.visibility != View.VISIBLE || cur === webView || cur === root) {
+        if (cur == null || !cur.isAttachedToWindow || cur.visibility != View.VISIBLE || cur === root) {
             val pendingTarget = resolvePendingDockView()
             if (pendingTarget != null) {
                 dock.post {
                     val f = currentFocus
-                    if (!CompactAppMenu.isShowing(this) && (f == null || f === webView || f === root || !f.isAttachedToWindow)) {
+                    if (!CompactAppMenu.isShowing(this) && (f == null || f === root || !f.isAttachedToWindow)) {
                         pendingTarget.requestFocus()
                     }
                 }
             } else {
                 topBar.post {
                     val f = currentFocus
-                    if (!CompactAppMenu.isShowing(this) && (f == null || f === webView || f === root || !f.isAttachedToWindow)) {
+                    if (!CompactAppMenu.isShowing(this) && (f == null || f === root || !f.isAttachedToWindow)) {
                         firstTopPill()?.requestFocus()
                     }
                 }
@@ -1538,13 +1385,13 @@ class MainActivity : Activity() {
     private fun enterCardTabs() {
         if (cardTabsEntered) return
         cardTabsEntered = true
-        evalHomeJs("window.sauditvHold && window.sauditvHold(true);")
+        centerCard?.setPausedForBrowse(true)
     }
 
     private fun exitCardTabs() {
         if (!cardTabsEntered) return
         cardTabsEntered = false
-        evalHomeJs("window.sauditvHold && window.sauditvHold(false);")
+        centerCard?.setPausedForBrowse(false)
     }
 
     private fun applyTopBarPrefs() {
@@ -1848,33 +1695,9 @@ class MainActivity : Activity() {
     }
 
     private fun openCurrentCardDetail() {
-        val wv = webView
-        if (wv == null) {
-            openDetail(currentPanel)
-            return
-        }
-        try {
-            wv.evaluateJavascript(
-                "(function(){return JSON.stringify({p:(window.sauditvCurrentPanel?window.sauditvCurrentPanel():''),l:(window.sauditvDetailList?window.sauditvDetailList():'')});})();"
-            ) { raw ->
-                var panel = currentPanel
-                var list = "prayer,weather,news,standings,matches,sacred,notes"
-                try {
-                    val unquoted = if (raw != null && raw.startsWith("\"") && raw.endsWith("\"")) {
-                        JSONObject("{\"s\":$raw}").getString("s")
-                    } else raw ?: "{}"
-                    val o = JSONObject(unquoted)
-                    val p = o.optString("p", "")
-                    val l = o.optString("l", "")
-                    if (p.isNotBlank()) panel = p
-                    if (l.isNotBlank()) list = l
-                } catch (_: Throwable) {
-                }
-                openDetail(panel, list)
-            }
-        } catch (_: Throwable) {
-            openDetail(currentPanel)
-        }
+        val panel = centerCard?.getCurrentTabKey() ?: currentPanel
+        val list = centerCard?.getActiveTabListCsv() ?: "prayer,weather,news,standings,matches,sacred,notes"
+        openDetail(panel, list)
     }
 
     private fun openDetail(type: String, panelList: String = "prayer,weather,news,standings,matches,sacred,notes") {
@@ -3384,14 +3207,9 @@ class MainActivity : Activity() {
     }
 
     private fun flipCard(dir: String) {
-        evalHomeJs("if(window.__onHomeFlip){window.__onHomeFlip('$dir');}")
-    }
-
-    private fun evalHomeJs(js: String) {
-        try {
-            webView?.evaluateJavascript("(function(){try{$js}catch(e){}})();", null)
-        } catch (_: Throwable) {
-        }
+        val delta = if (dir == "prev") -1 else 1
+        centerCard?.stepTab(delta)
+        currentPanel = centerCard?.getCurrentTabKey() ?: currentPanel
     }
 
     private fun dominantColorCached(pkg: String, d: Drawable?): Int {
@@ -3473,17 +3291,6 @@ class MainActivity : Activity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_BACK -> {
-                    val wv = webView
-                    if (wv != null) {
-                        wv.evaluateJavascript("(function(){return Boolean(window.__tvHasBanner && window.__tvHasBanner());})();") { raw ->
-                            if (raw == "true") {
-                                evalHomeJs("window.__tvDismissBanner && window.__tvDismissBanner();")
-                            } else {
-                                handleHomeBackAction()
-                            }
-                        }
-                        return true
-                    }
                     handleHomeBackAction()
                     return true
                 }
@@ -3494,7 +3301,7 @@ class MainActivity : Activity() {
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER -> {
                     val cur = currentFocus
-                    if (cur == null || !cur.isAttachedToWindow || cur === webView || cur === root) {
+                    if (cur == null || !cur.isAttachedToWindow || cur === root) {
                         val fallback = resolvePendingDockView() ?: firstTopPill()
                         fallback?.requestFocus()
                         return true
@@ -3589,13 +3396,17 @@ class MainActivity : Activity() {
             val tileHDp = SettingsStore.resolveDockTileHeightDp(sp, DOCK_TILE_H_DP)
             val estDockH = dp((tileHDp + 38f).toInt())
             val measuredDockH = ds.height.takeIf { it > dp(40) } ?: estDockH
-            measuredDockH + dockBottomMarginPx + dp(14)
+            measuredDockH + dockBottomMarginPx + dp(10)
         } else {
             (lastChromeHeightPx + dp(14)).coerceAtLeast(dp(56))
         }
-        val reserveCss = kotlin.math.ceil((reservePx / sy).toDouble()).toInt()
-            .coerceIn(72, (viewH * 0.45f).toInt().coerceAtLeast(120))
-        evalHomeJs("document.documentElement.style.setProperty('--home-bottom-reserve', '${reserveCss}px'); window.__onHomeReserveChanged && window.__onHomeReserveChanged();")
+        centerStage?.let { stage ->
+            val topPad = (if (::topBar.isInitialized && topBar.height > 0) topBar.height else dp(52)) + dp(8)
+            if (stage.paddingTop != topPad || stage.paddingBottom != reservePx) {
+                stage.setPadding(dp(42), topPad, dp(42), reservePx)
+                stage.post { layoutNativeStageAndGhosts() }
+            }
+        }
     }
 
     private fun handleHomeBackAction() {
@@ -3646,29 +3457,20 @@ class MainActivity : Activity() {
         stopReusableDockAnimators()
         dockTileHolders.clear()
         pendingDockIconLoads.clear()
-        rescueHandler.removeCallbacks(rescueTimeoutRunnable)
-        rescueOverlay = null
+        NativeDataEngine.removeListener(this)
+        rescueHandler.removeCallbacks(adhkarRotateRunnable)
+        rescueHandler.removeCallbacksAndMessages(null)
         try { dockArtExecutor.shutdownNow() } catch (_: Throwable) { }
         try { ioExecutor.shutdownNow() } catch (_: Throwable) { }
         try { cardGhost?.animate()?.cancel() } catch (_: Throwable) { }
         try { adhkarGhost?.animate()?.cancel() } catch (_: Throwable) { }
         try { weatherGhost?.animate()?.cancel() } catch (_: Throwable) { }
+        try { clockWidget?.stopTicking() } catch (_: Throwable) { }
+        try { centerCard?.destroy() } catch (_: Throwable) { }
         try { nativeHome?.destroy() } catch (_: Throwable) { }
+        clockWidget = null
+        centerCard = null
         nativeHome = null
-        try {
-            webView?.let { wv ->
-                wv.stopLoading()
-                wv.removeJavascriptInterface("AndroidHome")
-                wv.removeJavascriptInterface("AndroidSettings")
-                wv.removeJavascriptInterface("AndroidTV")
-                wv.removeJavascriptInterface("AdhanTV")
-                wv.removeJavascriptInterface("AndroidNativeHome")
-                (wv.parent as? ViewGroup)?.removeView(wv)
-                wv.destroy()
-            }
-            webView = null
-        } catch (_: Throwable) {
-        }
         super.onDestroy()
     }
 }
