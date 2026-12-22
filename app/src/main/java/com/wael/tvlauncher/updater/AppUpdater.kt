@@ -300,7 +300,7 @@ object AppUpdater {
         if (!isAutoCheckEnabled(appCtx)) return
         if (!force) {
             val lastMs = try {
-                SettingsStore.prefs(appCtx).getLong(SettingsStore.KEY_LAST_UPDATE_CHECK_MS, 0L)
+                SettingsStore.getLongSafely(SettingsStore.prefs(appCtx), SettingsStore.KEY_LAST_UPDATE_CHECK_MS, 0L)
             } catch (_: Throwable) {
                 0L
             }

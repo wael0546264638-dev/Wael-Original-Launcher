@@ -143,13 +143,31 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
-  background-color: #0b0f17;
+  background: transparent;
   color: var(--text-primary);
   font-family: var(--font-ui);
   font-size: calc(16px * var(--font-scale, 1));
   font-weight: var(--font-weight-base, 400);
   -webkit-font-smoothing: antialiased;
   user-select: none;
+}
+
+/* Native views own these overlays; keep web copies invisible from first paint (DOM stays for bridges). */
+#btn-weather,
+.ss-weather,
+.adhkar-pill,
+#compact-info-bar,
+.compact-info-bar,
+.ticker-bar,
+#screensaver-overlay,
+#screensaver-bottom-ambient {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+#screensaver-overlay,
+#screensaver-bottom-ambient {
+  display: none !important;
 }
 
 button {
@@ -181,7 +199,7 @@ button {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse at 30% 35%, #16213a 0%, #0d1322 55%, #080b13 100%);
+  background: transparent;
   transition: none;
 }
 

@@ -1208,9 +1208,9 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARDIVIDERS, true)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_COMPACTBARSLOTS, "")}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTICKERBAR, true)}|" +
-            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERALPHA, 0.76f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERALPHA, 0.80f)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERSCALE, 1.0f)}|" +
-            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERCOLORPULL, 1.0f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERCOLORPULL, 0.35f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERADAPTIVECOLOR, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERNOBLUR, false)}|" +
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 45)}|" +
@@ -1238,9 +1238,9 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 1.0f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)}|" +
-            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.80f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.84f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)}|" +
-            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 1.0f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 0.35f)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f)}|" +
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERINFOSOURCE, "main")}|" +
@@ -1252,7 +1252,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHANDUCKLEVEL, 0.1f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ADHANENABLED, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_RADIOVOLUME, 0.8f)}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ULTRAPERFMODE, false)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ULTRAPERFMODE, SettingsStore.isLowRamDevice(this))}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ULTRASMOOTHMODE, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TVSMOOTHMODE, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_BALANCEDSMOOTHMODE, false)}|" +
@@ -1772,19 +1772,37 @@ class SettingsActivity : Activity() {
                 val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.78f).coerceIn(0f, 1f)
                 val glass = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, false)
                 val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARNOBLUR, false)
+                val pull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARCOLORPULL, 1.0f).coerceIn(0f, 1f)
+                val showDividers = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARDIVIDERS, true)
                 val rawSlots = SettingsStore.getStringSafely(sp, SettingsStore.KEY_COMPACTBARSLOTS, "")
                 val slotArr = try { if (rawSlots.isNotBlank()) JSONArray(rawSlots) else null } catch (_: Throwable) { null }
                 val defaults = listOf("prayer", "islamicEvents", "match")
                 val labelMap = SLOT_TYPE_OPTIONS.toMap()
+                val fullyTransparent = noBlur || alpha <= 0.004f
                 val box = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(10), dp(10), dp(10), dp(10))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(14).toFloat()
                         orientation = GradientDrawable.Orientation.TOP_BOTTOM
-                        val baseA = (alpha * (if (glass && !noBlur) 190f else 245f)).roundToInt().coerceIn(30, 248)
-                        colors = intArrayOf(Color.argb(baseA, 28, 40, 62), Color.argb(baseA, 14, 20, 34))
-                        setStroke(dp(1), Color.argb(if (glass) 150 else 80, ar, ag, ab))
+                        if (fullyTransparent) {
+                            setColor(Color.TRANSPARENT)
+                            setStroke(dp(1), Color.argb(75, 255, 255, 255))
+                        } else {
+                            val topMix = if (glass) (0.48f * pull) else (0.34f * pull)
+                            val botMix = if (glass) (0.28f * pull) else (0.16f * pull)
+                            val topR = (4 + (ar - 4) * topMix).roundToInt().coerceIn(0, 255)
+                            val topG = (6 + (ag - 6) * topMix).roundToInt().coerceIn(0, 255)
+                            val topB = (10 + (ab - 10) * topMix).roundToInt().coerceIn(0, 255)
+                            val botR = (2 + (ar - 2) * botMix).roundToInt().coerceIn(0, 255)
+                            val botG = (3 + (ag - 3) * botMix).roundToInt().coerceIn(0, 255)
+                            val botB = (6 + (ab - 6) * botMix).roundToInt().coerceIn(0, 255)
+                            val topA = (alpha * (if (glass) 175f else 235f)).roundToInt().coerceIn(10, 245)
+                            val botA = (alpha * (if (glass) 205f else 250f)).roundToInt().coerceIn(10, 252)
+                            colors = intArrayOf(Color.argb(topA, topR, topG, topB), Color.argb(botA, botR, botG, botB))
+                            val borderA = ((if (glass) 115f else 55f) + pull * 105f).roundToInt().coerceIn(25, 210)
+                            setStroke(dp(1), Color.argb(borderA, ar, ag, ab))
+                        }
                     }
                 }
                 if (!show) {
@@ -1812,39 +1830,61 @@ class SettingsActivity : Activity() {
                             setPadding(dp(9), dp(5), dp(9), dp(5))
                             background = GradientDrawable().apply {
                                 cornerRadius = dp(9).toFloat()
-                                setColor(Color.argb(if (visible) 125 else 45, 255, 255, 255).let { if (visible) Color.argb(120, 32, 46, 70) else Color.argb(55, 22, 30, 44) })
-                                if (visible) setStroke(dp(1), Color.argb(65, ar, ag, ab))
+                                setColor(if (visible) Color.argb(if (fullyTransparent) 40 else 95, 26, 36, 56) else Color.argb(40, 22, 30, 44))
+                                if (visible && showDividers) setStroke(dp(1), Color.argb((55f + pull * 65f).roundToInt().coerceIn(30, 140), ar, ag, ab))
                             }
                         }
                         box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            if (i < 2) bottomMargin = dp(4)
+                            if (i < 2) bottomMargin = dp(if (showDividers) 5 else 2)
                         })
+                        if (showDividers && i < 2) {
+                            box.addView(View(this).apply {
+                                setBackgroundColor(Color.argb(58, 255, 255, 255))
+                            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                                bottomMargin = dp(4)
+                            })
+                        }
                     }
                 }
                 previewSmartBox.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • ${if (glass) "زجاجي" else "معتم"} • ${if (noBlur) "بدون ضبابية" else "ضبابية ناعمة"}")
+                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • سحب اللون ${(pull * 100).roundToInt()}% • ${if (glass) "زجاجي" else "معتم"} • ${if (showDividers) "فواصل" else "بلا فواصل"} • ${if (noBlur) "شفاف" else "معبأ"}")
             }
 
             "ticker" -> {
                 val show = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTICKERBAR, true)
-                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERALPHA, 0.76f).coerceIn(0f, 1f)
+                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERALPHA, 0.80f).coerceIn(0f, 1f)
                 val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
                 val adaptive = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERADAPTIVECOLOR, true)
+                val pull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERCOLORPULL, 0.35f).coerceIn(0f, 1f)
                 val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TICKERNOBLUR, false)
-                val speed = SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 60)
+                val speed = SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 45)
                 val forexArr = parseJsonArrayPref(sp, SettingsStore.KEY_FOREXITEMS)
+                val fullyTransparent = noBlur || alpha <= 0.004f
+                val effPull = if (adaptive) pull else 0f
                 val strip = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(10), dp(10), dp(10), dp(10))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(12).toFloat()
-                        orientation = GradientDrawable.Orientation.RIGHT_LEFT
-                        val r = if (adaptive) (ar * 0.28f + 14).toInt() else 16
-                        val g = if (adaptive) (ag * 0.28f + 20).toInt() else 22
-                        val b = if (adaptive) (ab * 0.28f + 34).toInt() else 36
-                        val aInt = (alpha * (if (noBlur) 250f else 228f)).roundToInt().coerceIn(30, 250)
-                        colors = intArrayOf(Color.argb(aInt, r, g, b), Color.argb(aInt, 12, 18, 30))
-                        setStroke(dp(1), if (adaptive) Color.argb(180, ar, ag, ab) else Color.argb(85, 255, 255, 255))
+                        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                        if (fullyTransparent) {
+                            setColor(Color.TRANSPARENT)
+                            setStroke(dp(1), Color.argb(75, 255, 255, 255))
+                        } else {
+                            val topMix = effPull * 0.42f
+                            val botMix = effPull * 0.22f
+                            val topR = (11 + (ar - 11) * topMix).roundToInt().coerceIn(0, 255)
+                            val topG = (14 + (ag - 14) * topMix).roundToInt().coerceIn(0, 255)
+                            val topB = (20 + (ab - 20) * topMix).roundToInt().coerceIn(0, 255)
+                            val botR = (4 + (ar - 4) * botMix).roundToInt().coerceIn(0, 255)
+                            val botG = (6 + (ag - 6) * botMix).roundToInt().coerceIn(0, 255)
+                            val botB = (10 + (ab - 10) * botMix).roundToInt().coerceIn(0, 255)
+                            val topA = (alpha * 0.88f * 255f).roundToInt().coerceIn(12, 255)
+                            val botA = (alpha * 1.00f * 255f).roundToInt().coerceIn(12, 255)
+                            colors = intArrayOf(Color.argb(topA, topR, topG, topB), Color.argb(botA, botR, botG, botB))
+                            val borderA = if (adaptive) (65 + effPull * 125).roundToInt().coerceIn(50, 200) else 70
+                            setStroke(dp(1), if (adaptive) Color.argb(borderA, ar, ag, ab) else Color.argb(borderA, 255, 255, 255))
+                        }
                     }
                 }
                 if (!show) {
@@ -1861,7 +1901,8 @@ class SettingsActivity : Activity() {
                         typeface = Typeface.DEFAULT_BOLD
                         setTextColor(Color.WHITE)
                         gravity = Gravity.CENTER
-                        setPadding(0, 0, 0, dp(6))
+                        includeFontPadding = false
+                        setPadding(0, dp(2), 0, dp(6))
                     })
                     val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
                     val shown = minOf(forexArr.length(), 4)
@@ -1877,7 +1918,7 @@ class SettingsActivity : Activity() {
                     strip.addView(flow)
                 }
                 previewSmartBox.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • حجم ${(scale * 100).roundToInt()}% • سرعة $speed")
+                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • سحب اللون ${(effPull * 100).roundToInt()}% • حجم ${(scale * 100).roundToInt()}% • سرعة $speed")
             }
 
             "radioWorship" -> {
@@ -2056,7 +2097,7 @@ class SettingsActivity : Activity() {
                 midRow.addView(secondCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 miniScreen.addView(midRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
 
-                // Bottom InfoBar & Ticker
+                // Bottom InfoBar & Ticker (distinct mini strips honoring all isolated Screensaver settings)
                 if (ssShowInfo || ssTicker != "hidden") {
                     val ssInfoSrc = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERINFOSOURCE, "main")
                     val ssSlotsStr = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERSLOTS, "")
@@ -2066,23 +2107,111 @@ class SettingsActivity : Activity() {
                             (0 until a.length()).count { a.optJSONObject(it)?.optBoolean("visible", true) != false }
                         } else 3
                     } catch (_: Throwable) { 3 }
-                    val botBar = TextView(this).apply {
-                        text = buildString {
-                            if (ssShowInfo) append(if (ssInfoSrc == "custom") "شريط مخصص ($ssSlotCount)" else "شريط المعلومات")
-                            if (ssShowInfo && ssTicker != "hidden") append(" • ")
-                            if (ssTicker != "hidden") append(when (ssTicker) { "news" -> "أخبار"; "markets" -> "أسواق"; else -> "ذكر+أخبار+أسواق" })
-                        }
-                        textSize = 7.8f
-                        setTextColor(Color.WHITE)
-                        gravity = Gravity.CENTER
-                        setPadding(dp(6), dp(3), dp(6), dp(3))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(7).toFloat()
-                            setColor(Color.argb(140, 24, 34, 54))
-                            if (activeGrp == "infobar") setStroke(dp(1), accentColor)
+                    val ssInfoA = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.78f).coerceIn(0f, 1f)
+                    val ssInfoPull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 1.0f).coerceIn(0f, 1f)
+                    val ssInfoNoBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)
+                    val ssInfoDiv = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
+                    val ssTickA = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.84f).coerceIn(0f, 1f)
+                    val ssTickPull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 0.35f).coerceIn(0f, 1f)
+                    val ssTickNoBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)
+                    val ssTickScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
+                    val ssTickSpeed = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45)
+
+                    val botWrap = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        if (activeGrp == "infobar") {
+                            setPadding(dp(2), dp(2), dp(2), dp(2))
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(8).toFloat()
+                                setStroke(dp(1), accentColor)
+                            }
                         }
                     }
-                    miniScreen.addView(botBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    if (ssShowInfo) {
+                        val infoTransparent = ssInfoNoBlur || ssInfoA <= 0.004f
+                        val infoMini = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(dp(5), dp(3), dp(5), dp(3))
+                            background = GradientDrawable().apply {
+                                cornerRadii = if (ssTicker != "hidden") floatArrayOf(dp(7).toFloat(), dp(7).toFloat(), dp(7).toFloat(), dp(7).toFloat(), 0f, 0f, 0f, 0f) else FloatArray(8) { dp(7).toFloat() }
+                                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                                if (infoTransparent) {
+                                    setColor(Color.TRANSPARENT)
+                                    setStroke(dp(1), Color.argb(65, 255, 255, 255))
+                                } else {
+                                    val tMix = 0.34f * ssInfoPull
+                                    val bMix = 0.16f * ssInfoPull
+                                    val tR = (6 + (ar - 6) * tMix).roundToInt().coerceIn(0, 255)
+                                    val tG = (9 + (ag - 9) * tMix).roundToInt().coerceIn(0, 255)
+                                    val tB = (15 + (ab - 15) * tMix).roundToInt().coerceIn(0, 255)
+                                    val bR = (3 + (ar - 3) * bMix).roundToInt().coerceIn(0, 255)
+                                    val bG = (5 + (ag - 5) * bMix).roundToInt().coerceIn(0, 255)
+                                    val bB = (9 + (ab - 9) * bMix).roundToInt().coerceIn(0, 255)
+                                    colors = intArrayOf(
+                                        Color.argb((ssInfoA * 225f).roundToInt().coerceIn(10, 240), tR, tG, tB),
+                                        Color.argb((ssInfoA * 245f).roundToInt().coerceIn(10, 250), bR, bG, bB)
+                                    )
+                                    setStroke(dp(1), Color.argb((50f + ssInfoPull * 95f).roundToInt().coerceIn(30, 180), ar, ag, ab))
+                                }
+                            }
+                        }
+                        val infoTxt = if (ssInfoSrc == "custom") "مخصص ($ssSlotCount)" else "معلومات"
+                        val slotLabels = listOf(infoTxt, "${(ssInfoA * 100).roundToInt()}%", "سحب ${(ssInfoPull * 100).roundToInt()}%")
+                        slotLabels.forEachIndexed { idx, lbl ->
+                            infoMini.addView(TextView(this).apply {
+                                text = lbl
+                                textSize = 7.0f
+                                setTextColor(Color.WHITE)
+                                gravity = Gravity.CENTER
+                                maxLines = 1
+                                includeFontPadding = false
+                            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                            if (ssInfoDiv && idx < slotLabels.lastIndex) {
+                                infoMini.addView(View(this).apply {
+                                    setBackgroundColor(Color.argb(80, 255, 255, 255))
+                                }, LinearLayout.LayoutParams(1, dp(10)))
+                            }
+                        }
+                        botWrap.addView(infoMini, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    }
+                    if (ssTicker != "hidden") {
+                        val tickTransparent = ssTickNoBlur || ssTickA <= 0.004f
+                        val modeLbl = when (ssTicker) { "news" -> "أخبار"; "markets" -> "أسواق"; else -> "ذكر+أخبار+أسواق" }
+                        val tickMini = TextView(this).apply {
+                            text = "$modeLbl • ${(ssTickA * 100).roundToInt()}% • سرعة $ssTickSpeed"
+                            textSize = (7.2f * ssTickScale).coerceIn(6.4f, 9.2f)
+                            setTextColor(Color.WHITE)
+                            gravity = Gravity.CENTER
+                            includeFontPadding = false
+                            maxLines = 1
+                            setPadding(dp(5), dp(4), dp(5), dp(4))
+                            background = GradientDrawable().apply {
+                                cornerRadii = if (ssShowInfo) floatArrayOf(0f, 0f, 0f, 0f, dp(7).toFloat(), dp(7).toFloat(), dp(7).toFloat(), dp(7).toFloat()) else FloatArray(8) { dp(7).toFloat() }
+                                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                                if (tickTransparent) {
+                                    setColor(Color.TRANSPARENT)
+                                    setStroke(dp(1), Color.argb(65, 255, 255, 255))
+                                } else {
+                                    val tMix = 0.42f * ssTickPull
+                                    val bMix = 0.22f * ssTickPull
+                                    val tR = (11 + (ar - 11) * tMix).roundToInt().coerceIn(0, 255)
+                                    val tG = (14 + (ag - 14) * tMix).roundToInt().coerceIn(0, 255)
+                                    val tB = (20 + (ab - 20) * tMix).roundToInt().coerceIn(0, 255)
+                                    val bR = (4 + (ar - 4) * bMix).roundToInt().coerceIn(0, 255)
+                                    val bG = (6 + (ag - 6) * bMix).roundToInt().coerceIn(0, 255)
+                                    val bB = (10 + (ab - 10) * bMix).roundToInt().coerceIn(0, 255)
+                                    colors = intArrayOf(
+                                        Color.argb((ssTickA * 0.88f * 255f).roundToInt().coerceIn(12, 255), tR, tG, tB),
+                                        Color.argb((ssTickA * 1.00f * 255f).roundToInt().coerceIn(12, 255), bR, bG, bB)
+                                    )
+                                    setStroke(dp(1), Color.argb((55f + ssTickPull * 115f).roundToInt().coerceIn(35, 195), ar, ag, ab))
+                                }
+                            }
+                        }
+                        botWrap.addView(tickMini, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    }
+                    miniScreen.addView(botWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 }
                 previewSmartBox.addView(miniScreen, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 addMetricRow(if (oled) "OLED محمي ✓ • بطاقة ${(ssCardA * 100).roundToInt()}% • ساعة ${(ssClockScale * 100).roundToInt()}%" else "OLED متوقف • بطاقة ${(ssCardA * 100).roundToInt()}%")
@@ -3366,8 +3495,8 @@ class SettingsActivity : Activity() {
             listOf("30" to "هادئة", "45" to "قياسية", "65" to "سريعة"),
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45).toString()
         ) { savePref(SettingsStore.KEY_SCREENSAVERTICKERSPEED, it.toIntOrNull() ?: 45) }
-        addFloatSliderRow("شفافية الشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.80f, 0.0f, 1.0f)
-        addFloatSliderRow("نسبة سحب اللون من الخلفية للشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 1.0f, 0.0f, 1.0f)
+        addFloatSliderRow("شفافية الشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.84f, 0.0f, 1.0f)
+        addFloatSliderRow("نسبة سحب اللون من الخلفية للشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 0.35f, 0.0f, 1.0f)
         addToggleRow("إيقاف الضبابية (NoBlur) للشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)
         addFloatSliderRow("حجم نص الشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f, 0.80f, 1.30f)
 
@@ -3902,11 +4031,11 @@ class SettingsActivity : Activity() {
             listOf("30" to "هادئة", "45" to "قياسية", "65" to "سريعة"),
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 45).toString()
         ) { savePref(SettingsStore.KEY_TICKERSPEED, it.toIntOrNull() ?: 45) }
-        addFloatSliderRow("شفافية شريط الأخبار", SettingsStore.KEY_TICKERALPHA, 0.76f, 0.0f, 1.0f)
+        addFloatSliderRow("شفافية شريط الأخبار", SettingsStore.KEY_TICKERALPHA, 0.80f, 0.0f, 1.0f)
         addFloatSliderRow("حجم نص شريط الأخبار", SettingsStore.KEY_TICKERSCALE, 1.0f, 0.80f, 1.30f)
         addToggleRow("إيقاف الضبابية (NoBlur)", SettingsStore.KEY_TICKERNOBLUR, false)
         addToggleRow("تلوين الشريط بلون السمة التكيفي", SettingsStore.KEY_TICKERADAPTIVECOLOR, true)
-        addFloatSliderRow("نسبة سحب ودمج اللون المتكيف من الخلفية", SettingsStore.KEY_TICKERCOLORPULL, 1.0f, 0.0f, 1.0f)
+        addFloatSliderRow("نسبة سحب ودمج اللون المتكيف من الخلفية", SettingsStore.KEY_TICKERCOLORPULL, 0.35f, 0.0f, 1.0f)
 
         addSectionTitle("الأقسام المعروضة في الشريط")
         val secDefs = listOf(

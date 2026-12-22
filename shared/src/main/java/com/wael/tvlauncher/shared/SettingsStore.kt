@@ -759,20 +759,25 @@ object SettingsStore {
         if (!sp.contains(KEY_FONTSACRED)) e.putString(KEY_FONTSACRED, "amiri")
         if (!sp.contains(KEY_DATEFORMAT)) e.putString(KEY_DATEFORMAT, "both")
         if (!sp.contains(KEY_ADHKARALPHA)) e.putFloat(KEY_ADHKARALPHA, 0.78f)
+        if (!sp.contains(KEY_SHOWCOMPACTBAR)) e.putBoolean(KEY_SHOWCOMPACTBAR, true)
         if (!sp.contains(KEY_COMPACTBARALPHA)) e.putFloat(KEY_COMPACTBARALPHA, 0.78f)
         if (!sp.contains(KEY_COMPACTBARGLASS)) e.putBoolean(KEY_COMPACTBARGLASS, false)
         if (!sp.contains(KEY_COMPACTBARCOLORPULL)) e.putFloat(KEY_COMPACTBARCOLORPULL, 1.0f)
         if (!sp.contains(KEY_COMPACTBARNOBLUR)) e.putBoolean(KEY_COMPACTBARNOBLUR, false)
         if (!sp.contains(KEY_COMPACTBARDIVIDERS)) e.putBoolean(KEY_COMPACTBARDIVIDERS, true)
-        if (!sp.contains(KEY_TICKERALPHA)) e.putFloat(KEY_TICKERALPHA, 0.76f)
-        if (!sp.contains(KEY_TICKERCOLORPULL)) e.putFloat(KEY_TICKERCOLORPULL, 1.0f)
+        if (!sp.contains(KEY_SHOWTICKERBAR)) e.putBoolean(KEY_SHOWTICKERBAR, true)
+        if (!sp.contains(KEY_TICKERALPHA)) e.putFloat(KEY_TICKERALPHA, 0.80f)
+        if (!sp.contains(KEY_TICKERNOBLUR)) e.putBoolean(KEY_TICKERNOBLUR, false)
+        if (!sp.contains(KEY_TICKERADAPTIVECOLOR)) e.putBoolean(KEY_TICKERADAPTIVECOLOR, true)
+        if (!sp.contains(KEY_TICKERCOLORPULL)) e.putFloat(KEY_TICKERCOLORPULL, 0.35f)
+        if (!sp.contains(KEY_SCREENSAVERSHOWINFOBAR)) e.putBoolean(KEY_SCREENSAVERSHOWINFOBAR, true)
         if (!sp.contains(KEY_SCREENSAVERINFOBARALPHA)) e.putFloat(KEY_SCREENSAVERINFOBARALPHA, 0.78f)
         if (!sp.contains(KEY_SCREENSAVERINFOBARNOBLUR)) e.putBoolean(KEY_SCREENSAVERINFOBARNOBLUR, false)
         if (!sp.contains(KEY_SCREENSAVERINFOBARCOLORPULL)) e.putFloat(KEY_SCREENSAVERINFOBARCOLORPULL, 1.0f)
         if (!sp.contains(KEY_SCREENSAVERINFOBARDIVIDERS)) e.putBoolean(KEY_SCREENSAVERINFOBARDIVIDERS, true)
         if (!sp.contains(KEY_SCREENSAVERTICKERNOBLUR)) e.putBoolean(KEY_SCREENSAVERTICKERNOBLUR, false)
-        if (!sp.contains(KEY_SCREENSAVERTICKERCOLORPULL)) e.putFloat(KEY_SCREENSAVERTICKERCOLORPULL, 1.0f)
-        if (!sp.contains(KEY_SCREENSAVERTICKERALPHA)) e.putFloat(KEY_SCREENSAVERTICKERALPHA, 0.80f)
+        if (!sp.contains(KEY_SCREENSAVERTICKERCOLORPULL)) e.putFloat(KEY_SCREENSAVERTICKERCOLORPULL, 0.35f)
+        if (!sp.contains(KEY_SCREENSAVERTICKERALPHA)) e.putFloat(KEY_SCREENSAVERTICKERALPHA, 0.84f)
         if (!sp.contains(KEY_SCREENSAVERTICKERSCALE)) e.putFloat(KEY_SCREENSAVERTICKERSCALE, 1.0f)
         if (!sp.contains(KEY_SCREENSAVERTICKERSPEED)) e.putInt(KEY_SCREENSAVERTICKERSPEED, 45)
         if (!sp.contains(KEY_SCREENSAVERADHKARALPHA)) e.putFloat(KEY_SCREENSAVERADHKARALPHA, 0.78f)
@@ -1295,5 +1300,97 @@ object SettingsStore {
     fun isUltraPerfMode(context: Context): Boolean {
         val sp = prefs(context)
         return getBooleanSafely(sp, KEY_ULTRAPERFMODE, isLowRamDevice(context))
+    }
+
+    private val BUNDLED_WALLPAPER_ASSETS = arrayOf(
+        "www/src/assets/images/wallpaper_desert_sunrise_1796509235907.jpg",
+        "www/src/assets/images/wallpaper_emerald_valley_1796509235868.jpg",
+        "www/src/assets/images/wallpaper_twilight_coast_1796509236364.jpg",
+        "www/src/assets/images/wallpaper_alpine_dusk_1796509236632.jpg"
+    )
+
+    @Volatile
+    private var cachedWallpaperKey: String = ""
+
+    @Volatile
+    private var cachedWallpaperBitmap: android.graphics.Bitmap? = null
+
+    /**
+     * Synchronously decodes (and caches in memory) the active wallpaper bitmap so both
+     * Home and Screensaver display the real wallpaper underneath the transparent WebView
+     * from frame 1 with zero black flash.
+     */
+    fun loadWallpaperUnderlayBitmap(context: Context): android.graphics.Bitmap? {
+        return try {
+            val sp = prefs(context)
+            val idxRaw = getIntSafely(sp, KEY_WALLPAPERIDX, 0).coerceAtLeast(0)
+            val customRaw = getStringSafely(sp, KEY_CUSTOMWALLPAPERS, "[]")
+            val localFiles = ArrayList<java.io.File>()
+            try {
+                if (customRaw.trim().startsWith("[")) {
+                    val arr = org.json.JSONArray(customRaw)
+                    for (i in 0 until arr.length()) {
+                        val u = arr.optJSONObject(i)?.optString("url", "")?.trim() ?: ""
+                        if (u.startsWith(LOCAL_WP_URL_PREFIX)) {
+                            resolveLocalWallpaperFile(context, u.removePrefix(LOCAL_WP_URL_PREFIX))?.let {
+                                localFiles.add(it)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) { }
+
+            val total = BUNDLED_WALLPAPER_ASSETS.size + localFiles.size
+            val idx = if (total > 0) idxRaw % total else 0
+            val sourceKey = if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
+                "asset:${BUNDLED_WALLPAPER_ASSETS[idx]}"
+            } else {
+                val f = localFiles[idx - BUNDLED_WALLPAPER_ASSETS.size]
+                "file:${f.absolutePath}:${f.lastModified()}"
+            }
+
+            val existing = cachedWallpaperBitmap
+            if (existing != null && !existing.isRecycled && cachedWallpaperKey == sourceKey) {
+                return existing
+            }
+
+            val dm = context.resources.displayMetrics
+            val reqW = dm.widthPixels.coerceAtLeast(640)
+            val reqH = dm.heightPixels.coerceAtLeast(360)
+
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
+                context.assets.open(BUNDLED_WALLPAPER_ASSETS[idx]).use { ins ->
+                    android.graphics.BitmapFactory.decodeStream(ins, null, bounds)
+                }
+            } else {
+                val f = localFiles[idx - BUNDLED_WALLPAPER_ASSETS.size]
+                android.graphics.BitmapFactory.decodeFile(f.absolutePath, bounds)
+            }
+            var sample = 1
+            val bw = bounds.outWidth.coerceAtLeast(1)
+            val bh = bounds.outHeight.coerceAtLeast(1)
+            while (bw / (sample * 2) >= reqW && bh / (sample * 2) >= reqH) sample *= 2
+
+            val opts = android.graphics.BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            }
+            val decoded = if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
+                context.assets.open(BUNDLED_WALLPAPER_ASSETS[idx]).use { ins ->
+                    android.graphics.BitmapFactory.decodeStream(ins, null, opts)
+                }
+            } else {
+                val f = localFiles[idx - BUNDLED_WALLPAPER_ASSETS.size]
+                android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
+            }
+            if (decoded != null) {
+                cachedWallpaperKey = sourceKey
+                cachedWallpaperBitmap = decoded
+            }
+            decoded
+        } catch (_: Throwable) {
+            null
+        }
     }
 }

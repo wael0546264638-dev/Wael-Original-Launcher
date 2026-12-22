@@ -487,15 +487,15 @@ class NativeHomeViews(
             )
         } else if (isGlass) {
             val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
-            // Glass: keep the existing gradient (3 stops, white sheen).
-            val midRatio = 0.24f * pull
-            val topRatio = 0.42f * pull
+            // Glass: 3-stop translucent gradient with white sheen and adaptive accent pull.
+            val midRatio = 0.28f * pull
+            val topRatio = 0.48f * pull
             val midRgb = mixRgb(Color.BLACK, accentColor, midRatio)
             var topRgb = mixRgb(Color.BLACK, accentColor, topRatio)
-            topRgb = mixRgb(topRgb, Color.WHITE, 0.26f)
+            topRgb = mixRgb(topRgb, Color.WHITE, 0.24f)
             val bottomColor = Color.argb(aInt, 0, 0, 0)
-            val midColor = Color.argb((cAlpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb((cAlpha * 0.46f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            val midColor = Color.argb((cAlpha * 0.76f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
+            val topColor = Color.argb((cAlpha * 0.52f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
             val borderColor = Color.argb(61, 255, 255, 255)
             compactBar.background = GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
@@ -509,14 +509,20 @@ class NativeHomeViews(
             )
         } else {
             val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
-            // Default dark: solid dark base, no white sheen, no accent pull mixing.
-            val bottomColor = Color.argb(aInt, 6, 8, 12)
-            val topColor = Color.argb(aInt, 14, 18, 26)
+            // Default dark bar: pure dark black at 0% pull, visibly tinted with wallpaper accent at 1-100%.
+            val botRgb = mixRgb(Color.rgb(4, 6, 10), accentColor, 0.14f * pull)
+            val midRgb = mixRgb(Color.rgb(8, 11, 16), accentColor, 0.30f * pull)
+            val topRgb = mixRgb(Color.rgb(12, 16, 24), accentColor, 0.44f * pull)
+            val bottomColor = Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb))
+            val midColor = Color.argb(aInt, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
+            val topColor = Color.argb(aInt, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            val borderRgb = mixRgb(Color.WHITE, accentColor, 0.55f * pull)
+            val borderColor = Color.argb((42f + 56f * pull).roundToInt().coerceIn(36, 120), Color.red(borderRgb), Color.green(borderRgb), Color.blue(borderRgb))
             compactBar.background = GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
-                fillColors = intArrayOf(bottomColor, topColor),
-                positions = floatArrayOf(0f, 1f),
-                topBorderColor = Color.argb(42, 255, 255, 255),
+                fillColors = intArrayOf(bottomColor, midColor, topColor),
+                positions = floatArrayOf(0f, 0.68f, 1f),
+                topBorderColor = borderColor,
                 topBorderPx = dp(1),
                 dividerColor = dividerColor,
                 dividerWidthPx = dp(1),
@@ -532,13 +538,13 @@ class NativeHomeViews(
         lastShowTicker = showTicker
         tickerBar.visibility = if (showTicker && dataReady) View.VISIBLE else if (showTicker) View.INVISIBLE else View.GONE
 
-        val tAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERALPHA, 0.76f).coerceIn(0f, 1f)
+        val tAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERALPHA, 0.80f).coerceIn(0f, 1f)
         val tScale = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
         val tSpeed = SettingsStore.getIntSafely(s, SettingsStore.KEY_TICKERSPEED, 45).coerceIn(10, 180)
         val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_TICKERNOBLUR, false)
         val adaptive = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_TICKERADAPTIVECOLOR, true)
-        // Dedicated ticker color-pull slider (0% = pure black, 100% = full adaptive accent).
-        val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERCOLORPULL, 1.0f).coerceIn(0f, 1f)
+        // Dedicated Home ticker color-pull slider (0% = pure dark black, 100% = adaptive accent tint on dark base).
+        val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERCOLORPULL, 0.35f).coerceIn(0f, 1f)
 
         val scaleChanged = kotlin.math.abs(tScale - currentTickerScale) > 0.01f
         val speedChanged = kotlin.math.abs(tSpeed.toFloat() - tickerSpeedPx) > 0.5f
@@ -568,18 +574,22 @@ class NativeHomeViews(
                 topBorderPx = dp(1)
             )
         } else {
-            val aInt = (tAlpha * 255f).roundToInt().coerceIn(0, 255)
-            val tintSource = if (adaptive) accentColor else Color.WHITE
-            val midRgb = mixRgb(Color.BLACK, tintSource, 0.18f * pull)
-            val topRgb = mixRgb(Color.BLACK, tintSource, 0.32f * pull)
-            val bottomColor = Color.argb(aInt, 0, 0, 0)
-            val midColor = Color.argb((tAlpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb((tAlpha * 0.65f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
-            val borderCol = if (adaptive) Color.argb((96f * pull.coerceAtLeast(0.2f)).roundToInt().coerceIn(20, 255), ar, ag, ab) else Color.argb(36, 255, 255, 255)
+            // Rich dark black default base with controlled adaptive tint & strong opacity so text stays crisp.
+            val aBot = (tAlpha * 255f).roundToInt().coerceIn(0, 255)
+            val aMid = (tAlpha * 0.94f * 255f).roundToInt().coerceIn(0, 255)
+            val aTop = (tAlpha * 0.88f * 255f).roundToInt().coerceIn(0, 255)
+            val tintMix = if (adaptive) pull else 0f
+            val botRgb = mixRgb(Color.rgb(4, 6, 10), accentColor, 0.08f * tintMix)
+            val midRgb = mixRgb(Color.rgb(7, 9, 14), accentColor, 0.16f * tintMix)
+            val topRgb = mixRgb(Color.rgb(11, 14, 20), accentColor, 0.28f * tintMix)
+            val bottomColor = Color.argb(aBot, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb))
+            val midColor = Color.argb(aMid, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
+            val topColor = Color.argb(aTop, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            val borderCol = if (adaptive) Color.argb((42f + 68f * pull).roundToInt().coerceIn(36, 130), ar, ag, ab) else Color.argb(40, 255, 255, 255)
             GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(bottomColor, midColor, topColor),
-                positions = floatArrayOf(0f, 0.70f, 1f),
+                positions = floatArrayOf(0f, 0.65f, 1f),
                 topBorderColor = borderCol,
                 topBorderPx = dp(1)
             )
@@ -882,7 +892,12 @@ class NativeHomeViews(
                 }
             }
 
-            group.addView(itemView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            group.addView(
+                itemView,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            )
 
             // Colored adaptive dot separator
             val dot = View(ctx).apply {
@@ -910,10 +925,14 @@ class NativeHomeViews(
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             includeFontPadding = false
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 0)
             setTextColor(color)
             setShadowLayer(dpF(3f), 0f, 0f, Color.argb(150, 0, 0, 0))
             maxLines = 1
             isSingleLine = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                gravity = Gravity.CENTER_VERTICAL
+            }
         }
 
     private fun rebuildTickerTrack(cells: List<TickerCell>) {

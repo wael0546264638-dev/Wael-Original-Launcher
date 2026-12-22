@@ -8,12 +8,15 @@
          very first paint (before any script or onPageFinished) so no ghost ever flashes.
          The elements stay in the DOM only because the live data bridges read them. -->
     <style id="native-overlay-prehide">
-      #btn-weather, .adhkar-pill, #compact-info-bar, .ticker-bar {
+      #btn-weather, .ss-weather, .adhkar-pill, #compact-info-bar, .compact-info-bar, .ticker-bar, #screensaver-overlay, #screensaver-bottom-ambient {
         visibility: hidden !important;
         opacity: 0 !important;
         pointer-events: none !important;
       }
-      html, body { background-color: #0b1220; }
+      #screensaver-overlay, #screensaver-bottom-ambient {
+        display: none !important;
+      }
+      html, body, .wallpaper-stage { background: transparent !important; }
     </style>
     <!-- Relative icon paths: the Android TV WebView serves the build from
          /assets/www/, where a root-absolute "/icons/..." URL 404s and the launcher

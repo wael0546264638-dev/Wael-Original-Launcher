@@ -95,6 +95,7 @@ class NativeScreensaverTicker(private val context: Context) {
         mainHandler.post {
             if (accentColor != color) {
                 accentColor = color
+                applySettingsImpl()
                 if (allCells.isNotEmpty()) {
                     lastSig = ""
                     rebuild()
@@ -140,16 +141,16 @@ class NativeScreensaverTicker(private val context: Context) {
         currentMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERMODE, "all").ifBlank { "all" }
         val newScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
         val newSpeed = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45).coerceIn(10, 180)
-        val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.80f).coerceIn(0f, 1f)
+        val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.84f).coerceIn(0f, 1f)
         val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)
-        val pull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 1.0f).coerceIn(0f, 1f)
+        val pull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 0.35f).coerceIn(0f, 1f)
 
         val scaleChanged = abs(newScale - currentScale) > 0.01f
         val speedChanged = abs(newSpeed.toFloat() - speedPx) > 0.5f
         currentScale = newScale
         speedPx = newSpeed.toFloat()
 
-        // Pure black BOTTOM_TOP glass with adaptive accent pull; 100% transparent at 0% / NoBlur.
+        // Rich dark black default base with independent screensaver accent pull & opacity; 100% transparent at 0% / NoBlur.
         val fullyTransparent = noBlur || alpha <= 0.004f
         view.background = if (fullyTransparent) {
             GlassBarDrawable(
@@ -160,17 +161,21 @@ class NativeScreensaverTicker(private val context: Context) {
                 topBorderPx = dp(1)
             )
         } else {
-            val aInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
-            val midRgb = mixRgb(Color.BLACK, accentColor, 0.20f * pull)
-            val topRgb = mixRgb(Color.BLACK, accentColor, 0.36f * pull)
-            val bottomColor = Color.argb(aInt, 0, 0, 0)
-            val midColor = Color.argb((alpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb((alpha * 0.65f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            val aBot = (alpha * 255f).roundToInt().coerceIn(0, 255)
+            val aMid = (alpha * 0.94f * 255f).roundToInt().coerceIn(0, 255)
+            val aTop = (alpha * 0.88f * 255f).roundToInt().coerceIn(0, 255)
+            val botRgb = mixRgb(Color.rgb(4, 6, 10), accentColor, 0.08f * pull)
+            val midRgb = mixRgb(Color.rgb(7, 9, 14), accentColor, 0.16f * pull)
+            val topRgb = mixRgb(Color.rgb(11, 14, 20), accentColor, 0.28f * pull)
+            val bottomColor = Color.argb(aBot, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb))
+            val midColor = Color.argb(aMid, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
+            val topColor = Color.argb(aTop, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            val borderRgb = mixRgb(Color.WHITE, accentColor, 0.50f * pull)
             GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(bottomColor, midColor, topColor),
-                positions = floatArrayOf(0f, 0.70f, 1f),
-                topBorderColor = Color.argb(31, 255, 255, 255),
+                positions = floatArrayOf(0f, 0.65f, 1f),
+                topBorderColor = Color.argb((38f + 60f * pull).roundToInt().coerceIn(32, 120), Color.red(borderRgb), Color.green(borderRgb), Color.blue(borderRgb)),
                 topBorderPx = dp(1)
             )
         }
@@ -297,7 +302,12 @@ class NativeScreensaverTicker(private val context: Context) {
                 }
                 else -> item.addView(tickerText(cell.text, textSize, Color.parseColor("#F8FAFC"), bold = true))
             }
-            group.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            group.addView(
+                item,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            )
 
             // Screensaver dot: 5px white/35%, margin 0 20px * scale.
             val dot = View(context).apply {
@@ -324,10 +334,15 @@ class NativeScreensaverTicker(private val context: Context) {
             textSize = sizeSp
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             includeFontPadding = false
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 0)
             setTextColor(color)
             setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(150, 0, 0, 0))
             maxLines = 1
             isSingleLine = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                gravity = Gravity.CENTER_VERTICAL
+            }
         }
 
     private fun startAnimation(groupWidthPx: Int) {

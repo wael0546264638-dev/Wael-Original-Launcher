@@ -76,6 +76,7 @@ class MainActivity : Activity() {
 
     private var webView: WebView? = null
     private var root: FrameLayout? = null
+    private var wallpaperUnderlay: ImageView? = null
     private lateinit var topBar: LinearLayout
     private lateinit var toolsInline: LinearLayout
     private lateinit var dock: LinearLayout
@@ -253,10 +254,10 @@ class MainActivity : Activity() {
                 SettingsStore.KEY_COMPACTBARNOBLUR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
                 SettingsStore.KEY_COMPACTBARCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
                 SettingsStore.KEY_COMPACTBARDIVIDERS -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, true))
-                SettingsStore.KEY_TICKERALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.76f).toDouble())
+                SettingsStore.KEY_TICKERALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.80f).toDouble())
                 SettingsStore.KEY_TICKERSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
                 SettingsStore.KEY_TICKERNOBLUR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
-                SettingsStore.KEY_TICKERCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
+                SettingsStore.KEY_TICKERCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.35f).toDouble())
             }
         }
         return obj.toString()
@@ -460,6 +461,9 @@ class MainActivity : Activity() {
             nativeHome?.applySettings()
             updateNativeBottomLayout()
         } catch (_: Throwable) { }
+        if (effectiveFull || heavyKeys.contains(SettingsStore.KEY_WALLPAPERIDX) || heavyKeys.contains(SettingsStore.KEY_CUSTOMWALLPAPERS)) {
+            refreshWallpaperUnderlay()
+        }
         if (needsAthan || needsWeather) {
             ioExecutor.execute {
                 if (needsAthan) {
@@ -559,6 +563,22 @@ class MainActivity : Activity() {
             )
         }
         root = rootLayout
+
+        // Native wallpaper underlay sits immediately behind the transparent WebView (frame 1, zero black flash).
+        val wpView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            isFocusable = false
+            isClickable = false
+            isImportantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            try {
+                SettingsStore.loadWallpaperUnderlayBitmap(this@MainActivity)?.let { setImageBitmap(it) }
+            } catch (_: Throwable) { }
+        }
+        wallpaperUnderlay = wpView
+        rootLayout.addView(
+            wpView,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
 
         // Native rendering of weather/adhkar/compact-bar/ticker with exact web parity.
         nativeHome = NativeHomeViews(this) {
@@ -1035,9 +1055,10 @@ class MainActivity : Activity() {
         }
         val wv = buildHomeWebView()
         webView = wv
+        val insertIdx = if (wallpaperUnderlay != null && rootLayout.indexOfChild(wallpaperUnderlay) == 0) 1 else 0
         rootLayout.addView(
             wv,
-            0,
+            insertIdx,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         cardRectReady = false
@@ -1070,7 +1091,7 @@ class MainActivity : Activity() {
                     if (!document.getElementById('native-home-hide-style')) {
                       var s = document.createElement('style');
                       s.id = 'native-home-hide-style';
-                      s.textContent = '#btn-weather,.adhkar-pill,.compact-info-bar,.ticker-bar{visibility:hidden!important;opacity:0!important;pointer-events:none!important}';
+                      s.textContent = '#btn-weather,.ss-weather,.adhkar-pill,#compact-info-bar,.compact-info-bar,.ticker-bar,#screensaver-overlay,#screensaver-bottom-ambient{visibility:hidden!important;opacity:0!important;pointer-events:none!important}#screensaver-overlay,#screensaver-bottom-ambient{display:none!important}html,body,.wallpaper-stage{background:transparent!important}';
                       document.head.appendChild(s);
                     }
                   } catch(e) {}
@@ -3320,6 +3341,20 @@ class MainActivity : Activity() {
         }
         try { nativeHome?.setAccentColor(accentColor) } catch (_: Throwable) { }
         refreshDockLiveStyles()
+    }
+
+    private fun refreshWallpaperUnderlay() {
+        val iv = wallpaperUnderlay ?: return
+        ioExecutor.execute {
+            val bmp = try { SettingsStore.loadWallpaperUnderlayBitmap(applicationContext) } catch (_: Throwable) { null }
+            if (bmp != null) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        try { iv.setImageBitmap(bmp) } catch (_: Throwable) { }
+                    }
+                }
+            }
+        }
     }
 
     private fun flipCard(dir: String) {

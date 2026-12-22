@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.ImageView
 import com.wael.tvlauncher.shared.SettingsStore
 
 /**
@@ -30,6 +31,7 @@ class ScreensaverNativeController(private val context: Context) {
     }
 
     private var dataReady: Boolean = false
+    private var wallpaperUnderlay: ImageView? = null
 
     val weather = NativeScreensaverWeather(context)
     val adhkar = NativeScreensaverAdhkar(context)
@@ -92,6 +94,23 @@ class ScreensaverNativeController(private val context: Context) {
     fun createRoot(webView: WebView): FrameLayout {
         attachedWebView = webView
         root.removeAllViews()
+
+        // Immediate native wallpaper underlay directly behind the transparent WebView (zero black flash).
+        val wpView = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            isFocusable = false
+            isClickable = false
+            isImportantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            try {
+                SettingsStore.loadWallpaperUnderlayBitmap(context)?.let { setImageBitmap(it) }
+            } catch (_: Throwable) { }
+        }
+        wallpaperUnderlay = wpView
+        root.addView(
+            wpView,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+
         root.addView(
             webView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -181,6 +200,11 @@ class ScreensaverNativeController(private val context: Context) {
     }
 
     fun applySettings() {
+        try {
+            SettingsStore.loadWallpaperUnderlayBitmap(context)?.let { bmp ->
+                wallpaperUnderlay?.setImageBitmap(bmp)
+            }
+        } catch (_: Throwable) { }
         weather.applySettings()
         adhkar.applySettings()
         infoBar.applySettings()
@@ -275,7 +299,7 @@ class ScreensaverNativeController(private val context: Context) {
                 if (!document.getElementById('native-ss-hide-style')) {
                   var s = document.createElement('style');
                   s.id = 'native-ss-hide-style';
-                  s.textContent = '.ss-weather,#btn-weather,.adhkar-pill,.compact-info-bar,#compact-info-bar,.ticker-bar,#screensaver-overlay,#screensaver-bottom-ambient{visibility:hidden!important;opacity:0!important;pointer-events:none!important}#screensaver-overlay,#screensaver-bottom-ambient{display:none!important}';
+                  s.textContent = '.ss-weather,#btn-weather,.adhkar-pill,.compact-info-bar,#compact-info-bar,.ticker-bar,#screensaver-overlay,#screensaver-bottom-ambient{visibility:hidden!important;opacity:0!important;pointer-events:none!important}#screensaver-overlay,#screensaver-bottom-ambient{display:none!important}html,body,.wallpaper-stage{background:transparent!important}';
                   (document.head || document.documentElement).appendChild(s);
                 }
               } catch(e) {}
@@ -288,7 +312,7 @@ class ScreensaverNativeController(private val context: Context) {
                 if (!document.getElementById('native-ss-hide-style')) {
                   var s = document.createElement('style');
                   s.id = 'native-ss-hide-style';
-                  s.textContent = '.ss-weather,#btn-weather,.adhkar-pill,.compact-info-bar,#compact-info-bar,.ticker-bar,#screensaver-overlay,#screensaver-bottom-ambient{visibility:hidden!important;opacity:0!important;pointer-events:none!important}#screensaver-overlay,#screensaver-bottom-ambient{display:none!important}';
+                  s.textContent = '.ss-weather,#btn-weather,.adhkar-pill,.compact-info-bar,#compact-info-bar,.ticker-bar,#screensaver-overlay,#screensaver-bottom-ambient{visibility:hidden!important;opacity:0!important;pointer-events:none!important}#screensaver-overlay,#screensaver-bottom-ambient{display:none!important}html,body,.wallpaper-stage{background:transparent!important}';
                   (document.head || document.documentElement).appendChild(s);
                 }
               } catch(e) {}

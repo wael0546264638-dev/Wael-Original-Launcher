@@ -167,41 +167,14 @@ class ScreensaverSettingsBridge(private val context: Context) {
     @JavascriptInterface
     fun setPrefs(json: String) {
         try {
-            val obj = JSONObject(json)
-            val sp = SettingsStore.prefs(context)
-            val edit = sp.edit()
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val v = obj.get(k)
-                when (v) {
-                    is Boolean -> edit.putBoolean(k, v)
-                    is Int -> edit.putInt(k, v)
-                    is Long -> {
-                        if (v in Int.MIN_VALUE..Int.MAX_VALUE) edit.putInt(k, v.toInt())
-                        else edit.putLong(k, v)
-                    }
-                    is Double -> {
-                        if (v.isFinite() && v == floor(v) && v >= Int.MIN_VALUE && v <= Int.MAX_VALUE) {
-                            edit.putInt(k, v.toInt())
-                        } else {
-                            edit.putFloat(k, v.toFloat())
-                        }
-                    }
-                    is Float -> edit.putFloat(k, v)
-                    is Number -> edit.putFloat(k, v.toFloat())
-                    is JSONObject, is JSONArray -> edit.putString(k, v.toString())
-                    JSONObject.NULL -> edit.remove(k)
-                    is String -> edit.putString(k, v)
-                    else -> edit.putString(k, v.toString())
-                }
-            }
-            edit.commit()
-            SettingsStore.putWebPrefsJson(context, json, commitSync = true)
+            val changed = SettingsStore.mergeWebPrefsJsonKeys(context, json)
+            if (changed.isEmpty()) return
             try { SettingsStore.savePersistentState(context) } catch (_: Throwable) { }
             try {
                 context.sendBroadcast(
-                    Intent("com.wael.tvlauncher.SETTINGS_CHANGED").setPackage(context.packageName)
+                    Intent("com.wael.tvlauncher.SETTINGS_CHANGED")
+                        .setPackage(context.packageName)
+                        .putStringArrayListExtra("changedKeys", ArrayList(changed))
                 )
             } catch (_: Throwable) { }
         } catch (_: Throwable) {
