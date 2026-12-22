@@ -221,6 +221,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         SettingsStore.KEY_CARDLIGHT,
         SettingsStore.KEY_CARDFRAME,
         SettingsStore.KEY_CARDNOBLUR,
+        SettingsStore.KEY_CARDFOCUSGLOW,
         SettingsStore.KEY_TOPBARALPHA,
         SettingsStore.KEY_TOPBARSCALE,
         SettingsStore.KEY_COMPACTBARALPHA,
@@ -565,21 +566,36 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         }
         root = rootLayout
 
-        // Native wallpaper underlay sits immediately behind the transparent WebView (frame 1, zero black flash).
+        // Native wallpaper underlay sits immediately behind content; decode OFF Main Thread so frame 0 renders instantly!
         val wpView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             isFocusable = false
             isClickable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            try {
-                SettingsStore.loadWallpaperUnderlayBitmap(this@MainActivity)?.let { setImageBitmap(it) }
-            } catch (_: Throwable) { }
         }
         wallpaperUnderlay = wpView
         rootLayout.addView(
             wpView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
+        ioExecutor.execute {
+            try {
+                val bmp = SettingsStore.loadWallpaperUnderlayBitmap(this@MainActivity)
+                val freshAccent = SettingsStore.resolveAccentColor(this@MainActivity)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (bmp != null) wpView.setImageBitmap(bmp)
+                    if (freshAccent != accentColor) {
+                        accentColor = freshAccent
+                        clockWidget?.setAccentColor(freshAccent)
+                        centerCard?.setAccentColor(freshAccent)
+                        nativeHome?.setAccentColor(freshAccent)
+                        nativeHome?.applySettings()
+                        try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this@MainActivity), freshAccent) } catch (_: Throwable) { }
+                    }
+                }
+            } catch (_: Throwable) { }
+        }
 
         // Native dimming overlay honoring KEY_SCREENDIM
         val dim = View(this).apply {
@@ -623,7 +639,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             clipChildren = false
             clipToPadding = false
-            setPadding(dp(42), dp(64), dp(42), dp(170))
+            // Match exact web CSS .center-stage padding (anchored cleanly below TopBar & above bottom bars+dock)
+            setPadding(dp(30), dp(62), dp(30), dp(176))
         }
         centerStage = stage
         rootLayout.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1026,9 +1043,17 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             }
         }
 
-        // Instant 0ms frame-0 data hydration + Push Event subscription (ZERO WebView!)
-        applyLiveSnapshot(NativeDataEngine.getSnapshot(this))
+        // Frame 0 non-blocking startup: paint cached overlay immediately, hydrate full JSON snapshot OFF Main Thread!
+        NativeDataEngine.getCachedSnapshotOrNull()?.let { applyLiveSnapshot(it) }
         NativeDataEngine.addListener(this)
+        ioExecutor.execute {
+            try {
+                val snap = NativeDataEngine.getSnapshot(this@MainActivity)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) applyLiveSnapshot(snap)
+                }
+            } catch (_: Throwable) { }
+        }
         rescueHandler.removeCallbacks(adhkarRotateRunnable)
         rescueHandler.postDelayed(adhkarRotateRunnable, 22_000L)
         cardRectReady = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWMAINCARD, true)
@@ -1066,15 +1091,17 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         stage.removeAllViews()
         (cc.parent as? ViewGroup)?.removeView(cc)
         (cw.parent as? ViewGroup)?.removeView(cw)
-        val clockLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply {
+        // Match exact web CSS .center-stage grid ratio: 1.15fr (card) : 0.85fr (clock + adhkar).
+        // Home Adhkar capsule stays completely untouched inside clockColumn!
+        val clockLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f).apply {
             gravity = Gravity.CENTER_VERTICAL
-            marginStart = dp(18)
-            marginEnd = dp(18)
+            marginStart = dp(10)
+            marginEnd = dp(10)
         }
-        val cardLp = LinearLayout.LayoutParams(0, dp(256), 1.06f).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            marginStart = dp(18)
-            marginEnd = dp(18)
+        val cardLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply {
+            gravity = Gravity.TOP
+            marginStart = dp(10)
+            marginEnd = dp(10)
         }
         if (swapped) {
             stage.addView(cw, clockLp)
@@ -1090,6 +1117,20 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val rootLayout = root ?: return
         val locRoot = IntArray(2)
         rootLayout.getLocationInWindow(locRoot)
+
+        // Enforce strict TopBar ceiling & dynamic bottom reserve above Dock/Bars so card NEVER overlaps TopBar!
+        val rootH = rootLayout.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val topBarBottom = if (::topBar.isInitialized && topBar.height > 0) topBar.bottom else dp(56)
+        val topPad = (topBarBottom + dp(12)).coerceAtLeast(dp(62))
+        val dockH = dockScroll?.height?.takeIf { it > 0 } ?: dp(96)
+        val bottomPad = (lastChromeHeightPx + dockH + dp(12)).coerceAtLeast(dp(168))
+        centerStage?.let { stage ->
+            if (stage.paddingTop != topPad || stage.paddingBottom != bottomPad) {
+                stage.setPadding(dp(30), topPad, dp(30), bottomPad)
+            }
+        }
+        val maxCardH = (rootH - topPad - bottomPad).coerceAtLeast(dp(180))
+        centerCard?.setMaxHeightPx(maxCardH)
 
         fun alignGhostTo(ghost: View?, target: View?) {
             if (ghost == null || target == null || target.visibility != View.VISIBLE || target.width <= 2 || target.height <= 2) return
@@ -1619,6 +1660,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private fun applyCenterCardVisibilityFromPrefs() {
         val sp = SettingsStore.prefs(this)
         val showCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)
+        centerCard?.applySettings()
         if (!showCard) {
             exitCardTabs()
             cardRectReady = false
@@ -1626,8 +1668,12 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             if (currentFocus === cardGhost) {
                 (adhkarGhost?.takeIf { it.visibility == View.VISIBLE && adhkarRectReady } ?: firstTopPill())?.requestFocus()
             }
-            updateFocusChains()
+        } else {
+            cardRectReady = true
+            cardGhost?.visibility = View.VISIBLE
+            layoutNativeStageAndGhosts()
         }
+        updateFocusChains()
     }
 
     private fun toggleTools() {

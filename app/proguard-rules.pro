@@ -27,7 +27,9 @@
 -keep class com.wael.tvlauncher.shared.NativeEventsHelper { *; }
 -keep class com.wael.tvlauncher.shared.AnalogClockView { *; }
 -keep class com.wael.tvlauncher.shared.NativeClockWidget { *; }
+-keep class com.wael.tvlauncher.shared.NativeClockWidget$* { *; }
 -keep class com.wael.tvlauncher.shared.NativeCenterCardView { *; }
+-keep class com.wael.tvlauncher.shared.NativeCenterCardView$* { *; }
 
 # Keep Android entry points referenced by AndroidManifest.xml and reflection
 -keep public class * extends android.app.Activity

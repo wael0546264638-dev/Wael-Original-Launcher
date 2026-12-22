@@ -98,8 +98,8 @@ object NativeEventsHelper {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val name = o.optString("name", "").trim()
-            val hm = o.optInt("hijriMonth", o.optInt("month", 0))
-            val hd = o.optInt("hijriDay", o.optInt("day", 0))
+            val hm = o.optInt("hMonth", o.optInt("hijriMonth", o.optInt("month", 0)))
+            val hd = o.optInt("hDay", o.optInt("hijriDay", o.optInt("day", 0)))
             if (name.isBlank() || hm !in 1..12 || hd !in 1..30) continue
 
             var daysLeft = -1
@@ -142,8 +142,8 @@ object NativeEventsHelper {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val name = o.optString("name", "").trim()
-            val m = o.optInt("month", o.optInt("gregMonth", 0))
-            val d = o.optInt("day", o.optInt("gregDay", 0))
+            val m = o.optInt("gMonth", o.optInt("month", o.optInt("gregMonth", 0)))
+            val d = o.optInt("gDay", o.optInt("day", o.optInt("gregDay", 0)))
             if (name.isBlank() || m !in 1..12 || d !in 1..31) continue
             val left = daysUntilGregorian(m, d, now)
             val mName = arabicMonthsGreg.getOrElse(m - 1) { "$m" }

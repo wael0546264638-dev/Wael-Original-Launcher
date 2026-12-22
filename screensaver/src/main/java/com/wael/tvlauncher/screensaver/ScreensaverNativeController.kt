@@ -203,15 +203,16 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
         (centerCard.parent as? ViewGroup)?.removeView(centerCard)
         (clockColumn.parent as? ViewGroup)?.removeView(clockColumn)
 
-        val clockLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply {
+        // Exact web CSS ratio: 1.15fr (card) : 0.85fr (clock + untouched Screensaver Adhkar capsule)
+        val clockLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f).apply {
             gravity = Gravity.CENTER_VERTICAL
-            marginStart = dp(18)
-            marginEnd = dp(18)
+            marginStart = dp(12)
+            marginEnd = dp(12)
         }
-        val cardLp = LinearLayout.LayoutParams(0, dp(296), 1.08f).apply {
+        val cardLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply {
             gravity = Gravity.CENTER_VERTICAL
-            marginStart = dp(18)
-            marginEnd = dp(18)
+            marginStart = dp(12)
+            marginEnd = dp(12)
         }
         if (swapped) {
             centerStage.addView(clockColumn, clockLp)
@@ -219,6 +220,11 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
         } else {
             centerStage.addView(centerCard, cardLp)
             centerStage.addView(clockColumn, clockLp)
+        }
+        centerStage.post {
+            val h = root.height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
+            val bottomReserve = ticker.visibleHeightPx() + (if (infoBar.view.visibility == View.VISIBLE) dp(78) else 0) + dp(24)
+            centerCard.setMaxHeightPx((h - dp(68) - bottomReserve).coerceAtLeast(dp(200)))
         }
     }
 
@@ -252,7 +258,16 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
             Thread {
                 try {
                     val bmp = SettingsStore.loadWallpaperUnderlayBitmap(context)
-                    if (bmp != null) handler.post { wallpaperUnderlay?.setImageBitmap(bmp) }
+                    val freshAccent = SettingsStore.resolveAccentColor(context)
+                    handler.post {
+                        if (bmp != null) wallpaperUnderlay?.setImageBitmap(bmp)
+                        weather.setAccentColor(freshAccent)
+                        adhkar.setAccentColor(freshAccent)
+                        infoBar.setAccentColor(freshAccent)
+                        ticker.setAccentColor(freshAccent)
+                        clockWidget.setAccentColor(freshAccent)
+                        centerCard.setAccentColor(freshAccent)
+                    }
                 } catch (_: Throwable) { }
             }.start()
         }

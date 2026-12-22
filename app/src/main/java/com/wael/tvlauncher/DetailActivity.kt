@@ -1047,6 +1047,45 @@ class DetailActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(8))
         })
+        var draftType = "birthday"
+        val typeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        val yearInput = EditText(this).apply {
+            hint = "السنة (اختياري)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setHintTextColor(Color.rgb(138, 152, 176))
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            isSoundEffectsEnabled = false
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(220, 14, 20, 32))
+                setStroke(dp(1), Color.rgb(52, 63, 84))
+            }
+        }
+        lateinit var btnBdType: TextView
+        lateinit var btnMemType: TextView
+        fun syncTypeStyle() {
+            btnBdType.setTextColor(if (draftType == "birthday") accentColor else Color.rgb(190, 200, 218))
+            btnMemType.setTextColor(if (draftType == "memorial") Color.rgb(203, 213, 225) else Color.rgb(148, 163, 184))
+            yearInput.visibility = if (draftType == "memorial") View.VISIBLE else View.GONE
+        }
+        btnBdType = makeActionBtn("🎂 عيد ميلاد") {
+            draftType = "birthday"
+            syncTypeStyle()
+        }
+        btnMemType = makeActionBtn("🕯 تاريخ وفاة / ذكرى رحيل") {
+            draftType = "memorial"
+            syncTypeStyle()
+        }
+        typeRow.addView(btnBdType, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        typeRow.addView(btnMemType)
+        addCard.addView(typeRow)
+
         val formRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1075,11 +1114,14 @@ class DetailActivity : Activity() {
         val saveBtn = makeActionBtn("＋ حفظ") {
             val nm = nameInput.text.toString().trim()
             if (nm.isNotEmpty()) {
+                val yr = yearInput.text.toString().trim().toIntOrNull()
                 val obj = JSONObject().apply {
-                    put("id", "bd-" + System.currentTimeMillis())
+                    put("id", (if (draftType == "memorial") "mem-" else "bd-") + System.currentTimeMillis())
                     put("name", nm)
                     put("day", draftBdDay)
                     put("month", draftBdMonth)
+                    put("type", draftType)
+                    if (yr != null && yr in 1800..2100) put("year", yr)
                 }
                 arr.put(obj)
                 SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_BIRTHDAYS to arr.toString()), broadcast = true)
@@ -1089,7 +1131,9 @@ class DetailActivity : Activity() {
         formRow.addView(nameInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         formRow.addView(dayTv)
         formRow.addView(monthTv)
+        formRow.addView(yearInput, LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
         formRow.addView(saveBtn)
+        syncTypeStyle()
         addCard.addView(formRow)
         contentContainer.addView(addCard)
 
@@ -1097,14 +1141,26 @@ class DetailActivity : Activity() {
             contentContainer.addView(emptyCard("لا توجد مناسبات شخصية مضافة.", marginTopDp = 12))
             return
         }
+        val curYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val row = makeGlassCard(marginTopDp = 8)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
+            val isMem = o.optString("type", "birthday").lowercase(java.util.Locale.US).let { it == "memorial" || it == "death" }
+            val nm = o.optString("name", "")
+            val dd = o.optInt("day", 1)
+            val mm = o.optInt("month", 1)
+            val yr = o.optInt("year", 0)
+            val displayLine = if (isMem) {
+                val yrs = if (yr > 1800 && yr <= curYear) " — " + com.wael.tvlauncher.shared.NativeEventsHelper.formatYearsPassed(yr, curYear) else ""
+                "🕯  ذكرى وفاة $nm  —  $dd / $mm$yrs"
+            } else {
+                "🎂  $nm  —  $dd / $mm"
+            }
             val txt = TextView(this).apply {
-                text = "🎂  ${o.optString("name", "")}  —  ${o.optInt("day", 1)} / ${o.optInt("month", 1)}"
-                setTextColor(Color.WHITE)
+                text = displayLine
+                setTextColor(if (isMem) Color.rgb(203, 213, 225) else Color.WHITE)
                 textSize = 16.5f
             }
             val delBtn = makeActionBtn("حذف") {

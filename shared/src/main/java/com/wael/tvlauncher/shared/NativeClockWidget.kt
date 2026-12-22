@@ -108,6 +108,9 @@ class NativeClockWidget(
         periodView.setTextColor(Color.argb(215, 232, 240, 255))
         periodView.setShadowLayer(dpF(8f), 0f, dpF(2f), Color.argb(135, 0, 0, 0))
         periodView.setPadding(dp(6), 0, 0, dp(10))
+        periodView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            applyClockGradientIfNeeded(force = false)
+        }
 
         digitalRow.addView(timeView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         digitalRow.addView(periodView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -133,14 +136,18 @@ class NativeClockWidget(
             gravity = Gravity.CENTER_HORIZONTAL
         })
 
-        ramadanBadge.includeFontPadding = false
+        ramadanBadge.includeFontPadding = true
         ramadanBadge.gravity = Gravity.CENTER
-        ramadanBadge.setTextColor(Color.rgb(255, 244, 214))
-        ramadanBadge.setPadding(dp(12), dp(3), dp(12), dp(3))
+        ramadanBadge.setTextColor(Color.WHITE)
+        ramadanBadge.setShadowLayer(dpF(10f), 0f, dpF(2f), Color.argb(165, 0, 0, 0))
+        ramadanBadge.setPadding(dp(8), dp(2), dp(8), dp(2))
         ramadanBadge.visibility = View.GONE
+        ramadanBadge.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateRamadanBadgeStyle()
+        }
         addView(ramadanBadge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            topMargin = dp(4)
+            topMargin = dp(8)
         })
 
         applySettings()
@@ -244,7 +251,7 @@ class NativeClockWidget(
         prayerLineView.visibility = if (showPrayerLine) View.VISIBLE else View.GONE
 
         ramadanBadge.typeface = uiBoldTf
-        ramadanBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        ramadanBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isScreensaver) 21f else 18f)
         updateRamadanBadgeStyle()
 
         alpha = clockAlpha
@@ -260,14 +267,22 @@ class NativeClockWidget(
     }
 
     private fun updateRamadanBadgeStyle() {
-        ramadanBadge.background = NativeResourcePool.applyGlassBackground(
-            existing = ramadanBadge.background as? android.graphics.drawable.GradientDrawable,
-            fillTop = NativeResourcePool.withAlpha(accentColor, 0.28f),
-            fillBottom = Color.argb(110, 14, 20, 34),
-            cornerRadiusPx = dpF(999f),
-            strokeWidthPx = dp(1),
-            strokeColor = NativeResourcePool.withAlpha(accentColor, 0.55f)
-        )
+        // Matches .ramadan-countdown in src/styles.css: bold adaptive gradient text (no cramped pill)
+        ramadanBadge.background = null
+        val w = ramadanBadge.width.toFloat()
+        val h = ramadanBadge.height.toFloat()
+        if (w > 1f && h > 1f) {
+            val endCol = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.12f)
+            ramadanBadge.paint.shader = LinearGradient(
+                0f, 0f, w, h,
+                Color.WHITE, endCol,
+                Shader.TileMode.CLAMP
+            )
+            ramadanBadge.invalidate()
+        } else {
+            ramadanBadge.paint.shader = null
+            ramadanBadge.setTextColor(NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.45f))
+        }
     }
 
     private fun applyClockGradientIfNeeded(force: Boolean) {
@@ -277,27 +292,56 @@ class NativeClockWidget(
                 timeView.setTextColor(Color.WHITE)
                 timeView.invalidate()
             }
+            if (periodView.paint.shader != null || force) {
+                periodView.paint.shader = null
+                periodView.setTextColor(Color.argb(220, 232, 240, 255))
+                periodView.invalidate()
+            }
             lastShaderSig = "solid"
             return
         }
         val w = timeView.width.toFloat()
         val h = timeView.height.toFloat()
         if (w <= 1f || h <= 1f) return
-        val sig = "$gradDirection|$accentColor|${w.toInt()}x${h.toInt()}"
+        val dir = gradDirection.trim().lowercase(Locale.US)
+        val sig = "$dir|$accentColor|${w.toInt()}x${h.toInt()}|${periodView.width}x${periodView.height}"
         if (!force && sig == lastShaderSig) return
         lastShaderSig = sig
 
-        val topCol = Color.WHITE
-        val botCol = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.18f)
-        val (x0, y0, x1, y1) = when (gradDirection) {
-            "to-top" -> floatArrayOf(0f, h, 0f, 0f)
-            "to-right" -> floatArrayOf(0f, 0f, w, 0f)
-            "diagonal" -> floatArrayOf(0f, 0f, w, h)
-            else -> floatArrayOf(0f, 0f, 0f, h)
-        }.let { Quad(it[0], it[1], it[2], it[3]) }
+        // Exact 5-stop gradient from src/styles.css (.digital-clock.is-clock-adaptive)
+        val accentLight = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.46f)
+        val stops = intArrayOf(
+            Color.WHITE,
+            Color.WHITE,
+            accentLight,
+            accentColor,
+            accentColor
+        )
+        val positions = floatArrayOf(0f, 0.30f, 0.46f, 0.72f, 1.0f)
 
-        timeView.paint.shader = LinearGradient(x0, y0, x1, y1, topCol, botCol, Shader.TileMode.CLAMP)
+        fun buildShader(tw: Float, th: Float): LinearGradient {
+            val q = when (dir) {
+                "to-top" -> Quad(0f, th, 0f, 0f)
+                "to-right" -> Quad(0f, 0f, tw, 0f)
+                "to-left" -> Quad(tw, 0f, 0f, 0f)
+                "diagonal" -> Quad(0f, 0f, tw, th)
+                else -> Quad(0f, 0f, 0f, th) // to-bottom
+            }
+            return LinearGradient(q.a, q.b, q.c, q.d, stops, positions, Shader.TileMode.CLAMP)
+        }
+
+        // Preserve shader by setting textColor opaque white first (Android multiplies alpha).
+        timeView.setTextColor(Color.WHITE)
+        timeView.paint.shader = buildShader(w, h)
         timeView.invalidate()
+
+        val pw = periodView.width.toFloat()
+        val ph = periodView.height.toFloat()
+        if (pw > 1f && ph > 1f) {
+            periodView.setTextColor(Color.WHITE)
+            periodView.paint.shader = buildShader(pw, ph)
+            periodView.invalidate()
+        }
     }
 
     private data class Quad(val a: Float, val b: Float, val c: Float, val d: Float)

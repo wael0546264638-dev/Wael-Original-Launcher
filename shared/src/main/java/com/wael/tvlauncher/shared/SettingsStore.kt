@@ -1019,7 +1019,8 @@ object SettingsStore {
             key.startsWith("setup") ||
             key.startsWith("boot") ||
             key.startsWith("ss") ||
-            key.startsWith("screensaver")
+            key.startsWith("screensaver") ||
+            key == KEY_PHOTOCARDMODESS
     }
 
     /**
@@ -1516,8 +1517,87 @@ object SettingsStore {
             if (decoded != null) {
                 cachedWallpaperKey = sourceKey
                 cachedWallpaperBitmap = decoded
+                if (getStringSafely(sp, KEY_THEMECOLORMODE, "adaptive") == "adaptive") {
+                    extractDominantAccentFromBitmap(decoded)?.let { (col, rgbCsv) ->
+                        persistResolvedAccentRgb(context, rgbCsv, col)
+                    }
+                }
             }
             decoded
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Fast hue-weighted dominant color extractor mirroring the web canvas accent picker.
+     * Samples a tiny 24x24 scaled copy (zero memory bloat, <1ms) and ignores dark/gray pixels.
+     */
+    fun extractDominantAccentFromBitmap(bitmap: android.graphics.Bitmap): Pair<Int, String>? {
+        return try {
+            val tiny = android.graphics.Bitmap.createScaledBitmap(bitmap, 24, 24, true)
+            val bins = 24
+            val weightSum = FloatArray(bins)
+            val rSum = FloatArray(bins)
+            val gSum = FloatArray(bins)
+            val bSum = FloatArray(bins)
+            val hsv = FloatArray(3)
+            var fallbackR = 0L
+            var fallbackG = 0L
+            var fallbackB = 0L
+            var fallbackN = 0L
+            for (y in 0 until tiny.height) {
+                for (x in 0 until tiny.width) {
+                    val px = tiny.getPixel(x, y)
+                    val r = android.graphics.Color.red(px)
+                    val g = android.graphics.Color.green(px)
+                    val b = android.graphics.Color.blue(px)
+                    fallbackR += r; fallbackG += g; fallbackB += b; fallbackN++
+                    android.graphics.Color.RGBToHSV(r, g, b, hsv)
+                    val sat = hsv[1]
+                    val bri = hsv[2]
+                    if (bri < 0.14f || bri > 0.96f || sat < 0.16f) continue
+                    val bin = ((hsv[0] / 360f) * bins).toInt().coerceIn(0, bins - 1)
+                    val w = (sat * sat) * (0.4f + 0.6f * kotlin.math.sin(bri * Math.PI).toFloat())
+                    weightSum[bin] += w
+                    rSum[bin] += r * w
+                    gSum[bin] += g * w
+                    bSum[bin] += b * w
+                }
+            }
+            if (tiny !== bitmap) tiny.recycle()
+
+            var bestBin = -1
+            var bestWeight = 0f
+            for (i in 0 until bins) {
+                if (weightSum[i] > bestWeight) {
+                    bestWeight = weightSum[i]
+                    bestBin = i
+                }
+            }
+            var rr: Int
+            var gg: Int
+            var bb: Int
+            if (bestBin >= 0 && bestWeight > 0.01f) {
+                rr = (rSum[bestBin] / bestWeight).toInt().coerceIn(0, 255)
+                gg = (gSum[bestBin] / bestWeight).toInt().coerceIn(0, 255)
+                bb = (bSum[bestBin] / bestWeight).toInt().coerceIn(0, 255)
+            } else if (fallbackN > 0L) {
+                rr = (fallbackR / fallbackN).toInt().coerceIn(0, 255)
+                gg = (fallbackG / fallbackN).toInt().coerceIn(0, 255)
+                bb = (fallbackB / fallbackN).toInt().coerceIn(0, 255)
+            } else {
+                return null
+            }
+            // Gently lift very dark extracted colors so text/glow stays legible on TV screens
+            android.graphics.Color.RGBToHSV(rr, gg, bb, hsv)
+            if (hsv[2] < 0.62f) hsv[2] = 0.72f
+            if (hsv[1] > 0.12f && hsv[1] < 0.45f) hsv[1] = 0.48f
+            val finalColor = android.graphics.Color.HSVToColor(hsv)
+            val fr = android.graphics.Color.red(finalColor)
+            val fg = android.graphics.Color.green(finalColor)
+            val fb = android.graphics.Color.blue(finalColor)
+            finalColor to "$fr,$fg,$fb"
         } catch (_: Throwable) {
             null
         }

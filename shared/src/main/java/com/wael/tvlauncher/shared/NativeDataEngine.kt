@@ -100,6 +100,9 @@ object NativeDataEngine {
 
     @Volatile private var cachedSnapshot: LiveSnapshot? = null
 
+    /** Non-blocking read of already-loaded snapshot for 0ms frame-0 UI startup. */
+    fun getCachedSnapshotOrNull(): LiveSnapshot? = cachedSnapshot
+
     fun addListener(listener: DataListener) {
         listeners.add(listener)
     }
@@ -576,7 +579,7 @@ object NativeDataEngine {
                         MatchRow(
                             home = m.optString("home", m.optString("teamA", "")),
                             away = m.optString("away", m.optString("teamB", "")),
-                            timeOrScore = m.optString("score", m.optString("time", "")),
+                            timeOrScore = m.optString("scoreOrTime", m.optString("displayTime", m.optString("score", m.optString("time", "")))),
                             league = m.optString("league", ""),
                             status = m.optString("status", "")
                         )
@@ -598,13 +601,24 @@ object NativeDataEngine {
                 if (vh != null) {
                     for (i in 0 until vh.length()) {
                         val o = vh.optJSONObject(i) ?: continue
-                        val txt = o.optString("text", "").trim()
-                        if (txt.isNotBlank()) {
+                        val verseTxt = o.optString("verse", o.optString("text", "")).trim()
+                        val verseRef = o.optString("surah", o.optString("source", o.optString("ref", "")))
+                        if (verseTxt.isNotBlank()) {
                             sacred.add(
                                 SacredItem(
-                                    kind = o.optString("kind", o.optString("type", "آية وحديث")),
-                                    text = txt,
-                                    reference = o.optString("source", o.optString("ref", ""))
+                                    kind = o.optString("kind", o.optString("type", "آية قرآنية")),
+                                    text = verseTxt,
+                                    reference = verseRef
+                                )
+                            )
+                        }
+                        val hadithTxt = o.optString("hadith", "").trim()
+                        if (hadithTxt.isNotBlank()) {
+                            sacred.add(
+                                SacredItem(
+                                    kind = "حديث شريف",
+                                    text = hadithTxt,
+                                    reference = o.optString("hadithSource", "")
                                 )
                             )
                         }
@@ -616,7 +630,10 @@ object NativeDataEngine {
                         val o = ad.optJSONObject(i) ?: continue
                         val t = o.optString("text", o.optString("title", "")).trim()
                         if (t.isNotBlank()) {
-                            adhkar.add(AdhkarItem(t, o.optString("meta", o.optString("category", "ذكر"))))
+                            val note = o.optString("note", o.optString("meta", o.optString("category", "ذكر")))
+                            val cnt = o.optInt("count", 0)
+                            val metaStr = if (cnt > 1 && !note.contains("×")) "$note · $cnt مرات" else note
+                            adhkar.add(AdhkarItem(t, metaStr))
                         }
                     }
                 }

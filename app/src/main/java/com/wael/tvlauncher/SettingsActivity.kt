@@ -3939,6 +3939,21 @@ class SettingsActivity : Activity() {
                         }
                     }
                 })
+                if (photoImgs.length() > 0) {
+                    val imgRow = newFlowRow(hGapDp = 6, vGapDp = 4)
+                    for (i in 0 until photoImgs.length()) {
+                        val rawUrl = photoImgs.optString(i, "").trim()
+                        if (rawUrl.isEmpty()) continue
+                        val shortLabel = "🗑 صورة ${i + 1}"
+                        imgRow.addView(makeActionBtn(shortLabel, focusTag = "pc:del:$i") {
+                            val updated = JSONArray()
+                            for (j in 0 until photoImgs.length()) if (j != i) updated.put(photoImgs.opt(j))
+                            savePref(SettingsStore.KEY_PHOTOCARDIMAGES, updated)
+                            rerenderKeepFocus("pc:add")
+                        })
+                    }
+                    detailContainer.addView(imgRow)
+                }
 
                 addSectionTitle("المذكرة وأعياد الميلاد")
                 val notesRow = newFlowRow(hGapDp = 6, vGapDp = 5)
@@ -3967,9 +3982,34 @@ class SettingsActivity : Activity() {
                                 put("name", name.trim())
                                 put("day", p[0].coerceIn(1, 31))
                                 put("month", p[1].coerceIn(1, 12))
+                                put("type", "birthday")
                             })
                             savePref(SettingsStore.KEY_BIRTHDAYS, arr)
                             rerenderKeepFocus("bd:add")
+                        }
+                    }
+                })
+                notesRow.addView(makeActionBtn("🕯 + إضافة تاريخ وفاة", focusTag = "mem:add") {
+                    promptTwoInputs(
+                        "إضافة تاريخ وفاة (ذكرى رحيل)",
+                        "اسم الفقيد رحمه الله",
+                        "",
+                        "اليوم/الشهر أو اليوم/الشهر/السنة (مثال: 15/4/2018)",
+                        ""
+                    ) { name, dmy ->
+                        val p = dmy.split("/", "-", " ", ".").mapNotNull { it.trim().toIntOrNull() }
+                        if (name.isNotBlank() && p.size >= 2) {
+                            val arr = parseJsonArrayPref(sp, SettingsStore.KEY_BIRTHDAYS)
+                            arr.put(JSONObject().apply {
+                                put("id", "mem-${System.currentTimeMillis()}")
+                                put("name", name.trim())
+                                put("day", p[0].coerceIn(1, 31))
+                                put("month", p[1].coerceIn(1, 12))
+                                if (p.size >= 3 && p[2] in 1800..2100) put("year", p[2])
+                                put("type", "memorial")
+                            })
+                            savePref(SettingsStore.KEY_BIRTHDAYS, arr)
+                            rerenderKeepFocus("mem:add")
                         }
                     }
                 })
