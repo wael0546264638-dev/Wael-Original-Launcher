@@ -1023,6 +1023,12 @@ html.home-lit .main-info-card .card-header-divider {
   font-weight: 700;
 }
 
+.card-row.is-memorial-row .card-row-label,
+.card-row.is-memorial-row .card-row-value {
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
 .row-icon {
   width: 17px;
   height: 17px;
@@ -1939,7 +1945,7 @@ html.home-lit .main-info-card .card-header-divider {
 }
 
 .ticker-delta.is-down {
-  color: #f87171;
+  color: #ff3b30;
 }
 
 .ticker-delta[hidden] {

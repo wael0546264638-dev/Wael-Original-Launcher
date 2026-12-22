@@ -144,7 +144,7 @@ const TAB_TITLES = {
   matches: 'مباريات فرقك',
   sacred: 'آية اليوم / حديث اليوم',
   notes: 'المذكرة والمهام',
-  birthdays: 'أعياد الميلاد الخاصة',
+  birthdays: 'أعياد الميلاد والذكريات',
   islamicEvents: 'المناسبات الدينية',
   nationalEvents: 'المناسبات الوطنية',
   globalEvents: 'المناسبات العالمية',
@@ -522,6 +522,9 @@ function loadPreferences() {
     draftBdName: '',
     draftBdDay: 1,
     draftBdMonth: 1,
+    draftBdType: 'birthday',
+    draftBdYear: '',
+    editingBdId: '',
     newsCategoryIdx: 0,
     newsArticleIdx: 0,
     leagueId: 'laliga',
@@ -3441,14 +3444,28 @@ function renderCompactInfoBar() {
     if (type === 'birthdays') {
       const bds = getUpcomingBirthdays(state.birthdays || [], loc.timeZone);
       const nearest = bds[0];
+      const isMemorial = nearest?.type === 'memorial';
+      const candleSvg =
+        '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5c2.5 3 2.5 5.7 0 6.7-2.5-1-2.5-3.7 0-6.7z"/><rect x="8.5" y="10.5" width="7" height="10" rx="1.5"/><line x1="6" y1="21" x2="18" y2="21"/></svg>';
+      const giftSvg =
+        '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13"/><path d="M3 12h18"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C9 3 12 8 12 8s3-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>';
       return {
-        icon: '<svg class="compact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13"/><path d="M3 12h18"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C9 3 12 8 12 8s3-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>',
+        iconType: isMemorial ? 'memorial' : 'birthdays',
+        icon: isMemorial ? candleSvg : giftSvg,
         text: nearest
-          ? `عيد ميلاد ${nearest.name} · ${nearest.countdownLabel}`
-          : 'أعياد الميلاد: أضف مناسبة',
-        label: 'أعياد الميلاد',
-        value: nearest ? nearest.countdownLabel : '—',
-        sub: nearest ? `${nearest.name} · ${nearest.dateLabel}` : 'أضف مناسبة',
+          ? isMemorial
+            ? `ذكرى وفاة ${nearest.name} — ${nearest.countdownLabel}`
+            : `عيد ميلاد ${nearest.name} · ${nearest.countdownLabel}`
+          : 'المناسبات العائلية: أضف مناسبة',
+        label: nearest ? (isMemorial ? 'ذكرى رحيل' : 'أعياد الميلاد') : 'مناسبات عائلية',
+        value: nearest ? (isMemorial ? nearest.displayTitle : nearest.countdownLabel) : '—',
+        sub: nearest
+          ? isMemorial
+            ? nearest.yearsLabel
+              ? `${nearest.yearsLabel} / ${nearest.countdownShort}`
+              : `${nearest.dateLabel} · ${nearest.countdownShort}`
+            : `${nearest.name} · ${nearest.dateLabel}`
+          : 'أضف مناسبة',
       };
     }
     if (type === 'nationalEvents') {
@@ -3487,7 +3504,7 @@ function renderCompactInfoBar() {
     visibleSlots
       .map((/** @type {any} */ slot) => {
         const data = resolveSlot(slot.type);
-        const safeType = escapePlain(slot.type);
+        const safeType = escapePlain(data.iconType || slot.type);
         const safeLabel = escapePlain(data.label);
         const safeValue = escapePlain(data.value);
         const safeSub = escapePlain(data.sub);
@@ -3810,24 +3827,38 @@ function renderCardTabMarkup(tabKey) {
     const sorted = getUpcomingBirthdays(state.birthdays || [], loc.timeZone);
     const rows =
       sorted.length === 0
-        ? `<div class="card-row"><span class="card-row-label" style="color:var(--text-muted);">لا توجد أعياد ميلاد مسجّلة</span><span class="card-row-value">اضغط OK للإضافة</span></div>`
+        ? `<div class="card-row"><span class="card-row-label" style="color:var(--text-muted);">لا توجد مناسبات مسجّلة</span><span class="card-row-value">اضغط OK للإضافة</span></div>`
         : sorted
             .slice(0, 5)
-            .map(
-              (b, idx) => `
-              <div class="card-row ${idx === 0 ? 'is-accented' : ''}">
+            .map((b, idx) => {
+              const isMemorial = b.type === 'memorial';
+              const icon = isMemorial ? '🕯️' : '🎂';
+              const labelTxt = isMemorial ? `ذكرى وفاة ${escapePlain(b.name)}` : escapePlain(b.name);
+              const valTxt = isMemorial
+                ? b.yearsLabel
+                  ? `${b.yearsLabel} / ${b.countdownShort}`
+                  : b.countdownShort
+                : b.countdownLabel;
+              return `
+              <div class="card-row ${idx === 0 ? 'is-accented' : ''} ${isMemorial ? 'is-memorial-row' : ''}">
                 <span class="card-row-label">
-                  <span>${escapePlain(b.name)}</span>
+                  <span>${icon} ${labelTxt}</span>
                   <span class="row-muted-note">${b.dateLabel}</span>
                 </span>
-                <span class="card-row-value">${b.countdownLabel}</span>
+                <span class="card-row-value">${valTxt}</span>
               </div>
-            `
-            )
+            `;
+            })
             .join('');
+    const nearest = sorted[0];
+    const subTxt = nearest
+      ? nearest.type === 'memorial'
+        ? `الأقرب: ذكرى وفاة ${nearest.name} (${nearest.countdownLabel})`
+        : `الأقرب: ${nearest.name} (${nearest.countdownLabel})`
+      : 'اضغط OK لإضافة عيد ميلاد أو ذكرى رحيل';
     return {
       title: TAB_TITLES.birthdays,
-      subtitle: sorted[0] ? `الأقرب: ${sorted[0].name} (${sorted[0].countdownLabel})` : 'اضغط OK لإضافة عيد ميلاد',
+      subtitle: subTxt,
       html: `<div class="card-rows">${rows}</div>`,
     };
   }
@@ -5223,8 +5254,8 @@ function buildNotificationCandidates() {
     getUpcomingBirthdays(state.birthdays || [], tz).forEach((b) => {
       items.push({
         key: `bd:${b.id}`,
-        label: `عيد ميلاد ${b.name}`,
-        dateLabel: b.dateLabel,
+        label: b.type === 'memorial' ? `🕯️ ذكرى وفاة ${b.name}` : `عيد ميلاد ${b.name}`,
+        dateLabel: b.yearsLabel ? `${b.dateLabel} · ${b.yearsLabel}` : b.dateLabel,
         daysLeft: b.daysLeft,
       });
     });
@@ -7780,10 +7811,32 @@ function handleActionElement(el) {
     openModal(state.modalType || 'notes');
   } else if (modalAction === 'toggle-add-birthday-form') {
     state.showAddBirthdayForm = !state.showAddBirthdayForm;
+    if (!state.showAddBirthdayForm) {
+      state.editingBdId = '';
+    }
     openModal('settings');
     if (state.showAddBirthdayForm) {
       requestAnimationFrame(() => document.getElementById('settings-bd-name')?.focus());
     }
+  } else if (modalAction === 'edit-birthday' && el.dataset.bdId) {
+    const targetId = el.dataset.bdId;
+    const item = (Array.isArray(state.birthdays) ? state.birthdays : []).find((/** @type {any} */ b) => b.id === targetId);
+    if (item) {
+      state.editingBdId = item.id;
+      state.draftBdName = item.name || '';
+      state.draftBdDay = Number(item.day || 1);
+      state.draftBdMonth = Number(item.month || 1);
+      state.draftBdType = item.type === 'memorial' ? 'memorial' : 'birthday';
+      state.draftBdYear = item.year ? String(item.year) : '';
+      openModal(state.modalType || 'birthdays');
+      requestAnimationFrame(() => document.getElementById('modal-bd-name')?.focus());
+    }
+  } else if (modalAction === 'cancel-edit-birthday') {
+    state.editingBdId = '';
+    state.draftBdName = '';
+    state.draftBdType = 'birthday';
+    state.draftBdYear = '';
+    openModal(state.modalType || 'birthdays');
   } else if (modalAction === 'save-new-birthday') {
     const prefix = el.dataset.formPrefix === 'modal' ? 'modal' : 'settings';
     const nameEl = /** @type {HTMLInputElement | null} */ (
@@ -7795,28 +7848,68 @@ function handleActionElement(el) {
     const monthEl = /** @type {HTMLSelectElement | null} */ (
       document.getElementById(`${prefix}-bd-month`)
     );
+    const typeEl = /** @type {HTMLSelectElement | null} */ (
+      document.getElementById(`${prefix}-bd-type`)
+    );
+    const yearEl = /** @type {HTMLInputElement | null} */ (
+      document.getElementById(`${prefix}-bd-year`)
+    );
     const name = (nameEl ? nameEl.value : state.draftBdName || '').trim();
     const day = Number(dayEl ? dayEl.value : state.draftBdDay || 1);
     const month = Number(monthEl ? monthEl.value : state.draftBdMonth || 1);
+    const type = (typeEl ? typeEl.value : state.draftBdType || 'birthday') === 'memorial' ? 'memorial' : 'birthday';
+    const rawYearStr = (yearEl ? yearEl.value : state.draftBdYear || '').trim();
+    const parsedYear = Number(rawYearStr);
+    const maxYear = new Date().getFullYear();
+    const year =
+      rawYearStr && Number.isFinite(parsedYear) && parsedYear >= 1900 && parsedYear <= maxYear
+        ? Math.floor(parsedYear)
+        : undefined;
     if (!name) {
       showToast('يرجى إدخال الاسم أو المناسبة');
       nameEl?.focus();
       return;
     }
     const curList = Array.isArray(state.birthdays) ? state.birthdays : [];
-    state.birthdays = [...curList, { id: `bd-${Date.now()}`, name, day, month }];
+    const editId = state.editingBdId || '';
+    if (editId) {
+      state.birthdays = curList.map((/** @type {any} */ b) =>
+        b.id === editId ? { ...b, name, day, month, type, year } : b
+      );
+    } else {
+      state.birthdays = [
+        ...curList,
+        { id: `bd-${Date.now()}`, name, day, month, type, ...(year ? { year } : {}) },
+      ];
+    }
+    state.editingBdId = '';
     state.draftBdName = '';
+    state.draftBdType = 'birthday';
+    state.draftBdYear = '';
     state.showAddBirthdayForm = false;
     savePreferences();
+    renderCompactInfoBar();
     if (getActiveTabOrder()[state.activeTabIdx] === 'birthdays') {
       switchCardTab(state.activeTabIdx, false);
     }
-    showToast('تمت إضافة عيد الميلاد وحساب العد التنازلي');
+    showToast(
+      editId
+        ? 'تم حفظ التعديل بنجاح'
+        : type === 'memorial'
+          ? 'تمت إضافة ذكرى الرحيل بنجاح'
+          : 'تمت إضافة عيد الميلاد وحساب العد التنازلي'
+    );
     openModal(state.modalType || 'birthdays');
   } else if (modalAction === 'delete-birthday' && el.dataset.bdId) {
     const id = el.dataset.bdId;
+    if (state.editingBdId === id) {
+      state.editingBdId = '';
+      state.draftBdName = '';
+      state.draftBdYear = '';
+    }
     state.birthdays = (state.birthdays || []).filter((/** @type {any} */ b) => b.id !== id);
     savePreferences();
+    renderCompactInfoBar();
     if (getActiveTabOrder()[state.activeTabIdx] === 'birthdays') {
       switchCardTab(state.activeTabIdx, false);
     }
@@ -9420,7 +9513,12 @@ function handleKeyDown(e) {
           document.querySelector(`[data-modal-action="save-new-note"][data-form-prefix="${prefix}"]`)
         );
         if (btn) handleActionElement(btn);
-      } else if (targetEl.id === 'settings-bd-name' || targetEl.id === 'modal-bd-name') {
+      } else if (
+        targetEl.id === 'settings-bd-name' ||
+        targetEl.id === 'modal-bd-name' ||
+        targetEl.id === 'settings-bd-year' ||
+        targetEl.id === 'modal-bd-year'
+      ) {
         const prefix = targetEl.id.startsWith('modal-') ? 'modal' : 'settings';
         const btn = /** @type {HTMLElement | null} */ (
           document.querySelector(`[data-modal-action="save-new-birthday"][data-form-prefix="${prefix}"]`)
@@ -10412,6 +10510,10 @@ function wireEvents() {
       state.draftBdDay = Number(t.value || 1);
     } else if (t.id === 'settings-bd-month' || t.id === 'modal-bd-month') {
       state.draftBdMonth = Number(t.value || 1);
+    } else if (t.id === 'settings-bd-type' || t.id === 'modal-bd-type') {
+      state.draftBdType = t.value === 'memorial' ? 'memorial' : 'birthday';
+    } else if (t.id === 'settings-bd-year' || t.id === 'modal-bd-year') {
+      state.draftBdYear = t.value;
     } else if (t.id === 'location-search-input') {
       state.locationSearchQuery = t.value;
       state.locationSearchDone = false;
@@ -10490,6 +10592,8 @@ function wireEvents() {
       state.draftBdDay = Number(t.value || 1);
     } else if (t.id === 'settings-bd-month' || t.id === 'modal-bd-month') {
       state.draftBdMonth = Number(t.value || 1);
+    } else if (t.id === 'settings-bd-type' || t.id === 'modal-bd-type') {
+      state.draftBdType = t.value === 'memorial' ? 'memorial' : 'birthday';
     } else if (t.id === 'location-country-select') {
       const nextCode = t.value || 'PS';
       const countryMeta = getCountryByCode(nextCode);

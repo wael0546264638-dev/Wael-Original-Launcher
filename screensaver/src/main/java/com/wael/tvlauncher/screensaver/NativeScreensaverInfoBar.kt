@@ -347,6 +347,16 @@ class NativeScreensaverInfoBar(private val context: Context) {
                     canvas.drawLine(12f, 8f, 12f, 21f, strokePaint)
                     canvas.drawLine(3f, 12f, 21f, 12f, strokePaint)
                 }
+                "memorial" -> {
+                    path.moveTo(12f, 2.5f)
+                    path.cubicTo(14.5f, 5.5f, 14.5f, 8.2f, 12f, 9.2f)
+                    path.cubicTo(9.5f, 8.2f, 9.5f, 5.5f, 12f, 2.5f)
+                    path.close()
+                    canvas.drawPath(path, strokePaint)
+                    rect.set(8.5f, 10.5f, 15.5f, 20.5f)
+                    canvas.drawRoundRect(rect, 1.5f, 1.5f, strokePaint)
+                    canvas.drawLine(6f, 21f, 18f, 21f, strokePaint)
+                }
                 "nationalEvents" -> {
                     canvas.drawLine(4f, 3f, 4f, 22f, strokePaint)
                     path.moveTo(4f, 15f)

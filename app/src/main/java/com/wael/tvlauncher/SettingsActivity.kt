@@ -249,6 +249,7 @@ class SettingsActivity : Activity() {
     private val seekStepHandlers = java.util.WeakHashMap<SeekBar, (Int) -> Unit>()
     private var clockRunnable: Runnable? = null
     private var openedSectionId: String? = null
+    private var hoveredNavSectionId: String? = null
     private var isNavLocked: Boolean = false
     private var locationShownLimit: Int = 24
     private var radioShownLimit: Int = 24
@@ -458,6 +459,7 @@ class SettingsActivity : Activity() {
         val focusListener = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
             if (suppressFocusGuard || newFocus == null) return@OnGlobalFocusChangeListener
             if (isInsideDetail(newFocus)) {
+                hoveredNavSectionId = null
                 lastDetailFocus = newFocus
                 ensureChildVisibleInScroll(detailScroll, detailContainer, newFocus)
                 val nextElem = if (isLivePreviewEnabled()) detectFocusedElementPreview(newFocus) else "none"
@@ -481,6 +483,12 @@ class SettingsActivity : Activity() {
                 if (focusedNavEntry != null) {
                     refreshNavStyles(focusedNavId = focusedNavEntry.key, showOpenedIdle = false)
                     ensureChildVisibleInScroll(navScroll, navList, newFocus)
+                    if (hoveredNavSectionId != focusedNavEntry.key) {
+                        hoveredNavSectionId = focusedNavEntry.key
+                        focusedElementPreview = "none"
+                        focusedScreensaverGroup = "overview"
+                        if (isLivePreviewEnabled()) scheduleLivePreviewRefresh(0L)
+                    }
                 }
             }
         }
@@ -653,6 +661,7 @@ class SettingsActivity : Activity() {
         flushDirtySettings()
         activeSectionId = secId
         openedSectionId = secId
+        hoveredNavSectionId = null
         lastDetailFocus = null
         pendingRestoreTag = null
         pendingRestoreScrollY = -1
@@ -660,7 +669,7 @@ class SettingsActivity : Activity() {
         lockNavColumn()
         refreshNavStyles(focusedNavId = null, showOpenedIdle = true)
         renderSectionContent(secId, resetScroll = true)
-        scheduleLivePreviewRefresh(25L)
+        scheduleLivePreviewRefresh(0L)
         detailScroll.scrollTo(0, 0)
         val first = firstFocusableIn(detailContainer)
         if (first != null) {
@@ -753,8 +762,15 @@ class SettingsActivity : Activity() {
         )
     }
 
-    private fun scheduleLivePreviewRefresh(delayMs: Long = 60L) {
+    private fun scheduleLivePreviewRefresh(delayMs: Long = 0L) {
         previewUpdateRunnable?.let { handler.removeCallbacks(it) }
+        if (delayMs <= 0L) {
+            previewUpdateRunnable = null
+            if (!isFinishing && !isDestroyed) {
+                updateLivePreview()
+            }
+            return
+        }
         val r = Runnable {
             previewUpdateRunnable = null
             if (!isFinishing && !isDestroyed) {
@@ -765,7 +781,7 @@ class SettingsActivity : Activity() {
         handler.postDelayed(r, delayMs)
     }
 
-    private fun activePreviewSectionId(): String = openedSectionId ?: activeSectionId
+    private fun activePreviewSectionId(): String = hoveredNavSectionId ?: openedSectionId ?: activeSectionId
 
     private fun buildLivePreviewPane(): LinearLayout {
         val pane = LinearLayout(this).apply {
@@ -1271,16 +1287,23 @@ class SettingsActivity : Activity() {
         previewSmartBox.clipChildren = false
         previewSmartBox.clipToPadding = false
 
-        // Modern Glassmorphic stage background tinted subtly with current accent
+        // Modern Glassmorphic stage background with soft rim highlight tinted by active wallpaper accent
         previewSmartBox.background = GradientDrawable().apply {
             cornerRadius = dp(18).toFloat()
             orientation = GradientDrawable.Orientation.TL_BR
             colors = intArrayOf(
-                Color.argb(195, (ar * 0.22f + 18).toInt(), (ag * 0.22f + 26).toInt(), (ab * 0.22f + 46).toInt()),
-                Color.argb(220, 11, 16, 28)
+                Color.argb(212, (ar * 0.24f + 20).toInt().coerceAtMost(255), (ag * 0.24f + 28).toInt().coerceAtMost(255), (ab * 0.24f + 48).toInt().coerceAtMost(255)),
+                Color.argb(232, 10, 15, 28)
             )
-            setStroke(dp(1), Color.argb(105, ar, ag, ab))
+            setStroke(dp(1), Color.argb(128, ar, ag, ab))
         }
+        // Subtle specular top gloss bar across the preview stage
+        previewSmartBox.addView(View(this).apply {
+            background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                colors = intArrayOf(Color.TRANSPARENT, Color.argb(120, 255, 255, 255), Color.TRANSPARENT)
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(8) })
 
         fun makeGlassPill(lbl: String, active: Boolean = false, circular: Boolean = false, alphaInt: Int = 185, textSp: Float = 9.5f): TextView {
             return TextView(this).apply {
@@ -1781,38 +1804,45 @@ class SettingsActivity : Activity() {
                 val fullyTransparent = noBlur || alpha <= 0.004f
                 val box = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(10), dp(10), dp(10), dp(10))
+                    setPadding(dp(8), dp(10), dp(8), dp(8))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(14).toFloat()
-                        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                        orientation = GradientDrawable.Orientation.BOTTOM_TOP
                         if (fullyTransparent) {
                             setColor(Color.TRANSPARENT)
-                            setStroke(dp(1), Color.argb(75, 255, 255, 255))
+                            setStroke(dp(1), Color.argb(85, 255, 255, 255))
                         } else {
-                            val topMix = if (glass) (0.48f * pull) else (0.34f * pull)
                             val botMix = if (glass) (0.28f * pull) else (0.16f * pull)
-                            val topR = (4 + (ar - 4) * topMix).roundToInt().coerceIn(0, 255)
-                            val topG = (6 + (ag - 6) * topMix).roundToInt().coerceIn(0, 255)
+                            val topMix = if (glass) (0.48f * pull) else (0.44f * pull)
+                            val botR = (0 + ar * botMix).roundToInt().coerceIn(0, 255)
+                            val botG = (0 + ag * botMix).roundToInt().coerceIn(0, 255)
+                            val botB = (0 + ab * botMix).roundToInt().coerceIn(0, 255)
+                            val topR = (8 + (ar - 8) * topMix).roundToInt().coerceIn(0, 255)
+                            val topG = (8 + (ag - 8) * topMix).roundToInt().coerceIn(0, 255)
                             val topB = (10 + (ab - 10) * topMix).roundToInt().coerceIn(0, 255)
-                            val botR = (2 + (ar - 2) * botMix).roundToInt().coerceIn(0, 255)
-                            val botG = (3 + (ag - 3) * botMix).roundToInt().coerceIn(0, 255)
-                            val botB = (6 + (ab - 6) * botMix).roundToInt().coerceIn(0, 255)
-                            val topA = (alpha * (if (glass) 175f else 235f)).roundToInt().coerceIn(10, 245)
-                            val botA = (alpha * (if (glass) 205f else 250f)).roundToInt().coerceIn(10, 252)
-                            colors = intArrayOf(Color.argb(topA, topR, topG, topB), Color.argb(botA, botR, botG, botB))
-                            val borderA = ((if (glass) 115f else 55f) + pull * 105f).roundToInt().coerceIn(25, 210)
-                            setStroke(dp(1), Color.argb(borderA, ar, ag, ab))
+                            val botA = (alpha * 255f).roundToInt().coerceIn(14, 255)
+                            val topA = (alpha * (if (glass) 0.56f else 0.96f) * 255f).roundToInt().coerceIn(14, 255)
+                            colors = intArrayOf(Color.argb(botA, botR, botG, botB), Color.argb(topA, topR, topG, topB))
+                            val borderA = ((if (glass) 95f else 52f) + pull * 105f).roundToInt().coerceIn(32, 200)
+                            setStroke(dp(1), if (pull > 0.01f) Color.argb(borderA, ar, ag, ab) else Color.argb(65, 255, 255, 255))
                         }
                     }
                 }
                 if (!show) {
                     box.addView(TextView(this).apply {
                         text = "شريط المعلومات مخفي حالياً"
-                        textSize = 11.5f
+                        textSize = 11f
                         setTextColor(Color.rgb(203, 213, 225))
                         gravity = Gravity.CENTER
                     })
                 } else {
+                    // Authentic horizontal 3-slot TV bar preview matching Home Info Bar
+                    val barRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    val iconMap = mapOf("prayer" to "🕌", "islamicEvents" to "🌙", "match" to "⚽", "notes" to "📝", "birthdays" to "🎂", "nationalEvents" to "🚩", "globalEvents" to "🌍", "weather" to "☀️")
                     for (i in 0 until 3) {
                         val obj = slotArr?.optJSONObject(i)
                         val visible = obj?.optBoolean("visible", true) ?: true
@@ -1822,32 +1852,47 @@ class SettingsActivity : Activity() {
                             "note" -> "notes"
                             else -> type
                         }
-                        val row = TextView(this).apply {
-                            text = if (visible) "◈  ${labelMap[mappedType] ?: mappedType}" else "○  ${labelMap[mappedType] ?: mappedType} (مخفي)"
-                            textSize = 10.5f
-                            typeface = Typeface.DEFAULT_BOLD
-                            setTextColor(if (visible) Color.WHITE else Color.rgb(120, 134, 156))
-                            setPadding(dp(9), dp(5), dp(9), dp(5))
-                            background = GradientDrawable().apply {
-                                cornerRadius = dp(9).toFloat()
-                                setColor(if (visible) Color.argb(if (fullyTransparent) 40 else 95, 26, 36, 56) else Color.argb(40, 22, 30, 44))
-                                if (visible && showDividers) setStroke(dp(1), Color.argb((55f + pull * 65f).roundToInt().coerceIn(30, 140), ar, ag, ab))
-                            }
+                        val col = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            gravity = Gravity.CENTER
+                            alpha = if (visible) 1f else 0.35f
+                            setPadding(dp(3), dp(3), dp(3), dp(3))
                         }
-                        box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            if (i < 2) bottomMargin = dp(if (showDividers) 5 else 2)
+                        col.addView(TextView(this).apply {
+                            text = "${iconMap[mappedType] ?: "◈"} ${if (visible) "نشط" else "مخفي"}"
+                            textSize = 7.8f
+                            setTextColor(Color.argb(235, ar, ag, ab))
+                            gravity = Gravity.CENTER
+                            maxLines = 1
                         })
+                        col.addView(TextView(this).apply {
+                            text = (labelMap[mappedType] ?: mappedType).substringBefore(" ")
+                            textSize = 9.2f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.WHITE)
+                            gravity = Gravity.CENTER
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        barRow.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                         if (showDividers && i < 2) {
-                            box.addView(View(this).apply {
-                                setBackgroundColor(Color.argb(58, 255, 255, 255))
-                            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-                                bottomMargin = dp(4)
-                            })
+                            barRow.addView(View(this).apply {
+                                setBackgroundColor(Color.argb(65, 255, 255, 255))
+                            }, LinearLayout.LayoutParams(1, dp(24)))
                         }
                     }
+                    box.addView(barRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 }
                 previewSmartBox.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • سحب اللون ${(pull * 100).roundToInt()}% • ${if (glass) "زجاجي" else "معتم"} • ${if (showDividers) "فواصل" else "بلا فواصل"} • ${if (noBlur) "شفاف" else "معبأ"}")
+                // Status chips row
+                val chips = newFlowRow(hGapDp = 4, vGapDp = 4).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) }
+                }
+                chips.addView(makeGlassPill(if (glass) "زجاجي" else "أسود داكن", active = true, textSp = 8.8f))
+                chips.addView(makeGlassPill("شفافية ${(alpha * 100).roundToInt()}%", textSp = 8.8f))
+                chips.addView(makeGlassPill("سحب ${(pull * 100).roundToInt()}%", textSp = 8.8f))
+                previewSmartBox.addView(chips)
+                addMetricRow("${if (showDividers) "فواصل مفعّلة" else "بلا فواصل"} • ${if (noBlur) "خلفية شفافة" else "تعبئة نشطة"}")
             }
 
             "ticker" -> {
@@ -1863,62 +1908,98 @@ class SettingsActivity : Activity() {
                 val effPull = if (adaptive) pull else 0f
                 val strip = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(10), dp(10), dp(10), dp(10))
+                    setPadding(dp(8), dp(9), dp(8), dp(9))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(12).toFloat()
-                        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                        orientation = GradientDrawable.Orientation.BOTTOM_TOP
                         if (fullyTransparent) {
                             setColor(Color.TRANSPARENT)
-                            setStroke(dp(1), Color.argb(75, 255, 255, 255))
+                            setStroke(dp(1), Color.argb(80, 255, 255, 255))
                         } else {
+                            val botMix = effPull * 0.14f
                             val topMix = effPull * 0.42f
-                            val botMix = effPull * 0.22f
-                            val topR = (11 + (ar - 11) * topMix).roundToInt().coerceIn(0, 255)
-                            val topG = (14 + (ag - 14) * topMix).roundToInt().coerceIn(0, 255)
-                            val topB = (20 + (ab - 20) * topMix).roundToInt().coerceIn(0, 255)
-                            val botR = (4 + (ar - 4) * botMix).roundToInt().coerceIn(0, 255)
-                            val botG = (6 + (ag - 6) * botMix).roundToInt().coerceIn(0, 255)
-                            val botB = (10 + (ab - 10) * botMix).roundToInt().coerceIn(0, 255)
-                            val topA = (alpha * 0.88f * 255f).roundToInt().coerceIn(12, 255)
-                            val botA = (alpha * 1.00f * 255f).roundToInt().coerceIn(12, 255)
-                            colors = intArrayOf(Color.argb(topA, topR, topG, topB), Color.argb(botA, botR, botG, botB))
-                            val borderA = if (adaptive) (65 + effPull * 125).roundToInt().coerceIn(50, 200) else 70
-                            setStroke(dp(1), if (adaptive) Color.argb(borderA, ar, ag, ab) else Color.argb(borderA, 255, 255, 255))
+                            val botR = (0 + ar * botMix).roundToInt().coerceIn(0, 255)
+                            val botG = (0 + ag * botMix).roundToInt().coerceIn(0, 255)
+                            val botB = (0 + ab * botMix).roundToInt().coerceIn(0, 255)
+                            val topR = (8 + (ar - 8) * topMix).roundToInt().coerceIn(0, 255)
+                            val topG = (8 + (ag - 8) * topMix).roundToInt().coerceIn(0, 255)
+                            val topB = (10 + (ab - 10) * topMix).roundToInt().coerceIn(0, 255)
+                            colors = intArrayOf(
+                                Color.argb((alpha * 255f).roundToInt().coerceIn(14, 255), botR, botG, botB),
+                                Color.argb((alpha * 0.92f * 255f).roundToInt().coerceIn(14, 255), topR, topG, topB)
+                            )
+                            val borderA = if (adaptive && effPull > 0.01f) (55 + effPull * 115).roundToInt().coerceIn(40, 190) else 52
+                            setStroke(dp(1), if (adaptive && effPull > 0.01f) Color.argb(borderA, ar, ag, ab) else Color.argb(borderA, 255, 255, 255))
                         }
                     }
                 }
                 if (!show) {
                     strip.addView(TextView(this).apply {
                         text = "شريط الأخبار مخفي حالياً"
-                        textSize = 11.5f
+                        textSize = 11f
                         setTextColor(Color.rgb(203, 213, 225))
                         gravity = Gravity.CENTER
                     })
                 } else {
-                    strip.addView(TextView(this).apply {
-                        text = "📰 عاجل  •  أسعار العملات والأسواق المباشرة"
-                        textSize = (11f * scale).coerceIn(9.5f, 13.5f)
+                    // Realistic sample marquee row showing adaptive badge, market quote, green ▲ rise, explicit red #FF3B30 ▼ drop
+                    val tickerRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        gravity = Gravity.CENTER
+                    }
+                    val txtSz = (9.6f * scale).coerceIn(8.5f, 11.8f)
+                    tickerRow.addView(TextView(this).apply {
+                        text = "[محلي]"
+                        textSize = txtSz
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(accentColor)
+                        maxLines = 1
+                    })
+                    tickerRow.addView(TextView(this).apply {
+                        text = " • USD 3.68 "
+                        textSize = txtSz
                         typeface = Typeface.DEFAULT_BOLD
                         setTextColor(Color.WHITE)
-                        gravity = Gravity.CENTER
-                        includeFontPadding = false
-                        setPadding(0, dp(2), 0, dp(6))
+                        maxLines = 1
                     })
-                    val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
+                    tickerRow.addView(TextView(this).apply {
+                        text = "▲0.3%"
+                        textSize = (txtSz - 0.5f).coerceAtLeast(7.8f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.parseColor("#4ADE80"))
+                        maxLines = 1
+                    })
+                    tickerRow.addView(TextView(this).apply {
+                        text = " • ذهب "
+                        textSize = txtSz
+                        setTextColor(Color.parseColor("#E2E8F0"))
+                        maxLines = 1
+                    })
+                    tickerRow.addView(TextView(this).apply {
+                        text = "▼0.4%"
+                        textSize = (txtSz - 0.5f).coerceAtLeast(7.8f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.parseColor("#FF3B30"))
+                        maxLines = 1
+                    })
+                    strip.addView(tickerRow)
+                    val flow = newFlowRow(hGapDp = 4, vGapDp = 4).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) }
+                    }
                     val shown = minOf(forexArr.length(), 4)
                     if (shown > 0) {
                         for (i in 0 until shown) {
                             val o = forexArr.optJSONObject(i) ?: continue
-                            flow.addView(makeGlassPill(o.optString("label", "USD"), active = (i == 0), textSp = 9f))
+                            flow.addView(makeGlassPill(o.optString("label", "USD"), active = (i == 0), textSp = 8.6f))
                         }
                     } else {
-                        flow.addView(makeGlassPill("USD/ILS", active = true, textSp = 9f))
-                        flow.addView(makeGlassPill("الذهب", textSp = 9f))
+                        flow.addView(makeGlassPill("USD/ILS", active = true, textSp = 8.6f))
+                        flow.addView(makeGlassPill("الذهب", textSp = 8.6f))
                     }
                     strip.addView(flow)
                 }
                 previewSmartBox.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • سحب اللون ${(effPull * 100).roundToInt()}% • حجم ${(scale * 100).roundToInt()}% • سرعة $speed")
+                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • سحب ${(effPull * 100).roundToInt()}% • حجم ${(scale * 100).roundToInt()}% • سرعة $speed")
             }
 
             "radioWorship" -> {
@@ -2135,24 +2216,20 @@ class SettingsActivity : Activity() {
                             setPadding(dp(5), dp(3), dp(5), dp(3))
                             background = GradientDrawable().apply {
                                 cornerRadii = if (ssTicker != "hidden") floatArrayOf(dp(7).toFloat(), dp(7).toFloat(), dp(7).toFloat(), dp(7).toFloat(), 0f, 0f, 0f, 0f) else FloatArray(8) { dp(7).toFloat() }
-                                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                                orientation = GradientDrawable.Orientation.BOTTOM_TOP
                                 if (infoTransparent) {
                                     setColor(Color.TRANSPARENT)
                                     setStroke(dp(1), Color.argb(65, 255, 255, 255))
                                 } else {
-                                    val tMix = 0.34f * ssInfoPull
-                                    val bMix = 0.16f * ssInfoPull
-                                    val tR = (6 + (ar - 6) * tMix).roundToInt().coerceIn(0, 255)
-                                    val tG = (9 + (ag - 9) * tMix).roundToInt().coerceIn(0, 255)
-                                    val tB = (15 + (ab - 15) * tMix).roundToInt().coerceIn(0, 255)
-                                    val bR = (3 + (ar - 3) * bMix).roundToInt().coerceIn(0, 255)
-                                    val bG = (5 + (ag - 5) * bMix).roundToInt().coerceIn(0, 255)
-                                    val bB = (9 + (ab - 9) * bMix).roundToInt().coerceIn(0, 255)
+                                    val tMix = 0.42f * ssInfoPull
+                                    val tR = (0 + ar * tMix).roundToInt().coerceIn(0, 255)
+                                    val tG = (0 + ag * tMix).roundToInt().coerceIn(0, 255)
+                                    val tB = (0 + ab * tMix).roundToInt().coerceIn(0, 255)
                                     colors = intArrayOf(
-                                        Color.argb((ssInfoA * 225f).roundToInt().coerceIn(10, 240), tR, tG, tB),
-                                        Color.argb((ssInfoA * 245f).roundToInt().coerceIn(10, 250), bR, bG, bB)
+                                        Color.argb((ssInfoA * 255f).roundToInt().coerceIn(12, 255), 0, 0, 0),
+                                        Color.argb((ssInfoA * 0.36f * 255f).roundToInt().coerceIn(8, 160), minOf(255, tR + 48), minOf(255, tG + 48), minOf(255, tB + 48))
                                     )
-                                    setStroke(dp(1), Color.argb((50f + ssInfoPull * 95f).roundToInt().coerceIn(30, 180), ar, ag, ab))
+                                    setStroke(dp(1), Color.argb((58f + ssInfoPull * 95f).roundToInt().coerceIn(36, 180), 255, 255, 255))
                                 }
                             }
                         }
@@ -2177,9 +2254,25 @@ class SettingsActivity : Activity() {
                     }
                     if (ssTicker != "hidden") {
                         val tickTransparent = ssTickNoBlur || ssTickA <= 0.004f
-                        val modeLbl = when (ssTicker) { "news" -> "أخبار"; "markets" -> "أسواق"; else -> "ذكر+أخبار+أسواق" }
+                        val modeLbl = when (ssTicker) { "news" -> "[محلي] أخبار"; "markets" -> "USD ▲0.3% ▼0.4%"; else -> "[رياضة] • ▼0.4%" }
                         val tickMini = TextView(this).apply {
-                            text = "$modeLbl • ${(ssTickA * 100).roundToInt()}% • سرعة $ssTickSpeed"
+                            val badgeCol = Color.rgb(minOf(255, (ar * 0.45f + 140).toInt()), minOf(255, (ag * 0.45f + 140).toInt()), minOf(255, (ab * 0.45f + 140).toInt()))
+                            val ssb = android.text.SpannableStringBuilder("$modeLbl • ${(ssTickA * 100).roundToInt()}% • سرعة $ssTickSpeed")
+                            val brEnd = modeLbl.indexOf(']') + 1
+                            if (brEnd > 0) {
+                                ssb.setSpan(android.text.style.ForegroundColorSpan(badgeCol), 0, brEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                            val downIdx = ssb.indexOf("▼")
+                            if (downIdx >= 0) {
+                                val downEnd = (downIdx + 5).coerceAtMost(ssb.length)
+                                ssb.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#FF3B30")), downIdx, downEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                            val upIdx = ssb.indexOf("▲")
+                            if (upIdx >= 0) {
+                                val upEnd = (upIdx + 5).coerceAtMost(ssb.length)
+                                ssb.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#4ADE80")), upIdx, upEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                            text = ssb
                             textSize = (7.2f * ssTickScale).coerceIn(6.4f, 9.2f)
                             setTextColor(Color.WHITE)
                             gravity = Gravity.CENTER
@@ -2188,24 +2281,24 @@ class SettingsActivity : Activity() {
                             setPadding(dp(5), dp(4), dp(5), dp(4))
                             background = GradientDrawable().apply {
                                 cornerRadii = if (ssShowInfo) floatArrayOf(0f, 0f, 0f, 0f, dp(7).toFloat(), dp(7).toFloat(), dp(7).toFloat(), dp(7).toFloat()) else FloatArray(8) { dp(7).toFloat() }
-                                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                                orientation = GradientDrawable.Orientation.BOTTOM_TOP
                                 if (tickTransparent) {
                                     setColor(Color.TRANSPARENT)
                                     setStroke(dp(1), Color.argb(65, 255, 255, 255))
                                 } else {
-                                    val tMix = 0.42f * ssTickPull
-                                    val bMix = 0.22f * ssTickPull
-                                    val tR = (11 + (ar - 11) * tMix).roundToInt().coerceIn(0, 255)
-                                    val tG = (14 + (ag - 14) * tMix).roundToInt().coerceIn(0, 255)
-                                    val tB = (20 + (ab - 20) * tMix).roundToInt().coerceIn(0, 255)
-                                    val bR = (4 + (ar - 4) * bMix).roundToInt().coerceIn(0, 255)
-                                    val bG = (6 + (ag - 6) * bMix).roundToInt().coerceIn(0, 255)
-                                    val bB = (10 + (ab - 10) * bMix).roundToInt().coerceIn(0, 255)
+                                    val bMix = 0.42f * ssTickPull
+                                    val tMix = 0.72f * ssTickPull
+                                    val bR = (8 + (ar - 8) * bMix).roundToInt().coerceIn(0, 255)
+                                    val bG = (10 + (ag - 10) * bMix).roundToInt().coerceIn(0, 255)
+                                    val bB = (14 + (ab - 14) * bMix).roundToInt().coerceIn(0, 255)
+                                    val tR = (18 + (ar - 18) * tMix).roundToInt().coerceIn(0, 255)
+                                    val tG = (22 + (ag - 22) * tMix).roundToInt().coerceIn(0, 255)
+                                    val tB = (30 + (ab - 30) * tMix).roundToInt().coerceIn(0, 255)
                                     colors = intArrayOf(
-                                        Color.argb((ssTickA * 0.88f * 255f).roundToInt().coerceIn(12, 255), tR, tG, tB),
-                                        Color.argb((ssTickA * 1.00f * 255f).roundToInt().coerceIn(12, 255), bR, bG, bB)
+                                        Color.argb((ssTickA * 1.00f * 255f).roundToInt().coerceIn(12, 255), bR, bG, bB),
+                                        Color.argb((ssTickA * 0.95f * 255f).roundToInt().coerceIn(12, 255), tR, tG, tB)
                                     )
-                                    setStroke(dp(1), Color.argb((55f + ssTickPull * 115f).roundToInt().coerceIn(35, 195), ar, ag, ab))
+                                    setStroke(dp(1), Color.argb((68f + ssTickPull * 95f).roundToInt().coerceIn(42, 195), ar, ag, ab))
                                 }
                             }
                         }
@@ -2277,8 +2370,112 @@ class SettingsActivity : Activity() {
                 addMetricRow("نمط التذكير: $remStyle")
             }
 
+            "location" -> {
+                val loc = readLocationJson()
+                val city = loc.optString("cityName", "أريحا")
+                val country = loc.optString("countryName", "فلسطين")
+                val tzId = loc.optString("timeZone", "Asia/Hebron")
+                val locCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        orientation = GradientDrawable.Orientation.TL_BR
+                        colors = intArrayOf(Color.argb(215, (ar * 0.25f + 22).toInt(), (ag * 0.25f + 32).toInt(), (ab * 0.25f + 54).toInt()), Color.argb(230, 12, 18, 32))
+                        setStroke(dp(1), Color.argb(120, ar, ag, ab))
+                    }
+                }
+                locCard.addView(TextView(this).apply {
+                    text = "📍 $city — $country"
+                    textSize = 12.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                })
+                locCard.addView(TextView(this).apply {
+                    text = cachedNextPrayerLine.ifBlank { "جاري حساب المواقيت..." }
+                    textSize = 10f
+                    setTextColor(accentColor)
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(5), 0, dp(4))
+                })
+                locCard.addView(makeGlassPill("🕒 $tzId", active = false, textSp = 8.6f))
+                previewSmartBox.addView(locCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addMetricRow("يتم تحديث المواقيت والطقس واتجاه القبلة تلقائياً")
+            }
+
+            "appearance" -> {
+                val colorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")
+                val pullDeg = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COLORPULLDEGREE, 1.0f).coerceIn(0f, 1f)
+                val bgThemeName = when (SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")) {
+                    "dark" -> "داكن ثابت"
+                    "custom" -> "لون مخصص"
+                    else -> "تكيفي مع الخلفية"
+                }
+                val swatch = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        orientation = GradientDrawable.Orientation.TL_BR
+                        colors = intArrayOf(
+                            Color.argb(235, (ar * 0.48f + 18).toInt().coerceAtMost(255), (ag * 0.48f + 26).toInt().coerceAtMost(255), (ab * 0.48f + 44).toInt().coerceAtMost(255)),
+                            pageBgColor
+                        )
+                        setStroke(dp(1), accentColor)
+                    }
+                }
+                swatch.addView(TextView(this).apply {
+                    text = "🎨 المظهر النشط • خلفية #${wpIdx + 1}"
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                })
+                val chipRow = newFlowRow(hGapDp = 4, vGapDp = 4).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) }
+                }
+                chipRow.addView(makeGlassPill(if (colorMode == "adaptive") "لون تكيفي" else "لون مخصص", active = true, textSp = 8.6f))
+                chipRow.addView(makeGlassPill(bgThemeName, textSp = 8.6f))
+                swatch.addView(chipRow)
+                previewSmartBox.addView(swatch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addGlassMeter("🎨 درجة سحب اللون من الخلفية", pullDeg)
+                addGlassMeter("🌙 تعتيم الشاشة", dimPct.coerceIn(0f, 0.7f))
+            }
+
+            "setup" -> {
+                val upd = AppUpdater.getAvailableUpdate(this)
+                val statusCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        orientation = GradientDrawable.Orientation.TL_BR
+                        colors = intArrayOf(Color.argb(215, 22, 34, 56), Color.argb(232, 11, 17, 30))
+                        setStroke(dp(1), Color.argb(120, ar, ag, ab))
+                    }
+                }
+                statusCard.addView(TextView(this).apply {
+                    text = "🛠️ جاهزية النظام والتكامل"
+                    textSize = 11.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                })
+                val chipRow = newFlowRow(hGapDp = 4, vGapDp = 4).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) }
+                }
+                chipRow.addView(makeGlassPill("🛡️ تحديثات موقّعة", active = true, textSp = 8.6f))
+                chipRow.addView(makeGlassPill(if (upd != null) "⬆️ ${upd.versionName}" else "✓ محدّث", active = (upd != null), textSp = 8.6f))
+                statusCard.addView(chipRow)
+                previewSmartBox.addView(statusCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addMetricRow("النسخ الاحتياطي وتفعيل اللانشر الافتراضي متاحان هنا")
+            }
+
             else -> {
-                // Appearance / Location / Setup / Backup / Default modern glass stage
                 val swatch = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
@@ -2293,13 +2490,8 @@ class SettingsActivity : Activity() {
                         setStroke(dp(1), accentColor)
                     }
                 }
-                val bgThemeName = when (SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")) {
-                    "dark" -> "داكن ثابت"
-                    "custom" -> "لون مخصص"
-                    else -> "تكيفي مع الخلفية"
-                }
                 swatch.addView(TextView(this).apply {
-                    text = "🎨 خلفية الصفحات: $bgThemeName"
+                    text = "✨ معاينة حية فورية"
                     textSize = 11.5f
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(Color.WHITE)
@@ -2314,14 +2506,7 @@ class SettingsActivity : Activity() {
                     setPadding(0, dp(5), 0, 0)
                 })
                 previewSmartBox.addView(swatch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                val upd = AppUpdater.getAvailableUpdate(this)
-                if (upd != null) {
-                    previewSmartBox.addView(makeGlassPill("⬆️ تحديث جديد متاح: ${upd.versionName}", active = true, textSp = 9.5f).apply {
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
-                    })
-                } else {
-                    addGlassMeter("🌙 تعتيم الشاشة", dimPct.coerceIn(0f, 0.7f))
-                }
+                addGlassMeter("🌙 تعتيم الشاشة", dimPct.coerceIn(0f, 0.7f))
             }
         }
     }
@@ -6254,7 +6439,7 @@ class SettingsActivity : Activity() {
         SettingsStore.updatePrefs(this, updates, broadcast = false, useApply = true, persist = false)
         markSessionDirty(updates.keys)
         if (isLivePreviewEnabled() && key != KEY_LIVE_PREVIEW_ENABLED) {
-            scheduleLivePreviewRefresh(55L)
+            scheduleLivePreviewRefresh(0L)
         }
     }
 

@@ -56,6 +56,7 @@ class NativeScreensaverTicker(private val context: Context) {
     private var lastSig: String = ""
     private var lastStyleSig: String = ""
     private var lastGroupWidth: Int = 0
+    private var pendingLayoutListener: View.OnLayoutChangeListener? = null
 
     private class UnboundedMarqueeTrack(context: Context) : LinearLayout(context) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -98,8 +99,8 @@ class NativeScreensaverTicker(private val context: Context) {
                 accentColor = color
                 applySettingsImpl()
                 if (allCells.isNotEmpty()) {
-                    lastSig = ""
-                    rebuild()
+                    // Refresh adaptive tint in place without interrupting the smooth marquee loop.
+                    tintExistingTrack(color)
                 }
             }
         }
@@ -217,7 +218,7 @@ class NativeScreensaverTicker(private val context: Context) {
             lastSig = ""
             rebuild()
         } else if (speedChanged && track.childCount > 0 && lastGroupWidth > 0) {
-            startAnimation(lastGroupWidth)
+            rescaleRunningAnimation(lastGroupWidth)
         }
         if (currentMode == "hidden") {
             try { animator?.cancel() } catch (_: Throwable) { }
@@ -241,8 +242,13 @@ class NativeScreensaverTicker(private val context: Context) {
         val sig = buildSig()
         lastSig = sig
         try { animator?.cancel() } catch (_: Throwable) { }
+        pendingLayoutListener?.let { old -> try { track.removeOnLayoutChangeListener(old) } catch (_: Throwable) { } }
+        pendingLayoutListener = null
         track.removeAllViews()
         if (cells.isEmpty() || currentMode == "hidden" || view.visibility != View.VISIBLE) return
+
+        // Never force LAYER_TYPE_HARDWARE on the giant multi-screen track (exceeds GL_MAX_TEXTURE_SIZE on TVs and stutters).
+        try { track.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
 
         val screenW = context.resources.displayMetrics.widthPixels.coerceAtLeast(dp(640))
         val hPx = visibleHeightPx().coerceAtLeast(1)
@@ -265,12 +271,35 @@ class NativeScreensaverTicker(private val context: Context) {
         val groupW = groupA.measuredWidth.coerceAtLeast(screenW)
         track.addView(groupA, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         track.addView(groupB, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        track.requestLayout()
         lastGroupWidth = groupW
+
+        // Wait for real layout coordinates so groupB.left - groupA.left is exact to the pixel (zero repeat jump).
+        val layoutListener = object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View?, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                val stride = (groupB.left - groupA.left).takeIf { it > 40 }
+                    ?: groupA.width.takeIf { it > 40 }
+                    ?: return
+                track.removeOnLayoutChangeListener(this)
+                if (pendingLayoutListener === this) pendingLayoutListener = null
+                lastGroupWidth = stride
+                startAnimation(stride, preservePhase = false)
+            }
+        }
+        pendingLayoutListener = layoutListener
+        track.addOnLayoutChangeListener(layoutListener)
+        track.requestLayout()
         track.post {
-            val measured = groupA.measuredWidth.takeIf { it > 40 } ?: groupW
-            lastGroupWidth = measured
-            startAnimation(measured)
+            if (pendingLayoutListener === layoutListener) {
+                val stride = (groupB.left - groupA.left).takeIf { it > 40 }
+                    ?: groupA.measuredWidth.takeIf { it > 40 }
+                    ?: groupW
+                if (stride > 40) {
+                    track.removeOnLayoutChangeListener(layoutListener)
+                    pendingLayoutListener = null
+                    lastGroupWidth = stride
+                    startAnimation(stride, preservePhase = false)
+                }
+            }
         }
     }
 
@@ -289,6 +318,10 @@ class NativeScreensaverTicker(private val context: Context) {
         val dotMargin = dp((20f * currentScale).roundToInt().coerceAtLeast(12))
         val itemGap = dp((9f * currentScale).roundToInt().coerceAtLeast(5))
 
+        val badgeColor = resolveAdaptiveBadgeColor(accentColor)
+        val marketLabelColor = resolveAdaptiveLabelColor(accentColor)
+        val dotColor = resolveAdaptiveDotColor(accentColor)
+
         for (cell in cells) {
             val item = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -299,7 +332,7 @@ class NativeScreensaverTicker(private val context: Context) {
             }
             when (cell.kind) {
                 "market" -> {
-                    item.addView(tickerText(cell.label, textSize, Color.parseColor("#F8FAFC"), bold = true))
+                    item.addView(tickerText(cell.label, textSize, marketLabelColor, bold = true).apply { tag = "adapt_label" })
                     if (cell.value.isNotEmpty()) {
                         item.addView(
                             tickerText(cell.value, valSize, Color.WHITE, bold = true),
@@ -310,8 +343,8 @@ class NativeScreensaverTicker(private val context: Context) {
                         )
                     }
                     if (cell.delta.isNotEmpty()) {
-                        val isDown = cell.trend == "down" || cell.delta.contains("▼")
-                        val deltaColor = if (isDown) Color.parseColor("#F87171") else Color.parseColor("#4ADE80")
+                        val isDown = cell.trend == "down" || cell.delta.contains("▼") || cell.delta.contains("↓")
+                        val deltaColor = if (isDown) Color.parseColor("#FF3B30") else Color.parseColor("#4ADE80")
                         item.addView(
                             tickerText(cell.delta, deltaSize, deltaColor, bold = true),
                             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -324,7 +357,7 @@ class NativeScreensaverTicker(private val context: Context) {
                 "news" -> {
                     if (cell.badge.isNotEmpty()) {
                         val badge = if (cell.badge.startsWith("[")) cell.badge else "[${cell.badge}]"
-                        item.addView(tickerText(badge, textSize, Color.WHITE, bold = true))
+                        item.addView(tickerText(badge, textSize, badgeColor, bold = true).apply { tag = "adapt_badge" })
                     }
                     item.addView(
                         tickerText(cell.text, textSize, Color.parseColor("#F8FAFC"), bold = true),
@@ -343,11 +376,12 @@ class NativeScreensaverTicker(private val context: Context) {
                 }
             )
 
-            // Screensaver dot: 5px white/35%, margin 0 20px * scale.
+            // Screensaver dot: 5px luminous adaptive tint from ColorEngine, margin 0 20px * scale.
             val dot = View(context).apply {
+                tag = "adapt_dot"
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.argb((0.35f * 255f).roundToInt(), 255, 255, 255))
+                    setColor(dotColor)
                 }
             }
             group.addView(
@@ -362,6 +396,39 @@ class NativeScreensaverTicker(private val context: Context) {
         return group
     }
 
+    private fun tintExistingTrack(color: Int) {
+        val badgeColor = resolveAdaptiveBadgeColor(color)
+        val labelColor = resolveAdaptiveLabelColor(color)
+        val dotColor = resolveAdaptiveDotColor(color)
+        fun walk(v: View) {
+            when (v.tag) {
+                "adapt_badge" -> (v as? TextView)?.setTextColor(badgeColor)
+                "adapt_label" -> (v as? TextView)?.setTextColor(labelColor)
+                "adapt_dot" -> (v.background as? GradientDrawable)?.setColor(dotColor)
+            }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+        }
+        walk(track)
+    }
+
+    private fun resolveAdaptiveBadgeColor(accent: Int): Int {
+        // High-contrast vivid tint derived from ColorEngine so badges pop cleanly on the tinted screensaver ticker.
+        val lum = (0.299f * Color.red(accent) + 0.587f * Color.green(accent) + 0.114f * Color.blue(accent)) / 255f
+        val lift = if (lum < 0.45f) 0.58f else if (lum < 0.65f) 0.46f else 0.34f
+        return mixRgb(accent, Color.WHITE, lift)
+    }
+
+    private fun resolveAdaptiveLabelColor(accent: Int): Int {
+        return mixRgb(accent, Color.WHITE, 0.62f)
+    }
+
+    private fun resolveAdaptiveDotColor(accent: Int): Int {
+        val c = mixRgb(accent, Color.WHITE, 0.44f)
+        return Color.argb(190, Color.red(c), Color.green(c), Color.blue(c))
+    }
+
     private fun tickerText(str: String, sizeSp: Float, color: Int, bold: Boolean): TextView =
         TextView(context).apply {
             text = str
@@ -371,7 +438,7 @@ class NativeScreensaverTicker(private val context: Context) {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)
             setTextColor(color)
-            setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(150, 0, 0, 0))
+            setShadowLayer(dpF(2.5f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
             maxLines = 1
             isSingleLine = true
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -379,13 +446,25 @@ class NativeScreensaverTicker(private val context: Context) {
             }
         }
 
-    private fun startAnimation(groupWidthPx: Int) {
+    private fun rescaleRunningAnimation(groupWidthPx: Int) {
+        val existing = animator
+        if (existing != null && existing.isRunning && existing.duration > 0L) {
+            val frac = (existing.currentPlayTime.toFloat() / existing.duration.toFloat()).coerceIn(0f, 1f)
+            startAnimation(groupWidthPx, preservePhase = true, startFraction = frac)
+        } else {
+            startAnimation(groupWidthPx, preservePhase = false)
+        }
+    }
+
+    private fun startAnimation(groupWidthPx: Int, preservePhase: Boolean = false, startFraction: Float = 0f) {
         if (groupWidthPx <= 40 || currentMode == "hidden") return
         try { animator?.cancel() } catch (_: Throwable) { }
         val speed = speedPx.coerceAtLeast(10f)
         val durationMs = ((groupWidthPx.toFloat() / speed) * 1000f * 1.65f).toLong().coerceAtLeast(8000L)
-        try { track.setLayerType(View.LAYER_TYPE_HARDWARE, null) } catch (_: Throwable) { }
-        track.translationX = -groupWidthPx.toFloat()
+        // RenderNode GPU translation runs natively at 60fps on Android API 21+ with zero oversized HW bitmap allocation.
+        try { track.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
+        val startX = -groupWidthPx.toFloat() + if (preservePhase) groupWidthPx.toFloat() * startFraction else 0f
+        track.translationX = startX
         val anim = ObjectAnimator.ofFloat(track, View.TRANSLATION_X, -groupWidthPx.toFloat(), 0f).apply {
             interpolator = LinearInterpolator()
             repeatCount = ValueAnimator.INFINITE
@@ -394,6 +473,9 @@ class NativeScreensaverTicker(private val context: Context) {
         }
         animator = anim
         anim.start()
+        if (preservePhase && startFraction > 0f) {
+            try { anim.currentPlayTime = (durationMs * startFraction).toLong() } catch (_: Throwable) { }
+        }
     }
 
     private fun mixRgb(a: Int, b: Int, t: Float): Int {
@@ -404,6 +486,8 @@ class NativeScreensaverTicker(private val context: Context) {
     }
 
     fun destroy() {
+        pendingLayoutListener?.let { old -> try { track.removeOnLayoutChangeListener(old) } catch (_: Throwable) { } }
+        pendingLayoutListener = null
         try { animator?.cancel() } catch (_: Throwable) { }
         animator = null
     }

@@ -351,7 +351,7 @@ export function renderModalContent(ctx) {
       matches: 'مباريات فرقك',
       sacred: 'آية اليوم / حديث اليوم',
       notes: 'المذكرة والمهام',
-      birthdays: 'أعياد الميلاد',
+      birthdays: 'المناسبات والذكريات',
       islamicEvents: 'المناسبات الدينية',
       nationalEvents: 'المناسبات الوطنية',
       globalEvents: 'المناسبات العالمية',
@@ -824,6 +824,8 @@ export function renderModalContent(ctx) {
   if (modalType === 'birthdays') {
     const tabIdx = tabOrder.indexOf('birthdays');
     const sorted = getUpcomingBirthdays(state.birthdays || [], loc.timeZone);
+    const isEditing = Boolean(state.editingBdId);
+    const draftType = state.draftBdType === 'memorial' ? 'memorial' : 'birthday';
     const dayOpts = Array.from({ length: 31 }, (_, i) => i + 1)
       .map((d) => `<option value="${d}" ${Number(state.draftBdDay || 1) === d ? 'selected' : ''}>${d}</option>`)
       .join('');
@@ -833,43 +835,74 @@ export function renderModalContent(ctx) {
 
     const rowsHtml =
       sorted.length === 0
-        ? '<div style="font-size:14px;color:var(--text-muted);padding:10px 0;">لا توجد أعياد ميلاد مسجّلة. أضف أول مناسبة من النموذج أعلاه.</div>'
+        ? '<div style="font-size:14px;color:var(--text-muted);padding:10px 0;">لا توجد مناسبات أو ذكريات مسجّلة. أضف أول مناسبة من النموذج أعلاه.</div>'
         : sorted
-            .map(
-              (b, idx) => `
+            .map((b, idx) => {
+              const isMemorial = b.type === 'memorial';
+              const icon = isMemorial ? '🕯️' : '🎂';
+              const titleText = isMemorial ? `ذكرى وفاة ${escapeHtml(b.name)}` : escapeHtml(b.name);
+              const badgeText = isMemorial
+                ? b.yearsLabel
+                  ? `${b.yearsLabel} / ${b.countdownShort}`
+                  : b.countdownShort
+                : b.countdownLabel;
+              return `
               <div class="settings-reorder-row">
-                <div style="display:flex;align-items:center;gap:12px;">
-                  <span style="font-size:15.5px;font-weight:700;color:${idx === 0 ? 'var(--accent-color)' : 'var(--text-primary)'};">
-                    ${escapeHtml(b.name)}
+                <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+                  <span style="font-size:16px;">${icon}</span>
+                  <span style="font-size:15.5px;font-weight:700;color:${isMemorial ? '#CBD5E1' : idx === 0 ? 'var(--accent-color)' : 'var(--text-primary)'};">
+                    ${titleText}
                   </span>
                   <span style="font-size:13px;color:var(--text-muted);">${b.dateLabel}</span>
                 </div>
                 <div class="settings-reorder-controls">
-                  <span class="settings-mini-btn ${idx === 0 ? 'is-active' : ''}">${b.countdownLabel}</span>
+                  <span class="settings-mini-btn ${idx === 0 && !isMemorial ? 'is-active' : ''}">${badgeText}</span>
+                  <button type="button" class="settings-mini-btn focusable" data-modal-action="edit-birthday" data-bd-id="${b.id}">
+                    تعديل
+                  </button>
                   <button type="button" class="settings-mini-btn focusable" data-modal-action="delete-birthday" data-bd-id="${b.id}">
                     حذف
                   </button>
                 </div>
               </div>
-            `
-            )
+            `;
+            })
             .join('');
 
     return `
-      ${renderModalHeader('أعياد الميلاد الخاصة · العد التنازلي', tabIdx, tabOrder.length)}
-      <div class="settings-inline-form">
+      ${renderModalHeader('أعياد الميلاد وذكريات الرحيل · التذكيرات العائلية', tabIdx, tabOrder.length)}
+      <div class="settings-inline-form" style="flex-wrap:wrap;">
+        <select id="modal-bd-type" class="settings-select-input">
+          <option value="birthday" ${draftType === 'birthday' ? 'selected' : ''}>🎂 عيد ميلاد</option>
+          <option value="memorial" ${draftType === 'memorial' ? 'selected' : ''}>🕯️ تاريخ وفاة / ذكرى رحيل</option>
+        </select>
         <input
           type="text"
           id="modal-bd-name"
           class="settings-text-input"
-          placeholder="الاسم أو المناسبة..."
+          placeholder="${draftType === 'memorial' ? 'اسم الفقيد رحمه الله...' : 'الاسم أو المناسبة...'}"
           value="${escapeHtml(state.draftBdName || '')}"
         />
         <select id="modal-bd-day" class="settings-select-input">${dayOpts}</select>
         <select id="modal-bd-month" class="settings-select-input">${monthOpts}</select>
+        <input
+          type="number"
+          id="modal-bd-year"
+          class="settings-text-input"
+          style="max-width:110px;"
+          min="1900"
+          max="2100"
+          placeholder="السنة (اختياري)"
+          value="${escapeHtml(state.draftBdYear || '')}"
+        />
         <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="save-new-birthday" data-form-prefix="modal">
-          إضافة عيد ميلاد
+          ${isEditing ? 'حفظ التعديل' : 'إضافة مناسبة'}
         </button>
+        ${
+          isEditing
+            ? `<button type="button" class="modal-tab-btn focusable" data-modal-action="cancel-edit-birthday">إلغاء</button>`
+            : ''
+        }
       </div>
       <div class="modal-glass-panel settings-reorder-list">${rowsHtml}</div>
     `;
@@ -1907,7 +1940,7 @@ export function renderModalContent(ctx) {
     matches: 'مباريات فرقك',
     sacred: 'آية اليوم / حديث اليوم',
     notes: 'المذكرة والمهام',
-    birthdays: 'أعياد الميلاد الخاصة',
+    birthdays: 'أعياد الميلاد والذكريات',
     islamicEvents: 'المناسبات الدينية',
     nationalEvents: 'المناسبات الوطنية',
     globalEvents: 'المناسبات العالمية',
@@ -1938,7 +1971,7 @@ export function renderModalContent(ctx) {
     prayer: 'مواقيت الصلاة والإقامة',
     weather: 'الطقس والتوقعات المفصلة',
     notes: 'المذكرة والمهام',
-    birthdays: 'أعياد الميلاد الخاصة',
+    birthdays: 'أعياد الميلاد والذكريات',
     islamicEvents: 'المناسبات الدينية',
     nationalEvents: 'المناسبات الوطنية',
     globalEvents: 'المناسبات العالمية',
@@ -2788,7 +2821,7 @@ export function renderModalContent(ctx) {
                 tKey === 'notes'
                   ? `<button type="button" class="settings-mini-btn is-active focusable" data-modal-action="toggle-add-note-form">+ إضافة مذكرة/مهمة</button>`
                   : tKey === 'birthdays'
-                    ? `<button type="button" class="settings-mini-btn is-active focusable" data-modal-action="toggle-add-birthday-form">+ إضافة عيد ميلاد</button>`
+                    ? `<button type="button" class="settings-mini-btn is-active focusable" data-modal-action="toggle-add-birthday-form">+ إضافة مناسبة / ذكرى رحيل</button>`
                     : ''
               }
             </div>
@@ -2960,7 +2993,7 @@ export function renderModalContent(ctx) {
       </div>
 
       <div class="settings-group-block">
-        <div class="settings-group-title">المذكرة والمهام وأعياد الميلاد الخاصة</div>
+        <div class="settings-group-title">المذكرة والمهام وأعياد الميلاد وذكريات الرحيل</div>
         <div class="modal-tabs-strip">
           <button type="button" class="modal-tab-btn focusable ${state.showAddNoteForm ? 'is-active' : ''}" data-modal-action="toggle-add-note-form">
             + إضافة مذكرة أو مهمة جديدة (${notesList.length})
@@ -2969,10 +3002,10 @@ export function renderModalContent(ctx) {
             إدارة المهام والمذكرات
           </button>
           <button type="button" class="modal-tab-btn focusable ${state.showAddBirthdayForm ? 'is-active' : ''}" data-modal-action="toggle-add-birthday-form">
-            + إضافة عيد ميلاد (${sortedBirthdays.length})
+            + إضافة عيد ميلاد / ذكرى رحيل (${sortedBirthdays.length})
           </button>
           <button type="button" class="modal-tab-btn focusable" data-modal-action="open-target-modal" data-target="birthdays">
-            عرض عداد أعياد الميلاد
+            عرض وإدارة التذكيرات
           </button>
         </div>
 
@@ -2999,18 +3032,32 @@ export function renderModalContent(ctx) {
 
         ${
           state.showAddBirthdayForm
-            ? `<div class="settings-inline-form">
+            ? `<div class="settings-inline-form" style="flex-wrap:wrap;">
+                <select id="settings-bd-type" class="settings-select-input">
+                  <option value="birthday" ${state.draftBdType !== 'memorial' ? 'selected' : ''}>🎂 عيد ميلاد</option>
+                  <option value="memorial" ${state.draftBdType === 'memorial' ? 'selected' : ''}>🕯️ تاريخ وفاة / ذكرى رحيل</option>
+                </select>
                 <input
                   type="text"
                   id="settings-bd-name"
                   class="settings-text-input"
-                  placeholder="الاسم (مثال: أحمد / ذكرى زواج)..."
+                  placeholder="الاسم أو المناسبة..."
                   value="${escapeHtml(state.draftBdName || '')}"
                 />
                 <select id="settings-bd-day" class="settings-select-input">${dayOpts}</select>
                 <select id="settings-bd-month" class="settings-select-input">${monthOpts}</select>
+                <input
+                  type="number"
+                  id="settings-bd-year"
+                  class="settings-text-input"
+                  style="max-width:110px;"
+                  min="1900"
+                  max="2100"
+                  placeholder="السنة (اختياري)"
+                  value="${escapeHtml(state.draftBdYear || '')}"
+                />
                 <button type="button" class="modal-tab-btn focusable is-active" data-modal-action="save-new-birthday" data-form-prefix="settings">
-                  حفظ عيد الميلاد
+                  حفظ المناسبة
                 </button>
               </div>`
             : ''
@@ -3018,8 +3065,8 @@ export function renderModalContent(ctx) {
 
         ${
           sortedBirthdays.length > 0
-            ? `<div style="font-size:13px;color:var(--accent-color);">
-                أقرب عيد ميلاد: ${escapeHtml(sortedBirthdays[0].name)} (${sortedBirthdays[0].dateLabel} · ${sortedBirthdays[0].countdownLabel})
+            ? `<div style="font-size:13px;color:${sortedBirthdays[0].type === 'memorial' ? 'var(--text-secondary)' : 'var(--accent-color)'};">
+                ${sortedBirthdays[0].type === 'memorial' ? '🕯️ أقرب ذكرى رحيل:' : '🎂 أقرب مناسبة:'} ${escapeHtml(sortedBirthdays[0].displayTitle || sortedBirthdays[0].name)} (${sortedBirthdays[0].dateLabel} · ${sortedBirthdays[0].countdownLabel})
               </div>`
             : ''
         }
@@ -4550,7 +4597,7 @@ export function renderModalContent(ctx) {
         .slice(0, 2)
         .forEach((b) => {
           upcoming.push({
-            label: `عيد ميلاد ${b.name}`,
+            label: b.type === 'memorial' ? `🕯️ ذكرى وفاة ${b.name}` : `عيد ميلاد ${b.name}`,
             meta: `${b.dateLabel} · ${b.countdownLabel}`,
             days: b.daysLeft,
           });

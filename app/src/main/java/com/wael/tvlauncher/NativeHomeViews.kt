@@ -931,6 +931,7 @@ class NativeHomeViews(
         "match" -> "المباريات"
         "notes" -> "المهام"
         "birthdays" -> "أعياد الميلاد"
+        "memorial" -> "ذكرى رحيل"
         "nationalEvents" -> "مناسبات وطنية"
         "globalEvents" -> "مناسبات عالمية"
         "weather" -> "الطقس"
@@ -998,8 +999,8 @@ class NativeHomeViews(
                         )
                     }
                     if (cell.delta.isNotEmpty()) {
-                        val isDown = cell.trend == "down" || cell.delta.contains("▼")
-                        val deltaColor = if (isDown) Color.parseColor("#F87171") else Color.parseColor("#4ADE80")
+                        val isDown = cell.trend == "down" || cell.delta.contains("▼") || cell.delta.contains("↓")
+                        val deltaColor = if (isDown) Color.parseColor("#FF3B30") else Color.parseColor("#4ADE80")
                         itemView.addView(
                             tickerText(cell.delta, textSizeSp * 0.92f, deltaColor, bold = true),
                             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -1097,6 +1098,8 @@ class NativeHomeViews(
         groupA.measure(unspec, hSpec)
         val groupW = groupA.measuredWidth.coerceAtLeast(screenW)
 
+        // Never allocate a giant offscreen HARDWARE texture on the multi-screen marquee track (prevents TV GPU stutter).
+        try { tickerTrack.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
         tickerTrack.removeAllViews()
         tickerTrack.addView(groupA, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         tickerTrack.addView(groupB, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1104,7 +1107,9 @@ class NativeHomeViews(
 
         lastTickerGroupWidth = groupW
         tickerTrack.post {
-            val measuredGroupW = groupA.measuredWidth.takeIf { it > 40 } ?: groupW
+            val measuredGroupW = (groupB.left - groupA.left).takeIf { it > 40 }
+                ?: groupA.measuredWidth.takeIf { it > 40 }
+                ?: groupW
             lastTickerGroupWidth = measuredGroupW
             startTickerAnimation(measuredGroupW)
         }
@@ -1117,8 +1122,8 @@ class NativeHomeViews(
         val speed = tickerSpeedPx.coerceAtLeast(10f)
         val durationMs = ((groupWidthPx.toFloat() / speed) * 1000f * 1.65f).toLong().coerceAtLeast(8000L)
 
-        // GPU hardware layer keeps RTL marquee translation silky-smooth without re-rasterizing Arabic text each frame.
-        try { tickerTrack.setLayerType(View.LAYER_TYPE_HARDWARE, null) } catch (_: Throwable) { }
+        // RenderNode GPU translation keeps RTL marquee smooth at 60fps with zero oversized texture overhead.
+        try { tickerTrack.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
         tickerTrack.translationX = -groupWidthPx.toFloat()
         val anim = ObjectAnimator.ofFloat(tickerTrack, View.TRANSLATION_X, -groupWidthPx.toFloat(), 0f).apply {
             interpolator = LinearInterpolator()
@@ -1313,6 +1318,17 @@ class NativeHomeViews(
                     canvas.drawRoundRect(rect, 2f, 2f, strokePaint)
                     canvas.drawLine(12f, 8f, 12f, 21f, strokePaint)
                     canvas.drawLine(3f, 12f, 21f, 12f, strokePaint)
+                }
+                "memorial" -> {
+                    // Calm minimal candle silhouette for death anniversary / memorial reminder.
+                    path.moveTo(12f, 2.5f)
+                    path.cubicTo(14.5f, 5.5f, 14.5f, 8.2f, 12f, 9.2f)
+                    path.cubicTo(9.5f, 8.2f, 9.5f, 5.5f, 12f, 2.5f)
+                    path.close()
+                    canvas.drawPath(path, strokePaint)
+                    rect.set(8.5f, 10.5f, 15.5f, 20.5f)
+                    canvas.drawRoundRect(rect, 1.5f, 1.5f, strokePaint)
+                    canvas.drawLine(6f, 21f, 18f, 21f, strokePaint)
                 }
                 "nationalEvents" -> {
                     canvas.drawLine(4f, 3f, 4f, 22f, strokePaint)

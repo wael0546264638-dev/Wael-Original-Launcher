@@ -203,8 +203,21 @@ export function getUpcomingNationalEvents(countryCode = 'PS', countryName, timeZ
 }
 
 /**
- * Compute upcoming birthdays sorted by closest remaining days.
- * @param {Array<{ id: string, name: string, day: number, month: number }>} birthdays
+ * Format elapsed years in clear, respectful Arabic phrasing.
+ * @param {number} years
+ * @returns {string}
+ */
+export function formatYearsPassed(years) {
+  if (!Number.isFinite(years) || years <= 0) return '';
+  if (years === 1) return 'مضت سنة واحدة';
+  if (years === 2) return 'مضت سنتان';
+  if (years <= 10) return `مضى ${years} سنوات`;
+  return `مضى ${years} سنة`;
+}
+
+/**
+ * Compute upcoming family occasions (birthdays and memorial/death anniversaries) sorted by closest remaining days.
+ * @param {Array<{ id: string, name: string, day: number, month: number, type?: string, year?: number }>} birthdays
  * @param {string} [timeZone]
  */
 export function getUpcomingBirthdays(birthdays, timeZone) {
@@ -212,18 +225,50 @@ export function getUpcomingBirthdays(birthdays, timeZone) {
   const list = (Array.isArray(birthdays) ? birthdays : []).map((b) => {
     const day = Math.min(31, Math.max(1, Number(b.day || 1)));
     const month = Math.min(12, Math.max(1, Number(b.month || 1)));
+    const type = b.type === 'memorial' ? 'memorial' : 'birthday';
+    const rawYear = Number(b.year || 0);
+    const validYear =
+      Number.isFinite(rawYear) && rawYear >= 1900 && rawYear <= today.getFullYear()
+        ? Math.floor(rawYear)
+        : 0;
     let target = new Date(today.getFullYear(), month - 1, day);
     if (target.getTime() < today.getTime()) {
       target = new Date(today.getFullYear() + 1, month - 1, day);
     }
     const daysLeft = Math.round((target.getTime() - today.getTime()) / 86400000);
+    const yearsPassed = validYear > 0 ? Math.max(0, target.getFullYear() - validYear) : 0;
+    const yearsLabel = type === 'memorial' && yearsPassed > 0 ? formatYearsPassed(yearsPassed) : '';
+    const dateLabel =
+      validYear > 0
+        ? `${day} ${AR_GREG_MONTHS[month - 1]} ${validYear}`
+        : `${day} ${AR_GREG_MONTHS[month - 1]}`;
+    const displayTitle = type === 'memorial' ? `ذكرى وفاة ${b.name}` : b.name;
+    const countdownShort =
+      type === 'memorial'
+        ? daysLeft === 0
+          ? 'اليوم'
+          : formatDaysRemaining(daysLeft)
+        : daysLeft === 0
+          ? 'اليوم 🎉'
+          : formatDaysRemaining(daysLeft);
+    const countdownLabel =
+      type === 'memorial' && yearsLabel
+        ? `${yearsLabel} · ${countdownShort}`
+        : countdownShort;
+
     return {
       ...b,
+      type,
+      year: validYear || undefined,
       day,
       month,
-      dateLabel: `${day} ${AR_GREG_MONTHS[month - 1]}`,
+      yearsPassed,
+      yearsLabel,
+      displayTitle,
+      dateLabel,
       daysLeft,
-      countdownLabel: daysLeft === 0 ? 'اليوم 🎉' : formatDaysRemaining(daysLeft),
+      countdownShort,
+      countdownLabel,
     };
   });
 
@@ -232,4 +277,3 @@ export function getUpcomingBirthdays(birthdays, timeZone) {
 }
 
 export { AR_GREG_MONTHS };
-
