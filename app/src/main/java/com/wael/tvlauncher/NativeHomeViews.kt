@@ -560,7 +560,7 @@ class NativeHomeViews(
             val midColor = Color.argb((tAlpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
             val topColor = Color.argb((tAlpha * 0.46f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
             val borderCol = if (adaptive) Color.argb((96f * pull.coerceAtLeast(0.2f)).roundToInt().coerceIn(20, 255), ar, ag, ab) else Color.argb(36, 255, 255, 255)
-            tickerBar.background = GlassBarDrawable(
+            GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(bottomColor, midColor, topColor),
                 positions = floatArrayOf(0f, 0.70f, 1f),
