@@ -42,6 +42,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
     private var accentColor: Int = SettingsStore.resolveAccentColor(context)
     private var lastItemsJson: String = ""
     private var lastDividers: Boolean = true
+    private var lastStyleSig: String = ""
 
     private fun screenH(): Float = context.resources.displayMetrics.heightPixels / context.resources.displayMetrics.density
     private fun screenW(): Float = context.resources.displayMetrics.widthPixels / context.resources.displayMetrics.density
@@ -87,10 +88,11 @@ class NativeScreensaverInfoBar(private val context: Context) {
         val show = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
         view.visibility = if (show) View.VISIBLE else View.GONE
 
-        val alpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.78f).coerceIn(0f, 1f)
+        val alpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.82f).coerceIn(0f, 1f)
         val dividersOn = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
         val noBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)
-        val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 1.0f).coerceIn(0f, 1f)
+        // Default 0%: pure black glass BOTTOM_TOP gradient; responds immediately when user pulls color.
+        val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f).coerceIn(0f, 1f)
         if (dividersOn != lastDividers) {
             lastDividers = dividersOn
             if (lastItemsJson.isNotEmpty()) {
@@ -100,7 +102,11 @@ class NativeScreensaverInfoBar(private val context: Context) {
             }
         }
 
-        // Pad/font sizes follow CSS clamp(..., vh/vw, ...); bottom is 2dp so it sits flush on the ticker.
+        val styleSig = "$alpha|$dividersOn|$noBlur|$pull|$accentColor"
+        if (styleSig == lastStyleSig && view.background != null) return
+        lastStyleSig = styleSig
+
+        // Pad/font sizes follow CSS clamp(..., vh/vw, ...); bottom is 2dp so it sits flush on the ticker (0dp gap).
         view.setPadding(
             clampW(16f, 0.03f, 44f),
             clampH(8f, 0.014f, 16f),
@@ -112,8 +118,8 @@ class NativeScreensaverInfoBar(private val context: Context) {
         val effectiveDividers = dividersOn && !fullyTransparent
         val dividerColor = if (effectiveDividers) Color.argb(56, 255, 255, 255) else Color.TRANSPARENT
 
-        if (fullyTransparent) {
-            view.background = GlassBarDrawable(
+        view.background = if (fullyTransparent) {
+            GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT),
                 positions = floatArrayOf(0f, 0.70f, 1f),
@@ -126,20 +132,17 @@ class NativeScreensaverInfoBar(private val context: Context) {
             )
         } else {
             val aInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
-            // Pure black glass: bottom dark/opaque -> top lighter/translucent with adaptive accent pull.
-            val midRatio = 0.24f * pull
-            val topRatio = 0.42f * pull
-            val midRgb = mixRgb(Color.BLACK, accentColor, midRatio)
-            var topRgb = mixRgb(Color.BLACK, accentColor, topRatio)
-            topRgb = mixRgb(topRgb, Color.WHITE, 0.26f)
+            // Classic black glass gradient BOTTOM_TOP: opaque black bottom -> translucent dark mid -> sheen glass top.
+            val midRgb = mixRgb(Color.BLACK, accentColor, 0.24f * pull)
+            val topRgb = mixRgb(mixRgb(Color.BLACK, accentColor, 0.42f * pull), Color.WHITE, 0.24f)
             val bottomColor = Color.argb(aInt, 0, 0, 0)
             val midColor = Color.argb((alpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb((alpha * 0.46f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
-            view.background = GlassBarDrawable(
+            val topColor = Color.argb((alpha * 0.36f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(bottomColor, midColor, topColor),
-                positions = floatArrayOf(0f, 0.70f, 1f),
-                topBorderColor = Color.argb(61, 255, 255, 255),
+                positions = floatArrayOf(0f, 0.68f, 1f),
+                topBorderColor = Color.argb(66, 255, 255, 255),
                 topBorderPx = dp(1),
                 dividerColor = dividerColor,
                 dividerWidthPx = dp(1),
@@ -151,8 +154,16 @@ class NativeScreensaverInfoBar(private val context: Context) {
         try { view.elevation = 0f; view.translationZ = 0f } catch (_: Throwable) { }
     }
 
+    /** Synchronously populate cached items at frame 0 before WebView loads. */
+    fun hydrateItemsNow(jsonArrayString: String?) {
+        val raw = jsonArrayString ?: return
+        if (raw.length <= 2) return
+        updateItemsImpl(raw)
+    }
+
     fun updateItems(jsonArrayString: String?) {
         val raw = jsonArrayString ?: "[]"
+        if (raw.length > 2) SettingsStore.saveNativeSsInfoJson(context, raw)
         mainHandler.post { updateItemsImpl(raw) }
     }
 
@@ -218,7 +229,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
                 text = label
                 textSize = labelSize
                 typeface = Typeface.DEFAULT // CSS font-weight 500
-                includeFontPadding = false
+                includeFontPadding = true
                 setTextColor(Color.argb(255, ar, ag, ab))
                 setShadowLayer(dpF(5f), 0f, dpF(2f), Color.argb(158, 0, 0, 0))
                 maxLines = 1
@@ -228,7 +239,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
                 text = value
                 textSize = valueSize
                 typeface = Typeface.DEFAULT_BOLD // CSS font-weight 800
-                includeFontPadding = false
+                includeFontPadding = true
                 setTextColor(Color.WHITE)
                 setShadowLayer(dpF(5f), 0f, dpF(2f), Color.argb(158, 0, 0, 0))
                 maxLines = 1
@@ -238,7 +249,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
                 text = sub
                 textSize = subSize
                 typeface = Typeface.DEFAULT // CSS font-weight 500
-                includeFontPadding = false
+                includeFontPadding = true
                 setTextColor(Color.argb(173, 255, 255, 255)) // rgba(255,255,255,0.68)
                 setShadowLayer(dpF(5f), 0f, dpF(2f), Color.argb(158, 0, 0, 0))
                 maxLines = 1

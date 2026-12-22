@@ -105,10 +105,16 @@ class NativeScreensaverAdhkar(private val context: Context) {
         }
     }
 
+    fun hydrateNow(title: String, meta: String) {
+        if (title.isNotBlank()) titleTv.text = title
+        if (meta.isNotBlank()) metaTv.text = meta
+    }
+
     fun updateAdhkar(title: String, meta: String) {
+        if (title.isNotBlank()) SettingsStore.saveNativeAdhkar(context, title, meta)
         mainHandler.post {
-            if (title.isNotBlank()) titleTv.text = title
-            if (meta.isNotBlank()) metaTv.text = meta
+            if (title.isNotBlank() && titleTv.text.toString() != title) titleTv.text = title
+            if (meta.isNotBlank() && metaTv.text.toString() != meta) metaTv.text = meta
         }
     }
 

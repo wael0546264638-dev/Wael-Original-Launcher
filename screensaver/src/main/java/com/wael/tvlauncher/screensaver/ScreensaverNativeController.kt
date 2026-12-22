@@ -30,8 +30,9 @@ class ScreensaverNativeController(private val context: Context) {
         clipToPadding = false
     }
 
-    private var dataReady: Boolean = false
+    private var dataReady: Boolean = true
     private var wallpaperUnderlay: ImageView? = null
+    private var lastWallpaperKey: String = ""
 
     val weather = NativeScreensaverWeather(context)
     val adhkar = NativeScreensaverAdhkar(context)
@@ -76,14 +77,19 @@ class ScreensaverNativeController(private val context: Context) {
         adhkar = adhkar,
         ticker = ticker,
         onAdhkarRect = { l, t, w, h, vh ->
+            if (w > 1f && h > 1f) SettingsStore.saveNativeAdhkarRect(context, l, t, w, h, vh)
             handler.post {
+                val changed = kotlin.math.abs(adhkarLeftCss - l) >= 1f ||
+                    kotlin.math.abs(adhkarTopCss - t) >= 1f ||
+                    kotlin.math.abs(adhkarViewHeightCss - vh) >= 1f ||
+                    !hasAdhkarRect
                 adhkarLeftCss = l
                 adhkarTopCss = t
                 adhkarWidthCss = w
                 adhkarHeightCss = h
                 adhkarViewHeightCss = vh
                 hasAdhkarRect = w > 1f && h > 1f
-                layoutAdhkar()
+                if (changed) layoutAdhkar()
             }
         },
         onSettingsApplied = { handler.post { applySettings() } }
@@ -96,6 +102,7 @@ class ScreensaverNativeController(private val context: Context) {
         root.removeAllViews()
 
         // Immediate native wallpaper underlay directly behind the transparent WebView (zero black flash).
+        lastWallpaperKey = SettingsStore.getActiveWallpaperCacheKey(context)
         val wpView = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             isFocusable = false
@@ -110,6 +117,9 @@ class ScreensaverNativeController(private val context: Context) {
             wpView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
+
+        // Hydrate ALL 4 native overlays synchronously from local cache (0ms simultaneous frame-0 display).
+        hydrateFromLocalCache()
 
         root.addView(
             webView,
@@ -126,7 +136,7 @@ class ScreensaverNativeController(private val context: Context) {
             }
         )
 
-        // Adhkar capsule: pinned to the original web slot (measured from the WebView).
+        // Adhkar capsule: pinned to cached web slot immediately at frame 0 if available.
         root.addView(
             adhkar.view,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -135,7 +145,7 @@ class ScreensaverNativeController(private val context: Context) {
                 topMargin = dp(400)
             }
         )
-        adhkar.view.visibility = View.INVISIBLE
+        if (hasAdhkarRect) layoutAdhkar() else adhkar.view.visibility = View.INVISIBLE
 
         // Info bar sits flush above the native ticker.
         val tickerH = ticker.visibleHeightPx()
@@ -175,78 +185,119 @@ class ScreensaverNativeController(private val context: Context) {
         return root
     }
 
-    /** Called once the web page is loaded and the first poll pushed live data. */
+    private fun hydrateFromLocalCache() {
+        try {
+            val snap = SettingsStore.loadNativeOverlaySnapshot(context)
+            if (snap.accentRgb != 0 && SettingsStore.getStringSafely(prefs, SettingsStore.KEY_THEMECOLORMODE, "adaptive") == "adaptive") {
+                weather.setAccentColor(snap.accentRgb)
+                adhkar.setAccentColor(snap.accentRgb)
+                infoBar.setAccentColor(snap.accentRgb)
+                ticker.setAccentColor(snap.accentRgb)
+            }
+            if (snap.weatherTemp.isNotBlank()) {
+                weather.hydrateNow(snap.weatherTemp, snap.weatherCond, snap.weatherSub, snap.weatherIcon)
+            }
+            if (snap.adhkarTitle.isNotBlank()) {
+                adhkar.hydrateNow(snap.adhkarTitle, snap.adhkarMeta)
+            }
+            if (snap.hasAdhkarRect) {
+                adhkarLeftCss = snap.adhkarLeftCss
+                adhkarTopCss = snap.adhkarTopCss
+                adhkarWidthCss = snap.adhkarWidthCss
+                adhkarHeightCss = snap.adhkarHeightCss
+                adhkarViewHeightCss = snap.adhkarViewHeightCss
+                hasAdhkarRect = true
+            }
+            val infoJson = snap.ssInfoJson.ifBlank { snap.compactJson }
+            if (infoJson.length > 2) {
+                infoBar.hydrateItemsNow(infoJson)
+            }
+            if (snap.tickerJson.length > 2) {
+                ticker.hydrateTickerNow(snap.tickerJson)
+            }
+        } catch (_: Throwable) { }
+    }
+
+    /** Called once the web page is loaded (overlays are already visible at 0ms from cache). */
     fun markReady() {
         dataReady = true
-        // Give the first poll a moment to push live data before revealing the overlays.
-        handler.postDelayed({ applySettings() }, 150L)
+        applyOverlayVisibility()
     }
 
     private fun applyOverlayVisibility() {
         val showTicker = ticker.visibleHeightPx() > 0
         val showInfo = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
-        weather.view.visibility = if (dataReady) View.VISIBLE else View.INVISIBLE
-        adhkar.view.visibility = if (dataReady && hasAdhkarRect) View.VISIBLE else View.INVISIBLE
-        infoBar.view.visibility = when {
-            !showInfo -> View.GONE
-            dataReady -> View.VISIBLE
-            else -> View.INVISIBLE
-        }
-        ticker.view.visibility = when {
-            !showTicker -> View.GONE
-            dataReady -> View.VISIBLE
-            else -> View.INVISIBLE
-        }
+        if (weather.view.visibility != View.VISIBLE) weather.view.visibility = View.VISIBLE
+        val wantAdhkar = if (hasAdhkarRect) View.VISIBLE else View.INVISIBLE
+        if (adhkar.view.visibility != wantAdhkar) adhkar.view.visibility = wantAdhkar
+        val wantInfo = if (showInfo) View.VISIBLE else View.GONE
+        if (infoBar.view.visibility != wantInfo) infoBar.view.visibility = wantInfo
+        val wantTicker = if (showTicker) View.VISIBLE else View.GONE
+        if (ticker.view.visibility != wantTicker) ticker.view.visibility = wantTicker
     }
 
     fun applySettings() {
-        try {
-            SettingsStore.loadWallpaperUnderlayBitmap(context)?.let { bmp ->
-                wallpaperUnderlay?.setImageBitmap(bmp)
-            }
-        } catch (_: Throwable) { }
+        val wpKey = SettingsStore.getActiveWallpaperCacheKey(context)
+        if (wpKey != lastWallpaperKey) {
+            lastWallpaperKey = wpKey
+            Thread {
+                try {
+                    val bmp = SettingsStore.loadWallpaperUnderlayBitmap(context)
+                    if (bmp != null) handler.post { wallpaperUnderlay?.setImageBitmap(bmp) }
+                } catch (_: Throwable) { }
+            }.start()
+        }
         weather.applySettings()
         adhkar.applySettings()
         infoBar.applySettings()
         ticker.applySettings()
         refreshLayout()
         updateDriftState()
-        handler.post { applyOverlayVisibility() }
+        applyOverlayVisibility()
     }
 
     private fun refreshLayout() {
         val tickerH = ticker.visibleHeightPx()
         (ticker.view.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-            lp.height = if (tickerH > 0) tickerH else dp(1)
-            lp.bottomMargin = 0
-            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ticker.view.layoutParams = lp
-            ticker.view.requestLayout()
+            val desiredH = if (tickerH > 0) tickerH else dp(1)
+            if (lp.height != desiredH || lp.bottomMargin != 0) {
+                lp.height = desiredH
+                lp.bottomMargin = 0
+                lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                ticker.view.layoutParams = lp
+                ticker.view.requestLayout()
+            }
         }
         (infoBar.view.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-            lp.bottomMargin = tickerH
-            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            infoBar.view.layoutParams = lp
-            infoBar.view.requestLayout()
+            if (lp.bottomMargin != tickerH) {
+                lp.bottomMargin = tickerH
+                lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                infoBar.view.layoutParams = lp
+                infoBar.view.requestLayout()
+            }
         }
         layoutAdhkar()
-        handler.post { applyOverlayVisibility() }
+        applyOverlayVisibility()
     }
 
     private fun layoutAdhkar() {
         val lp = adhkar.view.layoutParams as? FrameLayout.LayoutParams ?: return
         if (!hasAdhkarRect) {
-            adhkar.view.visibility = View.INVISIBLE
+            if (adhkar.view.visibility != View.INVISIBLE) adhkar.view.visibility = View.INVISIBLE
             return
         }
         val rootH = root.height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
         val scale = if (adhkarViewHeightCss > 1f) rootH.toFloat() / adhkarViewHeightCss else context.resources.displayMetrics.density
-        lp.gravity = Gravity.TOP or Gravity.LEFT
-        lp.leftMargin = (adhkarLeftCss * scale).toInt().coerceAtLeast(0)
-        lp.topMargin = (adhkarTopCss * scale).toInt().coerceAtLeast(0)
-        adhkar.view.layoutParams = lp
-        adhkar.view.visibility = if (dataReady) View.VISIBLE else View.INVISIBLE
-        adhkar.view.requestLayout()
+        val nextLeft = (adhkarLeftCss * scale).toInt().coerceAtLeast(0)
+        val nextTop = (adhkarTopCss * scale).toInt().coerceAtLeast(0)
+        if (lp.leftMargin != nextLeft || lp.topMargin != nextTop || lp.gravity != (Gravity.TOP or Gravity.LEFT)) {
+            lp.gravity = Gravity.TOP or Gravity.LEFT
+            lp.leftMargin = nextLeft
+            lp.topMargin = nextTop
+            adhkar.view.layoutParams = lp
+            adhkar.view.requestLayout()
+        }
+        if (adhkar.view.visibility != View.VISIBLE) adhkar.view.visibility = View.VISIBLE
     }
 
     private fun updateDriftState() {
@@ -320,6 +371,7 @@ class ScreensaverNativeController(private val context: Context) {
                 var el = document.getElementById(id);
                 return el ? (el.textContent || '').trim() : '';
               }
+              var _ls = window.__ssLastNat || (window.__ssLastNat = {});
               function pushSsData() {
                 var b = window.AndroidNativeSS;
                 if (!b) return;
@@ -329,17 +381,19 @@ class ScreensaverNativeController(private val context: Context) {
                   var sub = document.getElementById('top-weather-sub') || document.getElementById('ss-weather-sub');
                   var ic = document.getElementById('top-weather-icon') || document.getElementById('ss-weather-icon');
                   if (t && b.updateWeather) {
-                    b.updateWeather(
-                      (t.textContent || '').trim(),
-                      c ? (c.textContent || '').trim() : '',
-                      sub ? (sub.textContent || '').trim() : '',
-                      ic ? (ic.innerHTML || '') : ''
-                    );
+                    var wt = (t.textContent || '').trim();
+                    var wc = c ? (c.textContent || '').trim() : '';
+                    var ws = sub ? (sub.textContent || '').trim() : '';
+                    var wi = ic ? (ic.innerHTML || '') : '';
+                    var wKey = wt + '|' + wc + '|' + ws + '|' + wi.length;
+                    if (wKey !== _ls.w && wt) { _ls.w = wKey; b.updateWeather(wt, wc, ws, wi); }
                   }
                 } catch(e) {}
                 try {
                   if (b.updateAdhkar) {
-                    b.updateAdhkar(txt('adhkar-label'), txt('adhkar-meta'));
+                    var al = txt('adhkar-label'), am = txt('adhkar-meta');
+                    var aKey = al + '|' + am;
+                    if (aKey !== _ls.a && al) { _ls.a = aKey; b.updateAdhkar(al, am); }
                   }
                 } catch(e) {}
                 try {
@@ -347,38 +401,42 @@ class ScreensaverNativeController(private val context: Context) {
                   if (ael && b.updateAdhkarRect) {
                     var r = ael.getBoundingClientRect();
                     var vh = window.innerHeight || document.documentElement.clientHeight || 0;
-                    b.updateAdhkarRect(r.left, r.top, r.width, r.height, vh);
+                    var rKey = Math.round(r.left) + '|' + Math.round(r.top) + '|' + Math.round(r.width) + '|' + vh;
+                    if (r.width > 1 && rKey !== _ls.r) { _ls.r = rKey; b.updateAdhkarRect(r.left, r.top, r.width, r.height, vh); }
                   }
                 } catch(e) {}
                 try {
                   var nodes = [].slice.call(document.querySelectorAll('#compact-info-bar .compact-info-item'));
-                  var rich = nodes.map(function(e){
-                    var slotType = e.getAttribute('data-slot-type') || '';
-                    if (!slotType) {
-                      if (e.id === 'info-next-prayer') slotType = 'prayer';
-                      else if (e.id === 'info-occasion') slotType = 'islamicEvents';
-                      else if (e.id === 'info-match') slotType = 'match';
-                    }
-                    var lblEl = e.querySelector('.ss-info-label');
-                    var valEl = e.querySelector('.ss-info-value');
-                    var subEl = e.querySelector('.ss-info-sub');
-                    var lbl = lblEl ? (lblEl.textContent || '').trim() : (e.getAttribute('data-slot-label') || '');
-                    var val = valEl ? (valEl.textContent || '').trim() : (e.getAttribute('data-slot-value') || '');
-                    var sb  = subEl ? (subEl.textContent || '').trim() : (e.getAttribute('data-slot-sub') || '');
-                    if (!val) {
-                      var full = (e.textContent || '').trim();
-                      var parts = full.split('·').map(function(x){ return x.trim(); }).filter(Boolean);
-                      val = parts[0] || full;
-                      if (!sb) sb = parts.slice(1).join(' · ');
-                    }
-                    return { t: slotType || 'prayer', l: lbl, v: val, s: sb };
-                  });
-                  if (b.updateInfoBar) b.updateInfoBar(JSON.stringify(rich));
+                  if (nodes.length && b.updateInfoBar) {
+                    var rich = nodes.map(function(e){
+                      var slotType = e.getAttribute('data-slot-type') || '';
+                      if (!slotType) {
+                        if (e.id === 'info-next-prayer') slotType = 'prayer';
+                        else if (e.id === 'info-occasion') slotType = 'islamicEvents';
+                        else if (e.id === 'info-match') slotType = 'match';
+                      }
+                      var lblEl = e.querySelector('.ss-info-label');
+                      var valEl = e.querySelector('.ss-info-value');
+                      var subEl = e.querySelector('.ss-info-sub');
+                      var lbl = lblEl ? (lblEl.textContent || '').trim() : (e.getAttribute('data-slot-label') || '');
+                      var val = valEl ? (valEl.textContent || '').trim() : (e.getAttribute('data-slot-value') || '');
+                      var sb  = subEl ? (subEl.textContent || '').trim() : (e.getAttribute('data-slot-sub') || '');
+                      if (!val) {
+                        var full = (e.textContent || '').trim();
+                        var parts = full.split('·').map(function(x){ return x.trim(); }).filter(Boolean);
+                        val = parts[0] || full;
+                        if (!sb) sb = parts.slice(1).join(' · ');
+                      }
+                      return { t: slotType || 'prayer', l: lbl, v: val, s: sb };
+                    });
+                    var iJson = JSON.stringify(rich);
+                    if (iJson !== _ls.i) { _ls.i = iJson; b.updateInfoBar(iJson); }
+                  }
                 } catch(e) {}
                 try {
                   var grp = document.querySelector('#ticker-track .ticker-group');
                   var tnodes = grp ? [].slice.call(grp.querySelectorAll('.ticker-item')) : [];
-                  if (b.updateTicker) {
+                  if (tnodes.length && b.updateTicker) {
                     var tcells = tnodes.map(function(e){
                       var kind = e.getAttribute('data-kind') || 'text';
                       if (kind === 'market') {
@@ -393,20 +451,26 @@ class ScreensaverNativeController(private val context: Context) {
                       }
                       return { k: 'text', text: (e.textContent || '').trim() };
                     });
-                    b.updateTicker(JSON.stringify(tcells));
+                    var tJson = JSON.stringify(tcells);
+                    if (tJson !== _ls.t) { _ls.t = tJson; b.updateTicker(tJson); }
                   }
                 } catch(e) {}
                 try {
                   var acc = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb') || '';
-                  var ap = acc.split(',').map(function(x){ return parseInt(x.trim(), 10); });
-                  if (ap.length === 3 && !isNaN(ap[0]) && b.updateAccent) {
-                    b.updateAccent(ap[0], ap[1], ap[2]);
+                  if (acc && acc !== _ls.acc) {
+                    var ap = acc.split(',').map(function(x){ return parseInt(x.trim(), 10); });
+                    if (ap.length === 3 && !isNaN(ap[0]) && b.updateAccent) {
+                      _ls.acc = acc;
+                      b.updateAccent(ap[0], ap[1], ap[2]);
+                    }
                   }
                 } catch(e) {}
               }
               pushSsData();
+              setTimeout(pushSsData, 250);
+              setTimeout(pushSsData, 900);
               if (!window.__ssNativePoll) {
-                window.__ssNativePoll = setInterval(pushSsData, 800);
+                window.__ssNativePoll = setInterval(pushSsData, 2500);
               }
             })();
         """.trimIndent()

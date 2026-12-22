@@ -760,24 +760,24 @@ object SettingsStore {
         if (!sp.contains(KEY_DATEFORMAT)) e.putString(KEY_DATEFORMAT, "both")
         if (!sp.contains(KEY_ADHKARALPHA)) e.putFloat(KEY_ADHKARALPHA, 0.78f)
         if (!sp.contains(KEY_SHOWCOMPACTBAR)) e.putBoolean(KEY_SHOWCOMPACTBAR, true)
-        if (!sp.contains(KEY_COMPACTBARALPHA)) e.putFloat(KEY_COMPACTBARALPHA, 0.78f)
+        if (!sp.contains(KEY_COMPACTBARALPHA)) e.putFloat(KEY_COMPACTBARALPHA, 0.85f)
         if (!sp.contains(KEY_COMPACTBARGLASS)) e.putBoolean(KEY_COMPACTBARGLASS, false)
-        if (!sp.contains(KEY_COMPACTBARCOLORPULL)) e.putFloat(KEY_COMPACTBARCOLORPULL, 1.0f)
+        if (!sp.contains(KEY_COMPACTBARCOLORPULL)) e.putFloat(KEY_COMPACTBARCOLORPULL, 0.0f)
         if (!sp.contains(KEY_COMPACTBARNOBLUR)) e.putBoolean(KEY_COMPACTBARNOBLUR, false)
         if (!sp.contains(KEY_COMPACTBARDIVIDERS)) e.putBoolean(KEY_COMPACTBARDIVIDERS, true)
         if (!sp.contains(KEY_SHOWTICKERBAR)) e.putBoolean(KEY_SHOWTICKERBAR, true)
-        if (!sp.contains(KEY_TICKERALPHA)) e.putFloat(KEY_TICKERALPHA, 0.80f)
+        if (!sp.contains(KEY_TICKERALPHA)) e.putFloat(KEY_TICKERALPHA, 0.88f)
         if (!sp.contains(KEY_TICKERNOBLUR)) e.putBoolean(KEY_TICKERNOBLUR, false)
         if (!sp.contains(KEY_TICKERADAPTIVECOLOR)) e.putBoolean(KEY_TICKERADAPTIVECOLOR, true)
-        if (!sp.contains(KEY_TICKERCOLORPULL)) e.putFloat(KEY_TICKERCOLORPULL, 0.35f)
+        if (!sp.contains(KEY_TICKERCOLORPULL)) e.putFloat(KEY_TICKERCOLORPULL, 0.0f)
         if (!sp.contains(KEY_SCREENSAVERSHOWINFOBAR)) e.putBoolean(KEY_SCREENSAVERSHOWINFOBAR, true)
-        if (!sp.contains(KEY_SCREENSAVERINFOBARALPHA)) e.putFloat(KEY_SCREENSAVERINFOBARALPHA, 0.78f)
+        if (!sp.contains(KEY_SCREENSAVERINFOBARALPHA)) e.putFloat(KEY_SCREENSAVERINFOBARALPHA, 0.82f)
         if (!sp.contains(KEY_SCREENSAVERINFOBARNOBLUR)) e.putBoolean(KEY_SCREENSAVERINFOBARNOBLUR, false)
-        if (!sp.contains(KEY_SCREENSAVERINFOBARCOLORPULL)) e.putFloat(KEY_SCREENSAVERINFOBARCOLORPULL, 1.0f)
+        if (!sp.contains(KEY_SCREENSAVERINFOBARCOLORPULL)) e.putFloat(KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f)
         if (!sp.contains(KEY_SCREENSAVERINFOBARDIVIDERS)) e.putBoolean(KEY_SCREENSAVERINFOBARDIVIDERS, true)
         if (!sp.contains(KEY_SCREENSAVERTICKERNOBLUR)) e.putBoolean(KEY_SCREENSAVERTICKERNOBLUR, false)
-        if (!sp.contains(KEY_SCREENSAVERTICKERCOLORPULL)) e.putFloat(KEY_SCREENSAVERTICKERCOLORPULL, 0.35f)
-        if (!sp.contains(KEY_SCREENSAVERTICKERALPHA)) e.putFloat(KEY_SCREENSAVERTICKERALPHA, 0.84f)
+        if (!sp.contains(KEY_SCREENSAVERTICKERCOLORPULL)) e.putFloat(KEY_SCREENSAVERTICKERCOLORPULL, 0.72f)
+        if (!sp.contains(KEY_SCREENSAVERTICKERALPHA)) e.putFloat(KEY_SCREENSAVERTICKERALPHA, 0.94f)
         if (!sp.contains(KEY_SCREENSAVERTICKERSCALE)) e.putFloat(KEY_SCREENSAVERTICKERSCALE, 1.0f)
         if (!sp.contains(KEY_SCREENSAVERTICKERSPEED)) e.putInt(KEY_SCREENSAVERTICKERSPEED, 45)
         if (!sp.contains(KEY_SCREENSAVERADHKARALPHA)) e.putFloat(KEY_SCREENSAVERADHKARALPHA, 0.78f)
@@ -788,6 +788,23 @@ object SettingsStore {
         if (!sp.contains(KEY_REMINDEROVERLAYSTYLE)) e.putString(KEY_REMINDEROVERLAYSTYLE, "top-capsule")
         if (!sp.contains(KEY_ULTRAPERFMODE)) e.putBoolean(KEY_ULTRAPERFMODE, isLowRamDevice(context))
         if (!sp.contains(KEY_AUTO_UPDATE_CHECK)) e.putBoolean(KEY_AUTO_UPDATE_CHECK, true)
+        // One-time v3 bar defaults reset so upgraded installs get the exact 4 requested default looks.
+        if (!sp.getBoolean("__bar_color_defaults_v3", false)) {
+            e.putBoolean(KEY_COMPACTBARGLASS, false)
+            e.putBoolean(KEY_COMPACTBARNOBLUR, false)
+            e.putFloat(KEY_COMPACTBARALPHA, 0.85f)
+            e.putFloat(KEY_COMPACTBARCOLORPULL, 0.0f)
+            e.putBoolean(KEY_TICKERNOBLUR, false)
+            e.putFloat(KEY_TICKERALPHA, 0.88f)
+            e.putFloat(KEY_TICKERCOLORPULL, 0.0f)
+            e.putBoolean(KEY_SCREENSAVERINFOBARNOBLUR, false)
+            e.putFloat(KEY_SCREENSAVERINFOBARALPHA, 0.82f)
+            e.putFloat(KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f)
+            e.putBoolean(KEY_SCREENSAVERTICKERNOBLUR, false)
+            e.putFloat(KEY_SCREENSAVERTICKERALPHA, 0.94f)
+            e.putFloat(KEY_SCREENSAVERTICKERCOLORPULL, 0.72f)
+            e.putBoolean("__bar_color_defaults_v3", true)
+        }
         e.putBoolean("__defaults_seeded_v2", true)
         e.putBoolean("__defaults_seeded", true)
         e.apply()
@@ -1392,5 +1409,145 @@ object SettingsStore {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /** Lightweight key check so screensaver skips redundant bitmap lookups on unchanged broadcasts. */
+    fun getActiveWallpaperCacheKey(context: Context): String {
+        val sp = prefs(context)
+        val idxRaw = getIntSafely(sp, KEY_WALLPAPERIDX, 0).coerceAtLeast(0)
+        val customRaw = getStringSafely(sp, KEY_CUSTOMWALLPAPERS, "[]")
+        return "$idxRaw|${customRaw.hashCode()}"
+    }
+
+    // ---- Instant 0ms Local Snapshot Cache for Native Home & Screensaver overlays ----
+    private const val NATIVE_CACHE_PREFS = "native_overlay_cache"
+
+    private fun nativeCache(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(NATIVE_CACHE_PREFS, Context.MODE_PRIVATE)
+
+    data class NativeOverlaySnapshot(
+        val weatherTemp: String,
+        val weatherCond: String,
+        val weatherSub: String,
+        val weatherIcon: String,
+        val adhkarTitle: String,
+        val adhkarMeta: String,
+        val compactJson: String,
+        val ssInfoJson: String,
+        val tickerJson: String,
+        val adhkarLeftCss: Float,
+        val adhkarTopCss: Float,
+        val adhkarWidthCss: Float,
+        val adhkarHeightCss: Float,
+        val adhkarViewHeightCss: Float,
+        val hasAdhkarRect: Boolean,
+        val accentRgb: Int
+    )
+
+    fun loadNativeOverlaySnapshot(context: Context): NativeOverlaySnapshot {
+        val c = nativeCache(context)
+        val w = c.getFloat("ar_w", 0f)
+        val h = c.getFloat("ar_h", 0f)
+        return NativeOverlaySnapshot(
+            weatherTemp = c.getString("w_temp", "") ?: "",
+            weatherCond = c.getString("w_cond", "") ?: "",
+            weatherSub = c.getString("w_sub", "") ?: "",
+            weatherIcon = c.getString("w_icon", "") ?: "",
+            adhkarTitle = c.getString("a_title", "") ?: "",
+            adhkarMeta = c.getString("a_meta", "") ?: "",
+            compactJson = c.getString("compact_json", "") ?: "",
+            ssInfoJson = c.getString("ss_info_json", "") ?: "",
+            tickerJson = c.getString("ticker_json", "") ?: "",
+            adhkarLeftCss = c.getFloat("ar_l", 0f),
+            adhkarTopCss = c.getFloat("ar_t", 0f),
+            adhkarWidthCss = w,
+            adhkarHeightCss = h,
+            adhkarViewHeightCss = c.getFloat("ar_vh", 0f),
+            hasAdhkarRect = w > 1f && h > 1f,
+            accentRgb = c.getInt("accent_rgb", 0)
+        )
+    }
+
+    fun saveNativeWeather(context: Context, temp: String, cond: String, sub: String, icon: String) {
+        if (temp.isBlank() || temp == "—") return
+        try {
+            val c = nativeCache(context)
+            if (c.getString("w_temp", "") == temp &&
+                c.getString("w_cond", "") == cond &&
+                c.getString("w_sub", "") == sub &&
+                c.getString("w_icon", "") == icon
+            ) return
+            c.edit()
+                .putString("w_temp", temp)
+                .putString("w_cond", cond)
+                .putString("w_sub", sub)
+                .putString("w_icon", icon)
+                .apply()
+        } catch (_: Throwable) { }
+    }
+
+    fun saveNativeAdhkar(context: Context, title: String, meta: String) {
+        if (title.isBlank()) return
+        try {
+            val c = nativeCache(context)
+            if (c.getString("a_title", "") == title && c.getString("a_meta", "") == meta) return
+            c.edit()
+                .putString("a_title", title)
+                .putString("a_meta", meta)
+                .apply()
+        } catch (_: Throwable) { }
+    }
+
+    fun saveNativeAdhkarRect(context: Context, l: Float, t: Float, w: Float, h: Float, vh: Float) {
+        if (w <= 1f || h <= 1f) return
+        try {
+            val c = nativeCache(context)
+            if (kotlin.math.abs(c.getFloat("ar_l", -1f) - l) < 1f &&
+                kotlin.math.abs(c.getFloat("ar_t", -1f) - t) < 1f &&
+                kotlin.math.abs(c.getFloat("ar_vh", -1f) - vh) < 1f
+            ) return
+            c.edit()
+                .putFloat("ar_l", l)
+                .putFloat("ar_t", t)
+                .putFloat("ar_w", w)
+                .putFloat("ar_h", h)
+                .putFloat("ar_vh", vh)
+                .apply()
+        } catch (_: Throwable) { }
+    }
+
+    fun saveNativeCompactJson(context: Context, json: String) {
+        if (json.length <= 2) return
+        try {
+            val c = nativeCache(context)
+            if (c.getString("compact_json", "") == json) return
+            c.edit().putString("compact_json", json).apply()
+        } catch (_: Throwable) { }
+    }
+
+    fun saveNativeSsInfoJson(context: Context, json: String) {
+        if (json.length <= 2) return
+        try {
+            val c = nativeCache(context)
+            if (c.getString("ss_info_json", "") == json) return
+            c.edit().putString("ss_info_json", json).apply()
+        } catch (_: Throwable) { }
+    }
+
+    fun saveNativeTickerJson(context: Context, json: String) {
+        if (json.length <= 2) return
+        try {
+            val c = nativeCache(context)
+            if (c.getString("ticker_json", "") == json) return
+            c.edit().putString("ticker_json", json).apply()
+        } catch (_: Throwable) { }
+    }
+
+    fun saveNativeAccent(context: Context, color: Int) {
+        try {
+            val c = nativeCache(context)
+            if (c.getInt("accent_rgb", 0) == color) return
+            c.edit().putInt("accent_rgb", color).apply()
+        } catch (_: Throwable) { }
     }
 }

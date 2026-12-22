@@ -40,7 +40,7 @@ class ScreensaverDreamService : DreamService() {
             onRequestExit = { finish() },
             onPageStarted = { wv -> nativeController.injectHideCss(wv) },
             onPageLoaded = {
-                val wv = webViewRef ?: (controller?.root?.getChildAt(0) as? WebView)
+                val wv = webViewRef ?: (controller?.root?.getChildAt(1) as? WebView)
                 nativeController.injectHideCss(wv)
                 nativeController.injectPoll(wv)
                 nativeController.markReady()

@@ -140,18 +140,33 @@ class NativeScreensaverWeather(private val context: Context) {
         }
     }
 
+    fun hydrateNow(tempText: String, condText: String, subText: String, iconSvg: String) {
+        if (tempText.isNotBlank()) temp.text = tempText
+        cond.text = condText
+        sub.text = subText
+        val iconRes = resolveIcon(condText, iconSvg, subText)
+        icon.setImageResource(iconRes)
+        icon.setColorFilter(resolveIconTint(iconRes))
+        currentCondText = condText
+        currentIconHint = iconSvg
+        applyWeatherAnimation()
+    }
+
     fun updateWeather(tempText: String, condText: String, subText: String, iconSvg: String) {
+        if (tempText.isNotBlank()) SettingsStore.saveNativeWeather(context, tempText, condText, subText, iconSvg)
         mainHandler.post {
-            if (tempText.isNotBlank()) temp.text = tempText
-            cond.text = condText
-            sub.text = subText
-            val iconRes = resolveIcon(condText, iconSvg, subText)
-            icon.setImageResource(iconRes)
-            icon.setColorFilter(resolveIconTint(iconRes))
+            if (tempText.isNotBlank() && temp.text.toString() != tempText) temp.text = tempText
+            if (cond.text.toString() != condText) cond.text = condText
+            if (sub.text.toString() != subText) sub.text = subText
             val changed = condText != currentCondText || iconSvg != currentIconHint
-            currentCondText = condText
-            currentIconHint = iconSvg
-            if (changed) applyWeatherAnimation()
+            if (changed) {
+                val iconRes = resolveIcon(condText, iconSvg, subText)
+                icon.setImageResource(iconRes)
+                icon.setColorFilter(resolveIconTint(iconRes))
+                currentCondText = condText
+                currentIconHint = iconSvg
+                applyWeatherAnimation()
+            }
         }
     }
 

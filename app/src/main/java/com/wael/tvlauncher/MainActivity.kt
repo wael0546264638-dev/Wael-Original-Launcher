@@ -249,15 +249,15 @@ class MainActivity : Activity() {
                 SettingsStore.KEY_CARDFRAME -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.3f).toDouble())
                 SettingsStore.KEY_TOPBARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
                 SettingsStore.KEY_TOPBARSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
-                SettingsStore.KEY_COMPACTBARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
+                SettingsStore.KEY_COMPACTBARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.85f).toDouble())
                 SettingsStore.KEY_COMPACTBARGLASS -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
                 SettingsStore.KEY_COMPACTBARNOBLUR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
-                SettingsStore.KEY_COMPACTBARCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
+                SettingsStore.KEY_COMPACTBARCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.0f).toDouble())
                 SettingsStore.KEY_COMPACTBARDIVIDERS -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, true))
-                SettingsStore.KEY_TICKERALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.80f).toDouble())
+                SettingsStore.KEY_TICKERALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.88f).toDouble())
                 SettingsStore.KEY_TICKERSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
                 SettingsStore.KEY_TICKERNOBLUR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
-                SettingsStore.KEY_TICKERCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.35f).toDouble())
+                SettingsStore.KEY_TICKERCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.0f).toDouble())
             }
         }
         return obj.toString()
@@ -544,12 +544,16 @@ class MainActivity : Activity() {
             prefs.edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, false).apply()
         }
 
-        try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
-        try { LiveDataSyncService.schedule(this) } catch (_: Throwable) { }
-        lastWeatherSyncMs = System.currentTimeMillis()
-        ioExecutor.execute {
-            try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
-        }
+        // Defer background scheduling & weather network sync off frame 0 for instant startup.
+        rescueHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            ioExecutor.execute {
+                try { AthanScheduler.scheduleAll(this) } catch (_: Throwable) { }
+                try { LiveDataSyncService.schedule(this) } catch (_: Throwable) { }
+                lastWeatherSyncMs = System.currentTimeMillis()
+                try { LiveDataSyncService.syncWeather(this) } catch (_: Throwable) { }
+            }
+        }, 1800L)
 
         val rootLayout = FrameLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -934,14 +938,14 @@ class MainActivity : Activity() {
             })
             rootLayout.addView(nh.compactBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                if (initCompactH > 0) initCompactH else dp(46)
+                ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 bottomMargin = initCompactBottom
             })
             rootLayout.addView(nh.tickerBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                if (initTickerH > 0) initTickerH else dp(40)
+                if (initTickerH > 0) initTickerH else dp(42)
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 bottomMargin = 0
@@ -949,9 +953,16 @@ class MainActivity : Activity() {
 
             val nativeZ = dpF(24f)
             val ghostZ = dpF(26f)
-            listOf(nh.weatherView, nh.adhkarView, nh.compactBar, nh.tickerBar).forEach { v ->
+            // Keep weather/adhkar crisp above WebView; keep bottom bars at 0dp elevation so
+            // Info Bar and Ticker sit flush (0dp gap) with ZERO GPU shadow band cost.
+            listOf(nh.weatherView, nh.adhkarView).forEach { v ->
                 v.elevation = nativeZ
                 v.translationZ = nativeZ
+                v.bringToFront()
+            }
+            listOf(nh.compactBar, nh.tickerBar).forEach { v ->
+                v.elevation = 0f
+                v.translationZ = 0f
                 v.bringToFront()
             }
             listOfNotNull(cardGhost, adhkarGhost, weatherGhost).forEach { g ->
@@ -999,13 +1010,17 @@ class MainActivity : Activity() {
         updateRadioButton()
         updateUpdateButtonVisibility()
         updateFocusChains()
-        AppUpdater.checkIfDue(this, force = true) {
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+        // Check for updates politely in background after startup settles (never contend with frame 0).
+        rescueHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            AppUpdater.checkIfDue(this, force = false) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+                    }
                 }
             }
-        }
+        }, 3500L)
 
         // Initial focus on first visible top-bar pill.
         topBar.post { firstTopPill()?.requestFocus() }
@@ -1095,57 +1110,60 @@ class MainActivity : Activity() {
                       document.head.appendChild(s);
                     }
                   } catch(e) {}
+                  var _lh = window.__homeLastNat || (window.__homeLastNat = {});
                   function pushNativeHomeData() {
+                    if (window.__homePaused) return;
+                    var b = window.AndroidNativeHome;
+                    if (!b) return;
                     try {
-                      var b = window.AndroidNativeHome;
-                      if (!b) return;
                       var t = document.getElementById('top-weather-temp');
                       var c = document.getElementById('top-weather-cond');
                       var sub = document.getElementById('top-weather-sub');
                       var ic = document.getElementById('top-weather-icon');
-                      b.updateWeather(
-                        t ? (t.textContent || '').trim() : '',
-                        c ? (c.textContent || '').trim() : '',
-                        sub ? (sub.textContent || '').trim() : '',
-                        ic ? (ic.innerHTML || '') : ''
-                      );
+                      var wt = t ? (t.textContent || '').trim() : '';
+                      var wc = c ? (c.textContent || '').trim() : '';
+                      var ws = sub ? (sub.textContent || '').trim() : '';
+                      var wi = ic ? (ic.innerHTML || '') : '';
+                      var wKey = wt + '|' + wc + '|' + ws + '|' + wi.length;
+                      if (wt && wKey !== _lh.w) { _lh.w = wKey; b.updateWeather(wt, wc, ws, wi); }
                     } catch(e) {}
                     try {
                       var l = document.getElementById('adhkar-label');
                       var m = document.getElementById('adhkar-meta');
-                      window.AndroidNativeHome && window.AndroidNativeHome.updateAdhkar(
-                        l ? (l.textContent || '').trim() : '',
-                        m ? (m.textContent || '').trim() : ''
-                      );
+                      var al = l ? (l.textContent || '').trim() : '';
+                      var am = m ? (m.textContent || '').trim() : '';
+                      var aKey = al + '|' + am;
+                      if (al && aKey !== _lh.a && b.updateAdhkar) { _lh.a = aKey; b.updateAdhkar(al, am); }
                     } catch(e) {}
                     try {
                       var nodes = [].slice.call(document.querySelectorAll('#compact-info-bar .compact-info-item'));
-                      var rich = nodes.map(function(e){
-                        var slotType = e.getAttribute('data-slot-type') || '';
-                        if (!slotType) {
-                          if (e.id === 'info-next-prayer') slotType = 'prayer';
-                          else if (e.id === 'info-occasion') slotType = 'islamicEvents';
-                          else if (e.id === 'info-match') slotType = 'match';
-                        }
-                        var lbl = e.getAttribute('data-slot-label') || '';
-                        var val = e.getAttribute('data-slot-value') || '';
-                        var sb  = e.getAttribute('data-slot-sub') || '';
-                        var txt = (e.textContent || '').trim();
-                        if (!val) {
-                          var parts = txt.split('·').map(function(x){ return x.trim(); }).filter(Boolean);
-                          val = parts[0] || txt;
-                          if (!sb) sb = parts.slice(1).join(' · ');
-                        }
-                        return { t: slotType || 'prayer', l: lbl, v: val, s: sb, text: txt };
-                      });
-                      if (rich.length && window.AndroidNativeHome && window.AndroidNativeHome.updateCompactRich) {
-                        window.AndroidNativeHome.updateCompactRich(JSON.stringify(rich));
+                      if (nodes.length && b.updateCompactRich) {
+                        var rich = nodes.map(function(e){
+                          var slotType = e.getAttribute('data-slot-type') || '';
+                          if (!slotType) {
+                            if (e.id === 'info-next-prayer') slotType = 'prayer';
+                            else if (e.id === 'info-occasion') slotType = 'islamicEvents';
+                            else if (e.id === 'info-match') slotType = 'match';
+                          }
+                          var lbl = e.getAttribute('data-slot-label') || '';
+                          var val = e.getAttribute('data-slot-value') || '';
+                          var sb  = e.getAttribute('data-slot-sub') || '';
+                          var txt = (e.textContent || '').trim();
+                          if (!val) {
+                            var parts = txt.split('·').map(function(x){ return x.trim(); }).filter(Boolean);
+                            val = parts[0] || txt;
+                            if (!sb) sb = parts.slice(1).join(' · ');
+                          }
+                          return { t: slotType || 'prayer', l: lbl, v: val, s: sb, text: txt };
+                        });
+                        var cJson = JSON.stringify(rich);
+                        if (cJson !== _lh.c) { _lh.c = cJson; b.updateCompactRich(cJson); }
                       }
                     } catch(e) {}
                     try {
                       var grp = document.querySelector('#ticker-track .ticker-group');
                       var tnodes = grp ? [].slice.call(grp.querySelectorAll('.ticker-item')) : [];
-                      if (tnodes.length && window.AndroidNativeHome && window.AndroidNativeHome.updateTickerRich) {
+                      if (tnodes.length && b.updateTickerRich) {
                         var tcells = tnodes.map(function(e){
                           var kind = e.getAttribute('data-kind') || 'text';
                           if (kind === 'market') {
@@ -1160,20 +1178,26 @@ class MainActivity : Activity() {
                           }
                           return { k: 'text', text: (e.textContent || '').trim() };
                         });
-                        window.AndroidNativeHome.updateTickerRich(JSON.stringify(tcells));
+                        var tJson = JSON.stringify(tcells);
+                        if (tJson !== _lh.t) { _lh.t = tJson; b.updateTickerRich(tJson); }
                       }
                     } catch(e) {}
                     try {
                       var acc = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb') || '';
-                      var ap = acc.split(',').map(function(x){ return parseInt(x.trim(), 10); });
-                      if (ap.length === 3 && !isNaN(ap[0]) && window.AndroidNativeHome && window.AndroidNativeHome.updateAccent) {
-                        window.AndroidNativeHome.updateAccent(ap[0], ap[1], ap[2]);
+                      if (acc && acc !== _lh.acc) {
+                        var ap = acc.split(',').map(function(x){ return parseInt(x.trim(), 10); });
+                        if (ap.length === 3 && !isNaN(ap[0]) && b.updateAccent) {
+                          _lh.acc = acc;
+                          b.updateAccent(ap[0], ap[1], ap[2]);
+                        }
                       }
                     } catch(e) {}
                   }
                   pushNativeHomeData();
+                  setTimeout(pushNativeHomeData, 250);
+                  setTimeout(pushNativeHomeData, 900);
                   if (!window.__nativePoll) {
-                    window.__nativePoll = setInterval(pushNativeHomeData, 800);
+                    window.__nativePoll = setInterval(pushNativeHomeData, 2500);
                   }
                 })();
             """.trimIndent())
@@ -1293,7 +1317,8 @@ class MainActivity : Activity() {
         com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = true
         applyImmersiveFullscreen()
         try { webView?.onResume() } catch (_: Throwable) { }
-        evalHomeJs("window.__setHomePaused && window.__setHomePaused(false);")
+        evalHomeJs("window.__homePaused = false; window.__setHomePaused && window.__setHomePaused(false);")
+        try { nativeHome?.resumeAnimations() } catch (_: Throwable) { }
         if (homeInitialized) {
             val replayLightKeys: Set<String>
             synchronized(pendingLightCssVarsKeys) {
@@ -1354,7 +1379,8 @@ class MainActivity : Activity() {
         // Pause only this Activity's WebView & reusable dock animators (do NOT call pauseTimers() globally
         // so ScreensaverDreamService stays completely unaffected if sharing the process).
         stopReusableDockAnimators()
-        evalHomeJs("window.__setHomePaused && window.__setHomePaused(true);")
+        try { nativeHome?.pauseAnimations() } catch (_: Throwable) { }
+        evalHomeJs("window.__homePaused = true; window.__setHomePaused && window.__setHomePaused(true);")
         try { webView?.onPause() } catch (_: Throwable) { }
         super.onPause()
     }
@@ -3484,26 +3510,31 @@ class MainActivity : Activity() {
         val tickerH = nh.getTickerBarHeightPx()
         val compactH = nh.getCompactBarHeightPx()
         // Info bar sits flush (0dp gap) directly above the ticker.
-        val gapAfterTicker = 0
-        val barsTotalH = tickerH + gapAfterTicker + compactH
-        // Dock sits directly above the info bar (0dp gap) so app names almost touch it.
+        val barsTotalH = tickerH + compactH
+        // Dock sits directly above the info bar (0dp gap) so app names sit cleanly right above it.
         val dockGap = if (barsTotalH > 0) 0 else dp(2)
 
         (nh.tickerBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-            lp.height = if (tickerH > 0) tickerH else dp(40)
-            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            lp.bottomMargin = 0
-            nh.tickerBar.layoutParams = lp
-            nh.tickerBar.requestLayout()
+            val desiredH = if (tickerH > 0) tickerH else dp(42)
+            if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT || lp.height != desiredH || lp.bottomMargin != 0) {
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.height = desiredH
+                lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                lp.bottomMargin = 0
+                nh.tickerBar.layoutParams = lp
+                nh.tickerBar.requestLayout()
+            }
         }
         (nh.compactBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-            lp.height = if (compactH > 0) compactH else dp(46)
-            lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            lp.bottomMargin = if (tickerH > 0) tickerH else 0
-            nh.compactBar.layoutParams = lp
-            nh.compactBar.requestLayout()
+            val desiredBottom = if (tickerH > 0) tickerH else 0
+            if (lp.width != ViewGroup.LayoutParams.MATCH_PARENT || lp.height != ViewGroup.LayoutParams.WRAP_CONTENT || lp.bottomMargin != desiredBottom) {
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                lp.bottomMargin = desiredBottom
+                nh.compactBar.layoutParams = lp
+                nh.compactBar.requestLayout()
+            }
         }
 
         lastChromeHeightPx = barsTotalH

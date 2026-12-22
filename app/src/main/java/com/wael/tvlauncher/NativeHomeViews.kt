@@ -103,11 +103,16 @@ class NativeHomeViews(
     private var currentCompactSlots: List<CompactSlot> = emptyList()
     private var lastCompactDividers: Boolean = true
 
-    // Cached layout metrics for exact stacking (0dp ticker, 4dp gap, info bar, 12dp gap, dock)
+    // Cached layout metrics for exact stacking (0dp ticker, 0dp gap, info bar, dock)
     private var lastShowTicker: Boolean = true
     private var lastShowCompact: Boolean = true
-    // Native overlays stay hidden until live web data arrives, so no empty/ghost bars flash.
-    private var dataReady: Boolean = false
+    // Always ready at frame 0 using local cached snapshot (no staggered pop-in).
+    private var dataReady: Boolean = true
+    private var lastCompactStyleSig: String = ""
+    private var lastTickerStyleSig: String = ""
+    private var lastWeatherStyleSig: String = ""
+    private var lastAdhkarStyleSig: String = ""
+    private var animationsPaused: Boolean = false
 
     init {
         // ---- 1. Weather Capsule (matches .weather-badge.weather-capsule) ----
@@ -244,7 +249,7 @@ class NativeHomeViews(
         adhkarView.addView(adhkarIcon)
         adhkarView.addView(adhkarCol)
 
-        // ---- 3. Compact Info Bar (matches glass 3-slot adaptive design) ----
+        // ---- 3. Compact Info Bar (explicit dark black default, flush above ticker with unclipped height) ----
         compactBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -252,8 +257,11 @@ class NativeHomeViews(
             isFocusable = false
             isFocusableInTouchMode = false
             isClickable = false
-            visibility = View.INVISIBLE
-            setPadding(dp(28), dp(4), dp(28), dp(4))
+            clipChildren = false
+            clipToPadding = false
+            minimumHeight = dp(52)
+            visibility = View.VISIBLE
+            setPadding(dp(24), dp(4), dp(24), dp(4))
         }
 
         // ---- 4. Ticker Bar (flush bottom, full-bleed, infinite seamless RTL marquee) ----
@@ -264,14 +272,16 @@ class NativeHomeViews(
             isFocusable = false
             isFocusableInTouchMode = false
             isClickable = false
-            visibility = View.INVISIBLE
+            visibility = View.VISIBLE
         }
-        weatherView.visibility = View.INVISIBLE
-        adhkarView.visibility = View.INVISIBLE
+        weatherView.visibility = View.VISIBLE
+        adhkarView.visibility = View.VISIBLE
         tickerTrack = UnboundedMarqueeTrack(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
         }
         tickerBar.addView(
             tickerTrack,
@@ -279,6 +289,9 @@ class NativeHomeViews(
                 gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
             }
         )
+        // Hydrate all 4 native overlays synchronously from local cache (0ms simultaneous frame-0 display).
+        hydrateFromLocalCache()
+        applySettingsImpl()
     }
 
     /** Custom LinearLayout that ALWAYS measures its full content width (never clamped to screen width). */
@@ -289,10 +302,118 @@ class NativeHomeViews(
         }
     }
 
+    private fun hydrateFromLocalCache() {
+        try {
+            val snap = SettingsStore.loadNativeOverlaySnapshot(ctx)
+            if (snap.accentRgb != 0 && SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive") == "adaptive") {
+                accentColor = snap.accentRgb
+            }
+            if (snap.weatherTemp.isNotBlank()) {
+                weatherTemp.text = snap.weatherTemp
+                weatherCond.text = snap.weatherCond
+                weatherSub.text = snap.weatherSub
+                val iconRes = resolveWeatherIcon(snap.weatherCond, snap.weatherIcon, snap.weatherSub)
+                weatherIcon.setImageResource(iconRes)
+                weatherIcon.setColorFilter(resolveWeatherIconTint(iconRes))
+                currentCondText = snap.weatherCond
+                currentIconHint = snap.weatherIcon
+            }
+            if (snap.adhkarTitle.isNotBlank()) {
+                adhkarTitle.text = snap.adhkarTitle
+            }
+            if (snap.adhkarMeta.isNotBlank()) {
+                adhkarMeta.text = snap.adhkarMeta
+            }
+            val compactParsed = parseCompactRichJson(snap.compactJson)
+            if (compactParsed.isNotEmpty()) {
+                currentCompactSlots = compactParsed
+                lastCompactSig = buildCompactSig(compactParsed)
+                renderCompactSlots(compactParsed)
+            } else {
+                val fallbackSlots = listOf(
+                    CompactSlot("prayer", "الصلاة القادمة", "—", ""),
+                    CompactSlot("islamicEvents", "المناسبات الدينية", "—", ""),
+                    CompactSlot("match", "المباريات", "—", "")
+                )
+                currentCompactSlots = fallbackSlots
+                lastCompactSig = buildCompactSig(fallbackSlots)
+                renderCompactSlots(fallbackSlots)
+            }
+            val tickerParsed = parseTickerRichJson(snap.tickerJson)
+            if (tickerParsed.isNotEmpty()) {
+                currentTickerScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
+                currentTickerCells = tickerParsed
+                lastTickerSig = buildTickerSig(tickerParsed)
+                rebuildTickerTrack(tickerParsed)
+            }
+        } catch (_: Throwable) { }
+    }
+
+    private fun parseCompactRichJson(jsonArrayString: String?): List<CompactSlot> {
+        val parsed = mutableListOf<CompactSlot>()
+        try {
+            val arr = JSONArray(jsonArrayString ?: "[]")
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                parsed.add(
+                    CompactSlot(
+                        type = o.optString("t", "prayer"),
+                        label = o.optString("l", "").trim(),
+                        value = o.optString("v", "").trim(),
+                        sub = o.optString("s", "").trim(),
+                        fallbackText = o.optString("text", "").trim()
+                    )
+                )
+            }
+        } catch (_: Throwable) { }
+        return parsed
+    }
+
+    private fun parseTickerRichJson(jsonArrayString: String?): List<TickerCell> {
+        val parsed = mutableListOf<TickerCell>()
+        try {
+            val arr = JSONArray(jsonArrayString ?: "[]")
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                parsed.add(
+                    TickerCell(
+                        kind = o.optString("k", "text"),
+                        label = o.optString("l", "").trim(),
+                        value = o.optString("v", "").trim(),
+                        delta = o.optString("d", "").trim(),
+                        trend = o.optString("tr", "up"),
+                        badge = o.optString("b", "").trim(),
+                        text = o.optString("text", "").trim()
+                    )
+                )
+            }
+        } catch (_: Throwable) { }
+        return parsed
+    }
+
+    private fun buildCompactSig(slots: List<CompactSlot>): String = buildString {
+        append(accentColor).append('|')
+        for (s in slots) {
+            append(s.type).append(':').append(s.label).append(':').append(s.value).append(':').append(s.sub).append(':').append(s.fallbackText).append(';')
+        }
+    }
+
+    private fun buildTickerSig(cells: List<TickerCell>): String = buildString {
+        append(accentColor).append('|').append(currentTickerScale).append('|')
+        for (c in cells) {
+            append(c.kind).append(':').append(c.label).append(':').append(c.value).append(':').append(c.delta).append(':').append(c.badge).append(':').append(c.text).append(';')
+        }
+    }
+
     fun setAccentColor(color: Int) {
         activity.runOnUiThread {
             if (accentColor != color) {
                 accentColor = color
+                SettingsStore.saveNativeAccent(ctx, color)
+                lastCompactStyleSig = ""
+                lastTickerStyleSig = ""
+                lastWeatherStyleSig = ""
+                lastAdhkarStyleSig = ""
                 applySettingsImpl()
                 if (currentCompactSlots.isNotEmpty()) renderCompactSlots(currentCompactSlots)
                 if (currentTickerCells.isNotEmpty()) {
@@ -305,6 +426,7 @@ class NativeHomeViews(
 
     fun setWeatherFocused(focused: Boolean) {
         activity.runOnUiThread {
+            if (weatherFocused == focused) return@runOnUiThread
             weatherFocused = focused
             weatherView.animate()
                 .scaleX(if (focused) 1.03f else 1f)
@@ -317,12 +439,35 @@ class NativeHomeViews(
 
     fun setAdhkarFocused(focused: Boolean) {
         activity.runOnUiThread {
+            if (adhkarFocused == focused) return@runOnUiThread
             adhkarFocused = focused
             adhkarView.animate()
                 .translationY(if (focused) -dpF(1.5f) else 0f)
                 .setDuration(140L)
                 .start()
             applyAdhkarStyle()
+        }
+    }
+
+    fun pauseAnimations() {
+        animationsPaused = true
+        try { tickerAnimator?.pause() } catch (_: Throwable) { try { tickerAnimator?.cancel() } catch (_: Throwable) { } }
+        try { weatherAnimator?.pause() } catch (_: Throwable) { try { weatherAnimator?.cancel() } catch (_: Throwable) { } }
+    }
+
+    fun resumeAnimations() {
+        animationsPaused = false
+        val ta = tickerAnimator
+        if (ta != null && ta.isPaused) {
+            try { ta.resume() } catch (_: Throwable) { }
+        } else if (lastTickerGroupWidth > 40 && tickerTrack.childCount > 0 && lastShowTicker) {
+            startTickerAnimation(lastTickerGroupWidth)
+        }
+        val wa = weatherAnimator
+        if (wa != null && wa.isPaused) {
+            try { wa.resume() } catch (_: Throwable) { }
+        } else if (wa == null) {
+            applyWeatherAnimation()
         }
     }
 
@@ -340,13 +485,14 @@ class NativeHomeViews(
         val showTicker = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTICKERBAR, true)
         if (!showTicker) return 0
         val tScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
-        return dp((40f * tScale).roundToInt().coerceAtLeast(32))
+        return dp((42f * tScale).roundToInt().coerceAtLeast(36))
     }
 
     fun getCompactBarHeightPx(): Int {
         val showCompact = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTBAR, true)
         if (!showCompact) return 0
-        return dp(46)
+        val measured = compactBar.height.takeIf { it > dp(32) } ?: compactBar.measuredHeight.takeIf { it > dp(32) }
+        return (measured ?: dp(56)).coerceAtLeast(dp(52))
     }
 
     private fun applySettingsImpl() {
@@ -376,7 +522,12 @@ class NativeHomeViews(
         val adaptiveBorder = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_WEATHERADAPTIVEBORDER, true)
         val showWeather = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SHOWTOPWEATHER, true)
 
-        weatherView.visibility = if (showWeather && dataReady) View.VISIBLE else if (showWeather) View.INVISIBLE else View.GONE
+        val wantVis = if (showWeather && dataReady) View.VISIBLE else if (showWeather) View.INVISIBLE else View.GONE
+        if (weatherView.visibility != wantVis) weatherView.visibility = wantVis
+
+        val styleSig = "$wAlpha|$wBorderDp|$adaptiveBorder|$weatherFocused|$accentColor"
+        if (styleSig == lastWeatherStyleSig && weatherView.background != null) return
+        lastWeatherStyleSig = styleSig
 
         val isTransparent = wAlpha <= 0.005f
         val showBorder = adaptiveBorder && wBorderDp > 0.01f && !isTransparent
@@ -424,6 +575,13 @@ class NativeHomeViews(
     private fun applyAdhkarStyle() {
         val s = sp
         val aAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_ADHKARALPHA, 0.78f).coerceIn(0f, 1f)
+        val wantVis = if (dataReady) View.VISIBLE else View.INVISIBLE
+        if (adhkarView.visibility != wantVis) adhkarView.visibility = wantVis
+
+        val styleSig = "$aAlpha|$adhkarFocused|$accentColor"
+        if (styleSig == lastAdhkarStyleSig && adhkarView.background != null) return
+        lastAdhkarStyleSig = styleSig
+
         val ar = Color.red(accentColor)
         val ag = Color.green(accentColor)
         val ab = Color.blue(accentColor)
@@ -431,7 +589,6 @@ class NativeHomeViews(
         adhkarIcon.setImageDrawable(SvgSlotIconDrawable("islamicEvents", accentColor))
 
         val isTransparent = aAlpha <= 0.01f
-        adhkarView.visibility = if (dataReady) View.VISIBLE else View.INVISIBLE
         adhkarView.background = when {
             adhkarFocused -> GradientDrawable().apply {
                 cornerRadius = dpF(14f)
@@ -451,7 +608,8 @@ class NativeHomeViews(
         val s = sp
         val showCompact = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SHOWCOMPACTBAR, true)
         lastShowCompact = showCompact
-        compactBar.visibility = if (showCompact && dataReady) View.VISIBLE else if (showCompact) View.INVISIBLE else View.GONE
+        val wantVis = if (showCompact && dataReady) View.VISIBLE else if (showCompact) View.INVISIBLE else View.GONE
+        if (compactBar.visibility != wantVis) compactBar.visibility = wantVis
 
         val dividersOn = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARDIVIDERS, true)
         if (dividersOn != lastCompactDividers) {
@@ -462,20 +620,21 @@ class NativeHomeViews(
             }
         }
 
-        val cAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARALPHA, 0.78f).coerceIn(0f, 1f)
-        // Home default is the elegant dark bar; glass is opt-in.
+        val cAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARALPHA, 0.85f).coerceIn(0f, 1f)
+        // Home default: explicit pure dark black bar (glass is opt-in, color pull defaults to 0%).
         val isGlass = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARGLASS, false)
         val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARNOBLUR, false)
-        // Dedicated color-pull slider for the info bar (0 = pure black, 1 = full accent).
-        val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARCOLORPULL, 1.0f).coerceIn(0f, 1f)
+        val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARCOLORPULL, 0.0f).coerceIn(0f, 1f)
+        val styleSig = "$cAlpha|$isGlass|$isNoBlur|$pull|$dividersOn|$accentColor"
+        if (styleSig == lastCompactStyleSig && compactBar.background != null) return
+        lastCompactStyleSig = styleSig
+
         val fullyTransparent = isNoBlur || cAlpha <= 0.004f
-        // Hide dividers when fully transparent or NoBlur (no color at all).
         val effectiveDividers = dividersOn && !fullyTransparent
         val dividerColor = if (effectiveDividers) Color.argb(56, 255, 255, 255) else Color.TRANSPARENT
 
-        if (fullyTransparent) {
-            // True 100% transparency: no fill, no hairline, no color.
-            compactBar.background = GlassBarDrawable(
+        compactBar.background = if (fullyTransparent) {
+            GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT),
                 positions = floatArrayOf(0f, 0.70f, 1f),
@@ -487,40 +646,37 @@ class NativeHomeViews(
             )
         } else if (isGlass) {
             val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
-            // Glass: 3-stop translucent gradient with white sheen and adaptive accent pull.
-            val midRatio = 0.28f * pull
-            val topRatio = 0.48f * pull
-            val midRgb = mixRgb(Color.BLACK, accentColor, midRatio)
-            var topRgb = mixRgb(Color.BLACK, accentColor, topRatio)
-            topRgb = mixRgb(topRgb, Color.WHITE, 0.24f)
-            val bottomColor = Color.argb(aInt, 0, 0, 0)
-            val midColor = Color.argb((cAlpha * 0.76f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb((cAlpha * 0.52f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
-            val borderColor = Color.argb(61, 255, 255, 255)
-            compactBar.background = GlassBarDrawable(
+            val midRgb = mixRgb(Color.BLACK, accentColor, 0.28f * pull)
+            val topRgb = mixRgb(mixRgb(Color.BLACK, accentColor, 0.48f * pull), Color.WHITE, 0.24f)
+            GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
-                fillColors = intArrayOf(bottomColor, midColor, topColor),
+                fillColors = intArrayOf(
+                    Color.argb(aInt, 0, 0, 0),
+                    Color.argb((cAlpha * 0.76f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                    Color.argb((cAlpha * 0.52f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                ),
                 positions = floatArrayOf(0f, 0.70f, 1f),
-                topBorderColor = borderColor,
+                topBorderColor = Color.argb(61, 255, 255, 255),
                 topBorderPx = dp(1),
                 dividerColor = dividerColor,
                 dividerWidthPx = dp(1),
                 showDividers = effectiveDividers
             )
         } else {
+            // Default Home Info Bar: explicit pure dark black at 0% pull, blends wallpaper accent smoothly at 1–100%.
             val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
-            // Default dark bar: pure dark black at 0% pull, visibly tinted with wallpaper accent at 1-100%.
-            val botRgb = mixRgb(Color.rgb(4, 6, 10), accentColor, 0.14f * pull)
-            val midRgb = mixRgb(Color.rgb(8, 11, 16), accentColor, 0.30f * pull)
-            val topRgb = mixRgb(Color.rgb(12, 16, 24), accentColor, 0.44f * pull)
-            val bottomColor = Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb))
-            val midColor = Color.argb(aInt, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb(aInt, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            val botRgb = mixRgb(Color.rgb(0, 0, 0), accentColor, 0.16f * pull)
+            val midRgb = mixRgb(Color.rgb(4, 4, 6), accentColor, 0.30f * pull)
+            val topRgb = mixRgb(Color.rgb(8, 8, 10), accentColor, 0.44f * pull)
             val borderRgb = mixRgb(Color.WHITE, accentColor, 0.55f * pull)
             val borderColor = Color.argb((42f + 56f * pull).roundToInt().coerceIn(36, 120), Color.red(borderRgb), Color.green(borderRgb), Color.blue(borderRgb))
-            compactBar.background = GlassBarDrawable(
+            GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
-                fillColors = intArrayOf(bottomColor, midColor, topColor),
+                fillColors = intArrayOf(
+                    Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
+                    Color.argb(aInt, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                    Color.argb(aInt, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                ),
                 positions = floatArrayOf(0f, 0.68f, 1f),
                 topBorderColor = borderColor,
                 topBorderPx = dp(1),
@@ -529,70 +685,77 @@ class NativeHomeViews(
                 showDividers = effectiveDividers
             )
         }
-        compactBar.visibility = if (showCompact && dataReady) View.VISIBLE else if (showCompact) View.INVISIBLE else View.GONE
     }
 
     private fun applyTickerStyle() {
         val s = sp
         val showTicker = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SHOWTICKERBAR, true)
         lastShowTicker = showTicker
-        tickerBar.visibility = if (showTicker && dataReady) View.VISIBLE else if (showTicker) View.INVISIBLE else View.GONE
+        val wantVis = if (showTicker && dataReady) View.VISIBLE else if (showTicker) View.INVISIBLE else View.GONE
+        if (tickerBar.visibility != wantVis) tickerBar.visibility = wantVis
 
-        val tAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERALPHA, 0.80f).coerceIn(0f, 1f)
+        val tAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERALPHA, 0.88f).coerceIn(0f, 1f)
         val tScale = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
         val tSpeed = SettingsStore.getIntSafely(s, SettingsStore.KEY_TICKERSPEED, 45).coerceIn(10, 180)
         val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_TICKERNOBLUR, false)
         val adaptive = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_TICKERADAPTIVECOLOR, true)
-        // Dedicated Home ticker color-pull slider (0% = pure dark black, 100% = adaptive accent tint on dark base).
-        val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERCOLORPULL, 0.35f).coerceIn(0f, 1f)
+        // Home default: explicit pure dark black (0% pull); responds immediately when user adjusts pull slider.
+        val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERCOLORPULL, 0.0f).coerceIn(0f, 1f)
 
         val scaleChanged = kotlin.math.abs(tScale - currentTickerScale) > 0.01f
         val speedChanged = kotlin.math.abs(tSpeed.toFloat() - tickerSpeedPx) > 0.5f
         currentTickerScale = tScale
         tickerSpeedPx = tSpeed.toFloat()
 
-        // Ensure bar height scales cleanly while width stays 100% MATCH_PARENT (never use scaleX/scaleY!)
+        val desiredH = dp((42f * tScale).roundToInt().coerceAtLeast(36))
         val lp = tickerBar.layoutParams
-        val desiredH = dp((40f * tScale).roundToInt().coerceAtLeast(32))
         if (lp != null && lp.height != desiredH) {
             lp.height = desiredH
             tickerBar.layoutParams = lp
             tickerBar.requestLayout()
         }
 
-        val ar = Color.red(accentColor)
-        val ag = Color.green(accentColor)
-        val ab = Color.blue(accentColor)
-        val fullyTransparent = isNoBlur || tAlpha <= 0.004f
+        val styleSig = "$tAlpha|$isNoBlur|$adaptive|$pull|$accentColor"
+        if (styleSig != lastTickerStyleSig || tickerBar.background == null) {
+            lastTickerStyleSig = styleSig
+            val ar = Color.red(accentColor)
+            val ag = Color.green(accentColor)
+            val ab = Color.blue(accentColor)
+            val fullyTransparent = isNoBlur || tAlpha <= 0.004f
 
-        tickerBar.background = if (fullyTransparent) {
-            GlassBarDrawable(
-                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
-                fillColors = intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT),
-                positions = floatArrayOf(0f, 0.70f, 1f),
-                topBorderColor = Color.TRANSPARENT,
-                topBorderPx = dp(1)
-            )
-        } else {
-            // Rich dark black default base with controlled adaptive tint & strong opacity so text stays crisp.
-            val aBot = (tAlpha * 255f).roundToInt().coerceIn(0, 255)
-            val aMid = (tAlpha * 0.94f * 255f).roundToInt().coerceIn(0, 255)
-            val aTop = (tAlpha * 0.88f * 255f).roundToInt().coerceIn(0, 255)
-            val tintMix = if (adaptive) pull else 0f
-            val botRgb = mixRgb(Color.rgb(4, 6, 10), accentColor, 0.08f * tintMix)
-            val midRgb = mixRgb(Color.rgb(7, 9, 14), accentColor, 0.16f * tintMix)
-            val topRgb = mixRgb(Color.rgb(11, 14, 20), accentColor, 0.28f * tintMix)
-            val bottomColor = Color.argb(aBot, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb))
-            val midColor = Color.argb(aMid, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb(aTop, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
-            val borderCol = if (adaptive) Color.argb((42f + 68f * pull).roundToInt().coerceIn(36, 130), ar, ag, ab) else Color.argb(40, 255, 255, 255)
-            GlassBarDrawable(
-                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
-                fillColors = intArrayOf(bottomColor, midColor, topColor),
-                positions = floatArrayOf(0f, 0.65f, 1f),
-                topBorderColor = borderCol,
-                topBorderPx = dp(1)
-            )
+            tickerBar.background = if (fullyTransparent) {
+                GlassBarDrawable(
+                    orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                    fillColors = intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT),
+                    positions = floatArrayOf(0f, 0.70f, 1f),
+                    topBorderColor = Color.TRANSPARENT,
+                    topBorderPx = dp(1)
+                )
+            } else {
+                val aBot = (tAlpha * 255f).roundToInt().coerceIn(0, 255)
+                val aMid = (tAlpha * 0.96f * 255f).roundToInt().coerceIn(0, 255)
+                val aTop = (tAlpha * 0.92f * 255f).roundToInt().coerceIn(0, 255)
+                val tintMix = if (adaptive) pull else 0f
+                val botRgb = mixRgb(Color.rgb(0, 0, 0), accentColor, 0.14f * tintMix)
+                val midRgb = mixRgb(Color.rgb(4, 4, 6), accentColor, 0.28f * tintMix)
+                val topRgb = mixRgb(Color.rgb(8, 8, 10), accentColor, 0.42f * tintMix)
+                val borderCol = if (adaptive && tintMix > 0.01f) {
+                    Color.argb((42f + 68f * tintMix).roundToInt().coerceIn(36, 130), ar, ag, ab)
+                } else {
+                    Color.argb(38, 255, 255, 255)
+                }
+                GlassBarDrawable(
+                    orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                    fillColors = intArrayOf(
+                        Color.argb(aBot, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
+                        Color.argb(aMid, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                        Color.argb(aTop, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                    ),
+                    positions = floatArrayOf(0f, 0.65f, 1f),
+                    topBorderColor = borderCol,
+                    topBorderPx = dp(1)
+                )
+            }
         }
 
         if (currentTickerCells.isNotEmpty() && scaleChanged) {
@@ -604,59 +767,45 @@ class NativeHomeViews(
     }
 
     fun updateWeather(temp: String, cond: String, sub: String, icon: String) {
+        if (temp.isNotBlank()) SettingsStore.saveNativeWeather(ctx, temp, cond, sub, icon)
         activity.runOnUiThread {
             markDataReady()
-            if (temp.isNotBlank()) weatherTemp.text = temp
-            weatherCond.text = cond
-            weatherSub.text = sub
-            val iconRes = resolveWeatherIcon(cond, icon, sub)
-            weatherIcon.setImageResource(iconRes)
-            weatherIcon.setColorFilter(resolveWeatherIconTint(iconRes))
+            if (temp.isNotBlank() && weatherTemp.text.toString() != temp) weatherTemp.text = temp
+            if (weatherCond.text.toString() != cond) weatherCond.text = cond
+            if (weatherSub.text.toString() != sub) weatherSub.text = sub
             val condChanged = cond != currentCondText || icon != currentIconHint
-            currentCondText = cond
-            currentIconHint = icon
-            if (condChanged) applyWeatherAnimation()
+            if (condChanged) {
+                val iconRes = resolveWeatherIcon(cond, icon, sub)
+                weatherIcon.setImageResource(iconRes)
+                weatherIcon.setColorFilter(resolveWeatherIconTint(iconRes))
+                currentCondText = cond
+                currentIconHint = icon
+                applyWeatherAnimation()
+            }
         }
     }
 
     fun updateAdhkar(title: String, meta: String) {
+        if (title.isNotBlank()) SettingsStore.saveNativeAdhkar(ctx, title, meta)
         activity.runOnUiThread {
             markDataReady()
-            if (title.isNotBlank()) adhkarTitle.text = title
-            if (meta.isNotBlank()) adhkarMeta.text = meta
+            if (title.isNotBlank() && adhkarTitle.text.toString() != title) adhkarTitle.text = title
+            if (meta.isNotBlank() && adhkarMeta.text.toString() != meta) adhkarMeta.text = meta
         }
     }
 
     fun updateCompactRich(jsonArrayString: String?) {
-        val parsed = mutableListOf<CompactSlot>()
-        try {
-            val arr = JSONArray(jsonArrayString ?: "[]")
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                parsed.add(
-                    CompactSlot(
-                        type = o.optString("t", "prayer"),
-                        label = o.optString("l", "").trim(),
-                        value = o.optString("v", "").trim(),
-                        sub = o.optString("s", "").trim(),
-                        fallbackText = o.optString("text", "").trim()
-                    )
-                )
-            }
-        } catch (_: Throwable) { }
+        val parsed = parseCompactRichJson(jsonArrayString)
         if (parsed.isEmpty()) return
+        if (!jsonArrayString.isNullOrBlank()) SettingsStore.saveNativeCompactJson(ctx, jsonArrayString)
         activity.runOnUiThread {
             markDataReady()
-            val sig = buildString {
-                append(accentColor).append('|')
-                for (s in parsed) {
-                    append(s.type).append(':').append(s.label).append(':').append(s.value).append(':').append(s.sub).append(':').append(s.fallbackText).append(';')
-                }
-            }
+            val sig = buildCompactSig(parsed)
             if (sig == lastCompactSig) return@runOnUiThread
             lastCompactSig = sig
             currentCompactSlots = parsed
             renderCompactSlots(parsed)
+            onChromeLayoutChanged.invoke()
         }
     }
 
@@ -720,7 +869,7 @@ class NativeHomeViews(
                 text = labelText
                 textSize = 9.5f
                 typeface = Typeface.DEFAULT_BOLD
-                includeFontPadding = false
+                includeFontPadding = true
                 setTextColor(Color.argb(235, ar, ag, ab))
                 setShadowLayer(dpF(3f), 0f, dpF(1f), Color.argb(145, 0, 0, 0))
                 maxLines = 1
@@ -743,7 +892,7 @@ class NativeHomeViews(
                 text = valueText
                 textSize = 13f
                 typeface = Typeface.DEFAULT_BOLD
-                includeFontPadding = false
+                includeFontPadding = true
                 setTextColor(Color.WHITE)
                 setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(165, 0, 0, 0))
                 maxLines = 1
@@ -756,7 +905,7 @@ class NativeHomeViews(
             val subTv = TextView(ctx).apply {
                 text = slot.sub
                 textSize = 9.5f
-                includeFontPadding = false
+                includeFontPadding = true
                 setTextColor(Color.argb(190, 241, 245, 249))
                 setShadowLayer(dpF(3f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
                 maxLines = 1
@@ -789,25 +938,9 @@ class NativeHomeViews(
     }
 
     fun updateTickerRich(jsonArrayString: String?) {
-        val parsed = mutableListOf<TickerCell>()
-        try {
-            val arr = JSONArray(jsonArrayString ?: "[]")
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                parsed.add(
-                    TickerCell(
-                        kind = o.optString("k", "text"),
-                        label = o.optString("l", "").trim(),
-                        value = o.optString("v", "").trim(),
-                        delta = o.optString("d", "").trim(),
-                        trend = o.optString("tr", "up"),
-                        badge = o.optString("b", "").trim(),
-                        text = o.optString("text", "").trim()
-                    )
-                )
-            }
-        } catch (_: Throwable) { }
+        val parsed = parseTickerRichJson(jsonArrayString)
         if (parsed.isEmpty()) return
+        if (!jsonArrayString.isNullOrBlank()) SettingsStore.saveNativeTickerJson(ctx, jsonArrayString)
         activity.runOnUiThread {
             rebuildTickerTrackIfChanged(parsed)
         }
@@ -823,12 +956,7 @@ class NativeHomeViews(
     }
 
     private fun rebuildTickerTrackIfChanged(cells: List<TickerCell>) {
-        val sig = buildString {
-            append(accentColor).append('|').append(currentTickerScale).append('|')
-            for (c in cells) {
-                append(c.kind).append(':').append(c.label).append(':').append(c.value).append(':').append(c.delta).append(':').append(c.badge).append(':').append(c.text).append(';')
-            }
-        }
+        val sig = buildTickerSig(cells)
         if (sig == lastTickerSig) return
         markDataReady()
         lastTickerSig = sig
@@ -841,6 +969,8 @@ class NativeHomeViews(
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
         }
         val textSizeSp = 13.5f * currentTickerScale
         val dotSize = dp((4.5f * currentTickerScale).roundToInt().coerceAtLeast(3))
@@ -852,6 +982,8 @@ class NativeHomeViews(
                 orientation = LinearLayout.HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
                 gravity = Gravity.CENTER_VERTICAL
+                clipChildren = false
+                clipToPadding = false
             }
             when (cell.kind) {
                 "market" -> {
@@ -861,6 +993,7 @@ class NativeHomeViews(
                             tickerText(cell.value, textSizeSp, Color.WHITE, bold = true),
                             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                 marginStart = itemGap
+                                gravity = Gravity.CENTER_VERTICAL
                             }
                         )
                     }
@@ -871,6 +1004,7 @@ class NativeHomeViews(
                             tickerText(cell.delta, textSizeSp * 0.92f, deltaColor, bold = true),
                             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                 marginStart = itemGap
+                                gravity = Gravity.CENTER_VERTICAL
                             }
                         )
                     }
@@ -884,6 +1018,7 @@ class NativeHomeViews(
                         tickerText(cell.text, textSizeSp, Color.parseColor("#F8FAFC"), bold = false),
                         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                             marginStart = if (cell.badge.isNotEmpty()) itemGap else 0
+                            gravity = Gravity.CENTER_VERTICAL
                         }
                     )
                 }
@@ -923,14 +1058,14 @@ class NativeHomeViews(
             text = str
             textSize = sizeSp
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            includeFontPadding = false
+            includeFontPadding = true
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)
             setTextColor(color)
             setShadowLayer(dpF(3f), 0f, 0f, Color.argb(150, 0, 0, 0))
             maxLines = 1
             isSingleLine = true
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_VERTICAL
             }
         }
@@ -938,12 +1073,13 @@ class NativeHomeViews(
     private fun rebuildTickerTrack(cells: List<TickerCell>) {
         if (cells.isEmpty()) return
         val screenW = ctx.resources.displayMetrics.widthPixels.coerceAtLeast(dp(640))
+        val barH = dp((42f * currentTickerScale).roundToInt().coerceAtLeast(36))
 
-        // Build base group and measure its true unbounded width
+        // Build base group and measure its true unbounded width at EXACT bar height
         var groupCells = cells
         val testGroup = buildTickerGroup(groupCells)
         val unspec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        val hSpec = View.MeasureSpec.makeMeasureSpec(dp((40f * currentTickerScale).roundToInt().coerceAtLeast(32)), View.MeasureSpec.AT_MOST)
+        val hSpec = View.MeasureSpec.makeMeasureSpec(barH, View.MeasureSpec.EXACTLY)
         testGroup.measure(unspec, hSpec)
         val singleW = testGroup.measuredWidth.coerceAtLeast(1)
 
@@ -975,13 +1111,14 @@ class NativeHomeViews(
     }
 
     private fun startTickerAnimation(groupWidthPx: Int) {
-        if (groupWidthPx <= 40) return
+        if (groupWidthPx <= 40 || animationsPaused) return
         try { tickerAnimator?.cancel() } catch (_: Throwable) { }
 
         val speed = tickerSpeedPx.coerceAtLeast(10f)
-        // Smooth constant px/sec RTL scroll across FULL unbounded group width
         val durationMs = ((groupWidthPx.toFloat() / speed) * 1000f * 1.65f).toLong().coerceAtLeast(8000L)
 
+        // GPU hardware layer keeps RTL marquee translation silky-smooth without re-rasterizing Arabic text each frame.
+        try { tickerTrack.setLayerType(View.LAYER_TYPE_HARDWARE, null) } catch (_: Throwable) { }
         tickerTrack.translationX = -groupWidthPx.toFloat()
         val anim = ObjectAnimator.ofFloat(tickerTrack, View.TRANSLATION_X, -groupWidthPx.toFloat(), 0f).apply {
             interpolator = LinearInterpolator()
