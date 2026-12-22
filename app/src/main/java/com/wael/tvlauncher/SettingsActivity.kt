@@ -1855,7 +1855,7 @@ class SettingsActivity : Activity() {
                         val col = LinearLayout(this).apply {
                             orientation = LinearLayout.VERTICAL
                             gravity = Gravity.CENTER
-                            alpha = if (visible) 1f else 0.35f
+                            this.alpha = if (visible) 1f else 0.35f
                             setPadding(dp(3), dp(3), dp(3), dp(3))
                         }
                         col.addView(TextView(this).apply {
