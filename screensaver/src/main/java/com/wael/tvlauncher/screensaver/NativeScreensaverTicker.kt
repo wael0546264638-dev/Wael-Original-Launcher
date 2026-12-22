@@ -162,11 +162,10 @@ class NativeScreensaverTicker(private val context: Context) {
         } else {
             val aInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
             val midRgb = mixRgb(Color.BLACK, accentColor, 0.20f * pull)
-            var topRgb = mixRgb(Color.BLACK, accentColor, 0.36f * pull)
-            topRgb = mixRgb(topRgb, Color.WHITE, 0.20f)
+            val topRgb = mixRgb(Color.BLACK, accentColor, 0.36f * pull)
             val bottomColor = Color.argb(aInt, 0, 0, 0)
             val midColor = Color.argb((alpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb((alpha * 0.46f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            val topColor = Color.argb((alpha * 0.65f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
             GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(bottomColor, midColor, topColor),

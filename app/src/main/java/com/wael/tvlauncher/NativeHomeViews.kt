@@ -469,7 +469,9 @@ class NativeHomeViews(
         // Dedicated color-pull slider for the info bar (0 = pure black, 1 = full accent).
         val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARCOLORPULL, 1.0f).coerceIn(0f, 1f)
         val fullyTransparent = isNoBlur || cAlpha <= 0.004f
-        val dividerColor = if (dividersOn) Color.argb(56, 255, 255, 255) else Color.TRANSPARENT
+        // Hide dividers when fully transparent or NoBlur (no color at all).
+        val effectiveDividers = dividersOn && !fullyTransparent
+        val dividerColor = if (effectiveDividers) Color.argb(56, 255, 255, 255) else Color.TRANSPARENT
 
         if (fullyTransparent) {
             // True 100% transparency: no fill, no hairline, no color.
@@ -481,20 +483,20 @@ class NativeHomeViews(
                 topBorderPx = dp(1),
                 dividerColor = dividerColor,
                 dividerWidthPx = dp(1),
-                showDividers = dividersOn
+                showDividers = effectiveDividers
             )
-        } else {
+        } else if (isGlass) {
             val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
-            // Pure black glass: bottom dark/opaque -> top lighter/translucent.
-            val midRatio = (if (isGlass) 0.24f else 0.16f) * pull
-            val topRatio = (if (isGlass) 0.42f else 0.30f) * pull
+            // Glass: keep the existing gradient (3 stops, white sheen).
+            val midRatio = 0.24f * pull
+            val topRatio = 0.42f * pull
             val midRgb = mixRgb(Color.BLACK, accentColor, midRatio)
             var topRgb = mixRgb(Color.BLACK, accentColor, topRatio)
-            if (isGlass) topRgb = mixRgb(topRgb, Color.WHITE, 0.26f)
+            topRgb = mixRgb(topRgb, Color.WHITE, 0.26f)
             val bottomColor = Color.argb(aInt, 0, 0, 0)
             val midColor = Color.argb((cAlpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb((cAlpha * (if (isGlass) 0.46f else 0.34f) * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
-            val borderColor = if (isGlass) Color.argb(61, 255, 255, 255) else Color.argb(42, 255, 255, 255)
+            val topColor = Color.argb((cAlpha * 0.46f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            val borderColor = Color.argb(61, 255, 255, 255)
             compactBar.background = GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(bottomColor, midColor, topColor),
@@ -503,7 +505,22 @@ class NativeHomeViews(
                 topBorderPx = dp(1),
                 dividerColor = dividerColor,
                 dividerWidthPx = dp(1),
-                showDividers = dividersOn
+                showDividers = effectiveDividers
+            )
+        } else {
+            val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
+            // Default dark: solid dark base, no white sheen, no accent pull mixing.
+            val bottomColor = Color.argb(aInt, 6, 8, 12)
+            val topColor = Color.argb(aInt, 14, 18, 26)
+            compactBar.background = GlassBarDrawable(
+                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                fillColors = intArrayOf(bottomColor, topColor),
+                positions = floatArrayOf(0f, 1f),
+                topBorderColor = Color.argb(42, 255, 255, 255),
+                topBorderPx = dp(1),
+                dividerColor = dividerColor,
+                dividerWidthPx = dp(1),
+                showDividers = effectiveDividers
             )
         }
         compactBar.visibility = if (showCompact && dataReady) View.VISIBLE else if (showCompact) View.INVISIBLE else View.GONE
@@ -554,11 +571,10 @@ class NativeHomeViews(
             val aInt = (tAlpha * 255f).roundToInt().coerceIn(0, 255)
             val tintSource = if (adaptive) accentColor else Color.WHITE
             val midRgb = mixRgb(Color.BLACK, tintSource, 0.18f * pull)
-            var topRgb = mixRgb(Color.BLACK, tintSource, 0.32f * pull)
-            topRgb = mixRgb(topRgb, Color.WHITE, 0.18f)
+            val topRgb = mixRgb(Color.BLACK, tintSource, 0.32f * pull)
             val bottomColor = Color.argb(aInt, 0, 0, 0)
             val midColor = Color.argb((tAlpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb((tAlpha * 0.46f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            val topColor = Color.argb((tAlpha * 0.65f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
             val borderCol = if (adaptive) Color.argb((96f * pull.coerceAtLeast(0.2f)).roundToInt().coerceIn(20, 255), ar, ag, ab) else Color.argb(36, 255, 255, 255)
             GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
@@ -893,8 +909,9 @@ class NativeHomeViews(
             textSize = sizeSp
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             includeFontPadding = false
+            gravity = Gravity.CENTER_VERTICAL
             setTextColor(color)
-            setShadowLayer(dpF(3f), 0f, dpF(1f), Color.argb(150, 0, 0, 0))
+            setShadowLayer(dpF(3f), 0f, 0f, Color.argb(150, 0, 0, 0))
             maxLines = 1
             isSingleLine = true
         }

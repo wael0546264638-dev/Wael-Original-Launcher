@@ -297,7 +297,7 @@ class MainActivity : Activity() {
             val homeKeys = rawChangedKeys?.filter { !SettingsStore.isNonHomeKey(it) }?.toSet()
             if (rawChangedKeys != null && rawChangedKeys.isNotEmpty() && homeKeys.isNullOrEmpty()) {
                 // Only non-Home keys (Quran/Hadith/Adhkar/Screensaver/Updater) changed: ignore completely!
-                lastPrefsStamp = SettingsStore.prefs(this@MainActivity).getLong("__last_updated_ms", lastPrefsStamp)
+                lastPrefsStamp = SettingsStore.getLongSafely(SettingsStore.prefs(this@MainActivity), "__last_updated_ms", lastPrefsStamp)
                 return
             }
             if (!isActivityResumed) {
@@ -320,7 +320,7 @@ class MainActivity : Activity() {
                         prefsDirtyForResume = true
                     } else if (!pendingBatchFullSync && pendingResumeChangedKeys.isEmpty()) {
                         // Everything in this batch is lightweight CSS/native — zero heavy work left for onResume()!
-                        lastPrefsStamp = SettingsStore.prefs(this@MainActivity).getLong("__last_updated_ms", lastPrefsStamp)
+                        lastPrefsStamp = SettingsStore.getLongSafely(SettingsStore.prefs(this@MainActivity), "__last_updated_ms", lastPrefsStamp)
                         prefsDirtyForResume = false
                     }
                 } else {
@@ -383,7 +383,7 @@ class MainActivity : Activity() {
 
     private fun applyBatchedPrefsToHome(keys: Set<String>, isFullSync: Boolean) {
         val sp = SettingsStore.prefs(this)
-        lastPrefsStamp = sp.getLong("__last_updated_ms", 0L)
+        lastPrefsStamp = SettingsStore.getLongSafely(sp, "__last_updated_ms", 0L)
         val filteredKeys = keys.filter { !SettingsStore.isNonHomeKey(it) }.toSet()
         val effectiveFull = isFullSync || (keys.isEmpty() && filteredKeys.isEmpty())
         if (!effectiveFull && filteredKeys.isEmpty()) {
@@ -534,7 +534,7 @@ class MainActivity : Activity() {
 
         // Keep radio state consistent with real running service.
         val prefs = SettingsStore.prefs(this)
-        lastPrefsStamp = prefs.getLong("__last_updated_ms", 0L)
+        lastPrefsStamp = SettingsStore.getLongSafely(prefs, "__last_updated_ms", 0L)
         accentColor = SettingsStore.resolveAccentColor(this)
         if (!RadioService.isPlaying && SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_RADIOPLAYING, false)) {
             prefs.edit().putBoolean(SettingsStore.KEY_RADIOPLAYING, false).apply()
@@ -670,7 +670,11 @@ class MainActivity : Activity() {
         // Custom drawing order guarantees the focused/scaled tile always renders ABOVE BOTH left and right neighbors.
         dock = object : LinearLayout(this) {
             init {
-                setChildrenDrawingOrderEnabled(true)
+                try {
+                    val m = android.view.View::class.java.getDeclaredMethod("setChildrenDrawingOrderEnabled", Boolean::class.javaPrimitiveType)
+                    m.isAccessible = true
+                    m.invoke(this, true)
+                } catch (_: Throwable) { }
             }
             override fun getChildDrawingOrder(childCount: Int, i: Int): Int {
                 val fIdx = indexOfChild(focusedChild)
@@ -1286,7 +1290,7 @@ class MainActivity : Activity() {
                     try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
                 }
             }
-            val stamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
+            val stamp = SettingsStore.getLongSafely(SettingsStore.prefs(this), "__last_updated_ms", 0L)
             val queuedKeys: Set<String>
             val queuedFull: Boolean
             synchronized(pendingResumeChangedKeys) {
@@ -3038,7 +3042,7 @@ class MainActivity : Activity() {
             persist = true,
             commitSync = true
         )
-        lastPrefsStamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
+        lastPrefsStamp = SettingsStore.getLongSafely(SettingsStore.prefs(this), "__last_updated_ms", 0L)
     }
 
     private fun renameDockItem(pkg: String, defaultLabel: String, fallbackIdx: Int = 0) {
@@ -3060,7 +3064,7 @@ class MainActivity : Activity() {
                     persist = true,
                     commitSync = true
                 )
-                lastPrefsStamp = SettingsStore.prefs(this).getLong("__last_updated_ms", 0L)
+                lastPrefsStamp = SettingsStore.getLongSafely(SettingsStore.prefs(this), "__last_updated_ms", 0L)
                 pendingDockFocusPkg = pkg
                 pendingDockFocusIdx = fallbackIdx
                 buildDock()

@@ -1604,7 +1604,11 @@ class SettingsActivity : Activity() {
                 val focusedSampleIdx = 1
                 val dockBar = object : LinearLayout(this) {
                     init {
-                        setChildrenDrawingOrderEnabled(true)
+                        try {
+                            val m = android.view.View::class.java.getDeclaredMethod("setChildrenDrawingOrderEnabled", Boolean::class.javaPrimitiveType)
+                            m.isAccessible = true
+                            m.invoke(this, true)
+                        } catch (_: Throwable) { }
                     }
                     override fun getChildDrawingOrder(childCount: Int, i: Int): Int {
                         if (focusedSampleIdx !in 0 until childCount) return i

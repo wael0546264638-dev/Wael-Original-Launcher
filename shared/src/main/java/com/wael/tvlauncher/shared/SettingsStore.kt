@@ -447,6 +447,19 @@ object SettingsStore {
         return raw.toString()
     }
 
+    fun getLongSafely(sp: SharedPreferences, key: String, def: Long): Long {
+        val raw = try { sp.all[key] } catch (_: Throwable) { null } ?: return def
+        return when (raw) {
+            is Long -> raw
+            is Int -> raw.toLong()
+            is Float -> raw.toLong()
+            is Double -> raw.toLong()
+            is Number -> raw.toLong()
+            is String -> raw.trim().toLongOrNull() ?: def
+            else -> def
+        }
+    }
+
     /**
      * Resolve dock glow spread size in realistic dp (2dp..14dp).
      * Automatically converts legacy 0.0..1.5 normalized floats to dp for seamless upgrades.

@@ -109,7 +109,8 @@ class NativeScreensaverInfoBar(private val context: Context) {
         )
 
         val fullyTransparent = noBlur || alpha <= 0.004f
-        val dividerColor = if (dividersOn) Color.argb(56, 255, 255, 255) else Color.TRANSPARENT
+        val effectiveDividers = dividersOn && !fullyTransparent
+        val dividerColor = if (effectiveDividers) Color.argb(56, 255, 255, 255) else Color.TRANSPARENT
 
         if (fullyTransparent) {
             view.background = GlassBarDrawable(
@@ -120,7 +121,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
                 topBorderPx = dp(1),
                 dividerColor = dividerColor,
                 dividerWidthPx = dp(1),
-                showDividers = dividersOn,
+                showDividers = effectiveDividers,
                 dividerInsetFraction = 0.20f
             )
         } else {
@@ -142,7 +143,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
                 topBorderPx = dp(1),
                 dividerColor = dividerColor,
                 dividerWidthPx = dp(1),
-                showDividers = dividersOn,
+                showDividers = effectiveDividers,
                 dividerInsetFraction = 0.20f
             )
         }

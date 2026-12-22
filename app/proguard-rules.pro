@@ -12,6 +12,8 @@
 
 # Keep native home/screensaver views and bridges (WebView JS interfaces)
 -keep class com.wael.tvlauncher.NativeHomeViews { *; }
+-keep class com.wael.tvlauncher.NativeHomeViews$* { *; }
+-keep class com.wael.tvlauncher.ColorEngine { *; }
 -keep class com.wael.tvlauncher.NativeHomeBridge { *; }
 -keep class com.wael.tvlauncher.screensaver.NativeScreensaverWeather { *; }
 -keep class com.wael.tvlauncher.screensaver.NativeScreensaverInfoBar { *; }
