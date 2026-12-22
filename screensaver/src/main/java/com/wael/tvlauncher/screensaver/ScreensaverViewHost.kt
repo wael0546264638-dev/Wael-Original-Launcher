@@ -29,11 +29,15 @@ class ScreensaverViewHost(
     private val onPageStarted: (WebView?) -> Unit = {}
 ) {
     private var webView: WebView? = null
+    private var pendingLoad: Boolean = false
+    private var hasLoaded: Boolean = false
 
-    fun createView(): View {
+    fun createView(autoLoad: Boolean = true): View {
         val wv = WebView(context)
         webView = wv
-        wv.setBackgroundColor(Color.rgb(11, 15, 23))
+        // Transparent WebView so the host gradient shows until the first real page frame,
+        // and no opaque black frame ever flashes.
+        wv.setBackgroundColor(Color.TRANSPARENT)
         // Keep the default layer type (same as HomeModule): forcing LAYER_TYPE_HARDWARE on
         // the whole WebView caused black frames when the layer was re-created.
         wv.isFocusable = false
@@ -95,8 +99,21 @@ class ScreensaverViewHost(
         for ((name, iface) in extraInterfaces) {
             wv.addJavascriptInterface(iface, name)
         }
-        wv.loadUrl("https://appassets.androidplatform.net/assets/www/index.html?dream=1")
+        if (autoLoad) {
+            load()
+        } else {
+            pendingLoad = true
+        }
         return wv
+    }
+
+    /** Start loading the page after the host root is attached (prevents black/ghost frames). */
+    fun load() {
+        if (hasLoaded) return
+        val wv = webView ?: return
+        pendingLoad = false
+        hasLoaded = true
+        wv.loadUrl("https://appassets.androidplatform.net/assets/www/index.html?dream=1")
     }
 
     fun destroy() {

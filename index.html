@@ -4,6 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>مِحور TV — واجهة التلفاز الذكي</title>
+    <!-- Native overlays own weather/adhkar/info-bar/ticker. Hide the web copies from the
+         very first paint (before any script or onPageFinished) so no ghost ever flashes.
+         The elements stay in the DOM only because the live data bridges read them. -->
+    <style id="native-overlay-prehide">
+      #btn-weather, .adhkar-pill, #compact-info-bar, .ticker-bar {
+        visibility: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+      }
+      html, body { background-color: #0b1220; }
+    </style>
     <!-- Relative icon paths: the Android TV WebView serves the build from
          /assets/www/, where a root-absolute "/icons/..." URL 404s and the launcher
          shows no icon at all. -->
@@ -152,7 +163,6 @@
                 <span class="adhkar-meta" id="adhkar-meta">23 ذكراً · اضغط موافق</span>
               </div>
             </button>
-            <div class="screensaver-hint">اضغط أي زر للعودة إلى الشاشة الرئيسية</div>
           </div>
         </section>
       </main>
@@ -191,7 +201,6 @@
           <div class="ticker-viewport" id="ticker-viewport">
             <div class="ticker-track" id="ticker-track"></div>
           </div>
-          <div class="ticker-progress" aria-hidden="true"><div class="ticker-progress-fill" id="ticker-progress-fill"></div></div>
         </div>
       </section>
 

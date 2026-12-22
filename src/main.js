@@ -421,6 +421,11 @@ function loadPreferences() {
     themeColorMode: 'adaptive',
     tickerAdaptiveColor: true,
     colorPullDegree: 1,
+    compactBarColorPull: 1,
+    screensaverInfoBarColorPull: 1,
+    screensaverInfoBarNoBlur: false,
+    screensaverTickerColorPull: 1,
+    screensaverTickerNoBlur: false,
     customColorHex: '#38bdf8',
     clockNumerals: 'en',
     clockStyle: 'classic',
@@ -1269,6 +1274,11 @@ function loadPreferences() {
       screensaverTickerScale: typeof saved.screensaverTickerScale === 'number' ? Math.max(0.8, Math.min(1.3, saved.screensaverTickerScale)) : 1,
       screensaverShowInfobar: typeof saved.screensaverShowInfobar === 'boolean' ? saved.screensaverShowInfobar : true,
       screensaverInfoBarAlpha: typeof saved.screensaverInfoBarAlpha === 'number' ? Math.max(0, Math.min(1, saved.screensaverInfoBarAlpha)) : 0.78,
+      screensaverInfoBarNoBlur: saved.screensaverInfoBarNoBlur === true,
+      screensaverInfoBarColorPull: typeof saved.screensaverInfoBarColorPull === 'number' ? Math.max(0, Math.min(1, saved.screensaverInfoBarColorPull)) : 1,
+      screensaverTickerNoBlur: saved.screensaverTickerNoBlur === true,
+      screensaverTickerColorPull: typeof saved.screensaverTickerColorPull === 'number' ? Math.max(0, Math.min(1, saved.screensaverTickerColorPull)) : 1,
+      compactBarColorPull: typeof saved.compactBarColorPull === 'number' ? Math.max(0, Math.min(1, saved.compactBarColorPull)) : 1,
       screensaverInfoBarDividers: saved.screensaverInfoBarDividers !== false,
       screensaverSwapLayout: Boolean(saved.screensaverSwapLayout),
       screensaverInfoSource: saved.screensaverInfoSource === 'custom' ? 'custom' : 'main',
@@ -1502,9 +1512,14 @@ function savePreferences() {
         screensaverTickerMode: state.screensaverTickerMode,
         screensaverTickerSpeed: state.screensaverTickerSpeed,
         screensaverTickerAlpha: state.screensaverTickerAlpha,
+        screensaverTickerNoBlur: state.screensaverTickerNoBlur === true,
+        screensaverTickerColorPull: state.screensaverTickerColorPull ?? 1,
         screensaverTickerScale: state.screensaverTickerScale,
         screensaverShowInfobar: state.screensaverShowInfobar,
         screensaverInfoBarAlpha: state.screensaverInfoBarAlpha,
+        screensaverInfoBarNoBlur: state.screensaverInfoBarNoBlur === true,
+        screensaverInfoBarColorPull: state.screensaverInfoBarColorPull ?? 1,
+        compactBarColorPull: state.compactBarColorPull ?? 1,
         screensaverInfoBarDividers: state.screensaverInfoBarDividers !== false,
         screensaverSwapLayout: state.screensaverSwapLayout,
         screensaverInfoSource: state.screensaverInfoSource === 'custom' ? 'custom' : 'main',
@@ -2250,23 +2265,33 @@ function applyLayoutVisibilityPrefs() {
   updatePhotoCardView();
 
   if (dockWrap) dockWrap.hidden = state.showAppDock === false;
+  const rawBarAlpha = inSs ? Number(state.screensaverInfoBarAlpha ?? 0.78) : Number(state.compactBarAlpha ?? 0.78);
+  const barAlphaClamped = Math.max(0, Math.min(1, Number.isFinite(rawBarAlpha) ? rawBarAlpha : 0.78));
+  const barNoBlur = inSs ? Boolean(state.screensaverInfoBarNoBlur) : Boolean(state.compactBarNoBlur);
   if (compactBar) {
     compactBar.hidden = state.showCompactBar === false;
-    compactBar.classList.toggle('is-no-blur', Boolean(state.compactBarNoBlur));
+    compactBar.classList.toggle('is-no-blur', barNoBlur);
     compactBar.classList.toggle('is-glass', Boolean(state.compactBarGlass));
     const dividersOn = inSs ? state.screensaverInfoBarDividers !== false : state.compactBarDividers !== false;
     compactBar.classList.toggle('no-dividers', !dividersOn);
-    const rawBarAlpha = inSs ? Number(state.screensaverInfoBarAlpha ?? 0.78) : Number(state.compactBarAlpha ?? 0.78);
-    compactBar.classList.toggle('is-alpha-zero', !(rawBarAlpha > 0.004));
+    compactBar.classList.toggle('is-alpha-zero', barNoBlur || !(barAlphaClamped > 0.004));
   }
-  const barAlphaVal = inSs ? Number(state.screensaverInfoBarAlpha ?? 0.78) : Number(state.compactBarAlpha ?? 0.78);
   document.documentElement.style.setProperty(
     '--compact-bar-bg-alpha',
-    state.compactBarNoBlur && !inSs ? '0' : String(Math.max(0, Math.min(1, Number.isFinite(barAlphaVal) ? barAlphaVal : 0.78)))
+    barNoBlur || barAlphaClamped <= 0.004 ? '0' : String(barAlphaClamped)
+  );
+  applyCompactBarGlassVar(lastExtractedColors.accentRgb);
+  const rawTickerAlpha = inSs ? Number(state.screensaverTickerAlpha ?? 0.80) : Number(state.tickerAlpha ?? 0.76);
+  const tickerAlphaClamped = Math.max(0, Math.min(1, Number.isFinite(rawTickerAlpha) ? rawTickerAlpha : 0.76));
+  const tickerNoBlur = inSs ? Boolean(state.screensaverTickerNoBlur) : Boolean(state.tickerNoBlur);
+  document.documentElement.style.setProperty(
+    '--ticker-bg-alpha',
+    tickerNoBlur || tickerAlphaClamped <= 0.004 ? '0' : String(tickerAlphaClamped)
   );
   if (tickerBar) {
     tickerBar.hidden = state.showTickerBar === false;
-    tickerBar.classList.toggle('is-no-blur', Boolean(state.tickerNoBlur));
+    tickerBar.classList.toggle('is-no-blur', tickerNoBlur);
+    tickerBar.classList.toggle('is-alpha-zero', tickerNoBlur || !(tickerAlphaClamped > 0.004));
   }
 
   // Sub-menus (settings, hadith, mushaf…) need an isolated dark backdrop so wallpaper
@@ -2849,6 +2874,7 @@ function applyActiveThemeColors() {
     try { window.AndroidNativeHome && window.AndroidNativeHome.updateAccent && window.AndroidNativeHome.updateAccent(accent[0], accent[1], accent[2]); } catch (e) {}
     try { window.AndroidNativeSS && window.AndroidNativeSS.updateAccent && window.AndroidNativeSS.updateAccent(accent[0], accent[1], accent[2]); } catch (e) {}
     applyTickerGlassVar(accent);
+    applyCompactBarGlassVar(accent);
     return;
   }
   applyAdaptiveTheme(lastExtractedColors.dominantRgb, lastExtractedColors.accentRgb, state.colorPullDegree);
@@ -2857,26 +2883,40 @@ function applyActiveThemeColors() {
   try { window.AndroidNativeHome && window.AndroidNativeHome.updateAccent && window.AndroidNativeHome.updateAccent(lastExtractedColors.accentRgb[0], lastExtractedColors.accentRgb[1], lastExtractedColors.accentRgb[2]); } catch (e) {}
   try { window.AndroidNativeSS && window.AndroidNativeSS.updateAccent && window.AndroidNativeSS.updateAccent(lastExtractedColors.accentRgb[0], lastExtractedColors.accentRgb[1], lastExtractedColors.accentRgb[2]); } catch (e) {}
   applyTickerGlassVar(lastExtractedColors.accentRgb);
+  applyCompactBarGlassVar(lastExtractedColors.accentRgb);
 }
 
-/** Ticker adaptive glass RGB driven by its own color-pull percentage (0-100%). */
+/** Ticker adaptive glass RGB driven by its own color-pull percentage (0-100%). Pure black base. */
 function applyTickerGlassVar(accentRgb) {
   try {
-    if (state.tickerAdaptiveColor === false) {
-      document.documentElement.style.setProperty('--ticker-glass-rgb', '14, 18, 28');
-      return;
-    }
     const raw = Number(state.tickerColorPull);
     const pull = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 1;
-    const ratio = 0.15 * pull;
-    const base = [22, 28, 42];
+    const ratio = 0.24 * pull;
+    const base = [0, 0, 0];
     const ar = accentRgb && accentRgb[0] != null ? accentRgb[0] : 56;
     const ag = accentRgb && accentRgb[1] != null ? accentRgb[1] : 189;
     const ab = accentRgb && accentRgb[2] != null ? accentRgb[2] : 248;
-    const r = Math.round(base[0] * (1 - ratio) + ar * ratio);
-    const g = Math.round(base[1] * (1 - ratio) + ag * ratio);
-    const b = Math.round(base[2] * (1 - ratio) + ab * ratio);
+    const r = state.tickerAdaptiveColor === false ? 0 : Math.round(base[0] * (1 - ratio) + ar * ratio);
+    const g = state.tickerAdaptiveColor === false ? 0 : Math.round(base[1] * (1 - ratio) + ag * ratio);
+    const b = state.tickerAdaptiveColor === false ? 0 : Math.round(base[2] * (1 - ratio) + ab * ratio);
     document.documentElement.style.setProperty('--ticker-glass-rgb', `${r}, ${g}, ${b}`);
+  } catch (e) {}
+}
+
+/** Info bar adaptive glass RGB driven by its own color-pull percentage (0-100%). Pure black base. */
+function applyCompactBarGlassVar(accentRgb) {
+  try {
+    const inSs = Boolean(state.screensaver);
+    const raw = Number(inSs ? state.screensaverInfoBarColorPull : state.compactBarColorPull);
+    const pull = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 1;
+    const ratio = (state.compactBarGlass ? 0.24 : 0.16) * pull;
+    const ar = accentRgb && accentRgb[0] != null ? accentRgb[0] : 56;
+    const ag = accentRgb && accentRgb[1] != null ? accentRgb[1] : 189;
+    const ab = accentRgb && accentRgb[2] != null ? accentRgb[2] : 248;
+    const r = Math.round(ar * ratio);
+    const g = Math.round(ag * ratio);
+    const b = Math.round(ab * ratio);
+    document.documentElement.style.setProperty('--compact-bar-tint-rgb', `${r}, ${g}, ${b}`);
   } catch (e) {}
 }
 
@@ -3316,14 +3356,6 @@ function updateClockAndDates() {
       } catch {}
     }
   }
-  // Ticker progress bar
-  try {
-    const fill = document.getElementById('ticker-progress-fill');
-    if (fill && tickerAnimation && tickerDurationMs > 0) {
-      const ct = Number(tickerAnimation.currentTime || 0) % tickerDurationMs;
-      fill.style.transform = `scaleX(${Math.max(0, Math.min(1, ct / tickerDurationMs))})`;
-    }
-  } catch {}
   // Keep the Ramadan tab countdown fresh once per minute while it is the active card tab.
   const countdownKey = `${rawHours}:${rawMinutes}`;
   if (countdownKey !== lastCardCountdownKey) {
@@ -8424,6 +8456,24 @@ function handleActionElement(el) {
     applyLayoutVisibilityPrefs();
     savePreferences();
     openModal('settings');
+  } else if (modalAction === 'compact-bar-color-pull-down') {
+    state.compactBarColorPull = Math.max(0, Math.round(((state.compactBarColorPull ?? 1) - 0.1) * 10) / 10);
+    applyActiveThemeColors();
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'compact-bar-color-pull-up') {
+    state.compactBarColorPull = Math.min(1, Math.round(((state.compactBarColorPull ?? 1) + 0.1) * 10) / 10);
+    applyActiveThemeColors();
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
+  } else if (modalAction === 'compact-bar-color-pull-reset') {
+    state.compactBarColorPull = 1;
+    applyActiveThemeColors();
+    applyLayoutVisibilityPrefs();
+    savePreferences();
+    openModal('settings');
   } else if (modalAction === 'toggle-compact-bar-glass') {
     state.compactBarGlass = !state.compactBarGlass;
     applyLayoutVisibilityPrefs();
@@ -11782,7 +11832,7 @@ window.addEventListener('storage', (e) => {
         if (typeof scheduleAnimationTick === 'function') scheduleAnimationTick();
       }
     };
-    const LIGHT_CSS_ONLY_RE = /^(weatherBgAlpha|weatherBorderThickness|ssWeatherBgAlpha|ssWeatherBorderWidth|adhkarAlpha|screensaverAdhkarAlpha|screenDim|cardAlpha|cardScale|cardGlow|cardLight|cardFrame|cardNoBlur|topBarAlpha|topBarScale|compactBarAlpha|compactBarDividers|tickerAlpha|tickerScale|tickerColorPull)$/i;
+    const LIGHT_CSS_ONLY_RE = /^(weatherBgAlpha|weatherBorderThickness|ssWeatherBgAlpha|ssWeatherBorderWidth|adhkarAlpha|screensaverAdhkarAlpha|screenDim|cardAlpha|cardScale|cardGlow|cardLight|cardFrame|cardNoBlur|topBarAlpha|topBarScale|compactBarAlpha|compactBarGlass|compactBarNoBlur|compactBarColorPull|compactBarDividers|tickerAlpha|tickerScale|tickerNoBlur|tickerColorPull)$/i;
     window.__applyLightCssVars = (vars) => {
       try {
         if (!vars || typeof vars !== 'object') return;
@@ -11886,7 +11936,23 @@ window.addEventListener('storage', (e) => {
         }
         if ('compactBarAlpha' in vars) {
           state.compactBarAlpha = clampRange(vars.compactBarAlpha, 0, 1, 0.78);
-          rootStyle.setProperty('--compact-bar-bg-alpha', String(state.compactBarAlpha));
+        }
+        if ('compactBarGlass' in vars) state.compactBarGlass = !!vars.compactBarGlass;
+        if ('compactBarNoBlur' in vars) state.compactBarNoBlur = !!vars.compactBarNoBlur;
+        if ('compactBarColorPull' in vars) {
+          state.compactBarColorPull = clampRange(vars.compactBarColorPull, 0, 1, 1.0);
+          applyCompactBarGlassVar(lastExtractedColors.accentRgb);
+        }
+        if ('compactBarAlpha' in vars || 'compactBarGlass' in vars || 'compactBarNoBlur' in vars || 'compactBarColorPull' in vars) {
+          const cb = document.getElementById('compact-info-bar');
+          const rawA = clampRange(state.compactBarAlpha, 0, 1, 0.78);
+          const effA = state.compactBarNoBlur || rawA <= 0.004 ? 0 : rawA;
+          rootStyle.setProperty('--compact-bar-bg-alpha', String(effA));
+          if (cb) {
+            cb.classList.toggle('is-no-blur', Boolean(state.compactBarNoBlur));
+            cb.classList.toggle('is-glass', Boolean(state.compactBarGlass));
+            cb.classList.toggle('is-alpha-zero', Boolean(state.compactBarNoBlur) || rawA <= 0.004);
+          }
         }
         if ('compactBarDividers' in vars) {
           state.compactBarDividers = !!vars.compactBarDividers;
@@ -11895,7 +11961,16 @@ window.addEventListener('storage', (e) => {
         }
         if ('tickerAlpha' in vars) {
           state.tickerAlpha = clampRange(vars.tickerAlpha, 0, 1, 0.76);
-          rootStyle.setProperty('--ticker-bg-alpha', String(state.tickerAlpha));
+        }
+        if ('tickerNoBlur' in vars) state.tickerNoBlur = !!vars.tickerNoBlur;
+        if ('tickerAlpha' in vars || 'tickerNoBlur' in vars) {
+          const effT = state.tickerNoBlur || state.tickerAlpha <= 0.004 ? 0 : state.tickerAlpha;
+          rootStyle.setProperty('--ticker-bg-alpha', String(effT));
+          const tb = document.getElementById('ticker-bar');
+          if (tb) {
+            tb.classList.toggle('is-no-blur', Boolean(state.tickerNoBlur));
+            tb.classList.toggle('is-alpha-zero', Boolean(state.tickerNoBlur) || state.tickerAlpha <= 0.004);
+          }
         }
         if ('tickerScale' in vars) {
           state.tickerScale = clampRange(vars.tickerScale, 0.8, 1.3, 1.0);

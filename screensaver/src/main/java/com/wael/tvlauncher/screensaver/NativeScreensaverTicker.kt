@@ -18,6 +18,7 @@ import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.wael.tvlauncher.shared.GlassBarDrawable
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
 import kotlin.math.abs
@@ -140,20 +141,40 @@ class NativeScreensaverTicker(private val context: Context) {
         val newScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
         val newSpeed = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45).coerceIn(10, 180)
         val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.80f).coerceIn(0f, 1f)
+        val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)
+        val pull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 1.0f).coerceIn(0f, 1f)
 
         val scaleChanged = abs(newScale - currentScale) > 0.01f
         val speedChanged = abs(newSpeed.toFloat() - speedPx) > 0.5f
         currentScale = newScale
         speedPx = newSpeed.toFloat()
 
-        // Background: rgba(6,10,18, alpha) with true 0% transparency + subtle white top edge.
-        val aInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
-        val borderAlpha = if (alpha <= 0.004f) 0 else (0.12f * 255f).roundToInt().coerceIn(0, 255)
-        view.background = topBorderOnlyDrawable(
-            fill = GradientDrawable().apply { setColor(Color.argb(aInt, 6, 10, 18)) },
-            borderColor = Color.argb(borderAlpha, 255, 255, 255),
-            borderPx = dp(1)
-        )
+        // Pure black BOTTOM_TOP glass with adaptive accent pull; 100% transparent at 0% / NoBlur.
+        val fullyTransparent = noBlur || alpha <= 0.004f
+        view.background = if (fullyTransparent) {
+            GlassBarDrawable(
+                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                fillColors = intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT),
+                positions = floatArrayOf(0f, 0.70f, 1f),
+                topBorderColor = Color.TRANSPARENT,
+                topBorderPx = dp(1)
+            )
+        } else {
+            val aInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
+            val midRgb = mixRgb(Color.BLACK, accentColor, 0.20f * pull)
+            var topRgb = mixRgb(Color.BLACK, accentColor, 0.36f * pull)
+            topRgb = mixRgb(topRgb, Color.WHITE, 0.20f)
+            val bottomColor = Color.argb(aInt, 0, 0, 0)
+            val midColor = Color.argb((alpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
+            val topColor = Color.argb((alpha * 0.46f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            GlassBarDrawable(
+                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                fillColors = intArrayOf(bottomColor, midColor, topColor),
+                positions = floatArrayOf(0f, 0.70f, 1f),
+                topBorderColor = Color.argb(31, 255, 255, 255),
+                topBorderPx = dp(1)
+            )
+        }
 
         val h = visibleHeightPx()
         view.visibility = if (h > 0) View.VISIBLE else View.GONE
@@ -326,11 +347,11 @@ class NativeScreensaverTicker(private val context: Context) {
         anim.start()
     }
 
-    private fun topBorderOnlyDrawable(fill: Drawable, borderColor: Int, borderPx: Int): LayerDrawable {
-        val borderLayer = GradientDrawable().apply { setColor(borderColor) }
-        return LayerDrawable(arrayOf(borderLayer, fill)).apply {
-            setLayerInset(1, 0, borderPx, 0, 0)
-        }
+    private fun mixRgb(a: Int, b: Int, t: Float): Int {
+        val r = (Color.red(a) * (1f - t) + Color.red(b) * t).roundToInt().coerceIn(0, 255)
+        val g = (Color.green(a) * (1f - t) + Color.green(b) * t).roundToInt().coerceIn(0, 255)
+        val bl = (Color.blue(a) * (1f - t) + Color.blue(b) * t).roundToInt().coerceIn(0, 255)
+        return Color.rgb(r, g, bl)
     }
 
     fun destroy() {

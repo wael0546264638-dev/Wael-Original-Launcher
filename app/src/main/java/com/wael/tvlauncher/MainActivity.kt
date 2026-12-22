@@ -219,9 +219,13 @@ class MainActivity : Activity() {
         SettingsStore.KEY_TOPBARALPHA,
         SettingsStore.KEY_TOPBARSCALE,
         SettingsStore.KEY_COMPACTBARALPHA,
+        SettingsStore.KEY_COMPACTBARGLASS,
+        SettingsStore.KEY_COMPACTBARNOBLUR,
+        SettingsStore.KEY_COMPACTBARCOLORPULL,
         SettingsStore.KEY_COMPACTBARDIVIDERS,
         SettingsStore.KEY_TICKERALPHA,
         SettingsStore.KEY_TICKERSCALE,
+        SettingsStore.KEY_TICKERNOBLUR,
         SettingsStore.KEY_TICKERCOLORPULL
     )
 
@@ -245,9 +249,13 @@ class MainActivity : Activity() {
                 SettingsStore.KEY_TOPBARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
                 SettingsStore.KEY_TOPBARSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
                 SettingsStore.KEY_COMPACTBARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
+                SettingsStore.KEY_COMPACTBARGLASS -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
+                SettingsStore.KEY_COMPACTBARNOBLUR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
+                SettingsStore.KEY_COMPACTBARCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
                 SettingsStore.KEY_COMPACTBARDIVIDERS -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, true))
                 SettingsStore.KEY_TICKERALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.76f).toDouble())
                 SettingsStore.KEY_TICKERSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
+                SettingsStore.KEY_TICKERNOBLUR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
                 SettingsStore.KEY_TICKERCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
             }
         }
@@ -500,7 +508,7 @@ class MainActivity : Activity() {
         applyImmersiveFullscreen()
         // Keep the launcher screen awake so the TV does not blank it (black flash on idle).
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.decorView.setBackgroundColor(Color.rgb(11, 15, 23))
+        window.decorView.setBackgroundColor(Color.rgb(14, 20, 34))
         window.decorView.isSoundEffectsEnabled = false
         initHomeUi()
     }
@@ -544,6 +552,11 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
             isSoundEffectsEnabled = false
+            // Soft dark gradient behind the transparent WebView until its first frame paints.
+            background = GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(Color.rgb(10, 14, 24), Color.rgb(22, 32, 54))
+            )
         }
         root = rootLayout
 
@@ -675,7 +688,7 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
             isSoundEffectsEnabled = false
-            setPadding(dp(24), dp(14), dp(24), dp(8))
+            setPadding(dp(24), dp(14), dp(24), dp(0))
             background = null
         }
         val dockScroller = HorizontalScrollView(this).apply {
@@ -904,7 +917,7 @@ class MainActivity : Activity() {
             })
             rootLayout.addView(nh.tickerBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                if (initTickerH > 0) initTickerH else dp(34)
+                if (initTickerH > 0) initTickerH else dp(40)
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 bottomMargin = 0
@@ -1864,7 +1877,7 @@ class MainActivity : Activity() {
         val bgAlpha = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_DOCKBGALPHA, 0.0f).coerceIn(0f, 1f)
         if (bgAlpha <= 0.01f) {
             dock.background = null
-            dock.setPadding(dp(24), dp(14), dp(24), dp(8))
+            dock.setPadding(dp(24), dp(14), dp(24), dp(0))
         } else {
             val shape = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKSHAPE, "rounded")
             val roundness = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_DOCKROUNDNESS, 25).coerceIn(0, 100)
@@ -1877,7 +1890,7 @@ class MainActivity : Activity() {
                 "custom" -> (roundness / 100f) * 34f
                 else -> 18f
             }
-            dock.setPadding(dp(20), dp(14), dp(20), dp(8))
+            dock.setPadding(dp(20), dp(14), dp(20), dp(0))
             val ar = Color.red(accentColor)
             val ag = Color.green(accentColor)
             val ab = Color.blue(accentColor)
@@ -3434,12 +3447,12 @@ class MainActivity : Activity() {
         // Info bar sits flush (0dp gap) directly above the ticker.
         val gapAfterTicker = 0
         val barsTotalH = tickerH + gapAfterTicker + compactH
-        // Dock sits right above the info bar so app names almost touch it.
-        val dockGap = if (barsTotalH > 0) dp(2) else dp(8)
+        // Dock sits directly above the info bar (0dp gap) so app names almost touch it.
+        val dockGap = if (barsTotalH > 0) 0 else dp(2)
 
         (nh.tickerBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-            lp.height = if (tickerH > 0) tickerH else dp(34)
+            lp.height = if (tickerH > 0) tickerH else dp(40)
             lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             lp.bottomMargin = 0
             nh.tickerBar.layoutParams = lp

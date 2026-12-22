@@ -239,6 +239,7 @@ object SettingsStore {
     const val KEY_COMPACTBARALPHA = "compactBarAlpha"
     const val KEY_COMPACTBARNOBLUR = "compactBarNoBlur"
     const val KEY_COMPACTBARGLASS = "compactBarGlass"
+    const val KEY_COMPACTBARCOLORPULL = "compactBarColorPull"
     const val KEY_COMPACTBARSLOTS = "compactBarSlots"
     const val KEY_COMPACTBARDIVIDERS = "compactBarDividers"
     const val KEY_SHOWCOMPACTPRAYER = "showCompactPrayer"
@@ -314,7 +315,11 @@ object SettingsStore {
     const val KEY_ADHKARALPHA = "adhkarAlpha"
     const val KEY_SCREENSAVERADHKARALPHA = "screensaverAdhkarAlpha"
     const val KEY_SCREENSAVERINFOBARALPHA = "screensaverInfoBarAlpha"
+    const val KEY_SCREENSAVERINFOBARNOBLUR = "screensaverInfoBarNoBlur"
+    const val KEY_SCREENSAVERINFOBARCOLORPULL = "screensaverInfoBarColorPull"
     const val KEY_SCREENSAVERINFOBARDIVIDERS = "screensaverInfoBarDividers"
+    const val KEY_SCREENSAVERTICKERNOBLUR = "screensaverTickerNoBlur"
+    const val KEY_SCREENSAVERTICKERCOLORPULL = "screensaverTickerColorPull"
     const val KEY_SCREENSAVERTICKERALPHA = "screensaverTickerAlpha"
     const val KEY_SCREENSAVERTICKERSCALE = "screensaverTickerScale"
     const val KEY_SCREENSAVERTICKERSPEED = "screensaverTickerSpeed"
@@ -743,11 +748,17 @@ object SettingsStore {
         if (!sp.contains(KEY_ADHKARALPHA)) e.putFloat(KEY_ADHKARALPHA, 0.78f)
         if (!sp.contains(KEY_COMPACTBARALPHA)) e.putFloat(KEY_COMPACTBARALPHA, 0.78f)
         if (!sp.contains(KEY_COMPACTBARGLASS)) e.putBoolean(KEY_COMPACTBARGLASS, false)
+        if (!sp.contains(KEY_COMPACTBARCOLORPULL)) e.putFloat(KEY_COMPACTBARCOLORPULL, 1.0f)
+        if (!sp.contains(KEY_COMPACTBARNOBLUR)) e.putBoolean(KEY_COMPACTBARNOBLUR, false)
         if (!sp.contains(KEY_COMPACTBARDIVIDERS)) e.putBoolean(KEY_COMPACTBARDIVIDERS, true)
         if (!sp.contains(KEY_TICKERALPHA)) e.putFloat(KEY_TICKERALPHA, 0.76f)
         if (!sp.contains(KEY_TICKERCOLORPULL)) e.putFloat(KEY_TICKERCOLORPULL, 1.0f)
         if (!sp.contains(KEY_SCREENSAVERINFOBARALPHA)) e.putFloat(KEY_SCREENSAVERINFOBARALPHA, 0.78f)
+        if (!sp.contains(KEY_SCREENSAVERINFOBARNOBLUR)) e.putBoolean(KEY_SCREENSAVERINFOBARNOBLUR, false)
+        if (!sp.contains(KEY_SCREENSAVERINFOBARCOLORPULL)) e.putFloat(KEY_SCREENSAVERINFOBARCOLORPULL, 1.0f)
         if (!sp.contains(KEY_SCREENSAVERINFOBARDIVIDERS)) e.putBoolean(KEY_SCREENSAVERINFOBARDIVIDERS, true)
+        if (!sp.contains(KEY_SCREENSAVERTICKERNOBLUR)) e.putBoolean(KEY_SCREENSAVERTICKERNOBLUR, false)
+        if (!sp.contains(KEY_SCREENSAVERTICKERCOLORPULL)) e.putFloat(KEY_SCREENSAVERTICKERCOLORPULL, 1.0f)
         if (!sp.contains(KEY_SCREENSAVERTICKERALPHA)) e.putFloat(KEY_SCREENSAVERTICKERALPHA, 0.80f)
         if (!sp.contains(KEY_SCREENSAVERTICKERSCALE)) e.putFloat(KEY_SCREENSAVERTICKERSCALE, 1.0f)
         if (!sp.contains(KEY_SCREENSAVERTICKERSPEED)) e.putInt(KEY_SCREENSAVERTICKERSPEED, 45)

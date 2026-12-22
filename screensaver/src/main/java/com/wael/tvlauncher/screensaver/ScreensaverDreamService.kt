@@ -43,15 +43,18 @@ class ScreensaverDreamService : DreamService() {
                 val wv = webViewRef ?: (controller?.root?.getChildAt(0) as? WebView)
                 nativeController.injectHideCss(wv)
                 nativeController.injectPoll(wv)
+                nativeController.markReady()
             },
             extraInterfaces = mapOf("AndroidNativeSS" to nativeController.bridge)
         )
         host = viewHost
-        val wv = viewHost.createView() as WebView
+        // Create the view, attach the root, then start loading: WebView paints only after attach.
+        val wv = viewHost.createView(autoLoad = false) as WebView
         webViewRef = wv
 
         val root = nativeController.createRoot(wv)
         setContentView(root)
+        viewHost.load()
 
         if (!receiverRegistered) {
             try {

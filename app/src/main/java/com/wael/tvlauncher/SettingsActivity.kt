@@ -1204,6 +1204,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.78f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, false)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARNOBLUR, false)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARCOLORPULL, 1.0f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARDIVIDERS, true)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_COMPACTBARSLOTS, "")}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTICKERBAR, true)}|" +
@@ -1234,8 +1235,12 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.78f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 1.0f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.80f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 1.0f)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f)}|" +
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERINFOSOURCE, "main")}|" +
@@ -3358,6 +3363,8 @@ class SettingsActivity : Activity() {
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45).toString()
         ) { savePref(SettingsStore.KEY_SCREENSAVERTICKERSPEED, it.toIntOrNull() ?: 45) }
         addFloatSliderRow("شفافية الشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.80f, 0.0f, 1.0f)
+        addFloatSliderRow("نسبة سحب اللون من الخلفية للشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 1.0f, 0.0f, 1.0f)
+        addToggleRow("إيقاف الضبابية (NoBlur) للشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)
         addFloatSliderRow("حجم نص الشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f, 0.80f, 1.30f)
 
         addToggleRow("عكس موضع الساعة والبطاقة", SettingsStore.KEY_SCREENSAVERSWAPLAYOUT, false)
@@ -3365,6 +3372,8 @@ class SettingsActivity : Activity() {
         addToggleRow("إظهار شريط المعلومات السفلي", SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
         addToggleRow("إظهار الخطوط الفاصلة في شريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
         addFloatSliderRow("شفافية شريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.78f, 0.0f, 1.0f)
+        addFloatSliderRow("نسبة سحب اللون من الخلفية لشريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 1.0f, 0.0f, 1.0f)
+        addToggleRow("إيقاف الضبابية (NoBlur) لشريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)
 
         val infoSrc = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERINFOSOURCE, "main")
         addChoiceChips(
@@ -3870,6 +3879,7 @@ class SettingsActivity : Activity() {
     private fun renderInfobarSection(sp: SharedPreferences) {
         addToggleRow("إظهار شريط المعلومات السفلي", SettingsStore.KEY_SHOWCOMPACTBAR, true)
         addFloatSliderRow("شفافية شريط المعلومات", SettingsStore.KEY_COMPACTBARALPHA, 0.78f, 0.0f, 1.0f)
+        addFloatSliderRow("نسبة سحب اللون من الخلفية", SettingsStore.KEY_COMPACTBARCOLORPULL, 1.0f, 0.0f, 1.0f)
         addToggleRow("النمط الزجاجي لشريط المعلومات", SettingsStore.KEY_COMPACTBARGLASS, false)
         addToggleRow("إيقاف الضبابية (NoBlur)", SettingsStore.KEY_COMPACTBARNOBLUR, false)
         addToggleRow("إظهار الخطوط الفاصلة بين الخانات الثلاث", SettingsStore.KEY_COMPACTBARDIVIDERS, true)

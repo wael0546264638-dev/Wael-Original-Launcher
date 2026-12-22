@@ -37,7 +37,7 @@ class ScreensaverPreviewActivity : Activity() {
             WindowManager.LayoutParams.FLAG_FULLSCREEN,
             WindowManager.LayoutParams.FLAG_FULLSCREEN
         )
-        window.decorView.setBackgroundColor(Color.rgb(11, 15, 23))
+        window.decorView.setBackgroundColor(Color.rgb(14, 20, 34))
 
         val nativeController = ScreensaverNativeController(this)
         controller = nativeController
@@ -50,15 +50,17 @@ class ScreensaverPreviewActivity : Activity() {
                 val wv = webViewRef ?: (nativeController.root.getChildAt(0) as? WebView)
                 nativeController.injectHideCss(wv)
                 nativeController.injectPoll(wv)
+                nativeController.markReady()
             },
             extraInterfaces = mapOf("AndroidNativeSS" to nativeController.bridge)
         )
         host = viewHost
-        val wv = viewHost.createView() as WebView
+        val wv = viewHost.createView(autoLoad = false) as WebView
         webViewRef = wv
         val root = nativeController.createRoot(wv)
         setContentView(root)
         root.requestFocus()
+        viewHost.load()
 
         if (!receiverRegistered) {
             try {

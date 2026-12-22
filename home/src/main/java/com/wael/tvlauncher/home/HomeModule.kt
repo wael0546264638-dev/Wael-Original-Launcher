@@ -33,7 +33,8 @@ object HomeModule {
         extraInterfaces: Map<String, Any> = emptyMap()
     ): WebView {
         val webView = WebView(context)
-        webView.setBackgroundColor(Color.rgb(11, 15, 23))
+        // Transparent WebView: the host gradient shows until the first real page frame paints.
+        webView.setBackgroundColor(Color.TRANSPARENT)
         // Keep the default layer type: forcing LAYER_TYPE_HARDWARE on the whole
         // display WebView caused a black frame while the layer was re-created.
 

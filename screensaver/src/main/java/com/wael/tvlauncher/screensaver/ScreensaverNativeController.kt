@@ -2,6 +2,7 @@ package com.wael.tvlauncher.screensaver
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -19,10 +20,16 @@ import com.wael.tvlauncher.shared.SettingsStore
 class ScreensaverNativeController(private val context: Context) {
 
     val root: FrameLayout = FrameLayout(context).apply {
-        setBackgroundColor(Color.rgb(11, 15, 23))
+        // Subtle dark gradient instead of pure black while the WebView paints its first frame.
+        background = GradientDrawable(
+            GradientDrawable.Orientation.BOTTOM_TOP,
+            intArrayOf(Color.rgb(10, 14, 24), Color.rgb(22, 32, 54))
+        )
         clipChildren = false
         clipToPadding = false
     }
+
+    private var dataReady: Boolean = false
 
     val weather = NativeScreensaverWeather(context)
     val adhkar = NativeScreensaverAdhkar(context)
@@ -131,12 +138,15 @@ class ScreensaverNativeController(private val context: Context) {
             }
         )
 
-        val z = dpF(24f)
-        listOf(weather.view, adhkar.view, infoBar.view, ticker.view).forEach { v ->
-            v.elevation = z
-            v.translationZ = z
-            v.bringToFront()
-        }
+        // No elevation on the bottom bars: keeps the info bar flush on the ticker (0dp gap).
+        weather.view.elevation = 0f
+        weather.view.translationZ = 0f
+        adhkar.view.elevation = 0f
+        adhkar.view.translationZ = 0f
+        infoBar.view.elevation = 0f
+        infoBar.view.translationZ = 0f
+        ticker.view.elevation = 0f
+        ticker.view.translationZ = 0f
         weather.view.bringToFront()
         infoBar.view.bringToFront()
         ticker.view.bringToFront()
@@ -146,6 +156,30 @@ class ScreensaverNativeController(private val context: Context) {
         return root
     }
 
+    /** Called once the web page is loaded and the first poll pushed live data. */
+    fun markReady() {
+        dataReady = true
+        // Give the first poll a moment to push live data before revealing the overlays.
+        handler.postDelayed({ applySettings() }, 150L)
+    }
+
+    private fun applyOverlayVisibility() {
+        val showTicker = ticker.visibleHeightPx() > 0
+        val showInfo = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
+        weather.view.visibility = if (dataReady) View.VISIBLE else View.INVISIBLE
+        adhkar.view.visibility = if (dataReady && hasAdhkarRect) View.VISIBLE else View.INVISIBLE
+        infoBar.view.visibility = when {
+            !showInfo -> View.GONE
+            dataReady -> View.VISIBLE
+            else -> View.INVISIBLE
+        }
+        ticker.view.visibility = when {
+            !showTicker -> View.GONE
+            dataReady -> View.VISIBLE
+            else -> View.INVISIBLE
+        }
+    }
+
     fun applySettings() {
         weather.applySettings()
         adhkar.applySettings()
@@ -153,6 +187,7 @@ class ScreensaverNativeController(private val context: Context) {
         ticker.applySettings()
         refreshLayout()
         updateDriftState()
+        handler.post { applyOverlayVisibility() }
     }
 
     private fun refreshLayout() {
@@ -171,6 +206,7 @@ class ScreensaverNativeController(private val context: Context) {
             infoBar.view.requestLayout()
         }
         layoutAdhkar()
+        handler.post { applyOverlayVisibility() }
     }
 
     private fun layoutAdhkar() {
@@ -185,7 +221,7 @@ class ScreensaverNativeController(private val context: Context) {
         lp.leftMargin = (adhkarLeftCss * scale).toInt().coerceAtLeast(0)
         lp.topMargin = (adhkarTopCss * scale).toInt().coerceAtLeast(0)
         adhkar.view.layoutParams = lp
-        adhkar.view.visibility = View.VISIBLE
+        adhkar.view.visibility = if (dataReady) View.VISIBLE else View.INVISIBLE
         adhkar.view.requestLayout()
     }
 

@@ -3659,6 +3659,12 @@ export function renderModalContent(ctx) {
             الخطوط الفاصلة بين الخانات الثلاث: ${state.compactBarDividers !== false ? 'مُفعّل' : 'متوقف'}
           </button>
         </div>
+        <div class="modal-tabs-strip">
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="compact-bar-color-pull-down">نسبة سحب اللون (-10%)</button>
+          <button type="button" class="modal-tab-btn focusable ${Math.round((state.compactBarColorPull ?? 1) * 100) === 100 ? 'is-active' : ''}" data-modal-action="compact-bar-color-pull-reset">طبيعي (100%)</button>
+          <button type="button" class="modal-tab-btn focusable" data-modal-action="compact-bar-color-pull-up">نسبة سحب اللون (+10%)</button>
+          <span class="settings-counter-pill">سحب لون الشريط: ${Math.round((state.compactBarColorPull ?? 1) * 100)}%</span>
+        </div>
       </div>
       <div class="settings-group-block">
         <div class="settings-group-title">تبديل أماكن الخانات الـ 3 واستبدال كل معلومة وإظهارها أو إخفائها</div>

@@ -27,6 +27,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.wael.tvlauncher.shared.GlassBarDrawable
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -105,6 +106,8 @@ class NativeHomeViews(
     // Cached layout metrics for exact stacking (0dp ticker, 4dp gap, info bar, 12dp gap, dock)
     private var lastShowTicker: Boolean = true
     private var lastShowCompact: Boolean = true
+    // Native overlays stay hidden until live web data arrives, so no empty/ghost bars flash.
+    private var dataReady: Boolean = false
 
     init {
         // ---- 1. Weather Capsule (matches .weather-badge.weather-capsule) ----
@@ -249,6 +252,7 @@ class NativeHomeViews(
             isFocusable = false
             isFocusableInTouchMode = false
             isClickable = false
+            visibility = View.INVISIBLE
             setPadding(dp(28), dp(4), dp(28), dp(4))
         }
 
@@ -260,7 +264,10 @@ class NativeHomeViews(
             isFocusable = false
             isFocusableInTouchMode = false
             isClickable = false
+            visibility = View.INVISIBLE
         }
+        weatherView.visibility = View.INVISIBLE
+        adhkarView.visibility = View.INVISIBLE
         tickerTrack = UnboundedMarqueeTrack(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -323,11 +330,17 @@ class NativeHomeViews(
         activity.runOnUiThread { applySettingsImpl() }
     }
 
+    private fun markDataReady() {
+        if (dataReady) return
+        dataReady = true
+        applySettingsImpl()
+    }
+
     fun getTickerBarHeightPx(): Int {
         val showTicker = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTICKERBAR, true)
         if (!showTicker) return 0
         val tScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
-        return dp((34f * tScale).roundToInt().coerceAtLeast(28))
+        return dp((40f * tScale).roundToInt().coerceAtLeast(32))
     }
 
     fun getCompactBarHeightPx(): Int {
@@ -363,7 +376,7 @@ class NativeHomeViews(
         val adaptiveBorder = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_WEATHERADAPTIVEBORDER, true)
         val showWeather = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SHOWTOPWEATHER, true)
 
-        weatherView.visibility = if (showWeather) View.VISIBLE else View.GONE
+        weatherView.visibility = if (showWeather && dataReady) View.VISIBLE else if (showWeather) View.INVISIBLE else View.GONE
 
         val isTransparent = wAlpha <= 0.005f
         val showBorder = adaptiveBorder && wBorderDp > 0.01f && !isTransparent
@@ -418,6 +431,7 @@ class NativeHomeViews(
         adhkarIcon.setImageDrawable(SvgSlotIconDrawable("islamicEvents", accentColor))
 
         val isTransparent = aAlpha <= 0.01f
+        adhkarView.visibility = if (dataReady) View.VISIBLE else View.INVISIBLE
         adhkarView.background = when {
             adhkarFocused -> GradientDrawable().apply {
                 cornerRadius = dpF(14f)
@@ -427,7 +441,7 @@ class NativeHomeViews(
             isTransparent -> null
             else -> GradientDrawable().apply {
                 cornerRadius = dpF(14f)
-                setColor(Color.argb((aAlpha * 255f).roundToInt().coerceIn(0, 255), 16, 21, 32))
+                setColor(Color.argb((aAlpha * 255f).roundToInt().coerceIn(0, 255), 0, 0, 0))
                 setStroke(dp(1), Color.argb(((aAlpha * 0.24f) * 255f).roundToInt().coerceIn(0, 255), 255, 255, 255))
             }
         }
@@ -437,7 +451,7 @@ class NativeHomeViews(
         val s = sp
         val showCompact = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SHOWCOMPACTBAR, true)
         lastShowCompact = showCompact
-        compactBar.visibility = if (showCompact) View.VISIBLE else View.GONE
+        compactBar.visibility = if (showCompact && dataReady) View.VISIBLE else if (showCompact) View.INVISIBLE else View.GONE
 
         val dividersOn = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARDIVIDERS, true)
         if (dividersOn != lastCompactDividers) {
@@ -452,69 +466,61 @@ class NativeHomeViews(
         // Home default is the elegant dark bar; glass is opt-in.
         val isGlass = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARGLASS, false)
         val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARNOBLUR, false)
-        val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COLORPULLDEGREE, 1.0f).coerceIn(0f, 2f)
+        // Dedicated color-pull slider for the info bar (0 = pure black, 1 = full accent).
+        val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARCOLORPULL, 1.0f).coerceIn(0f, 1f)
+        val fullyTransparent = isNoBlur || cAlpha <= 0.004f
+        val dividerColor = if (dividersOn) Color.argb(56, 255, 255, 255) else Color.TRANSPARENT
 
-        val ar = Color.red(accentColor)
-        val ag = Color.green(accentColor)
-        val ab = Color.blue(accentColor)
-        val midRgb = tintDarkGlass(accentColor, 0.14f * pull)
-        val botRgb = mixRgb(Color.rgb(8, 12, 24), accentColor, (0.08f * pull).coerceIn(0f, 0.25f))
-        val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
-
-        compactBar.background = when {
-            isNoBlur || cAlpha <= 0.004f -> {
-                // True transparency at 0%: zero fill, only the thin top hairline.
-                topBorderOnlyDrawable(
-                    fill = GradientDrawable().apply { setColor(Color.TRANSPARENT) },
-                    borderColor = if (isNoBlur) Color.argb(133, ar, ag, ab) else Color.argb(31, 255, 255, 255),
-                    borderPx = dp(1)
-                )
-            }
-            isGlass -> {
-                // Glass sheen BOTTOM_TOP (bottom dark adaptive -> top white sheen), alpha 0..1 smooth.
-                val topSheen = Color.argb((0.17f * cAlpha * 255f).roundToInt().coerceIn(0, 255), 255, 255, 255)
-                val midColor = Color.argb(((cAlpha * 0.72f) * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-                val botColor = Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb))
-                val borderRgb = mixRgb(Color.WHITE, accentColor, 0.28f)
-                topBorderOnlyDrawable(
-                    fill = GradientDrawable().apply {
-                        gradientType = GradientDrawable.LINEAR_GRADIENT
-                        orientation = GradientDrawable.Orientation.BOTTOM_TOP
-                        colors = intArrayOf(botColor, midColor, topSheen)
-                    },
-                    borderColor = Color.argb(((0.24f + 0.10f * cAlpha) * 255f).roundToInt().coerceIn(0, 255), Color.red(borderRgb), Color.green(borderRgb), Color.blue(borderRgb)),
-                    borderPx = dp(1)
-                )
-            }
-            else -> {
-                // Default home bar: elegant dark gradient rgb(8,12,24) -> rgb(22,34,56) (BOTTOM_TOP) + soft white edge.
-                val bottomColor = Color.argb(aInt, 8, 12, 24)
-                val topColor = Color.argb(aInt, 22, 34, 56)
-                topBorderOnlyDrawable(
-                    fill = GradientDrawable().apply {
-                        gradientType = GradientDrawable.LINEAR_GRADIENT
-                        orientation = GradientDrawable.Orientation.BOTTOM_TOP
-                        colors = intArrayOf(bottomColor, topColor)
-                    },
-                    borderColor = Color.argb(42, 255, 255, 255),
-                    borderPx = dp(1)
-                )
-            }
+        if (fullyTransparent) {
+            // True 100% transparency: no fill, no hairline, no color.
+            compactBar.background = GlassBarDrawable(
+                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                fillColors = intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT),
+                positions = floatArrayOf(0f, 0.70f, 1f),
+                topBorderColor = Color.TRANSPARENT,
+                topBorderPx = dp(1),
+                dividerColor = dividerColor,
+                dividerWidthPx = dp(1),
+                showDividers = dividersOn
+            )
+        } else {
+            val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
+            // Pure black glass: bottom dark/opaque -> top lighter/translucent.
+            val midRatio = (if (isGlass) 0.24f else 0.16f) * pull
+            val topRatio = (if (isGlass) 0.42f else 0.30f) * pull
+            val midRgb = mixRgb(Color.BLACK, accentColor, midRatio)
+            var topRgb = mixRgb(Color.BLACK, accentColor, topRatio)
+            if (isGlass) topRgb = mixRgb(topRgb, Color.WHITE, 0.26f)
+            val bottomColor = Color.argb(aInt, 0, 0, 0)
+            val midColor = Color.argb((cAlpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
+            val topColor = Color.argb((cAlpha * (if (isGlass) 0.46f else 0.34f) * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            val borderColor = if (isGlass) Color.argb(61, 255, 255, 255) else Color.argb(42, 255, 255, 255)
+            compactBar.background = GlassBarDrawable(
+                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                fillColors = intArrayOf(bottomColor, midColor, topColor),
+                positions = floatArrayOf(0f, 0.70f, 1f),
+                topBorderColor = borderColor,
+                topBorderPx = dp(1),
+                dividerColor = dividerColor,
+                dividerWidthPx = dp(1),
+                showDividers = dividersOn
+            )
         }
+        compactBar.visibility = if (showCompact && dataReady) View.VISIBLE else if (showCompact) View.INVISIBLE else View.GONE
     }
 
     private fun applyTickerStyle() {
         val s = sp
         val showTicker = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SHOWTICKERBAR, true)
         lastShowTicker = showTicker
-        tickerBar.visibility = if (showTicker) View.VISIBLE else View.GONE
+        tickerBar.visibility = if (showTicker && dataReady) View.VISIBLE else if (showTicker) View.INVISIBLE else View.GONE
 
         val tAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERALPHA, 0.76f).coerceIn(0f, 1f)
         val tScale = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
         val tSpeed = SettingsStore.getIntSafely(s, SettingsStore.KEY_TICKERSPEED, 45).coerceIn(10, 180)
         val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_TICKERNOBLUR, false)
         val adaptive = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_TICKERADAPTIVECOLOR, true)
-        // Dedicated ticker color-pull slider (0% = dark base color, 100% = full adaptive accent).
+        // Dedicated ticker color-pull slider (0% = pure black, 100% = full adaptive accent).
         val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERCOLORPULL, 1.0f).coerceIn(0f, 1f)
 
         val scaleChanged = kotlin.math.abs(tScale - currentTickerScale) > 0.01f
@@ -524,7 +530,7 @@ class NativeHomeViews(
 
         // Ensure bar height scales cleanly while width stays 100% MATCH_PARENT (never use scaleX/scaleY!)
         val lp = tickerBar.layoutParams
-        val desiredH = dp((34f * tScale).roundToInt().coerceAtLeast(28))
+        val desiredH = dp((40f * tScale).roundToInt().coerceAtLeast(32))
         if (lp != null && lp.height != desiredH) {
             lp.height = desiredH
             tickerBar.layoutParams = lp
@@ -534,23 +540,32 @@ class NativeHomeViews(
         val ar = Color.red(accentColor)
         val ag = Color.green(accentColor)
         val ab = Color.blue(accentColor)
-        val glassRgb = if (adaptive) tintDarkGlass(accentColor, 0.15f * pull) else Color.rgb(14, 18, 28)
+        val fullyTransparent = isNoBlur || tAlpha <= 0.004f
 
-        tickerBar.background = if (isNoBlur || tAlpha <= 0.004f) {
-            // 0% = fully transparent background (no veil), only the subtle top hairline.
-            topBorderOnlyDrawable(
-                fill = GradientDrawable().apply { setColor(Color.TRANSPARENT) },
-                borderColor = if (isNoBlur) Color.argb(133, ar, ag, ab) else Color.argb(31, 255, 255, 255),
-                borderPx = dp(1)
+        tickerBar.background = if (fullyTransparent) {
+            GlassBarDrawable(
+                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                fillColors = intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT),
+                positions = floatArrayOf(0f, 0.70f, 1f),
+                topBorderColor = Color.TRANSPARENT,
+                topBorderPx = dp(1)
             )
         } else {
+            val aInt = (tAlpha * 255f).roundToInt().coerceIn(0, 255)
+            val tintSource = if (adaptive) accentColor else Color.WHITE
+            val midRgb = mixRgb(Color.BLACK, tintSource, 0.18f * pull)
+            var topRgb = mixRgb(Color.BLACK, tintSource, 0.32f * pull)
+            topRgb = mixRgb(topRgb, Color.WHITE, 0.18f)
+            val bottomColor = Color.argb(aInt, 0, 0, 0)
+            val midColor = Color.argb((tAlpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
+            val topColor = Color.argb((tAlpha * 0.46f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
             val borderCol = if (adaptive) Color.argb((96f * pull.coerceAtLeast(0.2f)).roundToInt().coerceIn(20, 255), ar, ag, ab) else Color.argb(36, 255, 255, 255)
-            topBorderOnlyDrawable(
-                fill = GradientDrawable().apply {
-                    setColor(Color.argb((tAlpha * 255f).roundToInt().coerceIn(0, 255), Color.red(glassRgb), Color.green(glassRgb), Color.blue(glassRgb)))
-                },
-                borderColor = borderCol,
-                borderPx = dp(1)
+            tickerBar.background = GlassBarDrawable(
+                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                fillColors = intArrayOf(bottomColor, midColor, topColor),
+                positions = floatArrayOf(0f, 0.70f, 1f),
+                topBorderColor = borderCol,
+                topBorderPx = dp(1)
             )
         }
 
@@ -564,6 +579,7 @@ class NativeHomeViews(
 
     fun updateWeather(temp: String, cond: String, sub: String, icon: String) {
         activity.runOnUiThread {
+            markDataReady()
             if (temp.isNotBlank()) weatherTemp.text = temp
             weatherCond.text = cond
             weatherSub.text = sub
@@ -579,6 +595,7 @@ class NativeHomeViews(
 
     fun updateAdhkar(title: String, meta: String) {
         activity.runOnUiThread {
+            markDataReady()
             if (title.isNotBlank()) adhkarTitle.text = title
             if (meta.isNotBlank()) adhkarMeta.text = meta
         }
@@ -603,6 +620,7 @@ class NativeHomeViews(
         } catch (_: Throwable) { }
         if (parsed.isEmpty()) return
         activity.runOnUiThread {
+            markDataReady()
             val sig = buildString {
                 append(accentColor).append('|')
                 for (s in parsed) {
@@ -638,6 +656,7 @@ class NativeHomeViews(
             )
         }
         activity.runOnUiThread {
+            markDataReady()
             val sig = "legacy|$accentColor|" + converted.joinToString("|") { "${it.value}:${it.sub}" }
             if (sig == lastCompactSig) return@runOnUiThread
             lastCompactSig = sig
@@ -653,29 +672,19 @@ class NativeHomeViews(
         val ab = Color.blue(accentColor)
 
         val count = slots.size.coerceAtMost(3)
-        val showDividers = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARDIVIDERS, true)
         for (i in 0 until count) {
             val slot = slots[i]
-
-            if (i > 0 && showDividers) {
-                // Subtle hairline vertical divider between balanced slots (toggleable).
-                val divider = View(ctx).apply {
-                    setBackgroundColor(Color.argb(46, 255, 255, 255))
-                }
-                compactBar.addView(
-                    divider,
-                    LinearLayout.LayoutParams(dp(1), dp(26)).apply {
-                        leftMargin = dp(10)
-                        rightMargin = dp(10)
-                        gravity = Gravity.CENTER_VERTICAL
-                    }
-                )
+            // First slot pinned to the far right edge, second exact center, third far left edge.
+            val itemGravity = when {
+                i == 0 -> Gravity.START
+                i == count - 1 -> Gravity.END
+                else -> Gravity.CENTER_HORIZONTAL
             }
 
             val cell = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
-                gravity = Gravity.CENTER_HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL or itemGravity
                 setPadding(dp(6), dp(1), dp(6), dp(1))
             }
 
@@ -690,14 +699,14 @@ class NativeHomeViews(
                 setShadowLayer(dpF(3f), 0f, dpF(1f), Color.argb(145, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER
+                gravity = itemGravity
             }
 
             // 2. Prominent icon + bold value row
             val midRow = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
-                gravity = Gravity.CENTER
+                gravity = Gravity.CENTER_VERTICAL or itemGravity
             }
             val iconIv = ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
@@ -726,7 +735,7 @@ class NativeHomeViews(
                 setShadowLayer(dpF(3f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER
+                gravity = itemGravity
                 visibility = if (slot.sub.isNotBlank()) View.VISIBLE else View.GONE
             }
 
@@ -795,6 +804,7 @@ class NativeHomeViews(
             }
         }
         if (sig == lastTickerSig) return
+        markDataReady()
         lastTickerSig = sig
         currentTickerCells = cells
         rebuildTickerTrack(cells)
@@ -897,7 +907,7 @@ class NativeHomeViews(
         var groupCells = cells
         val testGroup = buildTickerGroup(groupCells)
         val unspec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        val hSpec = View.MeasureSpec.makeMeasureSpec(dp((34f * currentTickerScale).roundToInt().coerceAtLeast(28)), View.MeasureSpec.AT_MOST)
+        val hSpec = View.MeasureSpec.makeMeasureSpec(dp((40f * currentTickerScale).roundToInt().coerceAtLeast(32)), View.MeasureSpec.AT_MOST)
         testGroup.measure(unspec, hSpec)
         val singleW = testGroup.measuredWidth.coerceAtLeast(1)
 
@@ -1035,21 +1045,6 @@ class NativeHomeViews(
         R.drawable.ic_weather_rain, R.drawable.ic_weather_storm -> Color.parseColor("#60A5FA")
         R.drawable.ic_weather_night -> Color.parseColor("#C4B5FD")
         else -> Color.parseColor("#E2E8F0")
-    }
-
-    private fun topBorderOnlyDrawable(fill: Drawable, borderColor: Int, borderPx: Int): LayerDrawable {
-        val borderLayer = GradientDrawable().apply { setColor(borderColor) }
-        return LayerDrawable(arrayOf(borderLayer, fill)).apply {
-            setLayerInset(1, 0, borderPx, 0, 0)
-        }
-    }
-
-    private fun tintDarkGlass(color: Int, rawRatio: Float): Int {
-        val ratio = rawRatio.coerceIn(0f, 0.45f)
-        val r = (22 * (1f - ratio) + Color.red(color) * ratio).roundToInt().coerceIn(0, 255)
-        val g = (28 * (1f - ratio) + Color.green(color) * ratio).roundToInt().coerceIn(0, 255)
-        val b = (42 * (1f - ratio) + Color.blue(color) * ratio).roundToInt().coerceIn(0, 255)
-        return Color.rgb(r, g, b)
     }
 
     private fun mixRgb(a: Int, b: Int, t: Float): Int {

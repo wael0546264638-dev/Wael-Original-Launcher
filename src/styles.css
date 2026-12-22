@@ -1735,8 +1735,13 @@ html.home-lit .main-info-card .card-header-divider {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  background: linear-gradient(to top, rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.78)), rgba(22, 34, 56, var(--compact-bar-bg-alpha, 0.78)));
+  gap: 0;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, var(--compact-bar-bg-alpha, 0.78)) 0%,
+    rgba(var(--compact-bar-tint-rgb, 0, 0, 0), calc(var(--compact-bar-bg-alpha, 0.78) * 0.72)) 70%,
+    rgba(var(--compact-bar-tint-rgb, 0, 0, 0), calc(var(--compact-bar-bg-alpha, 0.78) * 0.34)) 100%
+  );
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(6px);
   border-top: 1px solid rgba(255, 255, 255, 0.16);
@@ -1751,7 +1756,8 @@ html.home-lit .main-info-card .card-header-divider {
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  border-top: 1px solid rgba(var(--accent-rgb), 0.52);
+  border-top-color: transparent !important;
+  box-shadow: none !important;
   text-shadow:
     0 2px 10px rgba(0, 0, 0, 0.94),
     0 1px 3px rgba(0, 0, 0, 0.96);
@@ -1761,17 +1767,16 @@ html.home-lit .main-info-card .card-header-divider {
   height: 32px;
   background:
     linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.17) 0%,
-      rgba(22, 34, 56, calc(var(--compact-bar-bg-alpha, 0.78) * 0.72)) 30%,
-      rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.78)) 100%
+      to top,
+      rgba(0, 0, 0, var(--compact-bar-bg-alpha, 0.78)) 0%,
+      rgba(var(--compact-bar-tint-rgb, 0, 0, 0), calc(var(--compact-bar-bg-alpha, 0.78) * 0.72)) 70%,
+      rgba(255, 255, 255, calc(var(--compact-bar-bg-alpha, 0.78) * 0.34)) 100%
     ) !important;
   backdrop-filter: blur(12px) saturate(1.22) !important;
   -webkit-backdrop-filter: blur(12px) saturate(1.22) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.24) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
     0 -6px 20px rgba(0, 0, 0, 0.30) !important;
 }
 
@@ -1783,7 +1788,8 @@ html.home-lit .main-info-card .card-header-divider {
   border-inline-start: 0 !important;
 }
 .compact-info-bar.is-alpha-zero,
-.compact-info-bar.is-alpha-zero.is-glass {
+.compact-info-bar.is-alpha-zero.is-glass,
+.compact-info-bar.is-no-blur.is-glass {
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -1795,13 +1801,19 @@ html.home-lit .main-info-card .card-header-divider {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: 0 1 auto;
+  flex: 1 1 0;
+  justify-content: center;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
+
+/* Three-zone order: first far right, second exact center, third far left (RTL). */
+.compact-info-bar > .compact-info-item:first-child { justify-content: flex-start; }
+.compact-info-bar > .compact-info-item:nth-child(2) { justify-content: center; }
+.compact-info-bar > .compact-info-item:last-child { justify-content: flex-end; }
 
 .compact-info-item > span {
   overflow: hidden;
@@ -1817,12 +1829,17 @@ html.home-lit .main-info-card .card-header-divider {
 
 /* Continuous Bottom Marquee Ticker (flush at 0px bottom edge) */
 .ticker-bar {
-  height: calc(34px * var(--ticker-scale, 1));
+  height: calc(40px * var(--ticker-scale, 1));
   min-width: 0;
   max-width: 100%;
   margin: 0 !important;
   padding: 0 !important;
-  background: rgba(var(--ticker-glass-rgb, 22, 28, 42), var(--ticker-bg-alpha, 0.76));
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, var(--ticker-bg-alpha, 0.76)) 0%,
+    rgba(var(--ticker-glass-rgb, 0, 0, 0), calc(var(--ticker-bg-alpha, 0.76) * 0.72)) 70%,
+    rgba(var(--ticker-glass-rgb, 0, 0, 0), calc(var(--ticker-bg-alpha, 0.76) * 0.46)) 100%
+  );
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   border-top: 1px solid rgba(255, 255, 255, 0.12);
@@ -1836,11 +1853,13 @@ html.home-lit .main-info-card .card-header-divider {
     border-color 0.35s ease;
 }
 
-.ticker-bar.is-no-blur {
+.ticker-bar.is-no-blur,
+.ticker-bar.is-alpha-zero {
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  border-top: 1px solid rgba(var(--accent-rgb), 0.52);
+  border-top-color: transparent !important;
+  box-shadow: none !important;
   text-shadow:
     0 2px 10px rgba(0, 0, 0, 0.94),
     0 1px 3px rgba(0, 0, 0, 0.96);
@@ -3809,17 +3828,6 @@ html.home-lit .main-info-card .card-header-divider {
   display: none;
 }
 
-.screensaver-hint {
-  display: none;
-}
-
-.launcher-root[data-screensaver="true"] .screensaver-hint {
-  display: block;
-  margin-top: clamp(4px, 0.8vh, 8px);
-  font-size: clamp(11px, 1.3vh, 13.5px);
-  color: rgba(255, 255, 255, 0.62);
-}
-
 /* Floating Adhan & Notification Banner (translucent glassy adaptive-bordered alert, closed via BACK) */
 .adhan-banner {
   position: fixed;
@@ -4242,62 +4250,63 @@ html.home-lit .main-info-card .card-header-divider {
   display: none !important;
 }
 
-/* Compact info bar -> three ambient cards above the market strip. */
+/* Compact info bar -> three ambient cards above the market strip (0dp gap, bottom padding 2px). */
 .launcher-root[data-screensaver="true"] .compact-info-bar:not(.is-glass) {
   height: auto;
-  padding: clamp(10px, 1.6vh, 18px) clamp(16px, 3vw, 44px) clamp(10px, 1.8vh, 20px);
-  gap: clamp(10px, 1.4vw, 22px);
+  padding: clamp(8px, 1.4vh, 16px) clamp(16px, 3vw, 44px) 2px;
+  gap: 0;
   justify-content: space-between;
-  background: linear-gradient(to top, rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.58)), rgba(8, 12, 24, calc(var(--compact-bar-bg-alpha, 0.58) * 0.22))) !important;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, var(--compact-bar-bg-alpha, 0.78)) 0%,
+    rgba(var(--compact-bar-tint-rgb, 0, 0, 0), calc(var(--compact-bar-bg-alpha, 0.78) * 0.72)) 70%,
+    rgba(var(--compact-bar-tint-rgb, 0, 0, 0), calc(var(--compact-bar-bg-alpha, 0.78) * 0.34)) 100%
+  ) !important;
   backdrop-filter: blur(10px) !important;
   -webkit-backdrop-filter: blur(10px) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.16) !important;
 }
 
-/* Screensaver glass bar: keeps the home glass gradient and full height, and beats
-   the 32px ultra-smooth glass rule (higher specificity) in screensaver mode. */
+/* Screensaver glass bar: pure black BOTTOM_TOP glass with the same 0/70/100 stops. */
 .launcher-root[data-screensaver="true"] .compact-info-bar.is-glass {
   height: auto;
-  padding: clamp(10px, 1.6vh, 18px) clamp(16px, 3vw, 44px) clamp(10px, 1.8vh, 20px);
-  gap: clamp(10px, 1.4vw, 22px);
+  padding: clamp(8px, 1.4vh, 16px) clamp(16px, 3vw, 44px) 2px;
+  gap: 0;
   justify-content: space-between;
   background:
     linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.17) 0%,
-      rgba(22, 34, 56, calc(var(--compact-bar-bg-alpha, 0.78) * 0.72)) 30%,
-      rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.78)) 100%
+      to top,
+      rgba(0, 0, 0, var(--compact-bar-bg-alpha, 0.78)) 0%,
+      rgba(var(--compact-bar-tint-rgb, 0, 0, 0), calc(var(--compact-bar-bg-alpha, 0.78) * 0.72)) 70%,
+      rgba(255, 255, 255, calc(var(--compact-bar-bg-alpha, 0.78) * 0.34)) 100%
     ) !important;
   backdrop-filter: blur(12px) saturate(1.22) !important;
   -webkit-backdrop-filter: blur(12px) saturate(1.22) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.24) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
     0 -6px 20px rgba(0, 0, 0, 0.30) !important;
 }
 
 .launcher-root[data-screensaver="true"] .compact-info-bar.is-no-blur,
-.launcher-root[data-screensaver="true"] .compact-info-bar.is-glass.is-no-blur {
+.launcher-root[data-screensaver="true"] .compact-info-bar.is-glass.is-no-blur,
+.launcher-root[data-screensaver="true"] .compact-info-bar.is-alpha-zero,
+.launcher-root[data-screensaver="true"] .compact-info-bar.is-alpha-zero.is-glass {
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  border-top: 1px solid rgba(var(--accent-rgb), 0.52) !important;
-}
-
-.launcher-root[data-screensaver="true"] .compact-info-bar > .compact-info-item:last-child {
-  margin-inline-start: auto;
-  flex: 0 0 auto;
-  justify-content: flex-end;
+  border-top-color: transparent !important;
+  box-shadow: none !important;
 }
 
 .launcher-root[data-screensaver="true"] .compact-info-item.ss-info-card,
 .launcher-root[data-screensaver="true"] .compact-info-item {
   flex: 1 1 0;
   min-width: 0;
-  max-width: 430px;
+  max-width: none;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: clamp(8px, 1vw, 14px);
   padding: 0 clamp(8px, 1vw, 14px);
   border-radius: 0;
@@ -4309,6 +4318,16 @@ html.home-lit .main-info-card .card-header-divider {
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.62);
   font-size: clamp(13px, 1.5vh, 17px);
 }
+
+.launcher-root[data-screensaver="true"] .compact-info-bar > .compact-info-item:not(:first-child) {
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.18) !important;
+}
+.launcher-root[data-screensaver="true"] .compact-info-bar.no-dividers > .compact-info-item {
+  border-inline-start: 0 !important;
+}
+.launcher-root[data-screensaver="true"] .compact-info-bar > .compact-info-item:first-child { justify-content: flex-start; }
+.launcher-root[data-screensaver="true"] .compact-info-bar > .compact-info-item:nth-child(2) { justify-content: center; }
+.launcher-root[data-screensaver="true"] .compact-info-bar > .compact-info-item:last-child { justify-content: flex-end; }
 
 .launcher-root[data-screensaver="true"] .ss-info-card .compact-icon {
   width: clamp(15px, 1.9vh, 21px);
@@ -4355,10 +4374,22 @@ html.home-lit .main-info-card .card-header-divider {
 /* Market strip: full-bleed, taller and with larger numbers, like the TV reference. */
 .launcher-root[data-screensaver="true"] .ticker-bar {
   height: calc(50px * var(--ticker-scale, 1));
-  background: rgba(6, 10, 18, 0.8);
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, var(--ticker-bg-alpha, 0.80)) 0%,
+    rgba(var(--ticker-glass-rgb, 0, 0, 0), calc(var(--ticker-bg-alpha, 0.80) * 0.72)) 70%,
+    rgba(var(--ticker-glass-rgb, 0, 0, 0), calc(var(--ticker-bg-alpha, 0.80) * 0.46)) 100%
+  ) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+.launcher-root[data-screensaver="true"] .ticker-bar.is-no-blur,
+.launcher-root[data-screensaver="true"] .ticker-bar.is-alpha-zero {
+  background: transparent !important;
+  border-top-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .launcher-root[data-screensaver="true"] .ticker-item {
@@ -5077,17 +5108,22 @@ html.custom-no-blur * { backdrop-filter: none !important; -webkit-backdrop-filte
 html.custom-no-motion * { transition-duration: 60ms !important; animation-duration: 60ms !important; }
 
 /* Ultra mode: keep glass gradient when compact bar glass mode is enabled */
-html.is-ultra-smooth .compact-info-bar:not(.is-glass) {
-  background: rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.92)) !important;
+html.is-ultra-smooth .compact-info-bar:not(.is-glass):not(.is-alpha-zero):not(.is-no-blur) {
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, var(--compact-bar-bg-alpha, 0.78)) 0%,
+    rgba(var(--compact-bar-tint-rgb, 0, 0, 0), calc(var(--compact-bar-bg-alpha, 0.78) * 0.72)) 70%,
+    rgba(var(--compact-bar-tint-rgb, 0, 0, 0), calc(var(--compact-bar-bg-alpha, 0.78) * 0.34)) 100%
+  ) !important;
 }
-html.is-ultra-smooth .compact-info-bar.is-glass {
+html.is-ultra-smooth .compact-info-bar.is-glass:not(.is-alpha-zero):not(.is-no-blur) {
   height: 32px;
   background:
     linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.16) 0%,
-      rgba(20, 30, 52, calc(var(--compact-bar-bg-alpha, 0.78) * 0.75)) 30%,
-      rgba(8, 12, 24, var(--compact-bar-bg-alpha, 0.78)) 100%
+      to top,
+      rgba(0, 0, 0, var(--compact-bar-bg-alpha, 0.78)) 0%,
+      rgba(var(--compact-bar-tint-rgb, 0, 0, 0), calc(var(--compact-bar-bg-alpha, 0.78) * 0.72)) 70%,
+      rgba(255, 255, 255, calc(var(--compact-bar-bg-alpha, 0.78) * 0.34)) 100%
     ) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.24) !important;
   box-shadow:
@@ -5100,8 +5136,13 @@ html.is-ultra-smooth .digital-clock.is-clock-adaptive .analog-clock-svg {
   filter: drop-shadow(0 0 16px rgba(var(--accent-rgb), 0.42)) !important;
 }
 
-html.is-ultra-smooth .ticker-bar {
-  background: rgba(var(--ticker-glass-rgb, 22, 28, 42), var(--ticker-bg-alpha, 0.76)) !important;
+html.is-ultra-smooth .ticker-bar:not(.is-alpha-zero):not(.is-no-blur) {
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, var(--ticker-bg-alpha, 0.76)) 0%,
+    rgba(var(--ticker-glass-rgb, 0, 0, 0), calc(var(--ticker-bg-alpha, 0.76) * 0.72)) 70%,
+    rgba(var(--ticker-glass-rgb, 0, 0, 0), calc(var(--ticker-bg-alpha, 0.76) * 0.46)) 100%
+  ) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -5347,8 +5388,7 @@ html.is-settings-open #launch-toast {
 
 /* Keep the clock, the dates, the Ramadan countdown and the weather badge visible. */
 html.is-settings-open .card-column,
-html.is-settings-open .adhkar-pill,
-html.is-settings-open .screensaver-hint {
+html.is-settings-open .adhkar-pill {
   visibility: hidden;
   pointer-events: none;
 }
@@ -6221,27 +6261,6 @@ html[data-weather-motion="float"] #main-info-card .row-icon {
   0%, 100% { transform: translateX(0); }
   50% { transform: translateX(1.5px); }
 }
-/* Ticker progress */
-.ticker-progress {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  background: rgba(255, 255, 255, 0.06);
-  overflow: hidden;
-  pointer-events: none;
-}
-.ticker-bar { position: relative; }
-.ticker-progress-fill {
-  height: 100%;
-  width: 100%;
-  transform: scaleX(0);
-  transform-origin: right;
-  background: linear-gradient(90deg, var(--accent-color, #38bdf8), rgba(255,255,255,0.6));
-  transition: transform 1s linear;
-}
-
 /* Screensaver prayer line */
 .ss-prayer-line {
   display: block;
@@ -6743,12 +6762,22 @@ html.is-ultra-perf .screensaver-overlay .ss-weather.is-weather-transparent {
   background: transparent !important;
   border: 0 !important;
 }
-html.is-ultra-perf .compact-info-bar {
-  background: rgba(10, 14, 26, max(0.78, var(--compact-bar-bg-alpha, 0.86))) !important;
+html.is-ultra-perf .compact-info-bar:not(.is-alpha-zero):not(.is-no-blur) {
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, var(--compact-bar-bg-alpha, 0.78)) 0%,
+    rgba(var(--compact-bar-tint-rgb, 0, 0, 0), calc(var(--compact-bar-bg-alpha, 0.78) * 0.72)) 70%,
+    rgba(var(--compact-bar-tint-rgb, 0, 0, 0), calc(var(--compact-bar-bg-alpha, 0.78) * 0.34)) 100%
+  ) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.16) !important;
 }
-html.is-ultra-perf .ticker-bar {
-  background: rgba(var(--ticker-glass-rgb, 14, 18, 28), max(0.78, var(--ticker-bg-alpha, 0.84))) !important;
+html.is-ultra-perf .ticker-bar:not(.is-alpha-zero):not(.is-no-blur) {
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, var(--ticker-bg-alpha, 0.76)) 0%,
+    rgba(var(--ticker-glass-rgb, 0, 0, 0), calc(var(--ticker-bg-alpha, 0.76) * 0.72)) 70%,
+    rgba(var(--ticker-glass-rgb, 0, 0, 0), calc(var(--ticker-bg-alpha, 0.76) * 0.46)) 100%
+  ) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
 }
 html.is-ultra-perf .weather-icon-sun .weather-sun-rays,
@@ -6783,5 +6812,29 @@ html.is-home-paused *::after {
 }
 html.is-batch-syncing .launcher-root {
   opacity: 0.9;
+}
+
+/* Final source-of-truth: transparency at 0% / NoBlur must beat every mode pack. */
+html .compact-info-bar.is-alpha-zero,
+html .compact-info-bar.is-no-blur,
+html .compact-info-bar.is-alpha-zero.is-glass,
+html .compact-info-bar.is-no-blur.is-glass,
+html .launcher-root[data-screensaver="true"] .compact-info-bar.is-alpha-zero,
+html .launcher-root[data-screensaver="true"] .compact-info-bar.is-no-blur {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-top-color: transparent !important;
+  box-shadow: none !important;
+}
+html .ticker-bar.is-alpha-zero,
+html .ticker-bar.is-no-blur,
+html .launcher-root[data-screensaver="true"] .ticker-bar.is-alpha-zero,
+html .launcher-root[data-screensaver="true"] .ticker-bar.is-no-blur {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-top-color: transparent !important;
+  box-shadow: none !important;
 }
 
