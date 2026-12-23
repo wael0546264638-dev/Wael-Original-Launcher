@@ -185,6 +185,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private var pendingBatchFullSync = false
     private val rescueHandler = Handler(Looper.getMainLooper())
     private val dpadGuard = FocusEngine.DpadGuard()
+    private val topBarDpadGuard = FocusEngine.DpadGuard(bounceWindowMs = 60L, initialRepeatDelayMs = 260L, repeatIntervalMs = 110L)
+    private var isReorderingDock = false
     private var lastAppliedWallpaperKey: String = ""
     private var wallpaperRotateIntervalMs: Long = 0L
     private var wallpaperNextRotateAtMs: Long = 0L
@@ -835,7 +837,11 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         centerStage = stage
         rootLayout.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         rebuildNativeStageOrder()
-        stage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutNativeStageAndGhosts() }
+        stage.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, oldR, ob ->
+            if (!isReorderingDock && (l != ol || t != ot || r != oldR || b != ob)) {
+                layoutNativeStageAndGhosts()
+            }
+        }
 
         // Top Bar: preserved 4 primary buttons + inline expanding Tools strip.
         topBar = LinearLayout(this).apply {
@@ -1194,9 +1200,10 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             })
             // Live layout listeners re-anchor Dock immediately whenever compactBar/tickerBar finish measuring
             val reanchorListener = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-                if ((bottom - top) != (oldBottom - oldTop)) {
+                if (isReorderingDock) return@OnLayoutChangeListener
+                if (kotlin.math.abs((bottom - top) - (oldBottom - oldTop)) > 1) {
                     rootLayout.post {
-                        if (!isFinishing && !isDestroyed) {
+                        if (!isFinishing && !isDestroyed && !isReorderingDock) {
                             updateNativeBottomLayout()
                         }
                     }
@@ -1206,9 +1213,13 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             nh.tickerBar.addOnLayoutChangeListener(reanchorListener)
             dockScroll?.addOnLayoutChangeListener(reanchorListener)
             val stageCeilingListener = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-                if ((bottom - top) != (oldBottom - oldTop) || top != oldTop || bottom != oldBottom) {
+                if (isReorderingDock) return@OnLayoutChangeListener
+                if (kotlin.math.abs((bottom - top) - (oldBottom - oldTop)) > 1 ||
+                    kotlin.math.abs(top - oldTop) > 1 ||
+                    kotlin.math.abs(bottom - oldBottom) > 1
+                ) {
                     rootLayout.post {
-                        if (!isFinishing && !isDestroyed) {
+                        if (!isFinishing && !isDestroyed && !isReorderingDock) {
                             layoutNativeStageAndGhosts()
                         }
                     }
@@ -1342,6 +1353,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     }
 
     private fun layoutNativeStageAndGhosts() {
+        if (isReorderingDock) return
         val rootLayout = root ?: return
         val locRoot = IntArray(2)
         rootLayout.getLocationInWindow(locRoot)
@@ -1674,14 +1686,23 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             val curScale = SettingsStore.getFloatSafely(curSp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
             val curCircular = SettingsStore.getBooleanSafely(curSp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
             if (v is Button) {
-                ColorEngine.applyPillState(v, resources.displayMetrics.density, curAlpha, curScale, accentColor, curCircular, focused = hasFocus)
+                ColorEngine.applyPillState(
+                    v,
+                    resources.displayMetrics.density,
+                    curAlpha,
+                    curScale,
+                    accentColor,
+                    curCircular,
+                    focused = hasFocus,
+                    palette = SettingsStore.resolveAdaptivePalette(this)
+                )
                 if (v === btnHomeSetup && !hasFocus) {
                     updateHomeSetupButtonVisibility()
                 }
             }
-            if (hasFocus && ::toolsInline.isInitialized) {
+            if (hasFocus && ::toolsInline.isInitialized && toolsInline.visibility == View.VISIBLE && v.parent !== toolsInline) {
                 val pinned = SettingsStore.getBooleanSafely(curSp, SettingsStore.KEY_TOOLSPINNEDOPEN, false)
-                if (v.parent !== toolsInline && toolsInline.visibility == View.VISIBLE && !pinned) {
+                if (!pinned) {
                     toolsInline.visibility = View.GONE
                     updateFocusChains()
                 }
@@ -3225,8 +3246,52 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         dockApps.add(target, item)
         pendingDockFocusPkg = pkg
         pendingDockFocusIdx = target
-        saveDockOrder()
-        buildDock()
+
+        val ds = dockScroll
+        val prevMinH = ds?.minimumHeight ?: 0
+        val lockedH = ds?.height ?: 0
+        isReorderingDock = true
+        try {
+            if (ds != null && lockedH > 0) ds.minimumHeight = lockedH
+            saveDockOrder()
+            lastDockSignature = computeDockSignature(SettingsStore.prefs(this))
+
+            val holder = dockTileHolders[pkg]
+            val tileView = holder?.tileRoot ?: dock.findViewWithTag<View>(pkg)
+            if (tileView != null && dock.childCount == dockApps.size) {
+                // In-place child swap keeps dockScroll height constant and NEVER triggers upper-stage layout jumps.
+                dock.removeView(tileView)
+                dock.addView(tileView, target.coerceIn(0, dock.childCount))
+
+                val dockList = (0 until dock.childCount).map { dock.getChildAt(it) }
+                val cardVisible = cardGhost?.visibility == View.VISIBLE && cardRectReady
+                val adhkarVisible = adhkarGhost?.visibility == View.VISIBLE && adhkarRectReady
+                val upFromDock = when {
+                    cardVisible -> cardGhost?.id ?: View.NO_ID
+                    adhkarVisible -> adhkarGhost?.id ?: View.NO_ID
+                    else -> firstTopPill()?.id ?: View.NO_ID
+                }
+                FocusEngine.wireRow(dockList, isRtl = isRtlLayout(), upId = upFromDock, downId = View.NO_ID, wrap = false)
+                tileView.requestFocus()
+                ds?.post {
+                    if (ds.isAttachedToWindow) {
+                        val scrollX = (tileView.left - (ds.width - tileView.width) / 2).coerceAtLeast(0)
+                        ds.smoothScrollTo(scrollX, 0)
+                        ds.minimumHeight = prevMinH
+                    }
+                    isReorderingDock = false
+                }
+            } else {
+                buildDock()
+                ds?.post {
+                    ds.minimumHeight = prevMinH
+                    isReorderingDock = false
+                } ?: run { isReorderingDock = false }
+            }
+        } catch (_: Throwable) {
+            if (ds != null) ds.minimumHeight = prevMinH
+            isReorderingDock = false
+        }
     }
 
     private fun saveDockOrder() {
@@ -3634,8 +3699,22 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         }
     }
 
+    private fun isInsideTopBarView(v: View?): Boolean {
+        if (!::topBar.isInitialized || v == null) return false
+        var cur: View? = v
+        while (cur != null) {
+            if (cur === topBar) return true
+            cur = cur.parent as? View
+        }
+        return false
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (dpadGuard.shouldConsume(event, currentFocus)) return true
+        val curFocusForGuard = currentFocus
+        val isHorizOnTopBar = (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) &&
+            isInsideTopBarView(curFocusForGuard)
+        val guard = if (isHorizOnTopBar) topBarDpadGuard else dpadGuard
+        if (guard.shouldConsume(event, curFocusForGuard)) return true
         if (CompactAppMenu.handleKeyEvent(this, event)) return true
         if (!homeInitialized) return super.dispatchKeyEvent(event)
 

@@ -53,6 +53,7 @@ object SettingsStore {
     const val KEY_CLOCKSTYLE = "clockStyle"
     const val KEY_CLOCKADAPTIVECOLOR = "clockAdaptiveColor"
     const val KEY_CLOCKGRADIENTDIRECTION = "clockGradientDirection"
+    const val KEY_CLOCKMINUTEPULSE = "clockMinutePulse"
     const val KEY_ACTIVETABIDX = "activeTabIdx"
     const val KEY_TABORDER = "tabOrder"
     const val KEY_ENABLEDTABS = "enabledTabs"
@@ -839,6 +840,7 @@ object SettingsStore {
         if (!sp.contains(KEY_FONTCLOCK)) e.putString(KEY_FONTCLOCK, "tajawal")
         if (!sp.contains(KEY_CLOCKADAPTIVECOLOR)) e.putBoolean(KEY_CLOCKADAPTIVECOLOR, false)
         if (!sp.contains(KEY_CLOCKGRADIENTDIRECTION)) e.putString(KEY_CLOCKGRADIENTDIRECTION, "to-bottom")
+        if (!sp.contains(KEY_CLOCKMINUTEPULSE)) e.putBoolean(KEY_CLOCKMINUTEPULSE, true)
         if (!sp.contains(KEY_FONTUI)) e.putString(KEY_FONTUI, "tajawal")
         if (!sp.contains(KEY_FONTSACRED)) e.putString(KEY_FONTSACRED, "amiri")
         if (!sp.contains(KEY_DATEFORMAT)) e.putString(KEY_DATEFORMAT, "both")

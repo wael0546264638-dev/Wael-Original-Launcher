@@ -21,6 +21,8 @@ object ColorEngine {
 
     private val pillCache = LruCache<String, GradientDrawable>(64)
     private val pillMeta = WeakHashMap<Button, PillMeta>()
+    private val pillLayoutSig = WeakHashMap<Button, String>()
+    private val pillIconSig = WeakHashMap<Button, String>()
 
     fun registerPill(button: Button, iconRes: Int, label: String) {
         pillMeta[button] = PillMeta(iconRes = iconRes, iconFallback = "", label = label)
@@ -78,79 +80,100 @@ object ColorEngine {
         scale: Float,
         accentColor: Int,
         circular: Boolean,
-        focused: Boolean
+        focused: Boolean,
+        palette: SettingsStore.AdaptivePalette? = null
     ) {
-        val pal = SettingsStore.resolveAdaptivePalette(button.context)
+        val pal = palette ?: SettingsStore.resolveAdaptivePalette(button.context)
         val pillH = (density * (if (circular) 30f else 26f) * scale).toInt().coerceAtLeast(24)
         val hPad = (density * (if (circular) 12f else 9.5f)).toInt()
         val meta = pillMeta[button]
         val iconOnly = circular && !focused
 
         button.background = pillBackground(density, alpha, accentColor, focused, circular, pal)
-        button.elevation = 0f
-        button.gravity = Gravity.CENTER
-        button.isSingleLine = true
-        button.maxLines = 1
-        button.ellipsize = null
-        button.setIncludeFontPadding(false)
-        button.typeface = NativeResourcePool.getThmanyahFont(button.context, if (focused) "bold" else "medium")
-        button.textSize = if (iconOnly) (12.5f * scale) else (10.5f * scale)
+        if (button.elevation != 0f) button.elevation = 0f
 
         val textTint = if (focused) pal.onPill else NativeResourcePool.withAlpha(pal.text, 0.92f)
         val iconTint = if (focused) pal.onPill else pal.accent
         button.setTextColor(textTint)
 
-        if (meta != null) {
-            if (meta.iconRes != 0) {
-                val iconPx = (density * (if (iconOnly) 14f else 12.5f) * scale).toInt().coerceAtLeast(12)
-                val drawable = try {
-                    button.context.getDrawable(meta.iconRes)?.mutate()?.apply {
-                        setBounds(0, 0, iconPx, iconPx)
-                        setTint(iconTint)
-                    }
-                } catch (_: Throwable) {
-                    null
-                }
-                if (iconOnly) {
-                    if (button.text.isNotEmpty()) button.text = ""
-                    button.compoundDrawablePadding = 0
-                    button.setCompoundDrawables(null, drawable, null, null)
-                } else {
-                    if (button.text.toString() != meta.label) button.text = meta.label
-                    button.compoundDrawablePadding = (density * 5.5f).toInt()
-                    button.setCompoundDrawablesRelative(drawable, null, null, null)
-                }
+        val nextLayoutSig = "$circular|$iconOnly|$pillH|$hPad|${(scale * 100).toInt()}|${meta?.label ?: ""}"
+        val layoutChanged = pillLayoutSig[button] != nextLayoutSig
+        if (layoutChanged) {
+            pillLayoutSig[button] = nextLayoutSig
+            button.gravity = Gravity.CENTER
+            button.isSingleLine = true
+            button.maxLines = 1
+            button.ellipsize = null
+            button.setIncludeFontPadding(false)
+            // Constant font weight prevents pill width jump / topBar relayout on every focus switch.
+            button.typeface = NativeResourcePool.getThmanyahFont(button.context, "bold")
+            button.textSize = if (iconOnly) (12.5f * scale) else (10.5f * scale)
+
+            if (iconOnly) {
+                button.setPadding(0, 0, 0, 0)
+                button.minWidth = pillH
+                button.minimumWidth = pillH
             } else {
-                button.setCompoundDrawablesRelative(null, null, null, null)
-                val nextText = if (iconOnly) meta.iconFallback else "${meta.iconFallback}  ${meta.label}"
-                if (button.text.toString() != nextText) button.text = nextText
+                button.setPadding(hPad, 0, hPad, 0)
+                button.minWidth = if (circular) pillH else 0
+                button.minimumWidth = if (circular) pillH else 0
             }
-            button.contentDescription = meta.label
+
+            val lp = button.layoutParams as? LinearLayout.LayoutParams
+            if (lp != null) {
+                val targetW = if (iconOnly) pillH else LinearLayout.LayoutParams.WRAP_CONTENT
+                if (lp.width != targetW || lp.height != pillH) {
+                    lp.width = targetW
+                    lp.height = pillH
+                    button.layoutParams = lp
+                }
+            }
         }
 
-        if (iconOnly) {
-            button.setPadding(0, 0, 0, 0)
-            button.minWidth = pillH
-            button.minimumWidth = pillH
-        } else {
-            button.setPadding(hPad, 0, hPad, 0)
-            button.minWidth = if (circular) pillH else 0
-            button.minimumWidth = if (circular) pillH else 0
-        }
-
-        val lp = button.layoutParams as? LinearLayout.LayoutParams
-        if (lp != null) {
-            val targetW = if (iconOnly) pillH else LinearLayout.LayoutParams.WRAP_CONTENT
-            if (lp.width != targetW || lp.height != pillH) {
-                lp.width = targetW
-                lp.height = pillH
-                button.layoutParams = lp
+        if (meta != null) {
+            val nextIconSig = "${meta.iconRes}|${meta.iconFallback}|${meta.label}|$iconOnly|$iconTint|${(scale * 100).toInt()}"
+            if (pillIconSig[button] != nextIconSig) {
+                pillIconSig[button] = nextIconSig
+                if (meta.iconRes != 0) {
+                    val iconPx = (density * (if (iconOnly) 14f else 12.5f) * scale).toInt().coerceAtLeast(12)
+                    val drawable = try {
+                        button.context.getDrawable(meta.iconRes)?.mutate()?.apply {
+                            setBounds(0, 0, iconPx, iconPx)
+                            setTint(iconTint)
+                        }
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (iconOnly) {
+                        if (button.text.isNotEmpty()) button.text = ""
+                        button.compoundDrawablePadding = 0
+                        button.setCompoundDrawables(null, drawable, null, null)
+                    } else {
+                        if (button.text.toString() != meta.label) button.text = meta.label
+                        val pad = (density * 5.5f).toInt()
+                        if (button.compoundDrawablePadding != pad) button.compoundDrawablePadding = pad
+                        button.setCompoundDrawablesRelative(drawable, null, null, null)
+                    }
+                } else {
+                    button.setCompoundDrawablesRelative(null, null, null, null)
+                    val nextText = if (iconOnly) meta.iconFallback else "${meta.iconFallback}  ${meta.label}"
+                    if (button.text.toString() != nextText) button.text = nextText
+                }
+                if (button.contentDescription != meta.label) {
+                    button.contentDescription = meta.label
+                }
             }
         }
 
         val targetScale = if (focused) 1.04f else 1f
-        if (button.scaleX != targetScale) {
-            button.animate().scaleX(targetScale).scaleY(targetScale).setDuration(80L).start()
+        button.animate().cancel()
+        if (kotlin.math.abs(button.scaleX - targetScale) > 0.002f) {
+            button.animate()
+                .scaleX(targetScale)
+                .scaleY(targetScale)
+                .setDuration(60L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
         } else {
             button.scaleX = targetScale
             button.scaleY = targetScale
@@ -166,12 +189,13 @@ object ColorEngine {
         val alpha = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARALPHA, 0.78f)
         val scale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
         val circular = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
+        val palette = SettingsStore.resolveAdaptivePalette(topBar.context)
 
         // Keep the bar container transparent so only individual adaptive pills appear (SaudiTV style).
         topBar.background = null
         topBar.alpha = 1f
 
-        styleContainerPills(topBar, density, alpha, scale, accentColor, circular)
+        styleContainerPills(topBar, density, alpha, scale, accentColor, circular, palette)
     }
 
     private fun styleContainerPills(
@@ -180,14 +204,15 @@ object ColorEngine {
         alpha: Float,
         scale: Float,
         accentColor: Int,
-        circular: Boolean
+        circular: Boolean,
+        palette: SettingsStore.AdaptivePalette
     ) {
         for (i in 0 until group.childCount) {
             val child = group.getChildAt(i)
             if (child is LinearLayout) {
-                styleContainerPills(child, density, alpha, scale, accentColor, circular)
+                styleContainerPills(child, density, alpha, scale, accentColor, circular, palette)
             } else if (child is Button) {
-                applyPillState(child, density, alpha, scale, accentColor, circular, child.hasFocus())
+                applyPillState(child, density, alpha, scale, accentColor, circular, child.hasFocus(), palette)
             }
         }
     }

@@ -462,7 +462,7 @@ class SettingsActivity : Activity() {
                 if (focusedNavEntry != null) {
                     refreshNavStyles(focusedNavId = focusedNavEntry.key, showOpenedIdle = false)
                     val secIdx = SECTIONS.indexOfFirst { it.id == focusedNavEntry.key }
-                    if (secIdx >= 0) navRecycler.smoothScrollToPosition(secIdx)
+                    if (secIdx >= 0) ensureNavPositionVisible(secIdx)
                     if (hoveredNavSectionId != focusedNavEntry.key) {
                         hoveredNavSectionId = focusedNavEntry.key
                         focusedElementPreview = "none"
@@ -2916,7 +2916,11 @@ class SettingsActivity : Activity() {
     private val dirtyKeys = LinkedHashSet<String>()
     private val sessionDirtyKeys = LinkedHashSet<String>()
     private var sessionBatchSent: Boolean = false
-    private val dpadGuard = FocusEngine.DpadGuard()
+    private val dpadGuard = FocusEngine.DpadGuard(
+        bounceWindowMs = 200L,
+        initialRepeatDelayMs = 360L,
+        repeatIntervalMs = 200L
+    )
     private val persistExecutor = Executors.newSingleThreadExecutor()
 
     private fun detectScreensaverFocusGroup(v: View): String {
@@ -3464,6 +3468,7 @@ class SettingsActivity : Activity() {
             savePref(SettingsStore.KEY_DATEFORMAT, it)
         }
         addToggleRow("نظام 24 ساعة", SettingsStore.KEY_USE24HOURCLOCK, false)
+        addToggleRow("نبض الساعة عند تغيّر كل دقيقة", SettingsStore.KEY_CLOCKMINUTEPULSE, true)
 
         addSectionTitle("اتجاه تدرج لون الساعة")
         addChoiceChips(
@@ -8075,10 +8080,17 @@ class SettingsActivity : Activity() {
                             }
                             val nextIdx = (idx + if (dir == View.FOCUS_DOWN) 1 else -1)
                             if (nextIdx in SECTIONS.indices) {
-                                navRecycler.scrollToPosition(nextIdx)
+                                ensureNavPositionVisible(nextIdx)
                                 val nextView = navButtons[SECTIONS[nextIdx].id]
                                     ?: navRecycler.findViewHolderForAdapterPosition(nextIdx)?.itemView
-                                nextView?.requestFocus()
+                                if (nextView != null) {
+                                    nextView.requestFocus()
+                                } else {
+                                    navRecycler.post {
+                                        val vh = navRecycler.findViewHolderForAdapterPosition(nextIdx)
+                                        (navButtons[SECTIONS[nextIdx].id] ?: vh?.itemView)?.requestFocus()
+                                    }
+                                }
                             }
                         }
                         return true
@@ -8181,7 +8193,7 @@ class SettingsActivity : Activity() {
                 if (isNavLocked) return@setOnFocusChangeListener
                 if (f) {
                     refreshNavStyles(focusedNavId = sec.id, showOpenedIdle = false)
-                    navRecycler.smoothScrollToPosition(position)
+                    ensureNavPositionVisible(position)
                     if (openedSectionId == null && activeSectionId != sec.id) {
                         activeSectionId = sec.id
                         updateSectionHeader(sec.id)
@@ -8195,6 +8207,23 @@ class SettingsActivity : Activity() {
             btn.setOnClickListener {
                 openSectionFromNav(sec.id)
             }
+        }
+    }
+
+    /** Scroll navRecycler strictly when target item is outside completely visible viewport (no competing smooth scroll). */
+    private fun ensureNavPositionVisible(position: Int) {
+        if (!::navRecycler.isInitialized) return
+        val lm = navRecycler.layoutManager as? LinearLayoutManager ?: return
+        val first = lm.findFirstCompletelyVisibleItemPosition()
+        val last = lm.findLastCompletelyVisibleItemPosition()
+        if (first == RecyclerView.NO_POSITION || last == RecyclerView.NO_POSITION) {
+            navRecycler.scrollToPosition(position)
+            return
+        }
+        if (position < first) {
+            lm.scrollToPositionWithOffset(position, 0)
+        } else if (position > last) {
+            navRecycler.scrollToPosition(position)
         }
     }
 

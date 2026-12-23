@@ -217,6 +217,8 @@ class NativeScreensaverInfoBar(private val context: Context) {
         mainHandler.post { updateItemsImpl(raw) }
     }
 
+    private var lastLayoutSig: String = ""
+
     private fun updateItemsImpl(jsonArrayString: String) {
         if (jsonArrayString == lastItemsJson) return
         val items = mutableListOf<JSONObject>()
@@ -229,8 +231,41 @@ class NativeScreensaverInfoBar(private val context: Context) {
         } catch (_: Throwable) { }
         lastItemsJson = jsonArrayString
 
+        if (items.isEmpty()) {
+            lastLayoutSig = ""
+            view.removeAllViews()
+            return
+        }
+
+        val layoutSig = "${items.size}|$accentColor|${palette.accent}|${palette.text}|${palette.sub}|" +
+            items.mapIndexed { idx, o ->
+                o.optString("t", when (idx) { 0 -> "prayer"; 1 -> "islamicEvents"; else -> "match" })
+            }.joinToString(",")
+
+        if (layoutSig == lastLayoutSig && view.childCount == items.size) {
+            for (idx in items.indices) {
+                val o = items[idx]
+                val item = view.getChildAt(idx) as? LinearLayout ?: continue
+                val col = item.getChildAt(1) as? LinearLayout ?: continue
+                val labelTv = col.getChildAt(0) as? TextView
+                val valueTv = col.getChildAt(1) as? TextView
+                val subTv = col.getChildAt(2) as? TextView
+                val label = o.optString("l", "")
+                val value = o.optString("v", "")
+                val sub = o.optString("s", "")
+                if (labelTv != null && labelTv.text.toString() != label) labelTv.text = label
+                if (valueTv != null && valueTv.text.toString() != value) valueTv.text = value
+                if (subTv != null) {
+                    if (subTv.text.toString() != sub) subTv.text = sub
+                    val wantSubVis = if (sub.isNotBlank()) View.VISIBLE else View.INVISIBLE
+                    if (subTv.visibility != wantSubVis) subTv.visibility = wantSubVis
+                }
+            }
+            return
+        }
+
+        lastLayoutSig = layoutSig
         view.removeAllViews()
-        if (items.isEmpty()) return
 
         val labelTf = NativeResourcePool.getThmanyahFont(context, "medium")
         val valueTf = NativeResourcePool.getThmanyahFont(context, "bold")

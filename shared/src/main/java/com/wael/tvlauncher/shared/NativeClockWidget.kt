@@ -1,11 +1,14 @@
 package com.wael.tvlauncher.shared
 
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.content.Context
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
+import android.view.animation.PathInterpolator
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -53,9 +56,17 @@ class NativeClockWidget(
     private var clockScale: Float = 1.0f
     private var clockAlpha: Float = 1.0f
     private var showPrayerLine: Boolean = true
+    private var pulseEnabled: Boolean = true
+    private var hasPaintedMinute: Boolean = false
+    private var activePulseAnimator: AnimatorSet? = null
     private var fontClockPref: String = "tajawal"
     private var lastMinuteKey: Int = -1
     private var lastShaderSig: String = ""
+    private var lastTimeText: String = ""
+    private var lastPeriodText: String = ""
+    private var lastDateText: String = ""
+    private var lastPrayerText: String = ""
+    private var lastRamadanText: String = ""
     private var maxAvailableHeightPx: Int = 0
     private var baseTimeSpValue: Float = 66f
     private var baseDialPxValue: Int = 142
@@ -110,18 +121,23 @@ class NativeClockWidget(
         digitalRow.clipToPadding = false
 
         timeView.includeFontPadding = false
+        timeView.fontFeatureSettings = "tnum"
         timeView.setTextColor(Color.WHITE)
         timeView.setShadowLayer(dpF(14f), 0f, dpF(4f), Color.argb(145, 0, 0, 0))
-        timeView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            applyClockGradientIfNeeded(force = false)
+        timeView.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, oldR, ob ->
+            if ((r - l) != (oldR - ol) || (b - t) != (ob - ot)) {
+                applyClockGradientIfNeeded(force = false)
+            }
         }
 
         periodView.includeFontPadding = false
         periodView.setTextColor(Color.argb(215, 232, 240, 255))
         periodView.setShadowLayer(dpF(8f), 0f, dpF(2f), Color.argb(135, 0, 0, 0))
         periodView.setPadding(dp(6), 0, 0, dp(10))
-        periodView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            applyClockGradientIfNeeded(force = false)
+        periodView.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, oldR, ob ->
+            if ((r - l) != (oldR - ol) || (b - t) != (ob - ot)) {
+                applyClockGradientIfNeeded(force = false)
+            }
         }
 
         digitalRow.addView(timeView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -154,8 +170,10 @@ class NativeClockWidget(
         ramadanBadge.setShadowLayer(dpF(10f), 0f, dpF(2f), Color.argb(165, 0, 0, 0))
         ramadanBadge.setPadding(dp(8), dp(2), dp(8), dp(2))
         ramadanBadge.visibility = View.GONE
-        ramadanBadge.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            updateRamadanBadgeStyle()
+        ramadanBadge.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, oldR, ob ->
+            if ((r - l) != (oldR - ol) || (b - t) != (ob - ot)) {
+                updateRamadanBadgeStyle()
+            }
         }
         addView(ramadanBadge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -215,6 +233,10 @@ class NativeClockWidget(
         } else {
             true
         }
+        pulseEnabled = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CLOCKMINUTEPULSE, true)
+        if (!pulseEnabled) {
+            cancelMinutePulse()
+        }
 
         val isAnalog = isAnalogStyle(clockStyle)
         analogView.visibility = if (isAnalog) View.VISIBLE else View.GONE
@@ -260,6 +282,12 @@ class NativeClockWidget(
         alpha = clockAlpha
         lastShaderSig = ""
         lastMinuteKey = -1
+        hasPaintedMinute = false
+        lastTimeText = ""
+        lastPeriodText = ""
+        lastDateText = ""
+        lastPrayerText = ""
+        lastRamadanText = ""
         updateClockNow()
         fitWithinAvailableHeight()
         applyClockGradientIfNeeded(force = true)
@@ -422,6 +450,9 @@ class NativeClockWidget(
         val min = cal.get(Calendar.MINUTE)
         val sec = cal.get(Calendar.SECOND)
 
+        val minKey = h24 * 60 + min + cal.get(Calendar.DAY_OF_YEAR) * 2000
+        val minuteChanged = (minKey != lastMinuteKey)
+
         if (isAnalogStyle(clockStyle)) {
             analogView.setTime(h24, min, sec)
         } else {
@@ -431,14 +462,28 @@ class NativeClockWidget(
                 val h12 = if (h24 % 12 == 0) 12 else h24 % 12
                 String.format(Locale.US, "%d:%02d", h12, min)
             }
-            timeView.text = NativeResourcePool.localizeDigits(formatted, easternDigits)
-            periodView.text = if (h24 >= 12) "م" else "ص"
-            applyClockGradientIfNeeded(force = false)
+            val localizedTime = NativeResourcePool.localizeDigits(formatted, easternDigits)
+            if (localizedTime != lastTimeText) {
+                lastTimeText = localizedTime
+                timeView.text = localizedTime
+            }
+            val periodStr = if (h24 >= 12) "م" else "ص"
+            if (periodStr != lastPeriodText) {
+                lastPeriodText = periodStr
+                periodView.text = periodStr
+            }
+            if (timeView.paint.shader == null && useGradient) {
+                applyClockGradientIfNeeded(force = false)
+            }
         }
 
-        val minKey = h24 * 60 + min + cal.get(Calendar.DAY_OF_YEAR) * 2000
-        if (minKey == lastMinuteKey) return
+        if (!minuteChanged) return
+        val shouldPulse = hasPaintedMinute && pulseEnabled && !isAnalogStyle(clockStyle)
         lastMinuteKey = minKey
+        hasPaintedMinute = true
+        if (shouldPulse) {
+            playMinutePulse()
+        }
 
         val hijriOffset = SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0)
         val hInfo = PrayerTimeCalculator.hijriDateFor(cal.timeInMillis, tzId, hijriOffset)
@@ -453,7 +498,11 @@ class NativeClockWidget(
             "none" -> ""
             else -> "$dayName · ${hInfo.day} ${hInfo.monthName} ${hInfo.year} هـ · $gDay $gMonth"
         }
-        dateView.text = NativeResourcePool.localizeDigits(dateText, easternDigits)
+        val localizedDate = NativeResourcePool.localizeDigits(dateText, easternDigits)
+        if (localizedDate != lastDateText) {
+            lastDateText = localizedDate
+            dateView.text = localizedDate
+        }
 
         if (showPrayerLine) {
             val lat = loc.optDouble("lat", 31.8667)
@@ -479,40 +528,90 @@ class NativeClockWidget(
                 val nameTimePart = NativeResourcePool.localizeDigits("${nextP.name} $adhanStr", easternDigits)
                 val remainPart = NativeResourcePool.localizeDigits(" · $remain", easternDigits)
                 val full = "$iconPart$labelPart$nameTimePart$remainPart"
-                val sb = SpannableStringBuilder(full)
-                val brightAccent = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.16f)
-                val softLight = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.56f)
-                val iEnd = iconPart.length
-                val lEnd = iEnd + labelPart.length
-                val nEnd = lEnd + nameTimePart.length
-                sb.setSpan(ForegroundColorSpan(accentColor), 0, iEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(ForegroundColorSpan(softLight), iEnd, lEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(ForegroundColorSpan(brightAccent), lEnd, nEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), lEnd, nEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(ForegroundColorSpan(Color.argb(235, 241, 245, 249)), nEnd, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                prayerLineView.setTextColor(softLight)
-                prayerLineView.text = sb
+                if (full != lastPrayerText) {
+                    lastPrayerText = full
+                    val sb = SpannableStringBuilder(full)
+                    val brightAccent = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.16f)
+                    val softLight = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.56f)
+                    val iEnd = iconPart.length
+                    val lEnd = iEnd + labelPart.length
+                    val nEnd = lEnd + nameTimePart.length
+                    sb.setSpan(ForegroundColorSpan(accentColor), 0, iEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(ForegroundColorSpan(softLight), iEnd, lEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(ForegroundColorSpan(brightAccent), lEnd, nEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), lEnd, nEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(ForegroundColorSpan(Color.argb(235, 241, 245, 249)), nEnd, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    prayerLineView.setTextColor(softLight)
+                    prayerLineView.text = sb
+                }
             }
         }
 
         val prevRamVis = ramadanBadge.visibility
         val daysRam = PrayerTimeCalculator.daysUntilRamadan(tzId, hijriOffset)
         if (daysRam != null && daysRam in 0..60) {
-            ramadanBadge.visibility = View.VISIBLE
+            if (ramadanBadge.visibility != View.VISIBLE) ramadanBadge.visibility = View.VISIBLE
             val rawRam = if (daysRam == 0) "رمضان مبارك" else "باقي على رمضان $daysRam يوماً"
-            ramadanBadge.text = NativeResourcePool.localizeDigits(rawRam, easternDigits)
+            val locRam = NativeResourcePool.localizeDigits(rawRam, easternDigits)
+            if (locRam != lastRamadanText) {
+                lastRamadanText = locRam
+                ramadanBadge.text = locRam
+            }
         } else {
-            ramadanBadge.visibility = View.GONE
+            if (ramadanBadge.visibility != View.GONE) ramadanBadge.visibility = View.GONE
+            lastRamadanText = ""
         }
         if (prevRamVis != ramadanBadge.visibility && maxAvailableHeightPx > 0) {
             fitWithinAvailableHeight()
         }
     }
 
+    /** Exact WebView clock-pulse keyframes (src/styles.css): 1 -> 1.06 (35%) -> 1 (100%) in 900ms ease. */
+    private fun playMinutePulse() {
+        if (timeView.visibility != View.VISIBLE || digitalRow.visibility != View.VISIBLE) return
+        cancelMinutePulse()
+        val w = timeView.width
+        val h = timeView.height
+        if (w > 0 && h > 0) {
+            timeView.pivotX = w * 0.5f
+            timeView.pivotY = h * 0.5f
+        }
+        val ease = PathInterpolator(0.25f, 0.1f, 0.25f, 1.0f)
+        val upX = ObjectAnimator.ofFloat(timeView, View.SCALE_X, 1f, 1.06f).apply {
+            duration = 315L
+            interpolator = ease
+        }
+        val upY = ObjectAnimator.ofFloat(timeView, View.SCALE_Y, 1f, 1.06f).apply {
+            duration = 315L
+            interpolator = ease
+        }
+        val downX = ObjectAnimator.ofFloat(timeView, View.SCALE_X, 1.06f, 1f).apply {
+            duration = 585L
+            interpolator = ease
+        }
+        val downY = ObjectAnimator.ofFloat(timeView, View.SCALE_Y, 1.06f, 1f).apply {
+            duration = 585L
+            interpolator = ease
+        }
+        val upSet = AnimatorSet().apply { playTogether(upX, upY) }
+        val downSet = AnimatorSet().apply { playTogether(downX, downY) }
+        val seq = AnimatorSet().apply { playSequentially(upSet, downSet) }
+        activePulseAnimator = seq
+        seq.start()
+    }
+
+    private fun cancelMinutePulse() {
+        activePulseAnimator?.cancel()
+        activePulseAnimator = null
+        if (timeView.scaleX != 1f) timeView.scaleX = 1f
+        if (timeView.scaleY != 1f) timeView.scaleY = 1f
+    }
+
     fun startTicking() {
         if (running) return
         running = true
         lastMinuteKey = -1
+        hasPaintedMinute = false
         handler.removeCallbacks(tickRunnable)
         handler.post(tickRunnable)
     }
@@ -520,6 +619,7 @@ class NativeClockWidget(
     fun stopTicking() {
         running = false
         handler.removeCallbacks(tickRunnable)
+        cancelMinutePulse()
     }
 
     override fun onAttachedToWindow() {

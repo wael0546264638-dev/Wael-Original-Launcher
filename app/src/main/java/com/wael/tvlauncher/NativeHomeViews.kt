@@ -928,6 +928,8 @@ class NativeHomeViews(
         }
     }
 
+    private var lastCompactLayoutSig: String = ""
+
     fun updateCompactRich(jsonArrayString: String?) {
         val parsed = parseCompactRichJson(jsonArrayString)
         if (parsed.isEmpty()) return
@@ -938,8 +940,8 @@ class NativeHomeViews(
             if (sig == lastCompactSig) return@runOnUiThread
             lastCompactSig = sig
             currentCompactSlots = parsed
-            renderCompactSlots(parsed)
-            onChromeLayoutChanged.invoke()
+            val rebuilt = renderCompactSlots(parsed)
+            if (rebuilt) onChromeLayoutChanged.invoke()
         }
     }
 
@@ -974,14 +976,41 @@ class NativeHomeViews(
         }
     }
 
-    private fun renderCompactSlots(slots: List<CompactSlot>) {
+    private fun renderCompactSlots(slots: List<CompactSlot>): Boolean {
+        val count = slots.size.coerceAtMost(3)
+        val layoutSig = "$count|$accentColor|${palette.accent}|${palette.text}|${palette.sub}|" +
+            (0 until count).joinToString(",") { slots[it].type }
+
+        // Fast in-place text update prevents removeAllViews() & full-screen relayout flicker every minute.
+        if (layoutSig == lastCompactLayoutSig && compactBar.childCount == count) {
+            for (i in 0 until count) {
+                val slot = slots[i]
+                val cell = compactBar.getChildAt(i) as? LinearLayout ?: continue
+                val labelTv = cell.getChildAt(0) as? TextView
+                val midRow = cell.getChildAt(1) as? LinearLayout
+                val valueTv = midRow?.getChildAt(1) as? TextView
+                val subTv = cell.getChildAt(2) as? TextView
+
+                val nextLabel = slot.label.ifBlank { defaultLabelForType(slot.type) }
+                if (labelTv != null && labelTv.text.toString() != nextLabel) labelTv.text = nextLabel
+                val nextValue = slot.value.ifBlank { slot.fallbackText }
+                if (valueTv != null && valueTv.text.toString() != nextValue) valueTv.text = nextValue
+                if (subTv != null) {
+                    if (subTv.text.toString() != slot.sub) subTv.text = slot.sub
+                    val wantSubVis = if (slot.sub.isNotBlank()) View.VISIBLE else View.INVISIBLE
+                    if (subTv.visibility != wantSubVis) subTv.visibility = wantSubVis
+                }
+            }
+            return false
+        }
+
+        lastCompactLayoutSig = layoutSig
         compactBar.removeAllViews()
         val sp = SettingsStore.prefs(ctx)
         val labelTf = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getThmanyahFont(ctx, "medium"))
         val valueTf = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getThmanyahFont(ctx, "bold"))
         val subTf = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getThmanyahFont(ctx, "regular"))
 
-        val count = slots.size.coerceAtMost(3)
         for (i in 0 until count) {
             val slot = slots[i]
             // First slot pinned to the far right edge, second exact center, third far left edge.
@@ -1059,6 +1088,7 @@ class NativeHomeViews(
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             )
         }
+        return true
     }
 
     private fun defaultLabelForType(type: String): String = when (type) {
