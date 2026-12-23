@@ -328,7 +328,25 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
             val h = root.height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
             val bottomReserve = ticker.visibleHeightPx() + (if (infoBar.view.visibility == View.VISIBLE) dp(78) else 0) + dp(24)
             centerCard.setMaxHeightPx((h - dp(68) - bottomReserve).coerceAtLeast(dp(200)))
+            updateClockAndAdhkarBudget()
         }
+    }
+
+    private fun updateClockAndAdhkarBudget() {
+        val h = root.height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
+        val padTop = centerStage.paddingTop.takeIf { it > 0 } ?: dp(54)
+        val bottomReserve = ticker.visibleHeightPx() + (if (infoBar.view.visibility == View.VISIBLE) dp(78) else 0) + dp(24)
+        val stageInnerH = (h - padTop - bottomReserve).coerceAtLeast(dp(200))
+        val adhkarW = if (adhkar.view.width > 0) adhkar.view.width else dp(320)
+        adhkar.view.measure(
+            View.MeasureSpec.makeMeasureSpec(adhkarW, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val adhkarH = adhkar.view.measuredHeight.coerceAtLeast(dp(54))
+        val clockBudget = (stageInnerH - dp(18) - adhkarH).coerceAtLeast(dp(110))
+        clockColumn.scaleX = 1f
+        clockColumn.scaleY = 1f
+        clockWidget.setMaxAvailableHeightPx(clockBudget)
     }
 
     override fun onDataUpdated(snapshot: NativeDataEngine.LiveSnapshot) {
@@ -444,6 +462,7 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
         ticker.view.visibility = if (tickerH > 0) View.VISIBLE else View.GONE
         weather.view.visibility = View.VISIBLE
         adhkar.view.visibility = View.VISIBLE
+        updateClockAndAdhkarBudget()
     }
 
     private fun updateDriftState() {

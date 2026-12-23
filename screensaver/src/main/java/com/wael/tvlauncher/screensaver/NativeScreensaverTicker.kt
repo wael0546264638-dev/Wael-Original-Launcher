@@ -183,6 +183,7 @@ class NativeScreensaverTicker(private val context: Context) {
         val newSpeed = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45).coerceIn(10, 180)
         val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.94f).coerceIn(0f, 1f)
         val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)
+        val adaptive = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERADAPTIVECOLOR, true)
         val pull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 0.72f).coerceIn(0f, 1f)
 
         val scaleChanged = abs(newScale - currentScale) > 0.01f
@@ -190,7 +191,7 @@ class NativeScreensaverTicker(private val context: Context) {
         currentScale = newScale
         speedPx = newSpeed.toFloat()
 
-        val styleSig = "$alpha|$noBlur|$pull|$accentColor|${palette.panel}|${palette.accent}"
+        val styleSig = "$alpha|$noBlur|$adaptive|$pull|$accentColor|${palette.panel}|${palette.tile}|${palette.accent}"
         if (styleSig != lastStyleSig || view.background == null) {
             lastStyleSig = styleSig
             val fullyTransparent = noBlur || alpha <= 0.004f
@@ -202,13 +203,13 @@ class NativeScreensaverTicker(private val context: Context) {
                     topBorderColor = Color.TRANSPARENT,
                     topBorderPx = dp(1)
                 )
-            } else {
+            } else if (!adaptive) {
                 val aBot = (alpha * 255f).roundToInt().coerceIn(0, 255)
                 val aMid = (alpha * 0.98f * 255f).roundToInt().coerceIn(0, 255)
                 val aTop = (alpha * 0.95f * 255f).roundToInt().coerceIn(0, 255)
-                val botRgb = mixRgb(palette.panel, palette.accent, 0.24f * pull)
-                val midRgb = mixRgb(palette.panel, palette.accent, 0.36f * pull)
-                val topRgb = mixRgb(palette.tile, palette.accent, 0.48f * pull)
+                val botRgb = Color.rgb(4, 6, 10)
+                val midRgb = Color.rgb(8, 10, 15)
+                val topRgb = Color.rgb(14, 17, 24)
                 GlassBarDrawable(
                     orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                     fillColors = intArrayOf(
@@ -217,10 +218,31 @@ class NativeScreensaverTicker(private val context: Context) {
                         Color.argb(aTop, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
                     ),
                     positions = floatArrayOf(0f, 0.65f, 1f),
-                    topBorderColor = NativeResourcePool.withAlpha(palette.accent, (0.20f + 0.32f * pull).coerceIn(0.18f, 0.56f)),
+                    topBorderColor = Color.argb((alpha * 46f).roundToInt().coerceIn(0, 56), 255, 255, 255),
+                    topBorderPx = dp(1)
+                )
+            } else {
+                val aBot = (alpha * 255f).roundToInt().coerceIn(0, 255)
+                val aMid = (alpha * 0.98f * 255f).roundToInt().coerceIn(0, 255)
+                val aTop = (alpha * 0.95f * 255f).roundToInt().coerceIn(0, 255)
+                val effMix = (0.32f + 0.68f * pull).coerceIn(0.32f, 1.0f)
+                val darkBase = Color.rgb(6, 9, 15)
+                val botRgb = mixRgb(darkBase, mixRgb(palette.panel, palette.accent, 0.24f), effMix)
+                val midRgb = mixRgb(darkBase, mixRgb(palette.panel, palette.accent, 0.36f), effMix)
+                val topRgb = mixRgb(Color.rgb(12, 16, 26), mixRgb(palette.tile, palette.accent, 0.48f), effMix)
+                GlassBarDrawable(
+                    orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                    fillColors = intArrayOf(
+                        Color.argb(aBot, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
+                        Color.argb(aMid, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                        Color.argb(aTop, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                    ),
+                    positions = floatArrayOf(0f, 0.65f, 1f),
+                    topBorderColor = NativeResourcePool.withAlpha(palette.accent, (0.24f + 0.32f * pull).coerceIn(0.22f, 0.58f)),
                     topBorderPx = dp(1)
                 )
             }
+            view.invalidate()
         }
 
         val h = visibleHeightPx()

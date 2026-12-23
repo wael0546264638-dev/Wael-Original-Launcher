@@ -157,6 +157,7 @@ class NativeCenterCardView(
     private var cardGlassMode: Boolean = true
     private var fontScale: Float = 1.0f
     private var maxHeightPx: Int = 0
+    private var lastMeasuredParentCapPx: Int = 0
 
     private var lastBgDrawable: GradientDrawable? = null
     private var lastProgressDrawable: GradientDrawable? = null
@@ -259,7 +260,9 @@ class NativeCenterCardView(
         bodyScroll.isFocusable = false
         rowsContainer.orientation = LinearLayout.VERTICAL
         rowsContainer.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        rowsContainer.setPadding(0, 0, 0, dp(2))
+        rowsContainer.clipChildren = false
+        rowsContainer.clipToPadding = false
+        rowsContainer.setPadding(0, dp(1), 0, dp(4))
         bodyScroll.addView(rowsContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         normalContainer.addView(bodyScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -371,11 +374,11 @@ class NativeCenterCardView(
         } else {
             val hMode = MeasureSpec.getMode(heightMeasureSpec)
             val hSize = MeasureSpec.getSize(heightMeasureSpec)
-            val cap = when {
-                maxHeightPx > 0 && hMode != MeasureSpec.UNSPECIFIED -> minOf(maxHeightPx, hSize)
-                maxHeightPx > 0 -> maxHeightPx
-                else -> hSize
+            if (hMode != MeasureSpec.UNSPECIFIED && hSize > dp(120)) {
+                lastMeasuredParentCapPx = hSize
             }
+            val effCap = effectiveCapPx()
+            val cap = if (hMode != MeasureSpec.UNSPECIFIED && hSize > 0) minOf(effCap, hSize) else effCap
             if (hMode == MeasureSpec.EXACTLY) {
                 MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(60)), MeasureSpec.EXACTLY)
             } else {
@@ -385,27 +388,31 @@ class NativeCenterCardView(
         super.onMeasure(widthMeasureSpec, effHeightSpec)
     }
 
+    private fun effectiveCapPx(): Int {
+        return when {
+            maxHeightPx > 0 && lastMeasuredParentCapPx > 0 -> minOf(maxHeightPx, lastMeasuredParentCapPx)
+            maxHeightPx > 0 -> maxHeightPx
+            lastMeasuredParentCapPx > 0 -> lastMeasuredParentCapPx
+            else -> (context.resources.displayMetrics.heightPixels * (if (isScreensaver) 0.66f else 0.52f))
+                .toInt()
+                .coerceAtLeast(dp(220))
+        }
+    }
+
     fun getCurrentTabKey(): String = activeTabs.getOrElse(activeTabIdx) { "prayer" }
     fun getActiveTabListCsv(): String = activeTabs.joinToString(",")
     fun isPhotoCardActive(): Boolean = photoModeActive
 
-    /** Luminous, high-contrast adaptive color preserving wallpaper hue while eliminating dark blur on TV displays. */
-    private fun highContrastAccent(baseColor: Int): Int {
-        val hsv = FloatArray(3)
-        Color.colorToHSV(baseColor, hsv)
-        if (hsv[1] > 0.08f) {
-            hsv[1] = (hsv[1] * 1.10f).coerceIn(0.48f, 0.78f)
-        }
-        hsv[2] = 1.0f
-        val pure = Color.HSVToColor(255, hsv)
-        val lum = (0.2126f * Color.red(pure) + 0.7152f * Color.green(pure) + 0.0722f * Color.blue(pure)) / 255f
-        return if (lum < 0.62f) {
-            val t = ((0.62f - lum) / (1.0f - lum).coerceAtLeast(0.01f)).coerceIn(0f, 0.72f)
-            NativeResourcePool.mixColor(pure, Color.WHITE, t)
-        } else {
-            pure
-        }
+    /**
+     * Unified rich adaptive color locked to Saturation >= 65% and Lightness 58%..70%
+     * matching InfoBar & Ticker uniformly across all wallpaper colors (never fading to pale white).
+     */
+    private fun unifiedAdaptiveAccent(baseColor: Int = if (featuredMode) palette.accent else accentColor): Int {
+        return SettingsStore.normalizeAdaptiveAccent(baseColor, minSat = 0.65f, minL = 0.58f, maxL = 0.70f)
     }
+
+    /** Preserves rich saturation & locked lightness bounds across all wallpapers. */
+    private fun highContrastAccent(baseColor: Int): Int = unifiedAdaptiveAccent(baseColor)
 
     private fun lowAlphaFactor(): Float {
         val effAlpha = if (cardNoBlur) 0f else cardAlpha
@@ -422,26 +429,17 @@ class NativeCenterCardView(
         return NativeResourcePool.mixColor(wpApprox, panelBase, cover)
     }
 
-    private fun applyContrastColor(color: Int, minContrast: Double = 4.5): Int {
+    private fun applyContrastColor(color: Int, minContrast: Double = 4.5, preserveSaturation: Boolean = false): Int {
+        if (preserveSaturation) {
+            return unifiedAdaptiveAccent(color)
+        }
         val f = lowAlphaFactor()
         if (f <= 0.05f) return color
         return SettingsStore.ensureContrastOnBg(color, effectiveCardBgColor(), minContrast)
     }
 
-    /** Razor-sharp, haze-free adaptive title color optimized for 0% transparency & glass modes. */
-    private fun crispHeaderTitleColor(baseColor: Int): Int {
-        val vivid = highContrastAccent(baseColor)
-        val needsExtraPop = cardNoBlur || cardAlpha <= 0.05f || (cardGlassMode && cardAlpha <= 0.75f)
-        val minLum = if (needsExtraPop) 0.76f else 0.68f
-        val lum = (0.2126f * Color.red(vivid) + 0.7152f * Color.green(vivid) + 0.0722f * Color.blue(vivid)) / 255f
-        val baseOut = if (lum < minLum) {
-            val t = ((minLum - lum) / (1.0f - lum).coerceAtLeast(0.01f)).coerceIn(0.18f, 0.68f)
-            NativeResourcePool.mixColor(vivid, Color.WHITE, t)
-        } else {
-            vivid
-        }
-        return applyContrastColor(baseOut, 4.8)
-    }
+    /** Unified adaptive title color matching InfoBar & Ticker without washing out into white. */
+    private fun crispHeaderTitleColor(baseColor: Int): Int = unifiedAdaptiveAccent(baseColor)
 
     fun setAccentColor(color: Int) {
         val nextPal = SettingsStore.resolveAdaptivePalette(context)
@@ -449,8 +447,8 @@ class NativeCenterCardView(
             accentColor = color
             palette = nextPal
             applyCardSurface()
-            val vivid = if (featuredMode) featuredHeaderAccent() else highContrastAccent(color)
-            titleView.setTextColor(if (featuredMode) vivid else crispHeaderTitleColor(color))
+            val vivid = unifiedAdaptiveAccent()
+            titleView.setTextColor(vivid)
             applyTitleContrastShadow()
             applySubtitleStyling(vivid)
             applyDividerGradient()
@@ -463,29 +461,17 @@ class NativeCenterCardView(
         }
     }
 
-    private fun richAdaptiveAccent(): Int {
-        val base = palette.accent
-        val hsv = FloatArray(3)
-        Color.colorToHSV(base, hsv)
-        if (hsv[1] > 0.08f) {
-            hsv[1] = (hsv[1] * 1.18f).coerceAtMost(0.95f)
-        }
-        return Color.HSVToColor(255, hsv)
-    }
+    private fun richAdaptiveAccent(): Int = unifiedAdaptiveAccent()
 
-    private fun featuredHeaderAccent(): Int {
-        val f = lowAlphaFactor()
-        val rich = richAdaptiveAccent()
-        val lifted = if (f > 0.05f) NativeResourcePool.mixColor(rich, Color.WHITE, 0.18f * f) else rich
-        return applyContrastColor(lifted, 4.8)
-    }
+    private fun featuredHeaderAccent(): Int = unifiedAdaptiveAccent(palette.accent)
 
     private fun applyTitleContrastShadow() {
         val f = lowAlphaFactor()
         val wpLuma = SettingsStore.estimateCardWallpaperLuma(context)
-        if (f > 0.55f && wpLuma > 0.52f) {
-            val a = ((f - 0.55f) / 0.45f * 115f).toInt().coerceIn(0, 115)
-            titleView.setShadowLayer(dpF(0.75f), 0f, dpF(0.6f), Color.argb(a, 2, 5, 10))
+        if (f > 0.08f) {
+            val baseA = if (wpLuma > 0.50f) 145f else 95f
+            val a = (baseA * f).toInt().coerceIn(0, 160)
+            titleView.setShadowLayer(dpF(0.95f), 0f, dpF(0.7f), Color.argb(a, 2, 5, 10))
         } else {
             titleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         }
@@ -512,7 +498,7 @@ class NativeCenterCardView(
         applyCardSurface()
         applyDividerGradient()
         subtitleView.text = currentSubtitleText(getCurrentTabKey())
-        applySubtitleStyling(if (featuredMode) featuredHeaderAccent() else highContrastAccent(accentColor))
+        applySubtitleStyling(unifiedAdaptiveAccent())
         syncProgressPlayback()
         invalidate()
     }
@@ -569,7 +555,7 @@ class NativeCenterCardView(
             photoCardSize = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZESS, 1.0f).coerceIn(0.60f, 1.40f)
             fontScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERFONTSIZE, 1.0f).coerceIn(0.75f, 1.35f)
             rotateDurationMs = (SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERROTATESECONDS, 10).coerceIn(4, 120)) * 1000L
-            autoRotateEnabled = true
+            autoRotateEnabled = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_AUTOROTATE, true)
             val ssTabsRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERTABS, "")
             activeTabs = parseStringList(ssTabsRaw).ifEmpty { DEFAULT_TAB_ORDER }
             photoModeActive = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODESS, "off") == "replace"
@@ -581,7 +567,7 @@ class NativeCenterCardView(
             photoCardSize = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZE, 1.0f).coerceIn(0.60f, 1.40f)
             fontScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_FONTSCALE, 1.0f).coerceIn(0.75f, 1.35f)
             rotateDurationMs = (SettingsStore.getIntSafely(sp, SettingsStore.KEY_CARDROTATESECONDS, 10).coerceIn(4, 120)) * 1000L
-            autoRotateEnabled = true
+            autoRotateEnabled = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_AUTOROTATE, true)
             val orderRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_TABORDER, "")
             val enabledRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_ENABLEDTABS, "")
             val order = parseStringList(orderRaw).ifEmpty { DEFAULT_TAB_ORDER }
@@ -1264,7 +1250,7 @@ class NativeCenterCardView(
         tabDotsRow.visibility = if (count > 1) View.VISIBLE else View.GONE
         progressTrack.visibility = View.VISIBLE
         if (count <= 1) return
-        val activeCol = applyContrastColor(if (featuredMode) richAdaptiveAccent() else accentColor, 4.2)
+        val activeCol = unifiedAdaptiveAccent()
         val lowF = lowAlphaFactor()
         val inactiveBase = if (featuredMode) {
             NativeResourcePool.mixColor(palette.sub, Color.WHITE, 0.70f * lowF)
@@ -1303,7 +1289,7 @@ class NativeCenterCardView(
             Color.rgb(226, 232, 240)
         }
         val idleSub = applyContrastColor(rawSub, 4.5)
-        subtitleView.setTextColor(if (pausedForBrowse) applyContrastColor(vividAccent, 4.6) else idleSub)
+        subtitleView.setTextColor(if (pausedForBrowse) unifiedAdaptiveAccent(vividAccent) else idleSub)
     }
 
     private fun currentSubtitleText(tab: String): String {
@@ -1397,14 +1383,47 @@ class NativeCenterCardView(
         anim.start()
     }
 
+    private fun applyRowScale(scale: Float) {
+        val minTextPx = 9.8f * context.resources.displayMetrics.scaledDensity
+        val minPadV = dp(2)
+        val minIconPx = dp(14)
+        for (i in 0 until rowsContainer.childCount) {
+            val row = rowsContainer.getChildAt(i) as? LinearLayout ?: continue
+            val basePadV = (row.tag as? Int) ?: row.paddingTop
+            val padV = (basePadV * scale).toInt().coerceAtLeast(minPadV)
+            row.setPadding(row.paddingLeft, padV, row.paddingRight, padV)
+            for (c in 0 until row.childCount) {
+                val child = row.getChildAt(c)
+                if (child is TextView) {
+                    val basePx = (child.tag as? Float) ?: child.textSize
+                    val targetPx = (basePx * scale).coerceAtLeast(minTextPx)
+                    if (kotlin.math.abs(child.textSize - targetPx) > 0.25f) {
+                        child.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetPx)
+                    }
+                    child.setLineSpacing(dpF(1.6f * scale), 1.0f)
+                } else if (child is WeatherGlyphView) {
+                    val baseIcon = (child.tag as? Int) ?: child.layoutParams.width
+                    val sz = (baseIcon * scale).toInt().coerceAtLeast(minIconPx)
+                    (child.layoutParams as? LinearLayout.LayoutParams)?.let { wlp ->
+                        if (wlp.width != sz || wlp.height != sz) {
+                            wlp.width = sz
+                            wlp.height = sz
+                            wlp.marginEnd = dp(8f * scale).coerceAtLeast(dp(5))
+                            child.layoutParams = wlp
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun computeExactNormalHeight(widthPx: Int): Int {
-        val cap = if (maxHeightPx > 0) maxHeightPx else dp(520)
+        val cap = effectiveCapPx()
         val innerW = (widthPx - paddingLeft - paddingRight - normalContainer.paddingLeft - normalContainer.paddingRight).coerceAtLeast(dp(120))
         val wExact = MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY)
         val hUnsp = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
 
         headerBox.measure(wExact, hUnsp)
-        rowsContainer.measure(wExact, hUnsp)
         footerBox.measure(wExact, hUnsp)
 
         val headerLp = headerBox.layoutParams as? MarginLayoutParams
@@ -1418,9 +1437,19 @@ class NativeCenterCardView(
         }
         val nonBodyH = normalContainer.paddingTop + normalContainer.paddingBottom +
             headerBox.measuredHeight + headerBot + divH + footerBox.measuredHeight
+
+        // Auto-fit rows progressively inside effective card height cap so the last row/line never clips across any of the 15 tabs
+        val fitScales = floatArrayOf(1.0f, 0.94f, 0.88f, 0.82f, 0.76f, 0.70f)
+        for (s in fitScales) {
+            applyRowScale(s)
+            rowsContainer.measure(wExact, hUnsp)
+            if (nonBodyH + rowsContainer.measuredHeight <= cap) {
+                break
+            }
+        }
         val naturalH = nonBodyH + rowsContainer.measuredHeight
 
-        // If content exceeds screen cap, bound bodyScroll so it scrolls internally; otherwise hug exact content tightly
+        // Only constrain bodyScroll if content still exceeds the minimum legible floor cap
         val bLp = bodyScroll.layoutParams
         val wantBodyH = if (naturalH > cap) {
             (cap - nonBodyH).coerceAtLeast(dp(40))
@@ -1458,7 +1487,7 @@ class NativeCenterCardView(
             requestLayout()
             return
         }
-        val cap = if (maxHeightPx > 0) maxHeightPx else dp(520)
+        val cap = effectiveCapPx()
         val targetH = computeExactNormalHeight(w)
         val safeStart = startHeightPx.coerceIn(dp(60), cap.coerceAtLeast(dp(60)))
 
@@ -1520,9 +1549,9 @@ class NativeCenterCardView(
         va.start()
     }
 
-    private fun formatSacredSpannable(rawText: String, accent: Int): CharSequence {
+    private fun formatSacredSpannable(rawText: String, accent: Int, isRef: Boolean = false): CharSequence {
         val sb = SpannableStringBuilder(rawText)
-        val ornamentLight = NativeResourcePool.mixColor(accent, Color.WHITE, 0.14f)
+        val ornamentSoft = NativeResourcePool.mixColor(accent, Color.WHITE, 0.14f)
         for (prefix in listOf("التفسير الميسّر:", "التفسير:", "الشرح:")) {
             if (rawText.startsWith(prefix)) {
                 sb.setSpan(ForegroundColorSpan(accent), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -1530,13 +1559,159 @@ class NativeCenterCardView(
                 break
             }
         }
+        if (isRef) {
+            val dotIdx = rawText.indexOf('·')
+            val refEnd = if (dotIdx > 0) dotIdx else rawText.length
+            sb.setSpan(ForegroundColorSpan(accent), 0, refEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, refEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         for (i in rawText.indices) {
             val ch = rawText[i]
             if (ch == '﴿' || ch == '﴾' || ch == '«' || ch == '»' || ch == '۞' || ch == '“' || ch == '”') {
                 sb.setSpan(ForegroundColorSpan(accent), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             } else if (ch == '—' || ch == '·') {
-                sb.setSpan(ForegroundColorSpan(ornamentLight), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(if (isRef) accent else ornamentSoft), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        return sb
+    }
+
+    private fun colorSubstring(sb: SpannableStringBuilder, raw: String, token: String, color: Int, bold: Boolean = false) {
+        var idx = raw.indexOf(token)
+        while (idx >= 0) {
+            sb.setSpan(ForegroundColorSpan(color), idx, idx + token.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (bold) {
+                sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), idx, idx + token.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            idx = raw.indexOf(token, idx + token.length)
+        }
+    }
+
+    private fun formatLeftRowSpannable(
+        localized: String,
+        tab: String,
+        item: RowEntry,
+        accent: Int,
+        subAccent: Int
+    ): CharSequence {
+        if (item.sacred || item.sacredRef || item.sacredExp) {
+            return formatSacredSpannable(localized, accent, isRef = item.sacredRef)
+        }
+        return when (tab) {
+            "weather" -> {
+                val sb = SpannableStringBuilder(localized)
+                val sepIdx = localized.indexOf('·')
+                if (sepIdx >= 0) {
+                    if (!item.highlight && sepIdx > 0) {
+                        sb.setSpan(ForegroundColorSpan(subAccent), 0, sepIdx, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    sb.setSpan(ForegroundColorSpan(accent), sepIdx, sepIdx + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), sepIdx, sepIdx + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                sb
+            }
+            "imsakiyyah" -> {
+                val sb = SpannableStringBuilder(localized)
+                colorSubstring(sb, localized, "(", accent, bold = true)
+                colorSubstring(sb, localized, ")", accent, bold = true)
+                colorSubstring(sb, localized, "·", accent, bold = true)
+                sb
+            }
+            "standings" -> {
+                val sb = SpannableStringBuilder(localized)
+                val dotIdx = localized.indexOf('.')
+                if (dotIdx in 1..3) {
+                    sb.setSpan(ForegroundColorSpan(accent), 0, dotIdx + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, dotIdx + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                sb
+            }
+            "matches" -> {
+                val sb = SpannableStringBuilder(localized)
+                colorSubstring(sb, localized, "×", accent, bold = true)
+                colorSubstring(sb, localized, "·", accent, bold = true)
+                sb
+            }
+            "news", "worldNews", "localNews", "techNews" -> {
+                val prefixed = if (localized.startsWith("•") || localized.startsWith("◆") || localized.startsWith("جاري")) {
+                    localized
+                } else {
+                    "• $localized"
+                }
+                val sb = SpannableStringBuilder(prefixed)
+                if (prefixed.startsWith("•") || prefixed.startsWith("◆")) {
+                    sb.setSpan(ForegroundColorSpan(accent), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                colorSubstring(sb, prefixed, ":", accent, bold = true)
+                colorSubstring(sb, prefixed, "—", accent, bold = false)
+                colorSubstring(sb, prefixed, "|", accent, bold = true)
+                sb
+            }
+            "notes" -> {
+                val isDone = item.right.trim() == "منجز"
+                val bullet = if (isDone) "✓ " else "• "
+                val prefixed = if (localized.startsWith("لا توجد")) localized else "$bullet$localized"
+                val sb = SpannableStringBuilder(prefixed)
+                if (!localized.startsWith("لا توجد")) {
+                    sb.setSpan(ForegroundColorSpan(accent), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                sb
+            }
+            "birthdays", "islamicEvents", "nationalEvents", "globalEvents" -> {
+                val hasLead = localized.startsWith("🕯") || localized.startsWith("★") || localized.startsWith("✦") || localized.startsWith("لا توجد") || localized.startsWith("جاري")
+                val textOut = if (!hasLead && item.highlight) "★ $localized" else localized
+                val sb = SpannableStringBuilder(textOut)
+                for (sym in listOf("🕯", "★", "✦", "·", "(", ")")) {
+                    colorSubstring(sb, textOut, sym, accent, bold = true)
+                }
+                sb
+            }
+            else -> localized
+        }
+    }
+
+    private fun formatRightRowSpannable(
+        localized: String,
+        tab: String,
+        item: RowEntry,
+        accent: Int
+    ): CharSequence {
+        if (localized.isBlank()) return localized
+        val sb = SpannableStringBuilder(localized)
+        when (tab) {
+            "prayer" -> {
+                colorSubstring(sb, localized, ":", accent, bold = true)
+            }
+            "imsakiyyah" -> {
+                colorSubstring(sb, localized, "إمساك", accent, bold = true)
+                colorSubstring(sb, localized, "مغرب", accent, bold = true)
+                colorSubstring(sb, localized, "·", accent, bold = true)
+            }
+            "weather" -> {
+                colorSubstring(sb, localized, "°", accent, bold = true)
+                colorSubstring(sb, localized, "/", accent, bold = true)
+            }
+            "standings" -> {
+                colorSubstring(sb, localized, "ن", accent, bold = true)
+                colorSubstring(sb, localized, "(", accent, bold = true)
+                colorSubstring(sb, localized, ")", accent, bold = true)
+            }
+            "matches" -> {
+                colorSubstring(sb, localized, "مباشر", accent, bold = true)
+                colorSubstring(sb, localized, ":", accent, bold = true)
+                colorSubstring(sb, localized, "-", accent, bold = true)
+            }
+            "notes" -> {
+                sb.setSpan(ForegroundColorSpan(accent), 0, localized.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (localized == "مهمة") {
+                    sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, localized.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            "news", "worldNews", "localNews", "techNews", "birthdays", "islamicEvents", "nationalEvents", "globalEvents" -> {
+                sb.setSpan(ForegroundColorSpan(accent), 0, localized.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
         return sb
@@ -1569,16 +1744,13 @@ class NativeCenterCardView(
         val eastern = SettingsStore.isEasternNumerals(sp)
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
 
-        // Deep, rich, high-saturation adaptive colors with WCAG contrast protection across all 15 tabs
-        val vividAccent = applyContrastColor(
-            if (featuredMode) featuredHeaderAccent() else highContrastAccent(accentColor),
-            4.8
-        )
-        val crispTitleColor = if (featuredMode) vividAccent else crispHeaderTitleColor(accentColor)
+        // Unified saturated adaptive accent (Saturation >= 65%, Lightness 58%..70%) across ALL wallpapers
+        val vividAccent = unifiedAdaptiveAccent()
+        val crispTitleColor = vividAccent
 
-        // Header title: Featured Mode -> Inline Micro Header (ThmanyahDisplay-Bold ~14.5sp); Classic -> Amiri Bold 20sp
+        // Header title: Featured Mode -> Inline Micro Header (ThmanyahDisplay-Bold ~14sp); Classic -> Amiri Bold 19sp
         titleView.typeface = if (featuredMode) tfFeaturedHeader else tfTitleAmiri
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (featuredMode) 14.5f else 20f) * fontScale)
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (featuredMode) 14.0f else 19.0f) * fontScale)
         titleView.setTextColor(crispTitleColor)
         applyTitleContrastShadow()
         titleView.paint.isAntiAlias = true
@@ -1588,7 +1760,7 @@ class NativeCenterCardView(
         titleView.text = tabTitle(tab)
 
         subtitleView.typeface = if (featuredMode) NativeResourcePool.getThmanyahFont(context, "regular") else tfNorm
-        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (featuredMode) 10.5f else 11f) * fontScale)
+        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (featuredMode) 10.2f else 10.8f) * fontScale)
         subtitleView.text = currentSubtitleText(tab)
         applySubtitleStyling(vividAccent)
 
@@ -1738,8 +1910,16 @@ class NativeCenterCardView(
             else -> entries.add(RowEntry("جاري عرض البيانات", ""))
         }
 
-        // Compact row padding and clean frameless highlighting (no boxes around highlighted items/references)
-        val rowPadV = (dp(5.5f) * cardScale).toInt().coerceAtLeast(dp(4))
+        // Compact row padding with base size tags for automatic zero-clip fitting across all 15 tabs
+        val basePadDp = if (tab == "standings") 3.4f else 4.2f
+        val rowPadV = (dp(basePadDp) * cardScale).toInt().coerceAtLeast(dp(3))
+        val lowF = lowAlphaFactor()
+        val subAccent = SettingsStore.normalizeAdaptiveAccent(
+            NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.12f),
+            minSat = 0.65f,
+            minL = 0.60f,
+            maxL = 0.70f
+        )
         for ((idx, item) in entries.withIndex()) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1748,18 +1928,19 @@ class NativeCenterCardView(
                 alpha = 1.0f
                 background = null
                 setPadding(dp(2), rowPadV, dp(2), rowPadV)
+                tag = rowPadV
             }
             if (item.weatherIconKey.isNotBlank()) {
                 val wView = WeatherGlyphView(context, item.weatherIconKey, item.weatherCond)
-                val iconSz = (dp(21) * cardScale.coerceIn(0.85f, 1.15f)).toInt()
-                row.addView(wView, LinearLayout.LayoutParams(iconSz, iconSz).apply { marginEnd = dp(9) })
+                val iconSz = (dp(19) * cardScale.coerceIn(0.85f, 1.12f)).toInt()
+                wView.tag = iconSz
+                row.addView(wView, LinearLayout.LayoutParams(iconSz, iconSz).apply { marginEnd = dp(8) })
                 animateWeatherGlyph(wView, item.weatherIconKey, item.weatherCond)
             }
-            val lowF = lowAlphaFactor()
             val textColorRaw = if (featuredMode) {
                 when {
                     item.memorial -> NativeResourcePool.mixColor(palette.sub, Color.WHITE, 0.78f * lowF)
-                    item.sacredExp -> NativeResourcePool.mixColor(NativeResourcePool.mixColor(palette.text, palette.sub, 0.32f), Color.WHITE, 0.70f * lowF)
+                    item.sacredExp -> NativeResourcePool.mixColor(NativeResourcePool.mixColor(palette.text, palette.sub, 0.30f), Color.WHITE, 0.70f * lowF)
                     item.highlight || item.sacredRef -> vividAccent
                     else -> if (lowF > 0.2f) NativeResourcePool.mixColor(palette.text, Color.WHITE, lowF) else palette.text
                 }
@@ -1771,40 +1952,31 @@ class NativeCenterCardView(
                     else -> if (lowF > 0.2f) Color.WHITE else Color.rgb(248, 250, 252)
                 }
             }
-            val valueColorRaw = if (featuredMode) {
-                val richAccent = richAdaptiveAccent()
-                when {
-                    item.memorial -> NativeResourcePool.mixColor(palette.sub, Color.WHITE, 0.78f * lowF)
-                    item.highlight -> vividAccent
-                    else -> NativeResourcePool.mixColor(richAccent, Color.WHITE, 0.18f + 0.36f * lowF)
-                }
-            } else {
-                when {
-                    item.memorial -> NativeResourcePool.mixColor(Color.rgb(218, 226, 236), Color.WHITE, 0.75f * lowF)
-                    item.highlight -> vividAccent
-                    else -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.24f + 0.50f * lowF)
-                }
+            val valueColorRaw = when {
+                item.memorial -> NativeResourcePool.mixColor(Color.rgb(218, 226, 236), Color.WHITE, 0.75f * lowF)
+                item.highlight -> vividAccent
+                else -> if (lowF > 0.2f) Color.WHITE else Color.rgb(244, 247, 252)
             }
-            val textColor = applyContrastColor(textColorRaw, 5.0)
-            val valueColor = applyContrastColor(valueColorRaw, 4.8)
+            val isHighlightedLeft = item.highlight || item.sacredRef
+            val textColor = if (isHighlightedLeft) vividAccent else applyContrastColor(textColorRaw, 5.0)
+            val valueColor = if (item.highlight) vividAccent else applyContrastColor(valueColorRaw, 4.8)
             val contourAlpha = if (lowF > 0.05f) (205f * lowF).toInt().coerceIn(0, 210) else 0
             val lTv = TextView(context).apply {
                 val localized = NativeResourcePool.localizeDigits(item.left, eastern)
-                text = when {
-                    item.sacred || item.sacredRef || item.sacredExp -> formatSacredSpannable(localized, vividAccent)
-                    else -> localized
-                }
+                text = formatLeftRowSpannable(localized, tab, item, vividAccent, subAccent)
                 typeface = if (item.sacred) tfSacred else if (item.highlight || item.memorial || item.sacredRef) tfBold else tfNorm
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
                     (when {
-                        item.sacred -> 14.6f
-                        item.sacredRef -> 12.4f
-                        item.sacredExp -> 11.8f
-                        item.isNews -> 12.8f
-                        else -> 13.2f
-                    }) * fontScale * cardScale.coerceIn(0.85f, 1.15f)
+                        item.sacred -> 13.8f
+                        item.sacredRef -> 12.0f
+                        item.sacredExp -> 11.2f
+                        item.isNews -> 12.2f
+                        tab == "standings" -> 12.2f
+                        else -> 12.6f
+                    }) * fontScale * cardScale.coerceIn(0.85f, 1.12f)
                 )
+                tag = textSize
                 setTextColor(textColor)
                 if (contourAlpha > 0) {
                     setShadowLayer(dpF(1.05f), 0f, dpF(0.75f), Color.argb(contourAlpha, 2, 5, 10))
@@ -1818,16 +1990,18 @@ class NativeCenterCardView(
                     else -> 1
                 }
                 ellipsize = TextUtils.TruncateAt.END
-                includeFontPadding = false
+                includeFontPadding = true
                 alpha = 1.0f
-                setLineSpacing(dpF(2.2f), 1.0f)
+                setLineSpacing(dpF(1.6f), 1.0f)
             }
             row.addView(lTv, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             if (item.right.isNotBlank()) {
                 val rTv = TextView(context).apply {
-                    text = NativeResourcePool.localizeDigits(item.right, eastern)
+                    val locRight = NativeResourcePool.localizeDigits(item.right, eastern)
+                    text = formatRightRowSpannable(locRight, tab, item, if (item.highlight) vividAccent else subAccent)
                     typeface = tfNumeral
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f * fontScale * cardScale.coerceIn(0.85f, 1.15f))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (tab == "standings") 11.8f else 12.1f) * fontScale * cardScale.coerceIn(0.85f, 1.12f))
+                    tag = textSize
                     setTextColor(valueColor)
                     if (contourAlpha > 0) {
                         setShadowLayer(dpF(1.05f), 0f, dpF(0.75f), Color.argb(contourAlpha, 2, 5, 10))
@@ -1835,13 +2009,13 @@ class NativeCenterCardView(
                         setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                     }
                     maxLines = 1
-                    includeFontPadding = false
+                    includeFontPadding = true
                     alpha = 1.0f
                     background = null
-                    setPaddingRelative(dp(10), 0, 0, 0)
+                    setPaddingRelative(dp(8), 0, 0, 0)
                 }
                 row.addView(rTv, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(8)
+                    marginStart = dp(6)
                 })
             }
             rowsContainer.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))

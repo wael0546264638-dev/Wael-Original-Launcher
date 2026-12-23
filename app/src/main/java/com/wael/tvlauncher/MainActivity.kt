@@ -306,6 +306,9 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         SettingsStore.KEY_COMPACTBARNOBLUR,
         SettingsStore.KEY_COMPACTBARCOLORPULL,
         SettingsStore.KEY_COMPACTBARDIVIDERS,
+        SettingsStore.KEY_SHOWTICKERBAR,
+        SettingsStore.KEY_TICKERSPEED,
+        SettingsStore.KEY_TICKERADAPTIVECOLOR,
         SettingsStore.KEY_TICKERALPHA,
         SettingsStore.KEY_TICKERSCALE,
         SettingsStore.KEY_TICKERNOBLUR,
@@ -338,6 +341,9 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 SettingsStore.KEY_COMPACTBARNOBLUR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
                 SettingsStore.KEY_COMPACTBARCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.0f).toDouble())
                 SettingsStore.KEY_COMPACTBARDIVIDERS -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, true))
+                SettingsStore.KEY_SHOWTICKERBAR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, true))
+                SettingsStore.KEY_TICKERSPEED -> obj.put(k, SettingsStore.getIntSafely(sp, k, 45))
+                SettingsStore.KEY_TICKERADAPTIVECOLOR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, true))
                 SettingsStore.KEY_TICKERALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.88f).toDouble())
                 SettingsStore.KEY_TICKERSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
                 SettingsStore.KEY_TICKERNOBLUR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
@@ -562,6 +568,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                     it == SettingsStore.KEY_NOTESTASKS ||
                     it == SettingsStore.KEY_HIJRIOFFSETDAYS ||
                     it.startsWith("ticker") ||
+                    it == SettingsStore.KEY_SHOWTICKERBAR ||
                     it == SettingsStore.KEY_FOREXITEMS
             }
             if (needsSlotsData) {
@@ -1137,14 +1144,14 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 leftMargin = dp(14)
                 topMargin = dp(10)
             })
-            // Adhkar capsule mounts cleanly right inside clockColumn below the native clock with a hard height cap.
+            // Adhkar capsule mounts cleanly right inside clockColumn below the native clock with a protected minimum height.
             (nh.adhkarView.parent as? ViewGroup)?.removeView(nh.adhkarView)
-            nh.adhkarView.maximumHeightGuard(dp(64))
+            nh.adhkarView.minimumHeight = dp(52)
             clockColumn?.addView(nh.adhkarView, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = dp(16)
+                topMargin = dp(14)
             })
             nh.compactBar.id = View.generateViewId()
             nh.tickerBar.id = View.generateViewId()
@@ -1332,24 +1339,29 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val maxCardH = (rootH - topPad - bottomPad).coerceAtLeast(dp(180))
         centerCard?.setMaxHeightPx(maxCardH)
 
-        // Guarantee clockColumn (including its top 1dp adaptive divider) NEVER climbs above weatherBottom / topCeiling
+        // Keep Adhkar capsule at comfortable natural height and physically auto-fit clockWidget inside remaining vertical budget.
         clockColumn?.let { col ->
-            val h = col.height
-            if (h > maxCardH && h > 0) {
-                val fitScale = (maxCardH.toFloat() / h.toFloat()).coerceIn(0.76f, 1.0f)
-                col.pivotX = col.width * 0.5f
-                col.pivotY = col.height * 0.5f
-                if (kotlin.math.abs(col.scaleX - fitScale) > 0.005f) {
-                    col.scaleX = fitScale
-                    col.scaleY = fitScale
-                }
-            } else if (col.scaleX != 1f || col.scaleY != 1f) {
+            if (col.scaleX != 1f || col.scaleY != 1f) {
                 col.scaleX = 1f
                 col.scaleY = 1f
             }
+            val adhkarView = nativeHome?.adhkarView
+            val adhkarH = if (adhkarView != null && adhkarView.visibility == View.VISIBLE) {
+                val maxW = if (adhkarView.width > 0) adhkarView.width else dp(300)
+                adhkarView.measure(
+                    View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                )
+                adhkarView.measuredHeight.coerceAtLeast(dp(54))
+            } else {
+                0
+            }
+            val dividerH = if (clockTopDivider?.visibility == View.VISIBLE) dp(12) else 0
+            val adhkarGap = if (adhkarH > 0) dp(14) else 0
+            val clockBudget = (maxCardH - dividerH - adhkarGap - adhkarH).coerceAtLeast(dp(110))
+            clockWidget?.setMaxAvailableHeightPx(clockBudget)
             val minClockTop = topCeiling + dp(12)
-            val visualTop = col.top + col.height * (1f - col.scaleY) * 0.5f
-            val pushDown = (minClockTop - visualTop).coerceAtLeast(0f)
+            val pushDown = (minClockTop - col.top).coerceAtLeast(0).toFloat()
             if (kotlin.math.abs(col.translationY - pushDown) > 0.5f) {
                 col.translationY = pushDown
             }

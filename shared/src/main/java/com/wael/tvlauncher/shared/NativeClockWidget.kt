@@ -56,6 +56,14 @@ class NativeClockWidget(
     private var fontClockPref: String = "tajawal"
     private var lastMinuteKey: Int = -1
     private var lastShaderSig: String = ""
+    private var maxAvailableHeightPx: Int = 0
+    private var baseTimeSpValue: Float = 66f
+    private var baseDialPxValue: Int = 142
+    private var basePeriodSpValue: Float = 19f
+    private var baseDateSpValue: Float = 15.5f
+    private var basePrayerSpValue: Float = 13.5f
+    private var baseRamadanSpValue: Float = 18f
+    private var appliedFitScale: Float = 1.0f
 
     private val arabicMonthsGreg = arrayOf(
         "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
@@ -220,7 +228,7 @@ class NativeClockWidget(
         analogView.accentColor = accentColor
         analogView.clockTypeface = tf
 
-        val baseTimeSp = when (clockStyle) {
+        baseTimeSpValue = when (clockStyle) {
             "arabic-thin" -> if (isScreensaver) 82f else 68f
             "digital-bold" -> if (isScreensaver) 86f else 70f
             "classic-balanced" -> if (isScreensaver) 78f else 64f
@@ -230,46 +238,97 @@ class NativeClockWidget(
             "diwani" -> if (isScreensaver) 86f else 70f
             else -> if (isScreensaver) 80f else 66f
         } * clockScale
+        basePeriodSpValue = (19f * clockScale).coerceIn(12f, 30f)
+        baseDialPxValue = dp((if (isScreensaver) 172 else 138) * clockScale)
+        baseDateSpValue = (if (isScreensaver) 17f else 15.5f) * clockScale.coerceIn(0.8f, 1.25f)
+        basePrayerSpValue = (if (isScreensaver) 14.5f else 13.5f) * clockScale.coerceIn(0.8f, 1.25f)
+        baseRamadanSpValue = if (isScreensaver) 21f else 18f
 
         timeView.typeface = tf
-        timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseTimeSp)
         timeView.letterSpacing = if (clockStyle == "arabic-thin") 0.04f else -0.01f
-
         periodView.typeface = uiBoldTf
-        periodView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (19f * clockScale).coerceIn(12f, 30f))
         periodView.visibility = if (use24Hour) View.GONE else View.VISIBLE
-
-        val dialPx = dp((if (isScreensaver) 176 else 142) * clockScale)
-        (analogView.layoutParams as? LayoutParams)?.let { lp ->
-            if (lp.width != dialPx || lp.height != dialPx) {
-                lp.width = dialPx
-                lp.height = dialPx
-                analogView.layoutParams = lp
-            }
-        }
-
         dateView.typeface = uiTf
-        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (isScreensaver) 17f else 15.5f) * clockScale.coerceIn(0.8f, 1.25f))
         dateView.visibility = if (dateFormat == "none") View.GONE else View.VISIBLE
-
         prayerLineView.typeface = uiBoldTf
-        prayerLineView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (isScreensaver) 14.5f else 13.5f) * clockScale.coerceIn(0.8f, 1.25f))
         prayerLineView.visibility = if (showPrayerLine) View.VISIBLE else View.GONE
-
         ramadanBadge.typeface = uiBoldTf
-        ramadanBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isScreensaver) 21f else 18f)
+
+        applyFittedSizes(1.0f)
         updateRamadanBadgeStyle()
 
         alpha = clockAlpha
         lastShaderSig = ""
         lastMinuteKey = -1
         updateClockNow()
+        fitWithinAvailableHeight()
         applyClockGradientIfNeeded(force = true)
 
         if (running) {
             handler.removeCallbacks(tickRunnable)
             handler.post(tickRunnable)
         }
+    }
+
+    /** Constrains the clock's real layout height strictly between Weather/TopBar and the protected Adhkar capsule. */
+    fun setMaxAvailableHeightPx(maxPx: Int) {
+        val safeMax = maxPx.coerceAtLeast(dp(96))
+        if (kotlin.math.abs(maxAvailableHeightPx - safeMax) <= 2) return
+        maxAvailableHeightPx = safeMax
+        fitWithinAvailableHeight()
+    }
+
+    private fun applyFittedSizes(scale: Float) {
+        appliedFitScale = scale
+        timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (baseTimeSpValue * scale).coerceAtLeast(28f))
+        periodView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (basePeriodSpValue * scale).coerceAtLeast(10f))
+        periodView.setPadding(dp(5f * scale), 0, 0, dp(8f * scale))
+
+        val dialPx = (baseDialPxValue * scale).toInt().coerceAtLeast(dp(72))
+        (analogView.layoutParams as? LayoutParams)?.let { lp ->
+            val botM = dp(4f * scale).coerceAtLeast(dp(2))
+            if (lp.width != dialPx || lp.height != dialPx || lp.bottomMargin != botM) {
+                lp.width = dialPx
+                lp.height = dialPx
+                lp.bottomMargin = botM
+                analogView.layoutParams = lp
+            }
+        }
+
+        dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (baseDateSpValue * scale).coerceAtLeast(10.5f))
+        dateView.setPadding(dp(8), dp(2f * scale), dp(8), 0)
+        prayerLineView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (basePrayerSpValue * scale).coerceAtLeast(10.0f))
+        prayerLineView.setPadding(dp(10), dp(4f * scale), dp(10), 0)
+        ramadanBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, (baseRamadanSpValue * scale).coerceAtLeast(12f))
+        (ramadanBadge.layoutParams as? LayoutParams)?.let { rlp ->
+            val topM = dp(6f * scale).coerceAtLeast(dp(2))
+            if (rlp.topMargin != topM) {
+                rlp.topMargin = topM
+                ramadanBadge.layoutParams = rlp
+            }
+        }
+    }
+
+    private fun fitWithinAvailableHeight() {
+        val cap = maxAvailableHeightPx
+        if (cap <= 0) return
+        val maxW = (parent as? View)?.width?.takeIf { it > dp(80) }
+            ?: (context.resources.displayMetrics.widthPixels * 0.44f).toInt()
+        val wSpec = MeasureSpec.makeMeasureSpec(maxW.coerceAtLeast(dp(140)), MeasureSpec.AT_MOST)
+        val hUnsp = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+
+        // Step down gently until the real measured layout height fits strictly within the clock budget
+        val candidates = floatArrayOf(1.0f, 0.92f, 0.85f, 0.78f, 0.72f, 0.66f, 0.60f, 0.54f)
+        for (s in candidates) {
+            applyFittedSizes(s)
+            measure(wSpec, hUnsp)
+            if (measuredHeight <= cap) {
+                break
+            }
+        }
+        lastShaderSig = ""
+        applyClockGradientIfNeeded(force = true)
+        requestLayout()
     }
 
     private fun updateRamadanBadgeStyle() {
@@ -436,6 +495,7 @@ class NativeClockWidget(
             }
         }
 
+        val prevRamVis = ramadanBadge.visibility
         val daysRam = PrayerTimeCalculator.daysUntilRamadan(tzId, hijriOffset)
         if (daysRam != null && daysRam in 0..60) {
             ramadanBadge.visibility = View.VISIBLE
@@ -443,6 +503,9 @@ class NativeClockWidget(
             ramadanBadge.text = NativeResourcePool.localizeDigits(rawRam, easternDigits)
         } else {
             ramadanBadge.visibility = View.GONE
+        }
+        if (prevRamVis != ramadanBadge.visibility && maxAvailableHeightPx > 0) {
+            fitWithinAvailableHeight()
         }
     }
 

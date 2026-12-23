@@ -1286,6 +1286,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.94f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERADAPTIVECOLOR, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 0.72f)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f)}|" +
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45)}|" +
@@ -2122,31 +2123,43 @@ class SettingsActivity : Activity() {
                 val speed = SettingsStore.getIntSafely(sp, SettingsStore.KEY_TICKERSPEED, 45)
                 val forexArr = parseJsonArrayPref(sp, SettingsStore.KEY_FOREXITEMS)
                 val fullyTransparent = noBlur || alpha <= 0.004f
-                val effPull = if (adaptive) pull else 0f
+                val tPalPrev = SettingsStore.resolveAdaptivePalette(this)
+                val vPad = (9f * scale).roundToInt().coerceIn(7, 13)
                 val strip = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(8), dp(9), dp(8), dp(9))
+                    setPadding(dp(8), dp(vPad), dp(8), dp(vPad))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(12).toFloat()
                         orientation = GradientDrawable.Orientation.BOTTOM_TOP
                         if (fullyTransparent) {
                             setColor(Color.TRANSPARENT)
                             setStroke(dp(1), Color.argb(80, 255, 255, 255))
-                        } else {
-                            val botMix = effPull * 0.14f
-                            val topMix = effPull * 0.42f
-                            val botR = (0 + ar * botMix).roundToInt().coerceIn(0, 255)
-                            val botG = (0 + ag * botMix).roundToInt().coerceIn(0, 255)
-                            val botB = (0 + ab * botMix).roundToInt().coerceIn(0, 255)
-                            val topR = (8 + (ar - 8) * topMix).roundToInt().coerceIn(0, 255)
-                            val topG = (8 + (ag - 8) * topMix).roundToInt().coerceIn(0, 255)
-                            val topB = (10 + (ab - 10) * topMix).roundToInt().coerceIn(0, 255)
+                        } else if (!adaptive) {
                             colors = intArrayOf(
-                                Color.argb((alpha * 255f).roundToInt().coerceIn(14, 255), botR, botG, botB),
-                                Color.argb((alpha * 0.92f * 255f).roundToInt().coerceIn(14, 255), topR, topG, topB)
+                                Color.argb((alpha * 255f).roundToInt().coerceIn(0, 255), 4, 6, 10),
+                                Color.argb((alpha * 0.92f * 255f).roundToInt().coerceIn(0, 255), 14, 17, 24)
                             )
-                            val borderA = if (adaptive && effPull > 0.01f) (55 + effPull * 115).roundToInt().coerceIn(40, 190) else 52
-                            setStroke(dp(1), if (adaptive && effPull > 0.01f) Color.argb(borderA, ar, ag, ab) else Color.argb(borderA, 255, 255, 255))
+                            setStroke(dp(1), Color.argb((alpha * 46f).roundToInt().coerceIn(0, 56), 255, 255, 255))
+                        } else {
+                            val effMix = (0.32f + 0.68f * pull).coerceIn(0.32f, 1.0f)
+                            val botTgtR = (Color.red(tPalPrev.panel) * 0.78f + ar * 0.22f)
+                            val botTgtG = (Color.green(tPalPrev.panel) * 0.78f + ag * 0.22f)
+                            val botTgtB = (Color.blue(tPalPrev.panel) * 0.78f + ab * 0.22f)
+                            val topTgtR = (Color.red(tPalPrev.tile) * 0.54f + ar * 0.46f)
+                            val topTgtG = (Color.green(tPalPrev.tile) * 0.54f + ag * 0.46f)
+                            val topTgtB = (Color.blue(tPalPrev.tile) * 0.54f + ab * 0.46f)
+                            val botR = (6f + (botTgtR - 6f) * effMix).roundToInt().coerceIn(0, 255)
+                            val botG = (9f + (botTgtG - 9f) * effMix).roundToInt().coerceIn(0, 255)
+                            val botB = (15f + (botTgtB - 15f) * effMix).roundToInt().coerceIn(0, 255)
+                            val topR = (12f + (topTgtR - 12f) * effMix).roundToInt().coerceIn(0, 255)
+                            val topG = (16f + (topTgtG - 16f) * effMix).roundToInt().coerceIn(0, 255)
+                            val topB = (26f + (topTgtB - 26f) * effMix).roundToInt().coerceIn(0, 255)
+                            colors = intArrayOf(
+                                Color.argb((alpha * 255f).roundToInt().coerceIn(0, 255), botR, botG, botB),
+                                Color.argb((alpha * 0.92f * 255f).roundToInt().coerceIn(0, 255), topR, topG, topB)
+                            )
+                            val borderA = ((0.24f + 0.32f * pull).coerceIn(0.22f, 0.58f) * 255f).roundToInt()
+                            setStroke(dp(1), Color.argb(borderA, ar, ag, ab))
                         }
                     }
                 }
@@ -2438,6 +2451,7 @@ class SettingsActivity : Activity() {
                     val ssInfoNoBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)
                     val ssInfoDiv = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
                     val ssTickA = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.94f).coerceIn(0f, 1f)
+                    val ssTickAdaptive = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERADAPTIVECOLOR, true)
                     val ssTickPull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 0.72f).coerceIn(0f, 1f)
                     val ssTickNoBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)
                     val ssTickScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
@@ -2551,27 +2565,40 @@ class SettingsActivity : Activity() {
                             gravity = Gravity.CENTER
                             includeFontPadding = false
                             maxLines = 1
-                            setPadding(dp(5), dp(4), dp(5), dp(4))
+                            val ssTickVPad = (4f * ssTickScale).roundToInt().coerceIn(3, 6)
+                            setPadding(dp(5), dp(ssTickVPad), dp(5), dp(ssTickVPad))
                             background = GradientDrawable().apply {
                                 cornerRadii = if (ssShowInfo) floatArrayOf(0f, 0f, 0f, 0f, dp(7).toFloat(), dp(7).toFloat(), dp(7).toFloat(), dp(7).toFloat()) else FloatArray(8) { dp(7).toFloat() }
                                 orientation = GradientDrawable.Orientation.BOTTOM_TOP
                                 if (tickTransparent) {
                                     setColor(Color.TRANSPARENT)
                                     setStroke(dp(1), Color.argb(65, 255, 255, 255))
-                                } else {
-                                    val bMix = 0.42f * ssTickPull
-                                    val tMix = 0.72f * ssTickPull
-                                    val bR = (8 + (ar - 8) * bMix).roundToInt().coerceIn(0, 255)
-                                    val bG = (10 + (ag - 10) * bMix).roundToInt().coerceIn(0, 255)
-                                    val bB = (14 + (ab - 14) * bMix).roundToInt().coerceIn(0, 255)
-                                    val tR = (18 + (ar - 18) * tMix).roundToInt().coerceIn(0, 255)
-                                    val tG = (22 + (ag - 22) * tMix).roundToInt().coerceIn(0, 255)
-                                    val tB = (30 + (ab - 30) * tMix).roundToInt().coerceIn(0, 255)
+                                } else if (!ssTickAdaptive) {
                                     colors = intArrayOf(
-                                        Color.argb((ssTickA * 1.00f * 255f).roundToInt().coerceIn(12, 255), bR, bG, bB),
-                                        Color.argb((ssTickA * 0.95f * 255f).roundToInt().coerceIn(12, 255), tR, tG, tB)
+                                        Color.argb((ssTickA * 255f).roundToInt().coerceIn(0, 255), 4, 6, 10),
+                                        Color.argb((ssTickA * 0.95f * 255f).roundToInt().coerceIn(0, 255), 14, 17, 24)
                                     )
-                                    setStroke(dp(1), Color.argb((68f + ssTickPull * 95f).roundToInt().coerceIn(42, 195), ar, ag, ab))
+                                    setStroke(dp(1), Color.argb((ssTickA * 46f).roundToInt().coerceIn(0, 56), 255, 255, 255))
+                                } else {
+                                    val effMix = (0.32f + 0.68f * ssTickPull).coerceIn(0.32f, 1.0f)
+                                    val bTgtR = (Color.red(ssPal.panel) * 0.76f + ar * 0.24f)
+                                    val bTgtG = (Color.green(ssPal.panel) * 0.76f + ag * 0.24f)
+                                    val bTgtB = (Color.blue(ssPal.panel) * 0.76f + ab * 0.24f)
+                                    val tTgtR = (Color.red(ssPal.tile) * 0.52f + ar * 0.48f)
+                                    val tTgtG = (Color.green(ssPal.tile) * 0.52f + ag * 0.48f)
+                                    val tTgtB = (Color.blue(ssPal.tile) * 0.52f + ab * 0.48f)
+                                    val bR = (6f + (bTgtR - 6f) * effMix).roundToInt().coerceIn(0, 255)
+                                    val bG = (9f + (bTgtG - 9f) * effMix).roundToInt().coerceIn(0, 255)
+                                    val bB = (15f + (bTgtB - 15f) * effMix).roundToInt().coerceIn(0, 255)
+                                    val tR = (12f + (tTgtR - 12f) * effMix).roundToInt().coerceIn(0, 255)
+                                    val tG = (16f + (tTgtG - 16f) * effMix).roundToInt().coerceIn(0, 255)
+                                    val tB = (26f + (tTgtB - 26f) * effMix).roundToInt().coerceIn(0, 255)
+                                    colors = intArrayOf(
+                                        Color.argb((ssTickA * 255f).roundToInt().coerceIn(0, 255), bR, bG, bB),
+                                        Color.argb((ssTickA * 0.95f * 255f).roundToInt().coerceIn(0, 255), tR, tG, tB)
+                                    )
+                                    val borderA = ((0.24f + 0.32f * ssTickPull).coerceIn(0.22f, 0.58f) * 255f).roundToInt()
+                                    setStroke(dp(1), Color.argb(borderA, ar, ag, ab))
                                 }
                             }
                         }
@@ -4040,6 +4067,7 @@ class SettingsActivity : Activity() {
             SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45).toString()
         ) { savePref(SettingsStore.KEY_SCREENSAVERTICKERSPEED, it.toIntOrNull() ?: 45) }
         addFloatSliderRow("شفافية الشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.94f, 0.0f, 1.0f)
+        addToggleRow("تلوين الشريط المتحرك بلون الخلفية", SettingsStore.KEY_SCREENSAVERTICKERADAPTIVECOLOR, true)
         addFloatSliderRow("نسبة سحب اللون من الخلفية للشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 0.72f, 0.0f, 1.0f)
         addToggleRow("إيقاف الضبابية (NoBlur) للشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)
         addFloatSliderRow("حجم نص الشريط المتحرك في شاشة التوقف", SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f, 0.80f, 1.30f)
@@ -6326,7 +6354,7 @@ class SettingsActivity : Activity() {
                     else -> {
                         if (isLivePreviewEnabled()) {
                             SettingsStore.updatePrefs(this@SettingsActivity, mapOf(key to v), broadcast = false, useApply = true, persist = false)
-                            scheduleLivePreviewRefresh(30L)
+                            scheduleLivePreviewRefresh(16L)
                         }
                     }
                 }

@@ -220,6 +220,7 @@ class NativeHomeViews(
             isFocusable = false
             isFocusableInTouchMode = false
             isClickable = false
+            minimumHeight = dp(52)
             setPadding(dp(16), dp(9), dp(16), dp(9))
         }
         adhkarIcon = ImageView(ctx).apply {
@@ -237,7 +238,7 @@ class NativeHomeViews(
             text = "أذكار الصباح والمساء"
             textSize = 14f
             typeface = NativeResourcePool.getThmanyahFont(ctx, "bold")
-            includeFontPadding = false
+            includeFontPadding = true
             setTextColor(Color.parseColor("#F8FAFC"))
             setShadowLayer(dpF(5f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
             maxLines = 1
@@ -248,7 +249,7 @@ class NativeHomeViews(
             text = "اضغط موافق"
             textSize = 12f
             typeface = NativeResourcePool.getThmanyahFont(ctx, "regular")
-            includeFontPadding = false
+            includeFontPadding = true
             setTextColor(Color.argb(200, 241, 245, 249))
             setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(130, 0, 0, 0))
             setPadding(0, dp(2), 0, 0)
@@ -805,8 +806,9 @@ class NativeHomeViews(
         val s = sp
         val showTicker = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SHOWTICKERBAR, true)
         lastShowTicker = showTicker
+        val prevVis = tickerBar.visibility
         val wantVis = if (showTicker && dataReady) View.VISIBLE else if (showTicker) View.INVISIBLE else View.GONE
-        if (tickerBar.visibility != wantVis) tickerBar.visibility = wantVis
+        if (prevVis != wantVis) tickerBar.visibility = wantVis
 
         val tAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERALPHA, 0.88f).coerceIn(0f, 1f)
         val tScale = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
@@ -820,15 +822,20 @@ class NativeHomeViews(
         currentTickerScale = tScale
         tickerSpeedPx = tSpeed.toFloat()
 
+        var layoutChanged = (prevVis != wantVis)
         val desiredH = dp((42f * tScale).roundToInt().coerceAtLeast(36))
         val lp = tickerBar.layoutParams
         if (lp != null && lp.height != desiredH) {
             lp.height = desiredH
             tickerBar.layoutParams = lp
             tickerBar.requestLayout()
+            layoutChanged = true
+        }
+        if (layoutChanged) {
+            onChromeLayoutChanged.invoke()
         }
 
-        val styleSig = "$tAlpha|$isNoBlur|$adaptive|$pull|$accentColor|${palette.panel}|${palette.accent}"
+        val styleSig = "$tAlpha|$isNoBlur|$adaptive|$pull|$accentColor|${palette.panel}|${palette.tile}|${palette.accent}"
         if (styleSig != lastTickerStyleSig || tickerBar.background == null) {
             lastTickerStyleSig = styleSig
             val fullyTransparent = isNoBlur || tAlpha <= 0.004f
@@ -841,15 +848,35 @@ class NativeHomeViews(
                     topBorderColor = Color.TRANSPARENT,
                     topBorderPx = dp(1)
                 )
+            } else if (!adaptive) {
+                val aBot = (tAlpha * 255f).roundToInt().coerceIn(0, 255)
+                val aMid = (tAlpha * 0.96f * 255f).roundToInt().coerceIn(0, 255)
+                val aTop = (tAlpha * 0.92f * 255f).roundToInt().coerceIn(0, 255)
+                val botRgb = Color.rgb(4, 6, 10)
+                val midRgb = Color.rgb(8, 10, 15)
+                val topRgb = Color.rgb(14, 17, 24)
+                val borderCol = Color.argb((tAlpha * 46f).roundToInt().coerceIn(0, 56), 255, 255, 255)
+                GlassBarDrawable(
+                    orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                    fillColors = intArrayOf(
+                        Color.argb(aBot, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
+                        Color.argb(aMid, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                        Color.argb(aTop, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                    ),
+                    positions = floatArrayOf(0f, 0.65f, 1f),
+                    topBorderColor = borderCol,
+                    topBorderPx = dp(1)
+                )
             } else {
                 val aBot = (tAlpha * 255f).roundToInt().coerceIn(0, 255)
                 val aMid = (tAlpha * 0.96f * 255f).roundToInt().coerceIn(0, 255)
                 val aTop = (tAlpha * 0.92f * 255f).roundToInt().coerceIn(0, 255)
-                val tintMix = if (adaptive) pull else 0f
-                val botRgb = mixRgb(palette.panel, palette.accent, 0.14f * tintMix)
-                val midRgb = mixRgb(palette.panel, palette.accent, 0.24f * tintMix)
-                val topRgb = mixRgb(palette.tile, palette.accent, 0.34f * tintMix)
-                val borderCol = NativeResourcePool.withAlpha(palette.accent, (0.16f + 0.28f * tintMix).coerceIn(0.14f, 0.48f))
+                val effMix = (0.32f + 0.68f * pull).coerceIn(0.32f, 1.0f)
+                val darkBase = Color.rgb(6, 9, 15)
+                val botRgb = mixRgb(darkBase, mixRgb(palette.panel, palette.accent, 0.22f), effMix)
+                val midRgb = mixRgb(darkBase, mixRgb(palette.panel, palette.accent, 0.34f), effMix)
+                val topRgb = mixRgb(Color.rgb(12, 16, 26), mixRgb(palette.tile, palette.accent, 0.46f), effMix)
+                val borderCol = NativeResourcePool.withAlpha(palette.accent, (0.24f + 0.32f * pull).coerceIn(0.22f, 0.58f))
                 GlassBarDrawable(
                     orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                     fillColors = intArrayOf(
@@ -862,6 +889,7 @@ class NativeHomeViews(
                     topBorderPx = dp(1)
                 )
             }
+            tickerBar.invalidate()
         }
 
         if (currentTickerCells.isNotEmpty() && scaleChanged) {

@@ -50,11 +50,12 @@ class NativeScreensaverAdhkar(private val context: Context) {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
+            minimumHeight = dp(52)
             setPadding(
-                dp(clampPx(12f, screenW() * 0.014f, 18f)),
-                dp(clampPx(6f, screenH() * 0.01f, 10f)),
-                dp(clampPx(12f, screenW() * 0.014f, 18f)),
-                dp(clampPx(6f, screenH() * 0.01f, 10f))
+                dp(clampPx(14f, screenW() * 0.015f, 18f)),
+                dp(clampPx(8f, screenH() * 0.012f, 11f)),
+                dp(clampPx(14f, screenW() * 0.015f, 18f)),
+                dp(clampPx(8f, screenH() * 0.012f, 11f))
             )
         }
 
@@ -72,7 +73,7 @@ class NativeScreensaverAdhkar(private val context: Context) {
             text = "أذكار الصباح والمساء"
             textSize = 14f
             typeface = NativeResourcePool.getThmanyahFont(context, "bold")
-            includeFontPadding = false
+            includeFontPadding = true
             setTextColor(Color.parseColor("#F8FAFC"))
             setShadowLayer(dpF(5f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
             maxLines = 1
@@ -82,7 +83,7 @@ class NativeScreensaverAdhkar(private val context: Context) {
             text = "اضغط موافق"
             textSize = 12f
             typeface = NativeResourcePool.getThmanyahFont(context, "regular")
-            includeFontPadding = false
+            includeFontPadding = true
             setTextColor(Color.argb(200, 241, 245, 249))
             setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(130, 0, 0, 0))
             setPadding(0, dp(2), 0, 0)

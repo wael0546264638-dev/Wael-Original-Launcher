@@ -328,6 +328,7 @@ object SettingsStore {
     const val KEY_SCREENSAVERINFOBARCOLORPULL = "screensaverInfoBarColorPull"
     const val KEY_SCREENSAVERINFOBARDIVIDERS = "screensaverInfoBarDividers"
     const val KEY_SCREENSAVERTICKERNOBLUR = "screensaverTickerNoBlur"
+    const val KEY_SCREENSAVERTICKERADAPTIVECOLOR = "screensaverTickerAdaptiveColor"
     const val KEY_SCREENSAVERTICKERCOLORPULL = "screensaverTickerColorPull"
     const val KEY_SCREENSAVERTICKERALPHA = "screensaverTickerAlpha"
     const val KEY_SCREENSAVERTICKERSCALE = "screensaverTickerScale"
@@ -867,6 +868,7 @@ object SettingsStore {
         if (!sp.contains(KEY_SCREENSAVERINFOBARCOLORPULL)) e.putFloat(KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f)
         if (!sp.contains(KEY_SCREENSAVERINFOBARDIVIDERS)) e.putBoolean(KEY_SCREENSAVERINFOBARDIVIDERS, true)
         if (!sp.contains(KEY_SCREENSAVERTICKERNOBLUR)) e.putBoolean(KEY_SCREENSAVERTICKERNOBLUR, false)
+        if (!sp.contains(KEY_SCREENSAVERTICKERADAPTIVECOLOR)) e.putBoolean(KEY_SCREENSAVERTICKERADAPTIVECOLOR, true)
         if (!sp.contains(KEY_SCREENSAVERTICKERCOLORPULL)) e.putFloat(KEY_SCREENSAVERTICKERCOLORPULL, 0.72f)
         if (!sp.contains(KEY_SCREENSAVERTICKERALPHA)) e.putFloat(KEY_SCREENSAVERTICKERALPHA, 0.94f)
         if (!sp.contains(KEY_SCREENSAVERTICKERSCALE)) e.putFloat(KEY_SCREENSAVERTICKERSCALE, 1.0f)
@@ -1368,6 +1370,38 @@ object SettingsStore {
         return targetTarget
     }
 
+    private fun rgbToHsl(color: Int): FloatArray {
+        val r = android.graphics.Color.red(color) / 255f
+        val g = android.graphics.Color.green(color) / 255f
+        val b = android.graphics.Color.blue(color) / 255f
+        val mx = maxOf(r, g, b)
+        val mn = minOf(r, g, b)
+        val l = (mx + mn) * 0.5f
+        val c = mx - mn
+        if (c < 1e-4f) return floatArrayOf(214f, 0f, l)
+        val h = when (mx) {
+            r -> 60f * (((g - b) / c) % 6f)
+            g -> 60f * (((b - r) / c) + 2f)
+            else -> 60f * (((r - g) / c) + 4f)
+        }.let { if (it < 0f) it + 360f else it }
+        val denom = (1f - kotlin.math.abs(mx + mn - 1f)).coerceAtLeast(1e-4f)
+        val s = (c / denom).coerceIn(0f, 1f)
+        return floatArrayOf(h, s, l.coerceIn(0f, 1f))
+    }
+
+    /**
+     * Unifies and locks adaptive accent colors across all wallpapers:
+     * enforces minimum Saturation >= 65% and Lightness strictly within 58%..70%
+     * so extracted hues never wash out toward white on bright/pale backgrounds.
+     */
+    fun normalizeAdaptiveAccent(color: Int, minSat: Float = 0.65f, minL: Float = 0.58f, maxL: Float = 0.70f): Int {
+        val hsl = rgbToHsl(color)
+        val hue = if (hsl[1] < 0.04f) 214f else hsl[0]
+        val sat = hsl[1].coerceIn(minSat, 0.90f)
+        val lig = hsl[2].coerceIn(minL, maxL)
+        return hslToRgbInt(hue, sat, lig)
+    }
+
     private fun readableHsl(hDeg: Float, s: Float, startL: Float, stepL: Float, onColor: Int): Int {
         var l = startL
         for (step in 0 until 12) {
@@ -1393,19 +1427,28 @@ object SettingsStore {
         val onPill = readableHsl(hDeg, satFn(0.35f), 0.11f, -0.02f, pill)
         val onPillSub = hslToRgbInt(hDeg, satFn(0.25f), 0.32f)
 
-        val asSat = satFn(sat.coerceIn(0.45f, 0.80f))
-        var al = 0.74f
-        while (al > 0.35f) {
-            val deepCandidate = scaleRgbHalf(hslToRgbInt(hDeg, asSat, al))
-            val panelCandidate = hslToRgbInt(hDeg, asSat, al - 0.02f)
+        // Strict saturation floor (>= 65%) and bounded lightness (58%..70%) across ALL wallpapers
+        val accentHue = if (isGrey) 214f else hDeg
+        val asSat = if (isGrey) 0.65f else sat.coerceIn(0.65f, 0.90f)
+        var al = 0.68f
+        while (al > 0.58f) {
+            val deepCandidate = scaleRgbHalf(hslToRgbInt(accentHue, asSat, al))
+            val nextL = (al - 0.02f).coerceAtLeast(0.58f)
+            val panelCandidate = hslToRgbInt(accentHue, asSat, nextL)
             if (wcagContrast(deepCandidate, pill) < 4.5 && wcagContrast(panelCandidate, panel) >= 4.5) {
-                al -= 0.02f
+                al = nextL
             } else {
                 break
             }
         }
-        val accent = readableHsl(hDeg, asSat, al, +0.02f, panel)
-        val highlightPh = mixArgb(accent, android.graphics.Color.WHITE, 0.50f)
+        var finalAl = al.coerceIn(0.58f, 0.70f)
+        for (step in 0 until 8) {
+            val cand = hslToRgbInt(accentHue, asSat, finalAl)
+            if (wcagContrast(cand, panel) >= 4.5 || finalAl >= 0.70f) break
+            finalAl = (finalAl + 0.02f).coerceAtMost(0.70f)
+        }
+        val accent = hslToRgbInt(accentHue, asSat, finalAl.coerceIn(0.58f, 0.70f))
+        val highlightPh = mixArgb(accent, android.graphics.Color.WHITE, 0.36f)
         val deepPk = scaleRgbHalf(accent)
         val tile = hslToRgbInt(hDeg, satFn(0.22f), 0.18f)
         val divider = hslToRgbInt(hDeg, satFn(0.18f), 0.24f)
@@ -1434,7 +1477,7 @@ object SettingsStore {
         val mn = minOf(r, g, b)
         val c = mx - mn
         if (c < 0.04f) {
-            return computeAdaptivePaletteFromHsl(220f, 0f, isGrey = true)
+            return computeAdaptivePaletteFromHsl(214f, 0.65f, isGrey = true)
         }
         val h = when (mx) {
             r -> 60f * (((g - b) / c) % 6f)
@@ -1465,9 +1508,17 @@ object SettingsStore {
         if (existing != null && cachedPaletteSourceColor == accent) return existing
         val stored = AdaptivePalette.deserialize(getStringSafely(sp, KEY_RESOLVEDPALETTE, ""))
         if (stored != null) {
-            cachedAdaptivePalette = stored
-            cachedPaletteSourceColor = stored.accent
-            return stored
+            val normAccent = normalizeAdaptiveAccent(stored.accent)
+            val normalized = if (normAccent != stored.accent) {
+                stored.copy(
+                    accent = normAccent,
+                    highlightPh = mixArgb(normAccent, android.graphics.Color.WHITE, 0.36f),
+                    deepPk = scaleRgbHalf(normAccent)
+                )
+            } else stored
+            cachedAdaptivePalette = normalized
+            cachedPaletteSourceColor = normalized.accent
+            return normalized
         }
         return computeAdaptivePaletteForColor(accent).also {
             cachedAdaptivePalette = it
