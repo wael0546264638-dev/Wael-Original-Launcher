@@ -779,6 +779,15 @@ class OnboardingActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) }
         }
         cardFrame.addView(footer)
+        cardFrame.addView(TextView(this).apply {
+            text = "© جميع الحقوق محفوظة للمطور وائل — يُحظر النسخ أو إعادة التوزيع بدون إذن"
+            textSize = 10.5f
+            gravity = Gravity.CENTER
+            setTextColor(Color.argb(155, 203, 213, 225))
+            setPadding(0, dp(6), 0, 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(MATCH, WRAP))
         return root
     }
 
@@ -1454,6 +1463,15 @@ class OnboardingActivity : Activity() {
         footerRow.addView(nextBtn, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8); marginEnd = dp(8) })
         footerRow.addView(closeBtn)
         shell.addView(footerRow)
+        shell.addView(TextView(this).apply {
+            text = "© جميع الحقوق محفوظة للمطور وائل — يُحظر النسخ أو إعادة التوزيع بدون إذن"
+            textSize = 10.5f
+            gravity = Gravity.CENTER
+            setTextColor(Color.argb(155, 203, 213, 225))
+            setPadding(0, dp(5), 0, 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(MATCH, WRAP))
 
         fun buildMiniPreview(featureId: Int, fColor: Int): View {
             val fr = Color.red(fColor); val fg = Color.green(fColor); val fb = Color.blue(fColor)

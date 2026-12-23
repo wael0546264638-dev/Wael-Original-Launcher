@@ -1047,7 +1047,7 @@ class NativeHomeViews(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = itemGravity
-                visibility = if (slot.sub.isNotBlank()) View.VISIBLE else View.GONE
+                visibility = if (slot.sub.isNotBlank()) View.VISIBLE else View.INVISIBLE
             }
 
             cell.addView(labelTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))

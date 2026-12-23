@@ -1107,11 +1107,17 @@ object NativeDataEngine {
                     val nextP = prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin }
                         ?: prayers.firstOrNull { it.id == "fajr" }
                     if (nextP != null) {
+                        val remMin = if (nextP.minutes > nowMin) {
+                            nextP.minutes - nowMin
+                        } else {
+                            (24 * 60 - nowMin) + nextP.minutes
+                        }
+                        val remSub = formatRemainingCountdownAr(remMin)
                         out.put(JSONObject().apply {
                             put("t", "prayer")
                             put("l", "الصلاة القادمة")
                             put("v", "${nextP.name} ${PrayerTimeCalculator.formatTime(nextP.minutes, use24)}")
-                            put("s", "")
+                            put("s", remSub)
                         })
                     }
                 }
@@ -1166,7 +1172,7 @@ object NativeDataEngine {
                         put("t", "notes")
                         put("l", "المذكرة والمهام")
                         put("v", if (title.isNotBlank()) title else "لا توجد مهام حالياً")
-                        put("s", if (pendingCount > 1) "$pendingCount مهام متبقية" else if (pendingCount == 1) "مهمة واحدة" else "")
+                        put("s", if (pendingCount > 1) "$pendingCount مهام متبقية" else if (pendingCount == 1) "مهمة واحدة" else "لا توجد مهام معلقة")
                     })
                 }
                 "birthdays" -> {
@@ -1176,7 +1182,7 @@ object NativeDataEngine {
                             put("t", if (ev.isMemorial) "memorial" else "birthdays")
                             put("l", "أعياد الميلاد والوفاة")
                             put("v", ev.title)
-                            put("s", ev.subtitle)
+                            put("s", ev.subtitle.ifBlank { ev.dateLabel.ifBlank { "اليوم" } })
                         })
                     } else {
                         out.put(JSONObject().apply {
@@ -1192,7 +1198,7 @@ object NativeDataEngine {
                         put("t", "weather")
                         put("l", snap.weather.cityName)
                         put("v", snap.weather.tempText)
-                        put("s", snap.weather.condition)
+                        put("s", snap.weather.condition.ifBlank { snap.weather.highLowText.ifBlank { "محدّث الآن" } })
                     })
                 }
                 "match" -> {
@@ -1201,13 +1207,30 @@ object NativeDataEngine {
                             put("t", "match")
                             put("l", "المباراة القادمة")
                             put("v", "${m.home} × ${m.away}")
-                            put("s", m.timeOrScore)
+                            put("s", m.timeOrScore.ifBlank { "قريباً" })
                         })
                     }
                 }
             }
         }
         return out.toString()
+    }
+
+    private fun formatRemainingCountdownAr(totalMinutes: Int): String {
+        if (totalMinutes <= 0) return "حان الآن"
+        val h = totalMinutes / 60
+        val m = totalMinutes % 60
+        return when {
+            h > 0 && m > 0 -> "بعد $h س و $m د"
+            h == 1 -> "بعد ساعة واحدة"
+            h == 2 -> "بعد ساعتين"
+            h in 3..10 -> "بعد $h ساعات"
+            h > 10 -> "بعد $h ساعة"
+            m == 1 -> "بعد دقيقة واحدة"
+            m == 2 -> "بعد دقيقتين"
+            m in 3..10 -> "بعد $m دقائق"
+            else -> "بعد $m دقيقة"
+        }
     }
 
     /** Shared Ticker builder honoring KEY_TICKERSECTIONS toggle map. */

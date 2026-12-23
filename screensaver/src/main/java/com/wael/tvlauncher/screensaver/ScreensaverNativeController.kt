@@ -61,6 +61,7 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
     private val prefs get() = SettingsStore.prefs(context)
 
     private var adhkarIdx = 0
+    private var lastInfoBarMinute = -1
     private val adhkarRotateRunnable = object : Runnable {
         override fun run() {
             if (isControllerDestroyed) return
@@ -69,6 +70,13 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
                 val item = snap.adhkar[adhkarIdx % snap.adhkar.size]
                 adhkarIdx += 1
                 adhkar.hydrateNow(item.title, item.meta)
+            }
+            val nowMinKey = (System.currentTimeMillis() / 60_000L).toInt()
+            if (nowMinKey != lastInfoBarMinute) {
+                lastInfoBarMinute = nowMinKey
+                try {
+                    infoBar.hydrateItemsNow(buildInfoBarJson(snap))
+                } catch (_: Throwable) { }
             }
             handler.postDelayed(this, 22_000L)
         }

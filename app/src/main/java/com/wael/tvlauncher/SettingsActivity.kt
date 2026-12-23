@@ -98,7 +98,8 @@ class SettingsActivity : Activity() {
             SectionDef("notifications", "🔔", "الإشعارات", "المهام، الأعياد، المناسبات، التكرار وساعات الهدوء"),
             SectionDef("device", "⚙️", "إعدادات الجهاز", "النظام، الواي فاي، العرض، الصوت، الشاشة وعنوان الشبكة"),
             SectionDef("setup", "🛠️", "الإعداد المتقدم", "معالج التثبيت، اللانشر الافتراضي، شاشة التوقف والأذونات"),
-            SectionDef("backup", "💾", "النسخ والتهيئة", "حفظ، تصدير واستيراد JSON، الفحص الذاتي وإعادة الضبط")
+            SectionDef("backup", "💾", "النسخ والتهيئة", "حفظ، تصدير واستيراد JSON، الفحص الذاتي وإعادة الضبط"),
+            SectionDef("copyright", "©️", "الحقوق والملكية الفكرية", "بيان الملكية، الترخيص وبصمة التوقيع الرقمية SHA-256")
         )
 
         private val DEFAULT_WALLPAPERS = listOf(
@@ -1159,6 +1160,7 @@ class SettingsActivity : Activity() {
                 "modes" -> "ملخص وضع الأداء"
                 "notifications" -> "ملخص الإشعارات"
                 "setup" -> "حالة التكامل والتحديث"
+                "copyright" -> "توثيق الأصالة والترخيص"
                 else -> "معاينة الواجهة العصرية"
             }
         }
@@ -2800,6 +2802,43 @@ class SettingsActivity : Activity() {
                 addMetricRow("النسخ الاحتياطي وتفعيل اللانشر الافتراضي متاحان هنا")
             }
 
+            "copyright" -> {
+                val verName = try {
+                    packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
+                } catch (_: Throwable) { "1.0.0" }
+                val ipCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(14), dp(12), dp(14))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        orientation = GradientDrawable.Orientation.TL_BR
+                        colors = intArrayOf(Color.argb(225, 20, 30, 50), Color.argb(240, 10, 15, 26))
+                        setStroke(dp(1), Color.argb(145, ar, ag, ab))
+                    }
+                }
+                ipCard.addView(TextView(this).apply {
+                    text = "©️ Wael Original Launcher"
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(accentColor)
+                    gravity = Gravity.CENTER
+                })
+                ipCard.addView(TextView(this).apply {
+                    text = "تطوير وملكية حصرية للمطور وائل (Wael)\nجميع الحقوق محفوظة — All Rights Reserved"
+                    textSize = 9.8f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(6), 0, dp(8))
+                })
+                val chipRow = newFlowRow(hGapDp = 4, vGapDp = 4)
+                chipRow.addView(makeGlassPill("الإصدار v$verName", active = true, textSp = 8.4f))
+                chipRow.addView(makeGlassPill("موقّع رقمياً SHA-256", active = true, textSp = 8.4f))
+                ipCard.addView(chipRow)
+                previewSmartBox.addView(ipCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addMetricRow(packageName)
+            }
+
             else -> {
                 val swatch = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -3057,13 +3096,21 @@ class SettingsActivity : Activity() {
         pendingRestoreTag = null
         pendingRestoreScrollY = -1
 
-        // Guard focus WITHOUT calling clearFocus(), and temporarily disable closeHeaderBtn focusability
-        // until 100ms AFTER restoring focus on the pressed row so focus can NEVER escape to (×).
+        // Guard focus WITHOUT calling clearFocus(), and temporarily disable BOTH closeHeaderBtn
+        // AND previewToggleBtn (plus navRecycler) until 100ms AFTER restoring focus on the pressed row
+        // so focus can NEVER escape to (×) or jump to the Live Preview button in column 3.
         reenableCloseBtnRunnable?.let { handler.removeCallbacks(it) }
         reenableCloseBtnRunnable = null
         if (::closeHeaderBtn.isInitialized) {
             closeHeaderBtn.isFocusable = false
             closeHeaderBtn.isFocusableInTouchMode = false
+        }
+        if (::previewToggleBtn.isInitialized) {
+            previewToggleBtn.isFocusable = false
+            previewToggleBtn.isFocusableInTouchMode = false
+        }
+        if (::navRecycler.isInitialized) {
+            navRecycler.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         detailContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         suppressFocusGuard = true
@@ -3088,6 +3135,7 @@ class SettingsActivity : Activity() {
             "device" -> renderDeviceSection()
             "setup" -> renderSetupSection()
             "backup" -> renderBackupSection(sp)
+            "copyright" -> renderCopyrightSection()
         }
         detailContainer.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
 
@@ -3098,6 +3146,10 @@ class SettingsActivity : Activity() {
             if (pendingRestoreIndex in all.indices) target = all[pendingRestoreIndex]
         }
         pendingRestoreIndex = -1
+        // Restore focus synchronously right after rebuilding so zero-frame escape cannot occur.
+        if (target != null && (focusWasInDetail || !restoreTag.isNullOrBlank())) {
+            try { target.requestFocus() } catch (_: Throwable) { }
+        }
         detailScroll.post {
             detailScroll.scrollTo(0, savedScrollY)
             lockDetailRightFocus()
@@ -3105,7 +3157,7 @@ class SettingsActivity : Activity() {
                 try { target.requestFocus() } catch (_: Throwable) { }
             } else if (focusWasInDetail || !restoreTag.isNullOrBlank()) {
                 val cur = currentFocus
-                if (cur == null || cur === closeHeaderBtn || cur.tag == "hdr:close" || !isInsideDetail(cur)) {
+                if (cur == null || cur === closeHeaderBtn || cur === previewToggleBtn || cur.tag == "hdr:close" || cur.tag == "hdr:livepreview" || !isInsideDetail(cur)) {
                     firstFocusableIn(detailContainer)?.let { try { it.requestFocus() } catch (_: Throwable) { } }
                 }
             }
@@ -3114,6 +3166,13 @@ class SettingsActivity : Activity() {
                 if (::closeHeaderBtn.isInitialized) {
                     closeHeaderBtn.isFocusable = true
                     closeHeaderBtn.isFocusableInTouchMode = true
+                }
+                if (::previewToggleBtn.isInitialized) {
+                    previewToggleBtn.isFocusable = true
+                    previewToggleBtn.isFocusableInTouchMode = true
+                }
+                if (!isNavLocked && ::navRecycler.isInitialized) {
+                    navRecycler.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
                 }
                 suppressFocusGuard = false
             }
@@ -5183,6 +5242,73 @@ class SettingsActivity : Activity() {
                     rerenderKeepFocus("bkp:save")
                 }
             }
+        )
+    }
+
+    private fun computeApkSignatureSha256(): String {
+        return try {
+            val pm = packageManager
+            val certBytes: ByteArray? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val pi = pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val si = pi.signingInfo
+                if (si != null) {
+                    val sigs = if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
+                    sigs?.firstOrNull()?.toByteArray()
+                } else null
+            } else {
+                @Suppress("DEPRECATION")
+                val pi = pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+                @Suppress("DEPRECATION")
+                pi.signatures?.firstOrNull()?.toByteArray()
+            }
+            if (certBytes == null || certBytes.isEmpty()) {
+                "غير متاح"
+            } else {
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(certBytes)
+                digest.joinToString(":") { String.format(Locale.US, "%02X", it) }
+            }
+        } catch (_: Throwable) {
+            "غير متاح"
+        }
+    }
+
+    private fun renderCopyrightSection() {
+        val verName = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
+        } catch (_: Throwable) {
+            "1.0.0"
+        }
+        val sha256 = computeApkSignatureSha256()
+
+        addInfoCard(
+            "اسم التطبيق والمالك الرسمي",
+            "Wael Original Launcher\nتطوير وملكية حصرية للمطور وائل (Wael)"
+        )
+        addInfoCard(
+            "بيان الملكية الفكرية (All Rights Reserved)",
+            "جميع حقوق التصميم، البرمجة، الواجهات، والهوية البصرية محفوظة بالكامل للمالك.\n" +
+                "يُمنع منعاً باتاً نسخ الكود المصدري، تفكيك التطبيق، إعادة نشره، تعديله، " +
+                "أو استخدامه تجارياً أو باسم آخر كلياً أو جزئياً دون إذن خطي مسبق من المالك."
+        )
+        addInfoCard(
+            "توثيق الأصالة والنسخة الرسمية",
+            "الإصدار الرسمي: v$verName\n" +
+                "حزمة التطبيق (Package): $packageName\n" +
+                "بصمة شهادة التوقيع الرقمية (APK Signature SHA-256):\n$sha256"
+        )
+        detailContainer.addView(makeRowAction("نسخ بصمة التوقيع SHA-256", "نسخ", focusTag = "cpy:sha") {
+            try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("APK SHA-256", sha256))
+                Toast.makeText(this, "تم نسخ بصمة التوقيع SHA-256", Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) {
+                Toast.makeText(this, "تعذر النسخ إلى الحافظة", Toast.LENGTH_SHORT).show()
+            }
+        })
+        addInfoCard(
+            "تنبيه حماية الأصالة",
+            "أي نسخة لا تحمل نفس معرّف الحزمة ($packageName) أو نفس بصمة التوقيع SHA-256 أعلاه " +
+                "تُعد نسخة مقلّدة أو معدّلة وغير رسمية."
         )
     }
 

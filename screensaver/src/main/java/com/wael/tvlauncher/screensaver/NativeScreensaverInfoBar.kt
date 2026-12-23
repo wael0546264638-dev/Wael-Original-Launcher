@@ -303,7 +303,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
                 setShadowLayer(dpF(5f), 0f, dpF(2f), Color.argb(158, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                visibility = if (sub.isNotBlank()) View.VISIBLE else View.GONE
+                visibility = if (sub.isNotBlank()) View.VISIBLE else View.INVISIBLE
             }
             col.addView(labelTv)
             col.addView(valueTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(1) })

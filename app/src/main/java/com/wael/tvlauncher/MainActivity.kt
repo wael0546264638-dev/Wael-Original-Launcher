@@ -199,6 +199,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             startActivity(Intent(this@MainActivity, ScreensaverPreviewActivity::class.java))
         } catch (_: Throwable) { }
     }
+    private var lastInfoBarMinute = -1
     private val adhkarRotateRunnable = object : Runnable {
         override fun run() {
             if (isFinishing || isDestroyed || !isActivityResumed) return
@@ -207,6 +208,13 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 val item = snap.adhkar[adhkarIdx % snap.adhkar.size]
                 adhkarIdx += 1
                 nativeHome?.updateAdhkar(item.title, item.meta)
+            }
+            val nowMinKey = (System.currentTimeMillis() / 60_000L).toInt()
+            if (nowMinKey != lastInfoBarMinute) {
+                lastInfoBarMinute = nowMinKey
+                try {
+                    nativeHome?.updateCompactRich(NativeDataEngine.buildInfoBarSlotsJson(this@MainActivity, snap, isScreensaver = false))
+                } catch (_: Throwable) { }
             }
             rescueHandler.postDelayed(this, 22_000L)
         }
