@@ -374,11 +374,16 @@ class NativeCenterCardView(
         } else {
             val hMode = MeasureSpec.getMode(heightMeasureSpec)
             val hSize = MeasureSpec.getSize(heightMeasureSpec)
-            if (hMode != MeasureSpec.UNSPECIFIED && hSize > dp(120)) {
+            // Record ONLY AT_MOST parent bounds so our own pinned EXACTLY height from a shorter tab NEVER poisons effectiveCapPx()
+            if (hMode == MeasureSpec.AT_MOST && hSize > dp(120)) {
                 lastMeasuredParentCapPx = hSize
             }
             val effCap = effectiveCapPx()
-            val cap = if (hMode != MeasureSpec.UNSPECIFIED && hSize > 0) minOf(effCap, hSize) else effCap
+            val cap = if (hMode != MeasureSpec.UNSPECIFIED && hSize > 0 && hMode != MeasureSpec.EXACTLY) {
+                minOf(effCap, hSize)
+            } else {
+                effCap
+            }
             if (hMode == MeasureSpec.EXACTLY) {
                 MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(60)), MeasureSpec.EXACTLY)
             } else {
@@ -390,10 +395,9 @@ class NativeCenterCardView(
 
     private fun effectiveCapPx(): Int {
         return when {
-            maxHeightPx > 0 && lastMeasuredParentCapPx > 0 -> minOf(maxHeightPx, lastMeasuredParentCapPx)
             maxHeightPx > 0 -> maxHeightPx
             lastMeasuredParentCapPx > 0 -> lastMeasuredParentCapPx
-            else -> (context.resources.displayMetrics.heightPixels * (if (isScreensaver) 0.66f else 0.52f))
+            else -> (context.resources.displayMetrics.heightPixels * (if (isScreensaver) 0.66f else 0.56f))
                 .toInt()
                 .coerceAtLeast(dp(220))
         }
@@ -1384,9 +1388,9 @@ class NativeCenterCardView(
     }
 
     private fun applyRowScale(scale: Float) {
-        val minTextPx = 9.8f * context.resources.displayMetrics.scaledDensity
+        val minTextPx = 8.6f * context.resources.displayMetrics.scaledDensity
         val minPadV = dp(2)
-        val minIconPx = dp(14)
+        val minIconPx = dp(13)
         for (i in 0 until rowsContainer.childCount) {
             val row = rowsContainer.getChildAt(i) as? LinearLayout ?: continue
             val basePadV = (row.tag as? Int) ?: row.paddingTop
@@ -1400,7 +1404,7 @@ class NativeCenterCardView(
                     if (kotlin.math.abs(child.textSize - targetPx) > 0.25f) {
                         child.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetPx)
                     }
-                    child.setLineSpacing(dpF(1.6f * scale), 1.0f)
+                    child.setLineSpacing(dpF(if (scale < 0.85f) 1.0f * scale else 1.5f * scale), 1.0f)
                 } else if (child is WeatherGlyphView) {
                     val baseIcon = (child.tag as? Int) ?: child.layoutParams.width
                     val sz = (baseIcon * scale).toInt().coerceAtLeast(minIconPx)
@@ -1439,7 +1443,7 @@ class NativeCenterCardView(
             headerBox.measuredHeight + headerBot + divH + footerBox.measuredHeight
 
         // Auto-fit rows progressively inside effective card height cap so the last row/line never clips across any of the 15 tabs
-        val fitScales = floatArrayOf(1.0f, 0.94f, 0.88f, 0.82f, 0.76f, 0.70f)
+        val fitScales = floatArrayOf(1.0f, 0.94f, 0.88f, 0.82f, 0.76f, 0.70f, 0.65f, 0.60f)
         for (s in fitScales) {
             applyRowScale(s)
             rowsContainer.measure(wExact, hUnsp)
@@ -1599,6 +1603,16 @@ class NativeCenterCardView(
             return formatSacredSpannable(localized, accent, isRef = item.sacredRef)
         }
         return when (tab) {
+            "prayer" -> {
+                if (item.highlight) {
+                    val sb = SpannableStringBuilder("● $localized")
+                    sb.setSpan(ForegroundColorSpan(accent), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb
+                } else {
+                    localized
+                }
+            }
             "weather" -> {
                 val sb = SpannableStringBuilder(localized)
                 val sepIdx = localized.indexOf('·')
@@ -1823,7 +1837,7 @@ class NativeCenterCardView(
                     else -> snap?.newsByCategory?.get("sports") ?: snap?.newsByCategory?.values?.firstOrNull()
                 } ?: emptyList()
                 if (list.isEmpty()) entries.add(RowEntry("جاري تحديث الأخبار…", ""))
-                for (n in list.take(4)) entries.add(RowEntry(n.headline, n.timeLabel, isNews = true))
+                for (n in list.take(5)) entries.add(RowEntry(n.headline, n.timeLabel, isNews = true))
             }
             "standings" -> {
                 val lid = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LEAGUEID, "laliga")
@@ -1911,8 +1925,9 @@ class NativeCenterCardView(
         }
 
         // Compact row padding with base size tags for automatic zero-clip fitting across all 15 tabs
-        val basePadDp = if (tab == "standings") 3.4f else 4.2f
-        val rowPadV = (dp(basePadDp) * cardScale).toInt().coerceAtLeast(dp(3))
+        val basePadDp = if (tab == "standings" || tab == "prayer") 3.4f else 4.0f
+        val rowPadV = (dp(basePadDp) * cardScale).toInt().coerceAtLeast(dp(2.5f))
+        val sacredTotalChars = if (tab == "sacred") entries.sumOf { it.left.length } else 0
         val lowF = lowAlphaFactor()
         val subAccent = SettingsStore.normalizeAdaptiveAccent(
             NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.12f),
@@ -1961,20 +1976,35 @@ class NativeCenterCardView(
             val textColor = if (isHighlightedLeft) vividAccent else applyContrastColor(textColorRaw, 5.0)
             val valueColor = if (item.highlight) vividAccent else applyContrastColor(valueColorRaw, 4.8)
             val contourAlpha = if (lowF > 0.05f) (205f * lowF).toInt().coerceIn(0, 210) else 0
+            val isLongWrapTab = item.sacred || item.sacredExp || item.sacredRef || tab == "notes"
+            val isEventWrapTab = tab == "matches" || tab == "birthdays" || tab == "islamicEvents" || tab == "nationalEvents" || tab == "globalEvents"
             val lTv = TextView(context).apply {
                 val localized = NativeResourcePool.localizeDigits(item.left, eastern)
                 text = formatLeftRowSpannable(localized, tab, item, vividAccent, subAccent)
                 typeface = if (item.sacred) tfSacred else if (item.highlight || item.memorial || item.sacredRef) tfBold else tfNorm
+                val baseSp = when {
+                    item.sacred -> when {
+                        sacredTotalChars > 420 -> 10.6f
+                        sacredTotalChars > 280 -> 11.6f
+                        sacredTotalChars > 160 -> 12.6f
+                        else -> 13.8f
+                    }
+                    item.sacredRef -> if (sacredTotalChars > 320) 10.6f else 11.8f
+                    item.sacredExp -> when {
+                        sacredTotalChars > 420 -> 9.2f
+                        sacredTotalChars > 280 -> 9.8f
+                        sacredTotalChars > 160 -> 10.5f
+                        else -> 11.2f
+                    }
+                    item.isNews -> 12.0f
+                    tab == "notes" -> 12.0f
+                    tab == "standings" -> 12.2f
+                    tab == "prayer" && item.highlight -> 13.0f
+                    else -> 12.5f
+                }
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_SP,
-                    (when {
-                        item.sacred -> 13.8f
-                        item.sacredRef -> 12.0f
-                        item.sacredExp -> 11.2f
-                        item.isNews -> 12.2f
-                        tab == "standings" -> 12.2f
-                        else -> 12.6f
-                    }) * fontScale * cardScale.coerceIn(0.85f, 1.12f)
+                    baseSp * fontScale * cardScale.coerceIn(0.85f, 1.12f)
                 )
                 tag = textSize
                 setTextColor(textColor)
@@ -1984,23 +2014,33 @@ class NativeCenterCardView(
                     setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                 }
                 maxLines = when {
-                    item.sacred -> 4
-                    item.sacredExp -> 3
-                    item.isNews -> 2
+                    item.sacred || item.sacredExp || item.sacredRef -> Int.MAX_VALUE
+                    tab == "notes" -> 3
+                    item.isNews -> 3
+                    isEventWrapTab -> 2
                     else -> 1
                 }
-                ellipsize = TextUtils.TruncateAt.END
+                ellipsize = if (isLongWrapTab) null else TextUtils.TruncateAt.END
                 includeFontPadding = true
                 alpha = 1.0f
-                setLineSpacing(dpF(1.6f), 1.0f)
+                setLineSpacing(dpF(1.5f), 1.0f)
             }
             row.addView(lTv, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             if (item.right.isNotBlank()) {
                 val rTv = TextView(context).apply {
                     val locRight = NativeResourcePool.localizeDigits(item.right, eastern)
                     text = formatRightRowSpannable(locRight, tab, item, if (item.highlight) vividAccent else subAccent)
-                    typeface = tfNumeral
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (tab == "standings") 11.8f else 12.1f) * fontScale * cardScale.coerceIn(0.85f, 1.12f))
+                    typeface = when {
+                        tab == "prayer" && item.highlight -> tfBold
+                        tab == "prayer" -> tfNorm
+                        else -> tfNumeral
+                    }
+                    val rightBaseSp = when {
+                        tab == "standings" -> 11.8f
+                        tab == "prayer" && item.highlight -> 12.7f
+                        else -> 12.0f
+                    }
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, rightBaseSp * fontScale * cardScale.coerceIn(0.85f, 1.12f))
                     tag = textSize
                     setTextColor(valueColor)
                     if (contourAlpha > 0) {

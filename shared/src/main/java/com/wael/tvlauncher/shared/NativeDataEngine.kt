@@ -225,7 +225,7 @@ object NativeDataEngine {
         val tzParam = if (tz.isNotBlank() && tz != "auto") URLEncoder.encode(tz, "UTF-8") else "auto"
         val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
             "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m" +
-            "&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=$tzParam&forecast_days=5"
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=$tzParam&forecast_days=6"
         val body = httpGet(url, 9000) ?: return false
         val lp = livePrefs(context)
         val prev = lp.getString("weather_json", "")
@@ -461,7 +461,7 @@ object NativeDataEngine {
                         val dayNames = arrayOf("", "الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
                         val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
                         val cal = java.util.Calendar.getInstance()
-                        val count = minOf(maxArr.length(), minArr.length(), 5)
+                        val count = minOf(maxArr.length(), minArr.length(), 6)
                         for (i in 1 until count) {
                             val dHi = Math.round(maxArr.optDouble(i, temp + 1.0)).toInt()
                             val dLo = Math.round(minArr.optDouble(i, temp - 4.0)).toInt()
