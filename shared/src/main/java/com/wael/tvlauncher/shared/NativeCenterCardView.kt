@@ -14,9 +14,14 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
@@ -128,7 +133,7 @@ class NativeCenterCardView(
     private var cardScale: Float = 1.0f
     private var photoCardSize: Float = 1.0f
     private var cardGlow: Float = 0.6f
-    private var cardLight: Float = 0.0f
+    private var cardLight: Float = 1.0f
     private var cardFrameDp: Float = 1.0f
     private var cardNoBlur: Boolean = false
     private var cardFocusGlow: Boolean = true
@@ -156,14 +161,14 @@ class NativeCenterCardView(
         buildNormalCardViews()
         buildPhotoCardViews()
 
-        // True inner frosted glass specular sheen overlay (responds immediately to KEY_CARDLIGHT & focus glow)
+        // Z-Order: (1) cardShell glass background -> (2) glassSpecularView inner lighting -> (3) normal/photo text content
         glassSpecularView.isFocusable = false
         glassSpecularView.isClickable = false
         glassSpecularView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
 
+        cardShell.addView(glassSpecularView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         cardShell.addView(normalContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         cardShell.addView(photoContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        cardShell.addView(glassSpecularView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(cardShell, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // Defer asset JSON parsing off frame 0 by reading already-cached snapshot only.
@@ -397,7 +402,7 @@ class NativeCenterCardView(
 
         // Shared card styling knobs (matches src/styles.css variables)
         cardGlow = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDGLOW, 0.6f).coerceIn(0f, 1.5f)
-        cardLight = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDLIGHT, 0.0f).coerceIn(0f, 1.5f)
+        cardLight = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDLIGHT, 1.0f).coerceIn(0f, 1.5f)
         cardFrameDp = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDFRAME, 1.0f).coerceIn(0f, 4f)
         cardNoBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDNOBLUR, false)
         cardFocusGlow = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFOCUSGLOW, true)
@@ -597,35 +602,64 @@ class NativeCenterCardView(
         lastBgDrawable = gd
         cardShell.background = gd
 
-        // Frosted Glass Specular Inner Layer driven by KEY_CARDLIGHT + KEY_CARDGLOW + focus state
-        if (photoModeActive || isZeroAlpha || cardLight <= 0.02f) {
+        // Frosted Glass Specular Inner Layer (directly between glass background and text content)
+        // Driven visibly by KEY_CARDLIGHT (slider), KEY_CARDGLOW (frame glow), and KEY_CARDFOCUSGLOW (focus/hover glow)
+        val hasLighting = !photoModeActive && (cardLight > 0.02f || (cardFocusGlow && (cardFocused || pausedForBrowse)))
+        if (!hasLighting) {
             glassSpecularView.visibility = View.GONE
         } else {
             glassSpecularView.visibility = View.VISIBLE
+            glassSpecularView.alpha = 1.0f
+            val isActiveHover = cardFocusGlow && (cardFocused || pausedForBrowse)
             val focusBoost = when {
-                pausedForBrowse && cardFocusGlow -> 1.45f
-                cardFocused && cardFocusGlow -> 1.28f
+                pausedForBrowse && cardFocusGlow -> 1.55f
+                cardFocused && cardFocusGlow -> 1.32f
                 else -> 1.0f
             }
-            val topSheenA = (cardLight * 34f * focusBoost).toInt().coerceIn(0, 92)
-            val midSheenA = (cardLight * 11f * focusBoost).toInt().coerceIn(0, 32)
-            val innerRimA = ((cardLight * 38f + cardGlow * 20f) * focusBoost).toInt().coerceIn(0, 125)
-            val rimColor = if (cardFocused && cardFocusGlow || pausedForBrowse) {
-                Color.argb(innerRimA, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-            } else {
-                Color.argb(innerRimA, 255, 255, 255)
-            }
-            glassSpecularView.background = GradientDrawable(
+            val lightStrength = if (isZeroAlpha) (cardLight * 0.42f) else cardLight
+            val topSheenA = (lightStrength * 58f * focusBoost).toInt().coerceIn(0, 128)
+            val midSheenA = (lightStrength * 20f * focusBoost).toInt().coerceIn(0, 56)
+            val cornerGlowA = ((lightStrength * 44f + cardGlow * 28f) * focusBoost).toInt().coerceIn(0, 130)
+            val innerRimA = ((lightStrength * 48f + cardGlow * 32f) * focusBoost).toInt().coerceIn(0, 185)
+            val ar = Color.red(accentColor)
+            val ag = Color.green(accentColor)
+            val ab = Color.blue(accentColor)
+
+            // Layer 1: Top-to-bottom specular frosted glass reflection
+            val topSheen = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
                     Color.argb(topSheenA, 255, 255, 255),
-                    Color.argb(midSheenA, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
+                    Color.argb(midSheenA, ar, ag, ab),
                     Color.TRANSPARENT
                 )
             ).apply {
                 cornerRadius = radiusPx
-                setStroke(dp(1).coerceAtLeast(1), rimColor)
             }
+
+            // Layer 2: Soft radial corner highlight from top-right (RTL visual leading edge)
+            val cornerGlow = GradientDrawable().apply {
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dpF(360f)
+                setGradientCenter(0.82f, 0.08f)
+                colors = intArrayOf(
+                    Color.argb(cornerGlowA, if (isActiveHover) ar else 255, if (isActiveHover) ag else 255, if (isActiveHover) ab else 255),
+                    Color.argb((cornerGlowA * 0.35f).toInt(), ar, ag, ab),
+                    Color.TRANSPARENT
+                )
+                cornerRadius = radiusPx
+            }
+
+            // Layer 3: Crisp luminous inner glass rim (accented on focus/hover when KEY_CARDFOCUSGLOW is ON)
+            val innerRim = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                cornerRadius = radiusPx
+                setStroke(
+                    dp(if (isActiveHover) 1.5f else 1.0f).coerceAtLeast(1),
+                    if (isActiveHover) Color.argb(innerRimA, ar, ag, ab) else Color.argb(innerRimA, 255, 255, 255)
+                )
+            }
+            glassSpecularView.background = LayerDrawable(arrayOf(topSheen, cornerGlow, innerRim))
         }
     }
 
@@ -997,32 +1031,54 @@ class NativeCenterCardView(
         anim.start()
     }
 
-    private fun animateCardHeightToTarget() {
+    private fun animateCardHeightToTarget(startHeightPx: Int) {
         if (photoModeActive || !isAttachedToWindow) return
         val w = width
         if (w <= 0) {
             requestLayout()
             return
         }
-        val startH = height.takeIf { it > 0 } ?: return
         val cap = if (maxHeightPx > 0) maxHeightPx else dp(520)
-        // Measure the exact natural height of normalContainer inside cardShell
+        // Measure the exact natural height of normalContainer BEFORE animating
         val widthSpec = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
         val heightSpec = MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(160)), MeasureSpec.AT_MOST)
         normalContainer.measure(widthSpec, heightSpec)
         val targetH = normalContainer.measuredHeight.coerceIn(dp(150), cap.coerceAtLeast(dp(150)))
-        if (kotlin.math.abs(targetH - startH) <= 2) return
+        val safeStart = startHeightPx.coerceIn(dp(150), cap.coerceAtLeast(dp(150)))
 
         heightAnimator?.cancel()
-        val va = ValueAnimator.ofInt(startH, targetH).apply {
-            duration = 300L
-            interpolator = android.view.animation.PathInterpolator(0.4f, 0.0f, 0.2f, 1.0f) // FastOutSlowInInterpolator (API 21+)
+        if (kotlin.math.abs(targetH - safeStart) <= 2) {
+            val lp = layoutParams
+            if (lp != null && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                layoutParams = lp
+            }
+            return
+        }
+
+        // Pin exact start height immediately so ViewRootImpl NEVER snaps to the new height for even 1 frame
+        val startLp = layoutParams
+        if (startLp != null) {
+            startLp.height = safeStart
+            layoutParams = startLp
+        }
+        (cardShell.layoutParams as? LayoutParams)?.let { slp ->
+            if (slp.height != LayoutParams.MATCH_PARENT) {
+                slp.height = LayoutParams.MATCH_PARENT
+                cardShell.layoutParams = slp
+            }
+        }
+
+        val va = ValueAnimator.ofInt(safeStart, targetH).apply {
+            duration = 380L
+            interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener { anim ->
                 val h = anim.animatedValue as Int
                 val lp = layoutParams
                 if (lp != null && lp.height != h) {
                     lp.height = h
                     layoutParams = lp
+                    requestLayout()
                 }
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -1030,9 +1086,13 @@ class NativeCenterCardView(
                 override fun onAnimationCancel(animation: Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: Animator) {
                     heightAnimator = null
-                    if (!cancelled) {
+                    if (!cancelled && !photoModeActive) {
+                        (cardShell.layoutParams as? LayoutParams)?.let { slp ->
+                            slp.height = LayoutParams.WRAP_CONTENT
+                            cardShell.layoutParams = slp
+                        }
                         val lp = layoutParams
-                        if (lp != null && !photoModeActive) {
+                        if (lp != null) {
                             lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
                             layoutParams = lp
                         }
@@ -1044,7 +1104,32 @@ class NativeCenterCardView(
         va.start()
     }
 
+    private fun formatSacredSpannable(rawText: String, accent: Int): CharSequence {
+        val sb = SpannableStringBuilder(rawText)
+        val ornamentLight = NativeResourcePool.mixColor(accent, Color.WHITE, 0.14f)
+        for (i in rawText.indices) {
+            val ch = rawText[i]
+            if (ch == '﴿' || ch == '﴾' || ch == '«' || ch == '»' || ch == '۞' || ch == '﴾' || ch == '“' || ch == '”') {
+                sb.setSpan(ForegroundColorSpan(accent), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else if (ch == '—' || ch == '·') {
+                sb.setSpan(ForegroundColorSpan(ornamentLight), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        return sb
+    }
+
     private fun renderNormalTab(animate: Boolean) {
+        // Capture current rendered height BEFORE mutating rowsContainer to prevent 1-frame snap/jump
+        val preSwitchHeight = if (animate && isAttachedToWindow && height > 0) {
+            height.also { currentH ->
+                val lp = layoutParams
+                if (lp != null && lp.height != currentH) {
+                    lp.height = currentH
+                    layoutParams = lp
+                }
+            }
+        } else 0
         stopWeatherIconAnimations()
         val tab = getCurrentTabKey()
         val snap = snapshot ?: NativeDataEngine.getCachedSnapshotOrNull()
@@ -1162,10 +1247,19 @@ class NativeCenterCardView(
                     list[Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % list.size]
                 }
                 if (item != null) {
-                    entries.add(RowEntry(item.text, "", sacred = true))
-                    if (item.reference.isNotBlank()) entries.add(RowEntry("— ${item.reference}", "", highlight = true))
+                    val raw = item.text.trim()
+                    val decorated = when {
+                        raw.contains("﴿") || raw.contains("«") -> raw
+                        item.kind.equals("quran", ignoreCase = true) || raw.contains("قال تعالى") -> "﴿$raw﴾"
+                        else -> "«$raw»"
+                    }
+                    entries.add(RowEntry(decorated, "", sacred = true))
+                    if (item.reference.isNotBlank()) {
+                        entries.add(RowEntry("۞ ${item.reference}", "", highlight = true, sacredRef = true))
+                    }
                 } else {
                     entries.add(RowEntry("﴿أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ﴾", "", sacred = true))
+                    entries.add(RowEntry("۞ سورة الرعد · آية ٢٨", "", highlight = true, sacredRef = true))
                 }
             }
             "notes" -> {
@@ -1236,16 +1330,21 @@ class NativeCenterCardView(
                 else -> adaptiveValueTint
             }
             val lTv = TextView(context).apply {
-                text = NativeResourcePool.localizeDigits(item.left, eastern)
+                val localized = NativeResourcePool.localizeDigits(item.left, eastern)
+                text = when {
+                    item.sacred -> formatSacredSpannable(localized, accentColor)
+                    item.sacredRef -> formatSacredSpannable(localized, accentColor)
+                    else -> localized
+                }
                 typeface = if (item.sacred) tfSacred else if (item.highlight || item.memorial) tfBold else tfNorm
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (item.sacred) 15.5f else if (item.isNews) 13.5f else 14f) * fontScale * cardScale.coerceIn(0.85f, 1.15f))
-                setTextColor(textColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (item.sacred) 15.8f else if (item.sacredRef) 13.5f else if (item.isNews) 13.5f else 14f) * fontScale * cardScale.coerceIn(0.85f, 1.15f))
+                setTextColor(if (item.sacredRef) NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.16f) else textColor)
                 setShadowLayer(dpF(4f), 0f, dpF(1.5f), crispShadowColor)
                 maxLines = if (item.sacred) 4 else if (item.isNews) 2 else 1
                 ellipsize = TextUtils.TruncateAt.END
                 includeFontPadding = false
                 alpha = 1.0f
-                setLineSpacing(dpF(2f), 1.0f)
+                setLineSpacing(dpF(3f), 1.0f)
             }
             row.addView(lTv, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             if (item.right.isNotBlank()) {
@@ -1279,15 +1378,24 @@ class NativeCenterCardView(
         }
 
         renderDots()
-        if (animate) {
-            animateCardHeightToTarget()
-            rowsContainer.translationY = dpF(10f)
+        if (animate && preSwitchHeight > 0) {
+            animateCardHeightToTarget(preSwitchHeight)
+            rowsContainer.alpha = 0f
+            rowsContainer.translationY = dpF(8f)
             NativeResourcePool.runWithTemporaryLayer(rowsContainer) {
-                translationY(0f).setDuration(240L).setInterpolator(DecelerateInterpolator())
+                alpha(1f).translationY(0f).setDuration(280L).setInterpolator(DecelerateInterpolator(1.4f))
             }
         } else {
             heightAnimator?.cancel()
             heightAnimator = null
+            rowsContainer.alpha = 1f
+            rowsContainer.translationY = 0f
+            (cardShell.layoutParams as? LayoutParams)?.let { slp ->
+                if (!photoModeActive && slp.height != LayoutParams.WRAP_CONTENT) {
+                    slp.height = LayoutParams.WRAP_CONTENT
+                    cardShell.layoutParams = slp
+                }
+            }
             val lp = layoutParams
             if (lp != null && !photoModeActive && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
                 lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1303,6 +1411,7 @@ class NativeCenterCardView(
         val highlight: Boolean = false,
         val memorial: Boolean = false,
         val sacred: Boolean = false,
+        val sacredRef: Boolean = false,
         val isNews: Boolean = false,
         val weatherIconKey: String = "",
         val weatherCond: String = ""

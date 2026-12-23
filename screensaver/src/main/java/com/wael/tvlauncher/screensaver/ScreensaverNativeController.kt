@@ -99,11 +99,15 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
         lastWallpaperKey = SettingsStore.getActiveWallpaperCacheKey(context)
         val wpView = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
+            visibility = View.VISIBLE
+            alpha = 1.0f
             isFocusable = false
             isClickable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             try {
-                SettingsStore.loadWallpaperUnderlayBitmap(context)?.let { setImageBitmap(it) }
+                val bmp = SettingsStore.getCachedWallpaperBitmapOrNull()
+                    ?: SettingsStore.loadWallpaperUnderlayBitmap(context)
+                if (bmp != null) setImageBitmap(bmp)
             } catch (_: Throwable) { }
         }
         wallpaperUnderlay = wpView
@@ -260,7 +264,13 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
                     val bmp = SettingsStore.loadWallpaperUnderlayBitmap(context)
                     val freshAccent = SettingsStore.resolveAccentColor(context)
                     handler.post {
-                        if (bmp != null) wallpaperUnderlay?.setImageBitmap(bmp)
+                        if (bmp != null) {
+                            wallpaperUnderlay?.apply {
+                                setImageBitmap(bmp)
+                                visibility = View.VISIBLE
+                                alpha = 1.0f
+                            }
+                        }
                         weather.setAccentColor(freshAccent)
                         adhkar.setAccentColor(freshAccent)
                         infoBar.setAccentColor(freshAccent)

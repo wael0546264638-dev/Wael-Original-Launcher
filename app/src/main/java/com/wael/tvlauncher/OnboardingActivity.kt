@@ -12,6 +12,9 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.app.AlertDialog
+import android.app.Dialog
+import android.graphics.drawable.ColorDrawable
+import android.view.Window
 import android.widget.AbsListView
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -21,6 +24,7 @@ import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.wael.tvlauncher.shared.NativeResourcePool
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1027,6 +1031,74 @@ class OnboardingActivity : Activity() {
     // Step 0: Welcome
     private fun buildWelcomeStep() {
         val (sv, content) = scrollBody()
+
+        // Hero prominent button for Launcher Features Tour (v1.0.0 Launch)
+        val ar = Color.red(accentColor)
+        val ag = Color.green(accentColor)
+        val ab = Color.blue(accentColor)
+        val tourBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            isSoundEffectsEnabled = false
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            fun applyState(f: Boolean) {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.RIGHT_LEFT,
+                    if (f) intArrayOf(accentColor, Color.argb(230, ar, ag, ab))
+                    else intArrayOf(Color.argb(165, ar, ag, ab), Color.argb(125, 22, 32, 54))
+                ).apply {
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(if (f) 2 else 1), if (f) Color.WHITE else Color.argb(160, ar, ag, ab))
+                }
+            }
+            applyState(false)
+            setOnFocusChangeListener { _, f -> applyState(f) }
+            setOnClickListener { showLauncherFeaturesTourDialog() }
+            val star = TextView(this@OnboardingActivity).apply {
+                text = "✨"
+                textSize = 24f
+                setPadding(0, 0, dp(12), 0)
+            }
+            val titleCol = LinearLayout(this@OnboardingActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            }
+            val mainTitle = TextView(this@OnboardingActivity).apply {
+                text = "تعرّف على مزايا ومواصفات اللانشر (v1.0.0)"
+                textSize = 15.5f
+                typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true)
+                setTextColor(Color.WHITE)
+            }
+            val subTitle = TextView(this@OnboardingActivity).apply {
+                text = "جولة تفاعلية تستعرض الأداء النيتف 100%، والبطاقات الذكية، واللمسات الزجاجية، والمكتبة الإسلامية"
+                textSize = 12.5f
+                setTextColor(Color.rgb(226, 232, 240))
+                setPadding(0, dp(3), 0, 0)
+            }
+            titleCol.addView(mainTitle)
+            titleCol.addView(subTitle)
+            val actionBadge = TextView(this@OnboardingActivity).apply {
+                text = "استكشف المزايا ◀"
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(Color.argb(95, 0, 0, 0))
+                }
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+            }
+            addView(star)
+            addView(titleCol)
+            addView(actionBadge)
+        }
+        content.addView(tourBtn, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(14) })
+        firstFocusTarget = tourBtn
+
         val cards = listOf(
             "📍" to "الموقع والمواقيت: ضبط الدولة والمدينة والطقس وأوقات الأذان",
             "🎛️" to "عناصر الشاشة: إظهار/إخفاء البطاقة وشريط التطبيقات والمعلومات",
@@ -1067,6 +1139,328 @@ class OnboardingActivity : Activity() {
         }
         content.addView(hint)
         bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    private data class TourSlide(
+        val icon: String,
+        val tag: String,
+        val title: String,
+        val subtitle: String,
+        val points: List<String>
+    )
+
+    private fun showLauncherFeaturesTourDialog() {
+        val slides = listOf(
+            TourSlide(
+                icon = "⚡",
+                tag = "الأداء والسرعة النيتف",
+                title = "واجهة أندرويد نيتف 100% (100% Native)",
+                subtitle = "سرعة صاروخية واستجابة فورية لأوامر الريموت بدون أي ثقل أو تجمّد",
+                points = listOf(
+                    "استغناء تام عن WebView في الشاشة الرئيسية وشاشة التوقف لتصبح كل الواجهات مكونات أندرويد أصلية سريعة.",
+                    "معدل تحديث سلس وثابت 60fps مع استهلاك ذاكرة ومعالج منخفض جداً لتناسب جميع أجهزة التلفاز الضعيفة والمتوسطة.",
+                    "بدء تشغيل فوري بدون أي شاشة سوداء مع تحميل الخلفية في الخيط الخلفي بنعومة مطلقة."
+                )
+            ),
+            TourSlide(
+                icon = "🗂️",
+                tag = "البطاقة التفاعلية",
+                title = "البطاقة الذكية المتعددة التبويبات وبطاقة الصور",
+                subtitle = "15 تبويباً حياً وتمدد انسيابي فائق النعومة مع كاش قرص دائم للصور",
+                points = listOf(
+                    "15 تبويباً حياً: مواقيت الصلاة، إمساكية رمضان، طقس 5 أيام مع أيقونات متحركة، النتائج، الترتيب، الأسواق، والملاحظات.",
+                    "تبويب خاص ومحترم لـ «أعياد الميلاد والوفاة»، وتمدد وتقلص ناعم للبطاقة (380ms) بدون أي قفز فجائي.",
+                    "بطاقة صور عائلية مدمجة تدعم روابط الصور المتعددة مع ذاكرة قرص دائمة (Disk Cache) تعمل حتى بدون إنترنت."
+                )
+            ),
+            TourSlide(
+                icon = "🕒",
+                tag = "الساعة والمناسبات",
+                title = "الساعة الفنية وعداد رمضان والمناسبات",
+                subtitle = "10 أنماط خطية عربية فاخرة وتدرجات لونية رباعية الاتجاه",
+                points = listOf(
+                    "10 أنماط خطية عربية: الأميري، الرقعة، الكوفي، الديواني، العربي الرفيع، وساعة عقارب كلاسيكية فاخرة.",
+                    "تدرجات لونية رباعية الاتجاه تتناغم تكيفياً مع ألوان صورة الخلفية المختارة.",
+                    "سطر الصلاة القادمة برمز إسلامي مميز (🕌)، وعداد تنازلي لأيام شهر رمضان المبارك والمناسبات الوطنية والإسلامية."
+                )
+            ),
+            TourSlide(
+                icon = "🎨",
+                tag = "الزجاج والألوان",
+                title = "الألوان الزجاجية المتكيفة والأشرطة السفلية",
+                subtitle = "سحب تلقائي لألوان الخلفية مع لمعان زجاجي وتوهج تكيفي للتمرير",
+                points = listOf(
+                    "محرك لوني ذكي يستخلص ألوان التمييز تلقائياً من صورة الخلفية فور تعيينها مع تحكم كامل بالشفافية من 0% إلى 100%.",
+                    "طبقة لمعان زجاجية داخلية (Specular Sheen) وتوهج تكيفي بإطار البطاقة عند التمرير والتركيز بالريموت.",
+                    "شريط معلومات سفلي مختصر ملتصق فوق شريط متحرك إخباري واقتصادي فائق النعومة بدون تداخل مع التطبيقات."
+                )
+            ),
+            TourSlide(
+                icon = "🌙",
+                tag = "شاشة التوقف والإسلاميات",
+                title = "شاشة التوقف الذكية والمكتبة الإسلامية الكبرى",
+                subtitle = "حماية OLED من الاحتراق، قرآن كريم كامل، أذكار، حديث، وراديو مباشر",
+                points = listOf(
+                    "شاشة توقف نيتف ذكية تدعم حماية شاشات OLED من الاحتراق عبر الإزاحة البطيئة غير المحسوسة (Drift).",
+                    "مكتبة إسلامية شاملة: القرآن الكريم كاملاً مع تفسيري الميسر والجلالين، وصحيح البخاري، وصحيح مسلم، والأربعين النووية.",
+                    "إذاعات قرآن كريم وراديو مباشر يضم أكثر من 1200 محطة إذاعية عربية وعالمية تعمل في الخلفية بنقاوة تامة."
+                )
+            )
+        )
+
+        var curIdx = 0
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val ar = Color.red(accentColor)
+        val ag = Color.green(accentColor)
+        val ab = Color.blue(accentColor)
+
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(24), dp(20), dp(24), dp(18))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.argb(246, (ar * 0.12f + 20).toInt().coerceAtMost(255), (ag * 0.12f + 28).toInt().coerceAtMost(255), (ab * 0.12f + 45).toInt().coerceAtMost(255)),
+                    Color.argb(250, 10, 14, 24)
+                )
+            ).apply {
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(2), Color.argb(180, ar, ag, ab))
+            }
+        }
+
+        // Top Header
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val dialogTitle = TextView(this).apply {
+            text = "مزايا ومواصفات Wael Launcher · الإصدار الافتتاحي v1.0.0"
+            textSize = 16f
+            typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true)
+            setTextColor(accentColor)
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        }
+        val pageCounterTv = TextView(this).apply {
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(203, 213, 225))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.argb(80, 255, 255, 255))
+            }
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }
+        headerRow.addView(dialogTitle)
+        headerRow.addView(pageCounterTv)
+        shell.addView(headerRow)
+
+        // Divider
+        shell.addView(View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.RIGHT_LEFT,
+                intArrayOf(accentColor, Color.argb(60, 255, 255, 255), Color.TRANSPARENT)
+            )
+        }, LinearLayout.LayoutParams(MATCH, dp(1).coerceAtLeast(1)).apply { topMargin = dp(10); bottomMargin = dp(12) })
+
+        // Slide Content Card (Inside ScrollView)
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val slideCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.argb(85, 255, 255, 255))
+                setStroke(dp(1), Color.argb(55, 255, 255, 255))
+            }
+        }
+
+        val slideHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val slideIconTv = TextView(this).apply {
+            textSize = 32f
+            setPadding(0, 0, dp(12), 0)
+        }
+        val slideTitleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        }
+        val slideTagTv = TextView(this).apply {
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(accentColor)
+        }
+        val slideTitleTv = TextView(this).apply {
+            textSize = 16.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(2), 0, 0)
+        }
+        slideTitleCol.addView(slideTagTv)
+        slideTitleCol.addView(slideTitleTv)
+        slideHeaderRow.addView(slideIconTv)
+        slideHeaderRow.addView(slideTitleCol)
+        slideCard.addView(slideHeaderRow)
+
+        val slideSubtitleTv = TextView(this).apply {
+            textSize = 13.5f
+            setTextColor(Color.rgb(226, 232, 240))
+            setPadding(0, dp(10), 0, dp(10))
+            setLineSpacing(dp(2).toFloat(), 1.0f)
+        }
+        slideCard.addView(slideSubtitleTv)
+
+        val pointsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        slideCard.addView(pointsContainer)
+        scroll.addView(slideCard)
+        shell.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        // Navigation Footer: [Prev] [Dots] [Next] [Close]
+        val footerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, dp(12), 0, 0)
+        }
+
+        fun styleBtn(btn: TextView, isAccent: Boolean) {
+            btn.isFocusable = true
+            btn.isFocusableInTouchMode = true
+            btn.isClickable = true
+            btn.isSoundEffectsEnabled = false
+            btn.gravity = Gravity.CENTER
+            btn.textSize = 13.5f
+            btn.typeface = Typeface.DEFAULT_BOLD
+            btn.setPadding(dp(16), dp(8), dp(16), dp(8))
+            fun applyBtn(f: Boolean) {
+                btn.background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(
+                        when {
+                            f -> accentColor
+                            isAccent -> Color.argb(135, ar, ag, ab)
+                            else -> Color.argb(85, 30, 41, 59)
+                        }
+                    )
+                    setStroke(dp(1), if (f) Color.WHITE else if (isAccent) accentColor else Color.argb(90, 255, 255, 255))
+                }
+                btn.setTextColor(if (f) Color.rgb(10, 14, 24) else Color.WHITE)
+            }
+            applyBtn(false)
+            btn.setOnFocusChangeListener { _, f -> applyBtn(f) }
+        }
+
+        val prevBtn = TextView(this).apply { text = "◀ السابق" }
+        styleBtn(prevBtn, isAccent = false)
+
+        val dotsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        }
+
+        val nextBtn = TextView(this).apply { text = "التالي ▶" }
+        styleBtn(nextBtn, isAccent = true)
+
+        val closeBtn = TextView(this).apply { text = "إغلاق ✕"; setOnClickListener { dialog.dismiss() } }
+        styleBtn(closeBtn, isAccent = false)
+
+        footerRow.addView(prevBtn, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) })
+        footerRow.addView(dotsRow)
+        footerRow.addView(nextBtn, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8); marginEnd = dp(8) })
+        footerRow.addView(closeBtn)
+        shell.addView(footerRow)
+
+        fun renderSlide(idx: Int) {
+            curIdx = idx.coerceIn(0, slides.size - 1)
+            val s = slides[curIdx]
+            pageCounterTv.text = "الصفحة ${curIdx + 1} من ${slides.size}"
+            slideIconTv.text = s.icon
+            slideTagTv.text = s.tag
+            slideTitleTv.text = s.title
+            slideSubtitleTv.text = s.subtitle
+
+            pointsContainer.removeAllViews()
+            for (p in s.points) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+                row.addView(TextView(this).apply {
+                    text = "◆ "
+                    textSize = 12f
+                    setTextColor(accentColor)
+                })
+                row.addView(TextView(this).apply {
+                    text = p
+                    textSize = 13.5f
+                    setTextColor(Color.rgb(241, 245, 249))
+                    setLineSpacing(dp(2).toFloat(), 1.0f)
+                })
+                pointsContainer.addView(row)
+            }
+
+            // Update dots
+            dotsRow.removeAllViews()
+            for (i in slides.indices) {
+                val active = i == curIdx
+                val dot = View(this).apply {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(6).toFloat()
+                        setColor(if (active) accentColor else Color.argb(85, 255, 255, 255))
+                    }
+                }
+                val dotW = if (active) dp(20) else dp(7)
+                dotsRow.addView(dot, LinearLayout.LayoutParams(dotW, dp(7)).apply {
+                    marginStart = dp(3)
+                    marginEnd = dp(3)
+                })
+            }
+
+            prevBtn.visibility = if (curIdx > 0) View.VISIBLE else View.INVISIBLE
+            nextBtn.text = if (curIdx == slides.size - 1) "✓ إنهاء الجولة" else "التالي ▶"
+            scroll.scrollY = 0
+        }
+
+        prevBtn.setOnClickListener {
+            if (curIdx > 0) renderSlide(curIdx - 1)
+        }
+        nextBtn.setOnClickListener {
+            if (curIdx < slides.size - 1) {
+                renderSlide(curIdx + 1)
+            } else {
+                dialog.dismiss()
+            }
+        }
+
+        dialog.setContentView(shell)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setDimAmount(0.72f)
+            val dm = resources.displayMetrics
+            val w = (dm.widthPixels * 0.76f).toInt().coerceIn(dp(480), dp(780))
+            val h = (dm.heightPixels * 0.78f).toInt().coerceIn(dp(360), dp(560))
+            setLayout(w, h)
+        }
+        renderSlide(0)
+        dialog.show()
+        nextBtn.post { nextBtn.requestFocus() }
     }
 
     private inner class CountryAdapter(initial: List<Country>) :

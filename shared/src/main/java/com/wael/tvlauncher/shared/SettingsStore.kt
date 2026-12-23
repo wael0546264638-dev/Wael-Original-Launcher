@@ -1417,10 +1417,10 @@ object SettingsStore {
     }
 
     private val BUNDLED_WALLPAPER_ASSETS = arrayOf(
-        "www/src/assets/images/wallpaper_desert_sunrise_1796509235907.jpg",
-        "www/src/assets/images/wallpaper_emerald_valley_1796509235868.jpg",
-        "www/src/assets/images/wallpaper_twilight_coast_1796509236364.jpg",
-        "www/src/assets/images/wallpaper_alpine_dusk_1796509236632.jpg"
+        "images/wallpapers/wallpaper_desert_sunrise_1796509235907.jpg",
+        "images/wallpapers/wallpaper_emerald_valley_1796509235868.jpg",
+        "images/wallpapers/wallpaper_twilight_coast_1796509236364.jpg",
+        "images/wallpapers/wallpaper_alpine_dusk_1796509236632.jpg"
     )
 
     @Volatile
@@ -1429,10 +1429,15 @@ object SettingsStore {
     @Volatile
     private var cachedWallpaperBitmap: android.graphics.Bitmap? = null
 
+    /** Returns the already-decoded wallpaper bitmap in 0ms if available in RAM cache. */
+    fun getCachedWallpaperBitmapOrNull(): android.graphics.Bitmap? {
+        val existing = cachedWallpaperBitmap
+        return if (existing != null && !existing.isRecycled) existing else null
+    }
+
     /**
-     * Synchronously decodes (and caches in memory) the active wallpaper bitmap so both
-     * Home and Screensaver display the real wallpaper underneath the transparent WebView
-     * from frame 1 with zero black flash.
+     * Decodes (and caches in memory) the active wallpaper bitmap so both
+     * Home and Screensaver display the real wallpaper behind all native views.
      */
     fun loadWallpaperUnderlayBitmap(context: Context): android.graphics.Bitmap? {
         return try {
@@ -1472,45 +1477,56 @@ object SettingsStore {
             val reqW = dm.widthPixels.coerceAtLeast(640)
             val reqH = dm.heightPixels.coerceAtLeast(360)
 
-            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
-                context.assets.open(BUNDLED_WALLPAPER_ASSETS[idx]).use { ins ->
+            fun decodeAsset(assetPath: String): android.graphics.Bitmap? {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.assets.open(assetPath).use { ins ->
                     android.graphics.BitmapFactory.decodeStream(ins, null, bounds)
                 }
-            } else {
-                val f = localFiles[idx - BUNDLED_WALLPAPER_ASSETS.size]
-                android.graphics.BitmapFactory.decodeFile(f.absolutePath, bounds)
-            }
-            var sample = 1
-            val bw = bounds.outWidth.coerceAtLeast(1)
-            val bh = bounds.outHeight.coerceAtLeast(1)
-            while (bw / (sample * 2) >= reqW && bh / (sample * 2) >= reqH) sample *= 2
-
-            // Use RGB_565 (50% RAM savings) for opaque wallpapers; preserve ARGB_8888 only if custom file may carry alpha.
-            val isOpaque = if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
-                true
-            } else {
-                val fn = localFiles[idx - BUNDLED_WALLPAPER_ASSETS.size].name.lowercase()
-                !(fn.endsWith(".png") || fn.endsWith(".webp"))
-            }
-            val opts = android.graphics.BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = if (isOpaque) {
-                    android.graphics.Bitmap.Config.RGB_565
-                } else {
-                    android.graphics.Bitmap.Config.ARGB_8888
+                var sample = 1
+                val bw = bounds.outWidth.coerceAtLeast(1)
+                val bh = bounds.outHeight.coerceAtLeast(1)
+                while (bw / (sample * 2) >= reqW && bh / (sample * 2) >= reqH) sample *= 2
+                val opts = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                    inDither = true
+                    inMutable = false
                 }
-                inDither = isOpaque
-                inMutable = false
-            }
-            val rawDecoded = if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
-                context.assets.open(BUNDLED_WALLPAPER_ASSETS[idx]).use { ins ->
+                return context.assets.open(assetPath).use { ins ->
                     android.graphics.BitmapFactory.decodeStream(ins, null, opts)
                 }
+            }
+
+            val rawDecoded: android.graphics.Bitmap? = if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
+                try {
+                    decodeAsset(BUNDLED_WALLPAPER_ASSETS[idx])
+                } catch (_: Throwable) {
+                    try { decodeAsset(BUNDLED_WALLPAPER_ASSETS[0]) } catch (_: Throwable) { null }
+                }
             } else {
                 val f = localFiles[idx - BUNDLED_WALLPAPER_ASSETS.size]
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(f.absolutePath, bounds)
+                var sample = 1
+                val bw = bounds.outWidth.coerceAtLeast(1)
+                val bh = bounds.outHeight.coerceAtLeast(1)
+                while (bw / (sample * 2) >= reqW && bh / (sample * 2) >= reqH) sample *= 2
+                val fn = f.name.lowercase()
+                val isOpaque = !(fn.endsWith(".png") || fn.endsWith(".webp"))
+                val opts = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = if (isOpaque) {
+                        android.graphics.Bitmap.Config.RGB_565
+                    } else {
+                        android.graphics.Bitmap.Config.ARGB_8888
+                    }
+                    inDither = isOpaque
+                    inMutable = false
+                }
                 android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
+                    ?: try { decodeAsset(BUNDLED_WALLPAPER_ASSETS[0]) } catch (_: Throwable) { null }
             }
+
             // Exact screen-fit downscale if decoded bitmap still exceeds display bounds by >1.25x.
             val decoded = if (rawDecoded != null && (rawDecoded.width > reqW * 1.25f || rawDecoded.height > reqH * 1.25f)) {
                 val scale = kotlin.math.max(reqW.toFloat() / rawDecoded.width, reqH.toFloat() / rawDecoded.height)

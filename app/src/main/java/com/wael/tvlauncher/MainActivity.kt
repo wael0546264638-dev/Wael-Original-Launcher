@@ -587,12 +587,19 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         }
         root = rootLayout
 
-        // Native wallpaper underlay sits immediately behind content; decode OFF Main Thread so frame 0 renders instantly!
+        // Native wallpaper underlay sits immediately behind content; paint cached/default at 0ms then verify active wallpaper off Main Thread!
         val wpView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
+            visibility = View.VISIBLE
+            alpha = 1.0f
             isFocusable = false
             isClickable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            val instantBmp = SettingsStore.getCachedWallpaperBitmapOrNull()
+                ?: try { SettingsStore.loadWallpaperUnderlayBitmap(this@MainActivity) } catch (_: Throwable) { null }
+            if (instantBmp != null) {
+                setImageBitmap(instantBmp)
+            }
         }
         wallpaperUnderlay = wpView
         rootLayout.addView(
@@ -605,7 +612,11 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 val freshAccent = SettingsStore.resolveAccentColor(this@MainActivity)
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    if (bmp != null) wpView.setImageBitmap(bmp)
+                    if (bmp != null) {
+                        wpView.setImageBitmap(bmp)
+                        wpView.visibility = View.VISIBLE
+                        wpView.alpha = 1.0f
+                    }
                     if (freshAccent != accentColor) {
                         accentColor = freshAccent
                         clockWidget?.setAccentColor(freshAccent)
@@ -3289,7 +3300,11 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             if (bmp != null) {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        try { iv.setImageBitmap(bmp) } catch (_: Throwable) { }
+                        try {
+                            iv.setImageBitmap(bmp)
+                            iv.visibility = View.VISIBLE
+                            iv.alpha = 1.0f
+                        } catch (_: Throwable) { }
                     }
                 }
             }

@@ -6,6 +6,10 @@ import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -129,9 +133,9 @@ class NativeClockWidget(
 
         prayerLineView.includeFontPadding = false
         prayerLineView.gravity = Gravity.CENTER
-        prayerLineView.setTextColor(Color.argb(220, 224, 238, 255))
-        prayerLineView.setShadowLayer(dpF(6f), 0f, dpF(2f), Color.argb(165, 0, 0, 0))
-        prayerLineView.setPadding(dp(10), dp(4), dp(10), 0)
+        prayerLineView.setTextColor(NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.34f))
+        prayerLineView.setShadowLayer(dpF(8f), 0f, dpF(2f), Color.argb(195, 0, 0, 0))
+        prayerLineView.setPadding(dp(10), dp(5), dp(10), 0)
         addView(prayerLineView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.CENTER_HORIZONTAL
         })
@@ -157,7 +161,9 @@ class NativeClockWidget(
         if (accentColor != color) {
             accentColor = color
             analogView.accentColor = color
+            prayerLineView.setTextColor(NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.34f))
             lastShaderSig = ""
+            lastMinuteKey = -1
             applyClockGradientIfNeeded(force = true)
             updateRamadanBadgeStyle()
             updateClockNow()
@@ -409,7 +415,24 @@ class NativeClockWidget(
                     else -> "بعد $dm دقيقة"
                 }
                 val adhanStr = PrayerTimeCalculator.formatTime(nextP.minutes, use24Hour)
-                prayerLineView.text = NativeResourcePool.localizeDigits("الصلاة القادمة: ${nextP.name} $adhanStr · $remain", easternDigits)
+                val iconPart = "🕌 "
+                val labelPart = "الصلاة القادمة: "
+                val nameTimePart = NativeResourcePool.localizeDigits("${nextP.name} $adhanStr", easternDigits)
+                val remainPart = NativeResourcePool.localizeDigits(" · $remain", easternDigits)
+                val full = "$iconPart$labelPart$nameTimePart$remainPart"
+                val sb = SpannableStringBuilder(full)
+                val brightAccent = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.16f)
+                val softLight = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.56f)
+                val iEnd = iconPart.length
+                val lEnd = iEnd + labelPart.length
+                val nEnd = lEnd + nameTimePart.length
+                sb.setSpan(ForegroundColorSpan(accentColor), 0, iEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(softLight), iEnd, lEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(brightAccent), lEnd, nEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), lEnd, nEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(Color.argb(235, 241, 245, 249)), nEnd, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                prayerLineView.setTextColor(softLight)
+                prayerLineView.text = sb
             }
         }
 
