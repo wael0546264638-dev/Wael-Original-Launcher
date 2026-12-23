@@ -1,7 +1,7 @@
 /*
  * Runs the pairing crypto on a plain JVM, without a TV: SPAKE2 must give both sides the same key,
  * X25519 must match the RFC 7748 vectors, the certificate must parse as X.509, and the PSS signature must verify.
- *   javac -d out android-src/com/wael/tvlauncher/setup/*.java tests/PairingCryptoTest.java
+ *   javac -d out app/src/main/java/com/wael/tvlauncher/setup/*.java tests/PairingCryptoTest.java
  *   java -cp out com.wael.tvlauncher.setup.PairingCryptoTest
  */
 package com.wael.tvlauncher.setup;

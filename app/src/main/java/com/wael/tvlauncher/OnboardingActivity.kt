@@ -534,9 +534,16 @@ class OnboardingActivity : Activity() {
         setStroke(dp(1), Color.argb(102, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
     }
 
+    private val pillBgCache = HashMap<Long, GradientDrawable>()
+
     private fun pillBackground(selected: Boolean, focused: Boolean, primary: Boolean = false): GradientDrawable {
+        val key = (accentColor.toLong() shl 4) or
+            (if (selected) 4L else 0L) or
+            (if (focused) 2L else 0L) or
+            (if (primary) 1L else 0L)
+        pillBgCache[key]?.let { return it }
         val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
-        return GradientDrawable().apply {
+        val created = GradientDrawable().apply {
             cornerRadius = dp(14).toFloat()
             when {
                 primary -> {
@@ -562,6 +569,8 @@ class OnboardingActivity : Activity() {
                 }
             }
         }
+        pillBgCache[key] = created
+        return created
     }
 
     private fun textColorFor(primary: Boolean, selected: Boolean, focused: Boolean): Int {
@@ -782,16 +791,17 @@ class OnboardingActivity : Activity() {
             lp.width = dp(if (active) 28 else 12)
             lp.height = dp(8)
             progressDots[i].layoutParams = lp
-            progressDots[i].background = GradientDrawable().apply {
-                cornerRadius = dp(6).toFloat()
-                setColor(
-                    when {
-                        active -> accentColor
-                        done -> Color.argb(185, ar, ag, ab)
-                        else -> Color.argb(72, 148, 163, 184)
-                    }
-                )
+            val dotBg = (progressDots[i].background as? GradientDrawable) ?: GradientDrawable().also {
+                it.cornerRadius = dp(6).toFloat()
+                progressDots[i].background = it
             }
+            dotBg.setColor(
+                when {
+                    active -> accentColor
+                    done -> Color.argb(185, ar, ag, ab)
+                    else -> Color.argb(72, 148, 163, 184)
+                }
+            )
         }
     }
 
@@ -1069,21 +1079,21 @@ class OnboardingActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
             }
             val mainTitle = TextView(this@OnboardingActivity).apply {
-                text = "تعرّف على مزايا ومواصفات اللانشر (v1.0.0)"
+                text = "الجولة التعريفية الشاملة بميزات اللانشر (v1.0.0)"
                 textSize = 15.5f
                 typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true)
                 setTextColor(Color.WHITE)
             }
             val subTitle = TextView(this@OnboardingActivity).apply {
-                text = "جولة تفاعلية تستعرض الأداء النيتف 100%، والبطاقات الذكية، واللمسات الزجاجية، والمكتبة الإسلامية"
-                textSize = 12.5f
+                text = "7 صفحات تفاعلية تستعرض 14 ميزة كاملة بمعاينات حية نيتف: الأداء، الألوان التكيفية، البطاقات، الساعة، الأشرطة، شاشة التوقف، والمكتبة الإسلامية"
+                textSize = 12.2f
                 setTextColor(Color.rgb(226, 232, 240))
                 setPadding(0, dp(3), 0, 0)
             }
             titleCol.addView(mainTitle)
             titleCol.addView(subTitle)
             val actionBadge = TextView(this@OnboardingActivity).apply {
-                text = "استكشف المزايا ◀"
+                text = "ابدأ الجولة (7 صفحات) ◀"
                 textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
@@ -1142,69 +1152,154 @@ class OnboardingActivity : Activity() {
         bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
-    private data class TourSlide(
+    private data class TourFeature(
+        val id: Int,
         val icon: String,
-        val tag: String,
+        val badge: String,
         val title: String,
-        val subtitle: String,
-        val points: List<String>
+        val description: String,
+        val accentHex: String
+    )
+
+    private data class TourPage(
+        val pageTitle: String,
+        val first: TourFeature,
+        val second: TourFeature
     )
 
     private fun showLauncherFeaturesTourDialog() {
-        val slides = listOf(
-            TourSlide(
-                icon = "⚡",
-                tag = "الأداء والسرعة النيتف",
-                title = "واجهة أندرويد نيتف 100% (100% Native)",
-                subtitle = "سرعة صاروخية واستجابة فورية لأوامر الريموت بدون أي ثقل أو تجمّد",
-                points = listOf(
-                    "استغناء تام عن WebView في الشاشة الرئيسية وشاشة التوقف لتصبح كل الواجهات مكونات أندرويد أصلية سريعة.",
-                    "معدل تحديث سلس وثابت 60fps مع استهلاك ذاكرة ومعالج منخفض جداً لتناسب جميع أجهزة التلفاز الضعيفة والمتوسطة.",
-                    "بدء تشغيل فوري بدون أي شاشة سوداء مع تحميل الخلفية في الخيط الخلفي بنعومة مطلقة."
+        val pages = listOf(
+            TourPage(
+                pageTitle = "الأساس الهندسي والهوية البصرية",
+                first = TourFeature(
+                    id = 0,
+                    icon = "⚡",
+                    badge = "100% Native",
+                    title = "الواجهة النيتف السريعة",
+                    description = "مبنية بالكامل بمكونات أندرويد أصلية بدون WebView في الشاشات النشطة، ما يمنحك إقلاعاً فورياً واستجابة لحظية للريموت ومعدل 60fps ثابت حتى على أجهزة التلفاز المتوسطة والضعيفة.",
+                    accentHex = "#38BDF8"
+                ),
+                second = TourFeature(
+                    id = 1,
+                    icon = "🎨",
+                    badge = "Adaptive Engine",
+                    title = "نظام الألوان التكيفي الذكي",
+                    description = "يستخرج تلقائياً لوحة لونية متناسقة من صورة الخلفية المختارة ويوزّعها على البطاقات والأيقونات والساعة والأشرطة مع ضمان تباين واضح للقراءة وتحكم كامل بالشفافية والتوهج.",
+                    accentHex = "#A78BFA"
                 )
             ),
-            TourSlide(
-                icon = "🗂️",
-                tag = "البطاقة التفاعلية",
-                title = "البطاقة الذكية المتعددة التبويبات وبطاقة الصور",
-                subtitle = "15 تبويباً حياً وتمدد انسيابي فائق النعومة مع كاش قرص دائم للصور",
-                points = listOf(
-                    "15 تبويباً حياً: مواقيت الصلاة، إمساكية رمضان، طقس 5 أيام مع أيقونات متحركة، النتائج، الترتيب، الأسواق، والملاحظات.",
-                    "تبويب خاص ومحترم لـ «أعياد الميلاد والوفاة»، وتمدد وتقلص ناعم للبطاقة (380ms) بدون أي قفز فجائي.",
-                    "بطاقة صور عائلية مدمجة تدعم روابط الصور المتعددة مع ذاكرة قرص دائمة (Disk Cache) تعمل حتى بدون إنترنت."
+            TourPage(
+                pageTitle = "البطاقة التفاعلية وبطاقة الصور",
+                first = TourFeature(
+                    id = 2,
+                    icon = "🗂️",
+                    badge = "15 تبويباً حياً",
+                    title = "البطاقة التفاعلية بـ 15 تبويباً",
+                    description = "تجمع مواقيت الصلاة وإمساكية رمضان وطقس 5 أيام والأخبار والترتيب والمباريات وآية اليوم والملاحظات والمناسبات، مع تمدد وتقلص ديناميكي ناعم يتكيّف تلقائياً مع حجم كل تبويب.",
+                    accentHex = "#34D399"
+                ),
+                second = TourFeature(
+                    id = 3,
+                    icon = "🖼️",
+                    badge = "Disk Cache دائم",
+                    title = "بطاقة الصور بكاش القرص",
+                    description = "تعرض صورك المفضلة أو الخلفيات العائلية بتبديل هادئ وإطار زجاجي أنيق، وتحفظ الصور محلياً على القرص لتعمل فوراً حتى عند انقطاع الإنترنت وبأقل استهلاك للذاكرة.",
+                    accentHex = "#FBBF24"
                 )
             ),
-            TourSlide(
-                icon = "🕒",
-                tag = "الساعة والمناسبات",
-                title = "الساعة الفنية وعداد رمضان والمناسبات",
-                subtitle = "10 أنماط خطية عربية فاخرة وتدرجات لونية رباعية الاتجاه",
-                points = listOf(
-                    "10 أنماط خطية عربية: الأميري، الرقعة، الكوفي، الديواني، العربي الرفيع، وساعة عقارب كلاسيكية فاخرة.",
-                    "تدرجات لونية رباعية الاتجاه تتناغم تكيفياً مع ألوان صورة الخلفية المختارة.",
-                    "سطر الصلاة القادمة برمز إسلامي مميز (🕌)، وعداد تنازلي لأيام شهر رمضان المبارك والمناسبات الوطنية والإسلامية."
+            TourPage(
+                pageTitle = "الساعة الفنية والمناسبات",
+                first = TourFeature(
+                    id = 4,
+                    icon = "🕒",
+                    badge = "10 أنماط عربية",
+                    title = "الساعة الفنية بـ 10 أنماط",
+                    description = "اختَر بين خطوط الأميري والرقعة والكوفي والديواني والعربي الرفيع والساعة الرقمية وساعات العقارب الفاخرة، مع تاريخ هجري وميلادي مزدوج وتدرج لوني تكيفي.",
+                    accentHex = "#60A5FA"
+                ),
+                second = TourFeature(
+                    id = 5,
+                    icon = "🌙",
+                    badge = "العدّ التنازلي",
+                    title = "عداد رمضان والمناسبات",
+                    description = "يبرز الوقت المتبقي على الصلاة القادمة وعداد أيام شهر رمضان المبارك والأعياد والمناسبات الدينية والوطنية والعالمية وتذكيرات أعياد الميلاد في موضع واضح ومرتّب.",
+                    accentHex = "#F59E0B"
                 )
             ),
-            TourSlide(
-                icon = "🎨",
-                tag = "الزجاج والألوان",
-                title = "الألوان الزجاجية المتكيفة والأشرطة السفلية",
-                subtitle = "سحب تلقائي لألوان الخلفية مع لمعان زجاجي وتوهج تكيفي للتمرير",
-                points = listOf(
-                    "محرك لوني ذكي يستخلص ألوان التمييز تلقائياً من صورة الخلفية فور تعيينها مع تحكم كامل بالشفافية من 0% إلى 100%.",
-                    "طبقة لمعان زجاجية داخلية (Specular Sheen) وتوهج تكيفي بإطار البطاقة عند التمرير والتركيز بالريموت.",
-                    "شريط معلومات سفلي مختصر ملتصق فوق شريط متحرك إخباري واقتصادي فائق النعومة بدون تداخل مع التطبيقات."
+            TourPage(
+                pageTitle = "الأشرطة السفلية الحية",
+                first = TourFeature(
+                    id = 6,
+                    icon = "📊",
+                    badge = "3 خانات ذكية",
+                    title = "شريط المعلومات بالخانات الثلاث",
+                    description = "يعرض افتراضياً بالتدرج الزجاجي الأسود الداكن الأنيق ثلاثة عناصر متوازنة قابلة للتخصيص الكامل (الطقس، الصلاة، المباريات أو الأخبار) مع فواصل زجاجية وتحكم كامل بالشفافية.",
+                    accentHex = "#22D3EE"
+                ),
+                second = TourFeature(
+                    id = 7,
+                    icon = "📰",
+                    badge = "معتَم 100% افتراضياً",
+                    title = "الشريط المتحرك للأخبار والعملات",
+                    description = "شريط إخباري واقتصادي سلس من اليمين إلى اليسار يبدأ بدون شفافية لوضوح فائق، مع شارات ملونة للأقسام وأسعار العملات والسلع والمعادن وأسهم الصعود والهبوط.",
+                    accentHex = "#4ADE80"
                 )
             ),
-            TourSlide(
-                icon = "🌙",
-                tag = "شاشة التوقف والإسلاميات",
-                title = "شاشة التوقف الذكية والمكتبة الإسلامية الكبرى",
-                subtitle = "حماية OLED من الاحتراق، قرآن كريم كامل، أذكار، حديث، وراديو مباشر",
-                points = listOf(
-                    "شاشة توقف نيتف ذكية تدعم حماية شاشات OLED من الاحتراق عبر الإزاحة البطيئة غير المحسوسة (Drift).",
-                    "مكتبة إسلامية شاملة: القرآن الكريم كاملاً مع تفسيري الميسر والجلالين، وصحيح البخاري، وصحيح مسلم، والأربعين النووية.",
-                    "إذاعات قرآن كريم وراديو مباشر يضم أكثر من 1200 محطة إذاعية عربية وعالمية تعمل في الخلفية بنقاوة تامة."
+            TourPage(
+                pageTitle = "الروحانية والتحكم بالريموت",
+                first = TourFeature(
+                    id = 8,
+                    icon = "📿",
+                    badge = "كبسولة مستقلة",
+                    title = "كبسولة الأذكار اليومية",
+                    description = "منفصلة تماماً عن الساعة لمنع التداخل عند تغيير أنماط الخط، وتعرض أذكار الصباح والمساء والأدعية داخل كبسولة زجاجية قابلة للتخصيص في الشفافية والموقع والتكبير.",
+                    accentHex = "#C084FC"
+                ),
+                second = TourFeature(
+                    id = 9,
+                    icon = "🎮",
+                    badge = "D-Pad مثالي",
+                    title = "الشريط العلوي والتحكم الكامل بالريموت",
+                    description = "أيقونات وصول سريع للبحث والتطبيقات والراديو والقرآن والإعدادات والشبكة والطقس مع ترتيب وإخفاء مرن وتنقل سلس بأسهم الريموت وهالة تركيز واضحة.",
+                    accentHex = "#38BDF8"
+                )
+            ),
+            TourPage(
+                pageTitle = "الحماية الذكية والتوسعة",
+                first = TourFeature(
+                    id = 10,
+                    icon = "🛡️",
+                    badge = "حماية OLED",
+                    title = "شاشة التوقف الذكية بحماية OLED",
+                    description = "خدمة DreamService أصلية مستقلة بإعدادات خاصة وساعة وتبويبات دوّارة، تحمي شاشات OLED من الاحتراق عبر إزاحة بصرية دقيقة وغير محسوسة (Drift).",
+                    accentHex = "#4ADE80"
+                ),
+                second = TourFeature(
+                    id = 11,
+                    icon = "🪟",
+                    badge = "عرض مُوسّع",
+                    title = "نوافذ التفاصيل والتوسعة",
+                    description = "افتح أي تبويب بضغطة واحدة داخل نافذة تفاصيل فسيحة ومريحة للقراءة من مسافة التلفاز مع تبديل تلقائي اختياري وترتيب وتخصيص كامل للتبويبات المعروضة.",
+                    accentHex = "#F472B6"
+                )
+            ),
+            TourPage(
+                pageTitle = "المكتبة الإسلامية والصوتيات",
+                first = TourFeature(
+                    id = 12,
+                    icon = "📖",
+                    badge = "محتوى متكامل",
+                    title = "المكتبة الإسلامية الشاملة",
+                    description = "القرآن الكريم كاملاً بخط واضح مع تفسيري الميسر والجلالين، وحصن المسلم والأذكار والأدعية، وكتب الحديث (صحيح البخاري وصحيح مسلم والأربعون النووية) داخل شاشات أصلية سريعة.",
+                    accentHex = "#FBBF24"
+                ),
+                second = TourFeature(
+                    id = 13,
+                    icon = "📻",
+                    badge = "1286 محطة",
+                    title = "الراديو المباشر وإذاعات القرآن",
+                    description = "مكتبة ضخمة تضم 1286 محطة إذاعية عربية وإسلامية وعالمية مع تشغيل مستقر في الخلفية، مفضلة سريعة، وإضافة محطات مخصصة، وإمكانية خفض الصوت أثناء الأذان.",
+                    accentHex = "#34D399"
                 )
             )
         )
@@ -1213,6 +1308,19 @@ class OnboardingActivity : Activity() {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
+        val tourHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        val activeRunnables = mutableListOf<Runnable>()
+        val activeAnimators = mutableListOf<android.animation.Animator>()
+
+        fun clearLiveEffects() {
+            activeRunnables.forEach { tourHandler.removeCallbacks(it) }
+            activeRunnables.clear()
+            activeAnimators.forEach {
+                try { it.cancel() } catch (_: Throwable) { }
+            }
+            activeAnimators.clear()
+        }
+
         val ar = Color.red(accentColor)
         val ag = Color.green(accentColor)
         val ab = Color.blue(accentColor)
@@ -1220,16 +1328,16 @@ class OnboardingActivity : Activity() {
         val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(24), dp(18), dp(24), dp(16))
+            setPadding(dp(22), dp(14), dp(22), dp(14))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.argb(250, (ar * 0.12f + 18).toInt().coerceAtMost(255), (ag * 0.12f + 26).toInt().coerceAtMost(255), (ab * 0.15f + 42).toInt().coerceAtMost(255)),
-                    Color.argb(252, 8, 12, 22)
+                    Color.argb(252, (ar * 0.12f + 16).toInt().coerceAtMost(255), (ag * 0.12f + 24).toInt().coerceAtMost(255), (ab * 0.16f + 40).toInt().coerceAtMost(255)),
+                    Color.argb(254, 7, 11, 20)
                 )
             ).apply {
                 cornerRadius = dp(22).toFloat()
-                setStroke(dp(2), Color.argb(190, ar, ag, ab))
+                setStroke(dp(2), Color.argb(185, ar, ag, ab))
             }
         }
 
@@ -1239,149 +1347,55 @@ class OnboardingActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        val dialogTitle = TextView(this).apply {
-            text = "مزايا ومواصفات Wael Launcher · الإصدار الافتتاحي v1.0.0"
-            textSize = 17f
-            typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true)
-            setTextColor(accentColor)
+        val titleStack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
-        val pageCounterTv = TextView(this).apply {
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(203, 213, 225))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(Color.argb(80, 255, 255, 255))
-            }
-            setPadding(dp(12), dp(4), dp(12), dp(4))
+        val dialogTitle = TextView(this).apply {
+            text = "جولة مزايا Wael Launcher · الإصدار الافتتاحي v1.0.0"
+            textSize = 17.5f
+            typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true)
+            setTextColor(accentColor)
         }
-        headerRow.addView(dialogTitle)
+        val pageTitleTv = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(186, 202, 226))
+        }
+        titleStack.addView(dialogTitle)
+        titleStack.addView(pageTitleTv)
+
+        val pageCounterTv = TextView(this).apply {
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.argb(95, ar, ag, ab))
+                setStroke(dp(1), Color.argb(140, ar, ag, ab))
+            }
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+        }
+        headerRow.addView(titleStack)
         headerRow.addView(pageCounterTv)
         shell.addView(headerRow)
 
-        // Divider
+        // Glowing Divider
         shell.addView(View(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.RIGHT_LEFT,
-                intArrayOf(accentColor, Color.argb(60, 255, 255, 255), Color.TRANSPARENT)
+                intArrayOf(accentColor, Color.argb(70, 255, 255, 255), Color.TRANSPARENT)
             )
         }, LinearLayout.LayoutParams(MATCH, dp(1).coerceAtLeast(1)).apply { topMargin = dp(8); bottomMargin = dp(10) })
 
-        // 2-Column Content Row: Right = 55% (Text & Points), Left = 45% (Live Mini Preview)
-        val contentRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(4); bottomMargin = dp(6) }
-        }
-
-        // Right Column (55%): Slide Header & Bullet Points in ScrollView
-        val rightScroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            layoutParams = LinearLayout.LayoutParams(0, MATCH, 0.55f).apply { marginEnd = dp(14) }
-        }
-        val rightCol = LinearLayout(this).apply {
+        // Main 2-Feature Container (2 spacious stacked rows per page)
+        val featuresHost = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(4), dp(4), dp(8), dp(4))
+            layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
         }
+        shell.addView(featuresHost)
 
-        val slideHeaderRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        val slideIconTv = TextView(this).apply {
-            textSize = 34f
-            setPadding(0, 0, dp(12), 0)
-        }
-        val slideTitleCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-        }
-        val slideTagTv = TextView(this).apply {
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(accentColor)
-        }
-        val slideTitleTv = TextView(this).apply {
-            textSize = 27f
-            typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true)
-            setTextColor(Color.WHITE)
-            setLineSpacing(dp(2).toFloat(), 1.05f)
-            setPadding(0, dp(2), 0, 0)
-        }
-        slideTitleCol.addView(slideTagTv)
-        slideTitleCol.addView(slideTitleTv)
-        slideHeaderRow.addView(slideIconTv)
-        slideHeaderRow.addView(slideTitleCol)
-        rightCol.addView(slideHeaderRow)
-
-        val slideSubtitleTv = TextView(this).apply {
-            textSize = 15.5f
-            setTextColor(Color.rgb(203, 213, 225))
-            setPadding(0, dp(8), 0, dp(8))
-            setLineSpacing(dp(2).toFloat(), 1.05f)
-        }
-        rightCol.addView(slideSubtitleTv)
-
-        val pointsContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        rightCol.addView(pointsContainer)
-        rightScroll.addView(rightCol)
-        contentRow.addView(rightScroll)
-
-        // Left Column (45%): Live Mini Preview Frame
-        val previewHost = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, MATCH, 0.45f)
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.argb(175, (ar * 0.18f + 16).toInt().coerceAtMost(255), (ag * 0.18f + 24).toInt().coerceAtMost(255), (ab * 0.18f + 44).toInt().coerceAtMost(255)),
-                    Color.argb(220, 8, 12, 22)
-                )
-            ).apply {
-                cornerRadius = dp(18).toFloat()
-                setStroke(dpF(1.5f), Color.argb(140, ar, ag, ab))
-            }
-            setPadding(dp(14), dp(10), dp(14), dp(12))
-        }
-
-        // Preview Frame Header Badge
-        val previewTopBadge = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            layoutParams = FrameLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.TOP or Gravity.START }
-        }
-        val liveDot = View(this).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = dp(999).toFloat()
-                setColor(Color.parseColor("#4ADE80"))
-            }
-        }
-        val previewLabel = TextView(this).apply {
-            text = "معاينة حية • LIVE PREVIEW"
-            textSize = 10.5f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(186, 202, 226))
-            setPadding(dp(6), 0, 0, 0)
-        }
-        previewTopBadge.addView(liveDot, LinearLayout.LayoutParams(dp(7), dp(7)))
-        previewTopBadge.addView(previewLabel)
-        previewHost.addView(previewTopBadge)
-
-        val previewContentHost = FrameLayout(this).apply {
-            layoutParams = FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(24) }
-        }
-        previewHost.addView(previewContentHost)
-        contentRow.addView(previewHost)
-        shell.addView(contentRow)
-
-        // Navigation Footer: [Prev] [Dots] [Next] [Close]
+        // Footer Navigation
         val footerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1390,12 +1404,13 @@ class OnboardingActivity : Activity() {
         }
 
         fun styleBtn(btn: TextView, isAccent: Boolean) {
+            btn.id = View.generateViewId()
             btn.isFocusable = true
             btn.isFocusableInTouchMode = true
             btn.isClickable = true
             btn.isSoundEffectsEnabled = false
             btn.gravity = Gravity.CENTER
-            btn.textSize = 14f
+            btn.textSize = 13.5f
             btn.typeface = Typeface.DEFAULT_BOLD
             btn.setPadding(dp(18), dp(8), dp(18), dp(8))
             fun applyBtn(f: Boolean) {
@@ -1404,13 +1419,15 @@ class OnboardingActivity : Activity() {
                     setColor(
                         when {
                             f -> accentColor
-                            isAccent -> Color.argb(140, ar, ag, ab)
-                            else -> Color.argb(85, 30, 41, 59)
+                            isAccent -> Color.argb(145, ar, ag, ab)
+                            else -> Color.argb(90, 30, 41, 59)
                         }
                     )
-                    setStroke(dpF(1.2f), if (f) Color.WHITE else if (isAccent) accentColor else Color.argb(90, 255, 255, 255))
+                    setStroke(dpF(1.2f), if (f) Color.WHITE else if (isAccent) accentColor else Color.argb(95, 255, 255, 255))
                 }
                 btn.setTextColor(if (f) Color.rgb(10, 14, 24) else Color.WHITE)
+                val sc = if (f) 1.04f else 1f
+                btn.animate().scaleX(sc).scaleY(sc).setDuration(80L).start()
             }
             applyBtn(false)
             btn.setOnFocusChangeListener { _, f -> applyBtn(f) }
@@ -1438,512 +1455,595 @@ class OnboardingActivity : Activity() {
         footerRow.addView(closeBtn)
         shell.addView(footerRow)
 
-        // Live Mini Preview Renderer for each of the 5 slides
-        fun renderLiveMiniPreview(idx: Int) {
-            previewContentHost.removeAllViews()
-            when (idx) {
-                0 -> {
-                    // Slide 1: 100% Native & 60fps metrics + animated progress bar
-                    val col = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.CENTER
-                        layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
-                    }
-                    val metrics = listOf(
-                        Triple("⚡ 100% Native", "مكونات أندرويد أصلية بدون WebView", "#38BDF8"),
-                        Triple("🚀 60 FPS ناعم", "تسريع عتادي مباشر لشاشات التلفاز", "#4ADE80"),
-                        Triple("⏱️ 0 ms إقلاع", "بدء فوري بدون أي شاشة سوداء", "#FBBF24"),
-                        Triple("💾 < 65 MB RAM", "استهلاك ذاكرة ومعالج منخفض جداً", "#A78BFA")
+        fun buildMiniPreview(featureId: Int, fColor: Int): View {
+            val fr = Color.red(fColor); val fg = Color.green(fColor); val fb = Color.blue(fColor)
+            val host = FrameLayout(this).apply {
+                clipChildren = true
+                clipToPadding = true
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(
+                        Color.argb(180, (fr * 0.16f + 12).toInt(), (fg * 0.16f + 18).toInt(), (fb * 0.16f + 32).toInt()),
+                        Color.argb(230, 6, 10, 18)
                     )
-                    metrics.forEach { (mTitle, mSub, colHex) ->
-                        val tile = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            setPadding(dp(10), dp(5), dp(10), dp(5))
+                ).apply {
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dpF(1.1f), Color.argb(125, fr, fg, fb))
+                }
+            }
+
+            // Live badge at top-start
+            val badgeRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            val dot = View(this).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(Color.parseColor("#4ADE80"))
+                }
+            }
+            val dotPulse = android.animation.ObjectAnimator.ofFloat(dot, "alpha", 1f, 0.3f, 1f).apply {
+                duration = 1600L
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                start()
+            }
+            activeAnimators.add(dotPulse)
+            badgeRow.addView(dot, LinearLayout.LayoutParams(dp(6), dp(6)))
+            badgeRow.addView(TextView(this).apply {
+                text = "معاينة حية"
+                textSize = 9.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(186, 202, 226))
+                setPadding(dp(5), 0, 0, 0)
+            })
+            host.addView(badgeRow, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START))
+
+            val body = FrameLayout(this)
+            host.addView(body, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(18) })
+
+            fun chip(txt: String, active: Boolean, col: Int = fColor): TextView = TextView(this).apply {
+                text = txt
+                textSize = 8.8f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (active) Color.rgb(10, 14, 24) else Color.rgb(226, 232, 240))
+                setPadding(dp(7), dp(3), dp(7), dp(3))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(7).toFloat()
+                    setColor(if (active) col else Color.argb(95, 28, 38, 58))
+                    setStroke(dp(1), if (active) Color.WHITE else Color.argb(65, 255, 255, 255))
+                }
+            }
+
+            when (featureId) {
+                0 -> {
+                    // 100% Native Speed metrics
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val grid = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+                    listOf(
+                        Triple("60 FPS", "سلاسة ثابتة", "#4ADE80"),
+                        Triple("0 ms", "إقلاع فوري", "#FBBF24"),
+                        Triple("< 65 MB", "ذاكرة خفيفة", "#38BDF8")
+                    ).forEach { (big, sub, hx) ->
+                        val c = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                            setPadding(dp(6), dp(6), dp(6), dp(6))
                             background = GradientDrawable().apply {
-                                cornerRadius = dp(9).toFloat()
-                                setColor(Color.argb(85, 20, 28, 44))
-                                setStroke(dp(1), Color.argb(90, 255, 255, 255))
+                                cornerRadius = dp(10).toFloat()
+                                setColor(Color.argb(120, 16, 26, 44))
+                                setStroke(dp(1), Color.argb(100, Color.red(Color.parseColor(hx)), Color.green(Color.parseColor(hx)), Color.blue(Color.parseColor(hx))))
                             }
                         }
-                        val titleRow = TextView(this).apply {
-                            text = mTitle
-                            textSize = 12.5f
-                            typeface = Typeface.DEFAULT_BOLD
-                            setTextColor(Color.parseColor(colHex))
-                        }
-                        val subRow = TextView(this).apply {
-                            text = mSub
-                            textSize = 9.8f
-                            setTextColor(Color.rgb(203, 213, 225))
-                        }
-                        tile.addView(titleRow)
-                        tile.addView(subRow)
-                        col.addView(tile, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(5) })
+                        c.addView(TextView(this).apply { text = big; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor(hx)); gravity = Gravity.CENTER })
+                        c.addView(TextView(this).apply { text = sub; textSize = 8.5f; setTextColor(Color.rgb(203, 213, 225)); gravity = Gravity.CENTER })
+                        grid.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
                     }
-                    // Glowing progress bar
-                    val progLabel = TextView(this).apply {
-                        text = "كفاءة واستجابة المعالج: 99.8%"
-                        textSize = 9.8f
-                        typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(Color.parseColor("#4ADE80"))
-                        gravity = Gravity.START
+                    col.addView(grid, LinearLayout.LayoutParams(MATCH, WRAP))
+                    val barTrack = FrameLayout(this).apply {
+                        background = GradientDrawable().apply { cornerRadius = dp(99).toFloat(); setColor(Color.argb(65, 255, 255, 255)) }
                     }
-                    val progTrack = FrameLayout(this).apply {
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(999).toFloat()
-                            setColor(Color.argb(90, 255, 255, 255))
-                        }
-                        val fill = View(this@OnboardingActivity).apply {
-                            background = GradientDrawable().apply {
-                                cornerRadius = dp(999).toFloat()
-                                orientation = GradientDrawable.Orientation.RIGHT_LEFT
-                                colors = intArrayOf(Color.parseColor("#4ADE80"), accentColor)
-                            }
-                        }
-                        addView(fill, FrameLayout.LayoutParams(dp(185), dp(6)))
+                    val barFill = View(this).apply {
+                        background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(Color.parseColor("#4ADE80"), fColor)).apply { cornerRadius = dp(99).toFloat() }
                     }
-                    col.addView(progLabel, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(3) })
-                    col.addView(progTrack, LinearLayout.LayoutParams(MATCH, dp(6)).apply { topMargin = dp(3) })
-                    previewContentHost.addView(col)
+                    barTrack.addView(barFill, FrameLayout.LayoutParams(MATCH, MATCH))
+                    col.addView(TextView(this).apply { text = "استجابة فورية بدون WebView • Native 100%"; textSize = 9.2f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#4ADE80")); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(3)) })
+                    col.addView(barTrack, LinearLayout.LayoutParams(MATCH, dp(6)))
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
                 }
 
                 1 -> {
-                    // Slide 2: Smart Card & Photo Card with tabs and progress
-                    val col = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.CENTER
-                        layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
-                    }
-                    // Mini tab pills
-                    val tabRow = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER
-                        layoutDirection = View.LAYOUT_DIRECTION_RTL
-                    }
-                    val tabs = listOf("مواقيت الصلاة" to true, "الطقس" to false, "الأخبار" to false, "مباريات" to false)
-                    tabs.forEach { (tName, active) ->
-                        val pill = TextView(this).apply {
-                            text = tName
-                            textSize = 8.5f
-                            typeface = Typeface.DEFAULT_BOLD
-                            setTextColor(if (active) Color.rgb(10, 14, 24) else Color.WHITE)
-                            setPadding(dp(7), dp(3), dp(7), dp(3))
+                    // Adaptive Color Engine swatches (live cycling)
+                    val swatches = listOf("#38BDF8", "#34D399", "#F59E0B", "#A78BFA", "#F472B6")
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+                    val swatchViews = swatches.map { hx ->
+                        val v = View(this).apply {
                             background = GradientDrawable().apply {
-                                cornerRadius = dp(7).toFloat()
-                                setColor(if (active) accentColor else Color.argb(90, 30, 42, 64))
-                                setStroke(dp(1), if (active) Color.WHITE else Color.argb(70, 255, 255, 255))
+                                cornerRadius = dp(99).toFloat()
+                                setColor(Color.parseColor(hx))
+                                setStroke(dp(1), Color.argb(120, 255, 255, 255))
                             }
                         }
-                        tabRow.addView(pill, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(2); marginEnd = dp(2) })
+                        row.addView(v, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(4); marginEnd = dp(4) })
+                        v
                     }
-                    col.addView(tabRow, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(6) })
-
-                    // Mini Card Surface
-                    val miniCard = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(dp(10), dp(8), dp(10), dp(8))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(12).toFloat()
-                            orientation = GradientDrawable.Orientation.TOP_BOTTOM
-                            colors = intArrayOf(Color.argb(200, (ar * 0.2f + 25).toInt(), (ag * 0.2f + 35).toInt(), (ab * 0.2f + 55).toInt()), Color.argb(220, 12, 18, 30))
-                            setStroke(dpF(1.2f), Color.argb(160, ar, ag, ab))
-                        }
-                    }
-                    // Specular shimmer
-                    miniCard.addView(View(this).apply {
-                        background = GradientDrawable().apply {
-                            orientation = GradientDrawable.Orientation.RIGHT_LEFT
-                            colors = intArrayOf(Color.TRANSPARENT, Color.argb(140, 255, 255, 255), Color.TRANSPARENT)
-                        }
-                    }, LinearLayout.LayoutParams(MATCH, dp(1)).apply { bottomMargin = dp(5) })
-
-                    miniCard.addView(TextView(this).apply {
-                        text = "🕌 مواقيت الصلاة • أريحا"
-                        textSize = 12f
-                        typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(accentColor)
-                        gravity = Gravity.START
-                    })
-                    miniCard.addView(TextView(this).apply {
-                        text = "الفجر 04:32  •  الظهر 12:05  •  العصر 15:45"
-                        textSize = 9.8f
+                    val cardMock = TextView(this).apply {
+                        text = "معاينة التلوين التكيفي التلقائي للواجهة"
+                        textSize = 10.5f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
                         setTextColor(Color.WHITE)
-                        setPadding(0, dp(3), 0, dp(1))
-                    })
-                    miniCard.addView(TextView(this).apply {
-                        text = "المغرب 18:14  •  العشاء 19:35"
-                        textSize = 9.8f
-                        setTextColor(Color.rgb(203, 213, 225))
-                    })
-                    // Progress bar
-                    val cardProg = FrameLayout(this).apply {
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(999).toFloat()
-                            setColor(Color.argb(60, 255, 255, 255))
-                        }
-                        val bar = View(this@OnboardingActivity).apply {
-                            background = GradientDrawable().apply {
-                                cornerRadius = dp(999).toFloat()
-                                setColor(accentColor)
-                            }
-                        }
-                        addView(bar, FrameLayout.LayoutParams(dp(130), dp(4)))
+                        setPadding(dp(10), dp(10), dp(10), dp(10))
                     }
-                    miniCard.addView(cardProg, LinearLayout.LayoutParams(MATCH, dp(4)).apply { topMargin = dp(8) })
-                    col.addView(miniCard, LinearLayout.LayoutParams(MATCH, WRAP))
-
-                    // Photo card badge
-                    val photoBadge = TextView(this).apply {
-                        text = "🖼️ بطاقة الصور العائلية (Disk Cache دائم)"
-                        textSize = 9.5f
-                        typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(Color.parseColor("#FBBF24"))
-                        gravity = Gravity.CENTER
-                        setPadding(dp(8), dp(4), dp(8), dp(4))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(8).toFloat()
-                            setColor(Color.argb(85, 45, 35, 15))
-                            setStroke(dp(1), Color.argb(120, 251, 191, 36))
+                    var sIdx = 0
+                    fun applySwatch(i: Int) {
+                        val c = Color.parseColor(swatches[i])
+                        swatchViews.forEachIndexed { idx, v ->
+                            val sc = if (idx == i) 1.25f else 0.92f
+                            v.animate().scaleX(sc).scaleY(sc).setDuration(220L).start()
+                        }
+                        cardMock.background = GradientDrawable(
+                            GradientDrawable.Orientation.RIGHT_LEFT,
+                            intArrayOf(Color.argb(150, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(210, 14, 20, 34))
+                        ).apply { cornerRadius = dp(10).toFloat(); setStroke(dpF(1.3f), c) }
+                    }
+                    applySwatch(0)
+                    val r = object : Runnable {
+                        override fun run() {
+                            if (!dialog.isShowing) return
+                            sIdx = (sIdx + 1) % swatches.size
+                            applySwatch(sIdx)
+                            tourHandler.postDelayed(this, 1300L)
                         }
                     }
-                    col.addView(photoBadge, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(6) })
-                    previewContentHost.addView(col)
+                    activeRunnables.add(r)
+                    tourHandler.postDelayed(r, 1300L)
+                    col.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) })
+                    col.addView(cardMock, LinearLayout.LayoutParams(MATCH, WRAP))
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
                 }
 
                 2 -> {
-                    // Slide 3: Artistic Clock & Ramadan/Events Countdown
-                    val col = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.CENTER
-                        layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
+                    // 15-tab smart card with live rotating tab highlight
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val tabsData = listOf(
+                        "المواقيت" to "الفجر 04:32  •  الظهر 12:05  •  العصر 15:45",
+                        "الطقس" to "أريحا 22°C مشمس  •  غداً 24°C صافي",
+                        "المباريات" to "ريال مدريد 2 - 1  •  الترتيب: المركز 1",
+                        "الأخبار" to "عاجل: أحدث العناوين المحلية والعالمية"
+                    )
+                    val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+                    val pillViews = tabsData.mapIndexed { idx, pair ->
+                        val pv = chip(pair.first, idx == 0, fColor)
+                        tabRow.addView(pv, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(2); marginEnd = dp(2) })
+                        pv
                     }
-                    val cal = java.util.Calendar.getInstance()
-                    val timeStr = String.format(java.util.Locale.US, "%02d:%02d", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
-                    val clockTv = TextView(this).apply {
-                        text = timeStr
-                        textSize = 42f
-                        typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true)
-                        setTextColor(Color.WHITE)
-                        gravity = Gravity.CENTER
-                        includeFontPadding = false
-                    }
-                    val dateTv = TextView(this).apply {
-                        text = "الخميس • 14 رمضان 1446 هـ | 13 مارس 2025 م"
-                        textSize = 10f
-                        setTextColor(Color.rgb(186, 202, 226))
-                        gravity = Gravity.CENTER
-                        setPadding(0, dp(2), 0, dp(6))
-                    }
-                    col.addView(clockTv)
-                    col.addView(dateTv)
-
-                    // Next prayer chip
-                    val prayerChip = TextView(this).apply {
-                        text = "🕌 العصر بعد ساعتين و15 دقيقة"
-                        textSize = 10.5f
-                        typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(accentColor)
-                        gravity = Gravity.CENTER
-                        setPadding(dp(10), dp(4), dp(10), dp(4))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(999).toFloat()
-                            setColor(Color.argb(90, 18, 30, 52))
-                            setStroke(dp(1), accentColor)
-                        }
-                    }
-                    col.addView(prayerChip, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(6) })
-
-                    // Ramadan countdown card
-                    val ramadanCard = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        layoutDirection = View.LAYOUT_DIRECTION_RTL
-                        setPadding(dp(10), dp(5), dp(10), dp(5))
+                    val cardLine = TextView(this).apply {
+                        text = tabsData[0].second
+                        textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                        setPadding(dp(10), dp(12), dp(10), dp(12))
                         background = GradientDrawable().apply {
                             cornerRadius = dp(10).toFloat()
-                            orientation = GradientDrawable.Orientation.RIGHT_LEFT
-                            colors = intArrayOf(Color.argb(160, 40, 28, 12), Color.argb(180, 20, 25, 40))
-                            setStroke(dpF(1.2f), Color.argb(180, 251, 191, 36))
+                            setColor(Color.argb(175, 16, 26, 44))
+                            setStroke(dp(1), Color.argb(135, fr, fg, fb))
                         }
                     }
-                    val crescentTv = TextView(this).apply {
-                        text = "🌙"
-                        textSize = 16f
-                        setPadding(0, 0, dp(6), 0)
+                    var tIdx = 0
+                    val rot = object : Runnable {
+                        override fun run() {
+                            if (!dialog.isShowing) return
+                            tIdx = (tIdx + 1) % tabsData.size
+                            pillViews.forEachIndexed { idx, tv ->
+                                val act = idx == tIdx
+                                tv.setTextColor(if (act) Color.rgb(10, 14, 24) else Color.rgb(226, 232, 240))
+                                tv.background = GradientDrawable().apply {
+                                    cornerRadius = dp(7).toFloat()
+                                    setColor(if (act) fColor else Color.argb(95, 28, 38, 58))
+                                    setStroke(dp(1), if (act) Color.WHITE else Color.argb(65, 255, 255, 255))
+                                }
+                            }
+                            cardLine.text = tabsData[tIdx].second
+                            tourHandler.postDelayed(this, 1600L)
+                        }
                     }
-                    val ramadanText = TextView(this).apply {
-                        text = "باقٍ على شهر رمضان المبارك: 8 أيام"
-                        textSize = 10.2f
-                        typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(Color.parseColor("#FBBF24"))
-                    }
-                    ramadanCard.addView(crescentTv)
-                    ramadanCard.addView(ramadanText)
-                    col.addView(ramadanCard, LinearLayout.LayoutParams(WRAP, WRAP))
-                    previewContentHost.addView(col)
+                    activeRunnables.add(rot)
+                    tourHandler.postDelayed(rot, 1600L)
+                    col.addView(tabRow, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(6) })
+                    col.addView(cardLine, LinearLayout.LayoutParams(MATCH, WRAP))
+                    col.addView(TextView(this).apply { text = "+ 11 تبويباً إضافياً • تمدد وتقلص ناعم تلقائي"; textSize = 8.6f; setTextColor(Color.rgb(186, 202, 226)); gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
                 }
 
                 3 -> {
-                    // Slide 4: Adaptive Glass Colors & Bottom Bars (InfoBar + Ticker)
-                    val col = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.CENTER
-                        layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
+                    // Photo Card with Disk Cache mockup
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val frameRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+                    listOf(Triple("🌅", "#F59E0B", "صورة 1"), Triple("🏔️", "#38BDF8", "صورة 2"), Triple("🕌", "#34D399", "صورة 3")).forEachIndexed { i, (em, hx, lbl) ->
+                        val c = Color.parseColor(hx)
+                        val card = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                            setPadding(dp(8), dp(8), dp(8), dp(8))
+                            background = GradientDrawable(
+                                GradientDrawable.Orientation.TOP_BOTTOM,
+                                intArrayOf(Color.argb(145, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(215, 16, 22, 34))
+                            ).apply { cornerRadius = dp(10).toFloat(); setStroke(dp(if (i == 1) 2 else 1), if (i == 1) Color.WHITE else c) }
+                        }
+                        card.addView(TextView(this).apply { text = em; textSize = if (i == 1) 20f else 15f; gravity = Gravity.CENTER })
+                        card.addView(TextView(this).apply { text = lbl; textSize = 8.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
+                        frameRow.addView(card, LinearLayout.LayoutParams(0, WRAP, if (i == 1) 1.2f else 0.9f).apply { marginStart = dp(3); marginEnd = dp(3) })
                     }
-                    val colorBadge = TextView(this).apply {
-                        text = "🎨 استخلاص ذكي لدرجات التمييز من صورة الخلفية"
-                        textSize = 9.5f
-                        typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(accentColor)
-                        gravity = Gravity.CENTER
+                    col.addView(frameRow, LinearLayout.LayoutParams(MATCH, WRAP))
+                    col.addView(TextView(this).apply {
+                        text = "💾 Disk Cache دائم • تعمل بدون إنترنت"
+                        textSize = 9.2f; typeface = Typeface.DEFAULT_BOLD; setTextColor(fColor); gravity = Gravity.CENTER
                         setPadding(dp(8), dp(4), dp(8), dp(4))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(8).toFloat()
-                            setColor(Color.argb(90, 15, 25, 45))
-                            setStroke(dp(1), Color.argb(130, ar, ag, ab))
-                        }
-                    }
-                    col.addView(colorBadge, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) })
-
-                    // Compact Info Bar (3 slots)
-                    val infoBar = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        layoutDirection = View.LAYOUT_DIRECTION_RTL
-                        setPadding(dp(6), dp(6), dp(6), dp(6))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(10).toFloat()
-                            colors = intArrayOf(Color.argb(200, 20, 30, 48), Color.argb(215, 10, 15, 26))
-                            setStroke(dp(1), Color.argb(110, 255, 255, 255))
-                        }
-                    }
-                    fun makeSlot(sText: String): TextView {
-                        return TextView(this).apply {
-                            text = sText
-                            textSize = 8.5f
-                            typeface = Typeface.DEFAULT_BOLD
-                            setTextColor(Color.WHITE)
-                            gravity = Gravity.CENTER
-                            maxLines = 1
-                            ellipsize = TextUtils.TruncateAt.END
-                            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-                        }
-                    }
-                    infoBar.addView(makeSlot("🌤️ أريحا 22°C"))
-                    infoBar.addView(View(this).apply { background = ColorDrawable(Color.argb(90, 255, 255, 255)) }, LinearLayout.LayoutParams(dp(1), dp(16)))
-                    infoBar.addView(makeSlot("🕌 الفجر 04:35"))
-                    infoBar.addView(View(this).apply { background = ColorDrawable(Color.argb(90, 255, 255, 255)) }, LinearLayout.LayoutParams(dp(1), dp(16)))
-                    infoBar.addView(makeSlot("⚽ مدريد 2 - 1"))
-                    col.addView(infoBar, LinearLayout.LayoutParams(MATCH, WRAP))
-
-                    // Scrolling RTL Ticker
-                    val tickerTv = TextView(this).apply {
-                        val marqueeText = "[محلي] مشاريع جديدة في المدينة  •  [رياضة] ريال مدريد يتصدر الدوري  •  USD ▲ 3.65  EUR ▼ 3.92  •  ﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾"
-                        val ssb = android.text.SpannableStringBuilder(marqueeText)
-                        val badgeCol = accentColor
-                        var bIdx = marqueeText.indexOf("[")
-                        while (bIdx >= 0) {
-                            val eIdx = marqueeText.indexOf("]", bIdx)
-                            if (eIdx > bIdx) {
-                                ssb.setSpan(android.text.style.ForegroundColorSpan(badgeCol), bIdx, eIdx + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            }
-                            bIdx = marqueeText.indexOf("[", bIdx + 1)
-                        }
-                        val upIdx = marqueeText.indexOf("▲")
-                        if (upIdx >= 0) {
-                            ssb.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#4ADE80")), upIdx, (upIdx + 6).coerceAtMost(marqueeText.length), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        }
-                        val dnIdx = marqueeText.indexOf("▼")
-                        if (dnIdx >= 0) {
-                            ssb.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#FF3B30")), dnIdx, (dnIdx + 6).coerceAtMost(marqueeText.length), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        }
-                        text = ssb
-                        textSize = 9.2f
-                        setTextColor(Color.WHITE)
-                        isSingleLine = true
-                        ellipsize = TextUtils.TruncateAt.MARQUEE
-                        marqueeRepeatLimit = -1
-                        isSelected = true
-                        setPadding(dp(8), dp(5), dp(8), dp(5))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(8).toFloat()
-                            setColor(Color.argb(220, 8, 12, 20))
-                            setStroke(dp(1), Color.argb(80, 255, 255, 255))
-                        }
-                    }
-                    col.addView(tickerTv, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(3) })
-                    previewContentHost.addView(col)
+                        background = GradientDrawable().apply { cornerRadius = dp(99).toFloat(); setColor(Color.argb(85, fr, fg, fb)) }
+                    }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(6) })
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
                 }
 
                 4 -> {
-                    // Slide 5: Screensaver & Islamic Library & Radio
-                    val col = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.CENTER
-                        layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
-                    }
-                    // Quran Verse Card
-                    val quranCard = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.CENTER
-                        setPadding(dp(10), dp(8), dp(10), dp(8))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(12).toFloat()
-                            orientation = GradientDrawable.Orientation.TOP_BOTTOM
-                            colors = intArrayOf(Color.argb(190, 22, 34, 56), Color.argb(220, 10, 16, 28))
-                            setStroke(dpF(1.2f), Color.argb(160, ar, ag, ab))
-                        }
-                    }
-                    val ayaTv = TextView(this).apply {
-                        text = "﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾"
-                        textSize = 14f
+                    // Live Artistic Clock (10 styles)
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val cal = java.util.Calendar.getInstance()
+                    val tStr = String.format(java.util.Locale.US, "%02d:%02d", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
+                    val clk = TextView(this).apply {
+                        text = tStr; textSize = 32f; includeFontPadding = false; gravity = Gravity.CENTER
                         typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true)
-                        setTextColor(accentColor)
-                        gravity = Gravity.CENTER
-                    }
-                    val surahTv = TextView(this).apply {
-                        text = "سورة الرعد • الآية 28"
-                        textSize = 9f
-                        setTextColor(Color.rgb(186, 202, 226))
-                        gravity = Gravity.CENTER
-                    }
-                    quranCard.addView(ayaTv)
-                    quranCard.addView(surahTv)
-                    col.addView(quranCard, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(5) })
-
-                    // Radio indicator with equalizer bars
-                    val radioRow = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        layoutDirection = View.LAYOUT_DIRECTION_RTL
-                        setPadding(dp(8), dp(4), dp(8), dp(4))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(8).toFloat()
-                            setColor(Color.argb(80, 15, 25, 45))
-                            setStroke(dp(1), Color.argb(80, 255, 255, 255))
-                        }
-                    }
-                    val radioTitle = TextView(this).apply {
-                        text = "📻 إذاعة القرآن الكريم • بث حي"
-                        textSize = 9.8f
-                        typeface = Typeface.DEFAULT_BOLD
                         setTextColor(Color.WHITE)
-                        layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
                     }
-                    radioRow.addView(radioTitle)
-                    // 4 mini equalizer bars
-                    val eqHeights = listOf(14, 18, 9, 15)
-                    eqHeights.forEach { hDp ->
-                        val bar = View(this).apply {
-                            background = GradientDrawable().apply {
-                                cornerRadius = dp(2).toFloat()
-                                setColor(Color.parseColor("#4ADE80"))
-                            }
-                        }
-                        radioRow.addView(bar, LinearLayout.LayoutParams(dp(3), dp(hDp)).apply { marginStart = dp(2) })
+                    val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+                    listOf("أميري", "رقعة", "كوفي", "ديواني", "عقارب").forEachIndexed { idx, s ->
+                        styleRow.addView(chip(s, idx == 0, fColor), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(2); marginEnd = dp(2) })
                     }
-                    col.addView(radioRow, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(5) })
+                    col.addView(clk)
+                    col.addView(styleRow, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(4) })
+                    col.addView(TextView(this).apply { text = "10 أنماط خطية وعقارب + تدرج رباعي الاتجاه"; textSize = 8.6f; setTextColor(Color.rgb(186, 202, 226)); gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) })
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
 
-                    // OLED Protection Badge
-                    val oledBadge = TextView(this).apply {
-                        text = "🛡️ وضع حماية OLED نشط (Anti-Burn-In Drift 0.2px/s)"
-                        textSize = 8.8f
-                        typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(Color.parseColor("#4ADE80"))
-                        gravity = Gravity.CENTER
-                        setPadding(dp(8), dp(3), dp(8), dp(3))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(999).toFloat()
-                            setColor(Color.argb(80, 20, 45, 30))
-                            setStroke(dp(1), Color.argb(120, 74, 222, 128))
+                5 -> {
+                    // Ramadan & Events Countdown
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val ram = TextView(this).apply {
+                        text = "🌙  باقٍ على رمضان المبارك · عدّاد يومي تلقائي"
+                        textSize = 10f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#FBBF24")); gravity = Gravity.CENTER
+                        setPadding(dp(10), dp(7), dp(10), dp(7))
+                        background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(Color.argb(150, 62, 42, 12), Color.argb(190, 16, 22, 34))).apply {
+                            cornerRadius = dp(10).toFloat(); setStroke(dp(1), Color.parseColor("#FBBF24"))
                         }
                     }
-                    col.addView(oledBadge, LinearLayout.LayoutParams(WRAP, WRAP))
-                    previewContentHost.addView(col)
+                    val prayer = TextView(this).apply {
+                        text = "🕌 الصلاة القادمة: العصر • تبقّى وقت محسوب تلقائياً"
+                        textSize = 9.3f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                        setPadding(dp(8), dp(6), dp(8), dp(6))
+                        background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.argb(120, 22, 32, 52)); setStroke(dp(1), Color.argb(85, 255, 255, 255)) }
+                    }
+                    col.addView(ram, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(5) })
+                    col.addView(prayer, LinearLayout.LayoutParams(MATCH, WRAP))
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
+
+                6 -> {
+                    // Dark Glass 3-slot Info Bar
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val bar = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        setPadding(dp(8), dp(10), dp(8), dp(10))
+                        background = GradientDrawable(
+                            GradientDrawable.Orientation.TOP_BOTTOM,
+                            intArrayOf(Color.argb(230, 8, 12, 20), Color.argb(210, 20, 28, 42))
+                        ).apply { cornerRadius = dp(12).toFloat(); setStroke(dp(1), Color.argb(110, 255, 255, 255)) }
+                    }
+                    listOf("🌤️ أريحا 22°C", "🕌 الفجر 04:35", "⚽ مدريد 2 - 1").forEachIndexed { idx, txt ->
+                        bar.addView(TextView(this).apply {
+                            text = txt; textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                        if (idx < 2) bar.addView(View(this).apply { background = ColorDrawable(Color.argb(95, 255, 255, 255)) }, LinearLayout.LayoutParams(dp(1), dp(18)))
+                    }
+                    col.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+                    col.addView(TextView(this).apply { text = "افتراضياً: تدرج زجاجي أسود داكن (85% / 82%)"; textSize = 8.6f; setTextColor(fColor); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
+
+                7 -> {
+                    // Opaque Live Marquee Ticker
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val ticker = TextView(this).apply {
+                        val raw = "[محلي] مشاريع جديدة  •  [رياضة] ريال مدريد يتصدر  •  USD ▲ 3.65  EUR ▼ 3.92  •  [عاجل] أسعار الذهب والعملات لحظة بلحظة"
+                        val ssb = android.text.SpannableStringBuilder(raw)
+                        var b = raw.indexOf("[")
+                        while (b >= 0) {
+                            val e = raw.indexOf("]", b)
+                            if (e > b) ssb.setSpan(android.text.style.ForegroundColorSpan(fColor), b, e + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            b = raw.indexOf("[", b + 1)
+                        }
+                        val u = raw.indexOf("▲")
+                        if (u >= 0) ssb.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#4ADE80")), u, (u + 6).coerceAtMost(raw.length), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        val d = raw.indexOf("▼")
+                        if (d >= 0) ssb.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#FF5252")), d, (d + 6).coerceAtMost(raw.length), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        text = ssb; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
+                        isSingleLine = true; ellipsize = TextUtils.TruncateAt.MARQUEE; marqueeRepeatLimit = -1; isSelected = true
+                        setPadding(dp(10), dp(10), dp(10), dp(10))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(Color.rgb(6, 10, 16))
+                            setStroke(dp(1), Color.argb(120, fr, fg, fb))
+                        }
+                    }
+                    col.addView(ticker, LinearLayout.LayoutParams(MATCH, WRAP))
+                    col.addView(TextView(this).apply { text = "افتراضياً: معتَم 100% بدون شفافية لقراءة مريحة"; textSize = 8.6f; setTextColor(Color.parseColor("#4ADE80")); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
+
+                8 -> {
+                    // Adhkar Capsule
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val capsule = TextView(this).apply {
+                        text = "﴿ سُبْحَانَ اللَّهِ وَبِحَمْدِهِ · سُبْحَانَ اللَّهِ الْعَظِيمِ ﴾"
+                        textSize = 12f; typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true)
+                        setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                        setPadding(dp(14), dp(9), dp(14), dp(9))
+                        background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(Color.argb(150, fr, fg, fb), Color.argb(190, 16, 24, 40))).apply {
+                            cornerRadius = dp(999).toFloat(); setStroke(dpF(1.3f), fColor)
+                        }
+                    }
+                    val pulse = android.animation.ObjectAnimator.ofFloat(capsule, "alpha", 1f, 0.82f, 1f).apply {
+                        duration = 2600L; repeatCount = android.animation.ValueAnimator.INFINITE; start()
+                    }
+                    activeAnimators.add(pulse)
+                    col.addView(capsule, LinearLayout.LayoutParams(WRAP, WRAP))
+                    col.addView(TextView(this).apply { text = "منفصلة كلياً عن الساعة • لا تنضغط أبداً"; textSize = 8.6f; setTextColor(Color.rgb(186, 202, 226)); gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
+
+                9 -> {
+                    // Top Bar & Full Remote Control
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+                    listOf("🔍" to false, "📱" to true, "📻" to false, "📖" to false, "⚙️" to false, "📶" to false).forEach { (ic, act) ->
+                        pills.addView(chip(ic, act, fColor), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(3); marginEnd = dp(3) })
+                    }
+                    val dpad = TextView(this).apply {
+                        text = "▲  ▼  ◄  ►  [OK]  •  تحكم فوري بالريموت"
+                        textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(fColor); gravity = Gravity.CENTER
+                        setPadding(dp(10), dp(5), dp(10), dp(5))
+                        background = GradientDrawable().apply { cornerRadius = dp(99).toFloat(); setColor(Color.argb(90, 22, 32, 52)); setStroke(dp(1), Color.argb(120, fr, fg, fb)) }
+                    }
+                    col.addView(pills, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) })
+                    col.addView(dpad, LinearLayout.LayoutParams(WRAP, WRAP))
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
+
+                10 -> {
+                    // OLED Screensaver with real live gentle drift animation
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val oledCard = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                        setPadding(dp(14), dp(8), dp(14), dp(8))
+                        background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.rgb(3, 5, 9)); setStroke(dp(1), Color.argb(140, 74, 222, 128)) }
+                    }
+                    oledCard.addView(TextView(this).apply { text = "03:45"; textSize = 18f; typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true); setTextColor(Color.rgb(220, 252, 231)); gravity = Gravity.CENTER })
+                    oledCard.addView(TextView(this).apply { text = "🛡️ Anti-Burn-In Drift نشط"; textSize = 8.6f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#4ADE80")); gravity = Gravity.CENTER })
+                    val drift = android.animation.ObjectAnimator.ofFloat(oledCard, "translationX", -dp(12).toFloat(), dp(12).toFloat()).apply {
+                        duration = 3200L; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE; start()
+                    }
+                    activeAnimators.add(drift)
+                    col.addView(oledCard, LinearLayout.LayoutParams(WRAP, WRAP))
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
+
+                11 -> {
+                    // Detail Windows & Expandable Modals
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val win = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(10), dp(7), dp(10), dp(7))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(11).toFloat()
+                            setColor(Color.argb(225, 16, 22, 36))
+                            setStroke(dpF(1.3f), fColor)
+                        }
+                    }
+                    val hdr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+                    hdr.addView(TextView(this).apply { text = "🪟 نافذة التفاصيل الموسّعة"; textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(fColor) }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                    hdr.addView(TextView(this).apply { text = "✕"; textSize = 9.5f; setTextColor(Color.rgb(203, 213, 225)) })
+                    win.addView(hdr)
+                    win.addView(TextView(this).apply { text = "عرض موسّع للتبويبات • تقليب تلقائي • خط واضح للتلفاز"; textSize = 8.8f; setTextColor(Color.rgb(226, 232, 240)); setPadding(0, dp(4), 0, dp(2)) })
+                    win.addView(TextView(this).apply { text = "إمساكية  •  الطقس  •  الأخبار  •  المباريات  •  الملاحظات"; textSize = 8.4f; setTextColor(Color.rgb(148, 163, 184)) })
+                    col.addView(win, LinearLayout.LayoutParams(MATCH, WRAP))
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
+
+                12 -> {
+                    // Comprehensive Islamic Library
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+                    listOf(
+                        Triple("📖", "القرآن الكريم", "الميسر + الجلالين"),
+                        Triple("🤲", "الأذكار", "الصباح والمساء"),
+                        Triple("📜", "الحديث", "البخاري ومسلم")
+                    ).forEach { (ic, t, s) ->
+                        val c = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                            setPadding(dp(6), dp(8), dp(6), dp(8))
+                            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.argb(145, 22, 32, 50)); setStroke(dp(1), Color.argb(120, fr, fg, fb)) }
+                        }
+                        c.addView(TextView(this).apply { text = ic; textSize = 15f; gravity = Gravity.CENTER })
+                        c.addView(TextView(this).apply { text = t; textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
+                        c.addView(TextView(this).apply { text = s; textSize = 7.8f; setTextColor(fColor); gravity = Gravity.CENTER })
+                        row.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
+                    }
+                    col.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
+
+                else -> {
+                    // Live Radio (1286 stations) with animated equalizer bars
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val radio = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                        background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(Color.argb(140, fr, fg, fb), Color.argb(200, 14, 22, 36))).apply {
+                            cornerRadius = dp(11).toFloat(); setStroke(dp(1), fColor)
+                        }
+                    }
+                    radio.addView(TextView(this).apply {
+                        text = "📻 إذاعة القرآن الكريم • بث حي\n1286 محطة عربية وعالمية"
+                        textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
+                    }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                    val eqRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+                    val heights = listOf(10, 20, 14, 24, 12)
+                    heights.forEachIndexed { idx, h ->
+                        val bar = View(this).apply {
+                            background = GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(Color.parseColor("#4ADE80")) }
+                        }
+                        val anim = android.animation.ObjectAnimator.ofFloat(bar, "scaleY", 0.35f, 1.0f, 0.5f).apply {
+                            duration = (550L + idx * 110L)
+                            repeatMode = android.animation.ValueAnimator.REVERSE
+                            repeatCount = android.animation.ValueAnimator.INFINITE
+                            start()
+                        }
+                        activeAnimators.add(anim)
+                        bar.pivotY = dp(h).toFloat()
+                        eqRow.addView(bar, LinearLayout.LayoutParams(dp(4), dp(h)).apply { marginStart = dp(3) })
+                    }
+                    radio.addView(eqRow)
+                    col.addView(radio, LinearLayout.LayoutParams(MATCH, WRAP))
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
                 }
             }
+            return host
         }
 
-        fun renderSlide(idx: Int) {
-            curIdx = idx.coerceIn(0, slides.size - 1)
-            val s = slides[curIdx]
-            pageCounterTv.text = "الصفحة ${curIdx + 1} من ${slides.size}"
-            slideIconTv.text = s.icon
-            slideTagTv.text = s.tag
-            slideTitleTv.text = s.title
-            slideSubtitleTv.text = s.subtitle
-
-            pointsContainer.removeAllViews()
-            for (p in s.points) {
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutDirection = View.LAYOUT_DIRECTION_RTL
-                    setPadding(0, dp(4), 0, dp(4))
+        fun buildFeatureCard(feat: TourFeature): LinearLayout {
+            val fColor = Color.parseColor(feat.accentHex)
+            val fr = Color.red(fColor); val fg = Color.green(fColor); val fb = Color.blue(fColor)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.RIGHT_LEFT,
+                    intArrayOf(
+                        Color.argb(155, (fr * 0.14f + 18).toInt(), (fg * 0.14f + 26).toInt(), (fb * 0.14f + 44).toInt()),
+                        Color.argb(195, 10, 16, 28)
+                    )
+                ).apply {
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dpF(1.2f), Color.argb(130, fr, fg, fb))
                 }
-                val bullet = TextView(this).apply {
-                    text = "✦"
-                    textSize = 14f
-                    setTextColor(accentColor)
-                    setPadding(0, dp(1), dp(8), 0)
-                }
-                val pointTv = TextView(this).apply {
-                    text = p
-                    textSize = 17.5f
-                    setTextColor(Color.rgb(241, 245, 249))
-                    setLineSpacing(dp(3).toFloat(), 1.08f)
-                    layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
-                }
-                row.addView(bullet)
-                row.addView(pointTv)
-                pointsContainer.addView(row)
             }
 
-            // Update dots
+            // Right Side (54%): Icon + Badge + Title + Description
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(0, 0, dp(4), 0)
+            }
+            val topMeta = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            topMeta.addView(TextView(this).apply {
+                text = feat.icon
+                textSize = 24f
+                setPadding(0, 0, dp(8), 0)
+            })
+            topMeta.addView(TextView(this).apply {
+                text = feat.badge
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(fColor)
+                setPadding(dp(9), dp(3), dp(9), dp(3))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(Color.argb(48, fr, fg, fb))
+                    setStroke(dp(1), Color.argb(120, fr, fg, fb))
+                }
+            })
+            textCol.addView(topMeta)
+
+            textCol.addView(TextView(this).apply {
+                text = feat.title
+                textSize = 19.5f
+                typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true)
+                setTextColor(Color.WHITE)
+                setPadding(0, dp(4), 0, dp(3))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            textCol.addView(TextView(this).apply {
+                text = feat.description
+                textSize = 12.6f
+                setTextColor(Color.rgb(218, 228, 242))
+                setLineSpacing(dp(2).toFloat(), 1.12f)
+                maxLines = 4
+                ellipsize = TextUtils.TruncateAt.END
+            })
+
+            card.addView(textCol, LinearLayout.LayoutParams(0, MATCH, 0.54f).apply { marginEnd = dp(14) })
+            card.addView(buildMiniPreview(feat.id, fColor), LinearLayout.LayoutParams(0, MATCH, 0.46f))
+            return card
+        }
+
+        fun renderPage(idx: Int) {
+            clearLiveEffects()
+            curIdx = idx.coerceIn(0, pages.size - 1)
+            val p = pages[curIdx]
+            pageCounterTv.text = "الصفحة ${curIdx + 1} من ${pages.size}"
+            pageTitleTv.text = "${p.pageTitle}  •  ميزتان في كل صفحة (14 ميزة كاملة)"
+
+            featuresHost.removeAllViews()
+            featuresHost.addView(buildFeatureCard(p.first), LinearLayout.LayoutParams(MATCH, 0, 1f).apply { bottomMargin = dp(10) })
+            featuresHost.addView(buildFeatureCard(p.second), LinearLayout.LayoutParams(MATCH, 0, 1f))
+
             dotsRow.removeAllViews()
-            for (i in slides.indices) {
+            for (i in pages.indices) {
                 val active = i == curIdx
                 val dot = View(this).apply {
                     background = GradientDrawable().apply {
                         cornerRadius = dp(6).toFloat()
                         setColor(if (active) accentColor else Color.argb(85, 255, 255, 255))
                     }
+                    setOnClickListener { renderPage(i) }
                 }
-                val dotW = if (active) dp(22) else dp(7)
+                val dotW = if (active) dp(24) else dp(8)
                 dotsRow.addView(dot, LinearLayout.LayoutParams(dotW, dp(7)).apply {
                     marginStart = dp(3)
                     marginEnd = dp(3)
                 })
             }
 
-            // Render live mini preview on the left column
-            renderLiveMiniPreview(curIdx)
-
             prevBtn.visibility = if (curIdx > 0) View.VISIBLE else View.INVISIBLE
-            nextBtn.text = if (curIdx == slides.size - 1) "✓ إنهاء الجولة" else "التالي ▶"
-            rightScroll.scrollY = 0
+            nextBtn.text = if (curIdx == pages.size - 1) "✓ إنهاء الجولة" else "التالي ▶"
         }
 
-        prevBtn.setOnClickListener {
-            if (curIdx > 0) renderSlide(curIdx - 1)
-        }
+        prevBtn.setOnClickListener { if (curIdx > 0) renderPage(curIdx - 1) }
         nextBtn.setOnClickListener {
-            if (curIdx < slides.size - 1) {
-                renderSlide(curIdx + 1)
-            } else {
-                dialog.dismiss()
-            }
+            if (curIdx < pages.size - 1) renderPage(curIdx + 1) else dialog.dismiss()
         }
+        // RTL footer focus chain
+        prevBtn.nextFocusLeftId = nextBtn.id
+        nextBtn.nextFocusRightId = prevBtn.id
+        nextBtn.nextFocusLeftId = closeBtn.id
+        closeBtn.nextFocusRightId = nextBtn.id
 
+        dialog.setOnDismissListener { clearLiveEffects() }
         dialog.setContentView(shell)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setDimAmount(0.76f)
+            setDimAmount(0.80f)
             val dm = resources.displayMetrics
-            val w = (dm.widthPixels * 0.88f).toInt().coerceAtLeast(dp(720))
-            val h = (dm.heightPixels * 0.84f).toInt().coerceAtLeast(dp(440))
+            val w = (dm.widthPixels * 0.92f).toInt().coerceAtLeast(dp(760))
+            val h = (dm.heightPixels * 0.88f).toInt().coerceAtLeast(dp(460))
             setLayout(w, h)
         }
-        renderSlide(0)
+        renderPage(0)
         dialog.show()
         nextBtn.post { nextBtn.requestFocus() }
     }

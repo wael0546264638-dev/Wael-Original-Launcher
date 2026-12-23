@@ -14,6 +14,12 @@ import android.view.KeyEvent
  * 100% Native Kotlin Android TV DreamService (zero WebView, instant 0ms frame-0 startup).
  */
 class ScreensaverDreamService : DreamService() {
+    companion object {
+        @Volatile
+        var isActive: Boolean = false
+            private set
+    }
+
     private var controller: ScreensaverNativeController? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var receiverRegistered = false
@@ -33,6 +39,7 @@ class ScreensaverDreamService : DreamService() {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        isActive = true
         isInteractive = true
         isFullscreen = true
         try { setScreenBright(true) } catch (_: Throwable) { }
@@ -65,6 +72,8 @@ class ScreensaverDreamService : DreamService() {
     }
 
     override fun onDetachedFromWindow() {
+        isActive = false
+        mainHandler.removeCallbacksAndMessages(null)
         if (receiverRegistered) {
             try { unregisterReceiver(settingsReceiver) } catch (_: Throwable) { }
             receiverRegistered = false

@@ -42,7 +42,14 @@ class RadioService : Service() {
     private val focusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> stopPlaybackAndSelf()
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> try { player?.setVolume(0.15f, 0.15f) } catch (_: Throwable) { }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                val duck = try {
+                    SettingsStore.getFloatSafely(SettingsStore.prefs(this), SettingsStore.KEY_ADHANDUCKLEVEL, 0.1f)
+                        .coerceIn(0f, 0.5f)
+                } catch (_: Throwable) { 0.1f }
+                try { player?.setVolume(duck, duck) } catch (_: Throwable) { }
+            }
             AudioManager.AUDIOFOCUS_GAIN -> restoreVolume()
         }
     }
@@ -58,7 +65,13 @@ class RadioService : Service() {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
                     if (intent?.hasExtra("radioPlaying") == true) return
-                    if (player != null) restoreVolume()
+                    if (player != null) {
+                        if (!isScopeAllowed()) {
+                            stopPlaybackAndSelf()
+                        } else {
+                            restoreVolume()
+                        }
+                    }
                 }
             }
             prefsReceiver = receiver
@@ -184,8 +197,35 @@ class RadioService : Service() {
         }
     }
 
+    private fun isScopeAllowed(): Boolean {
+        val scope = try {
+            SettingsStore.getStringSafely(SettingsStore.prefs(this), SettingsStore.KEY_RADIOPLAYBACKSCOPE, "both")
+        } catch (_: Throwable) {
+            "both"
+        }
+        val isSsFg = com.wael.tvlauncher.screensaver.ScreensaverDreamService.isActive
+        val isHomeFg = com.wael.tvlauncher.setup.HomeButtonService.isMainForeground
+        return when (scope) {
+            "home" -> !isSsFg || isHomeFg
+            "screensaver" -> isSsFg
+            else -> true
+        }
+    }
+
     private fun play() {
         if (stationUrl.isBlank()) return
+        if (!isScopeAllowed()) {
+            val scope = try {
+                SettingsStore.getStringSafely(SettingsStore.prefs(this), SettingsStore.KEY_RADIOPLAYBACKSCOPE, "both")
+            } catch (_: Throwable) { "both" }
+            if (scope == "screensaver") {
+                Toast.makeText(this, "تشغيل الإذاعة مضبوط لشاشة التوقف فقط", Toast.LENGTH_SHORT).show()
+            } else if (scope == "home") {
+                Toast.makeText(this, "تشغيل الإذاعة مضبوط للشاشة الرئيسية فقط", Toast.LENGTH_SHORT).show()
+            }
+            stopPlaybackAndSelf()
+            return
+        }
         val gen = ++playbackGen
         startForeground(3, buildNotification())
         isPlaying = true
@@ -314,6 +354,7 @@ class RadioService : Service() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         try {
             prefsReceiver?.let { unregisterReceiver(it) }
         } catch (_: Throwable) {

@@ -23,5 +23,4 @@ android {
 
 dependencies {
     implementation project(':shared')
-    implementation 'androidx.webkit:webkit:1.10.0'
 }

@@ -58,7 +58,7 @@ class SetupActivity : Activity() {
 
     private val steps = arrayListOf(
         Step("الاتصال بالتلفاز (ADB)", "محلي 127.0.0.1:5555 أو اكتشاف mDNS أو إقران لاسلكي"),
-        Step("فحص WebView", "متصفح النظام ≥ 88 (لضمان استقرار الواجهة)"),
+        Step("فحص جاهزية النظام النيتف", "Android 6.0+ · لا يتطلب WebView للواجهة الرئيسية"),
         Step("نسخة احتياطية آمنة", "حفظ الإعدادات الحالية فقط (لا يتم تعطيل أي تطبيق للنظام)"),
         Step("الصلاحيات وشاشة التوقف", "WRITE_SECURE_SETTINGS + Overlay للأذان + ScreensaverDreamService"),
         Step("خدمة زر الرئيسية (Accessibility)", "تفعيل HomeButtonService لالتقاط زر HOME فوراً وبأمان 100%"),
@@ -677,17 +677,10 @@ class SetupActivity : Activity() {
                 setStep(0, State.OK, if (c.isTls) "متصل لاسلكيًا (TLS)" else "متصل محليًا (TCP)")
                 appendLog("SAFE MODE: No system package or stock launcher will ever be disabled.")
 
-                // Step 1: WebView >= 88 pre-flight check (enforced before HOME assignment)
+                // Step 1: Native launcher readiness check (no WebView required in 100% native build)
                 setStep(1, State.RUN)
-                val webOk = checkWebView(c)
-                if (webOk.first) {
-                    setStep(1, State.OK, webOk.second)
-                } else {
-                    setStep(1, State.FAIL, webOk.second)
-                    say("توقف احترازي: يجب تحديث WebView إلى الإصدار 88 أو أحدث قبل تعيين الشاشة الرئيسية.")
-                    runOnUiThread { showRescueDialog("إصدار WebView أقدم من 88 (${webOk.second}). حدّث WebView أولاً لضمان عمل اللانشر بسلاسة.") }
-                    return@use
-                }
+                val nativeOk = checkNativeReadiness()
+                setStep(1, State.OK, nativeOk.second)
 
                 // Step 2: Read-only backup (never disables anything)
                 setStep(2, State.RUN)
@@ -995,14 +988,10 @@ class SetupActivity : Activity() {
                     Thread { runUndo() }.start()
                 }
             }
-            .setNeutralButton("2. تحديث WebView") { _, _ ->
+            .setNeutralButton("2. تفاصيل التطبيق") { _, _ ->
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.webview")))
-                } catch (_: Throwable) {
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")))
-                    } catch (_: Throwable) { }
-                }
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (_: Throwable) { }
             }
             .setNegativeButton("3. فتح إعدادات الجهاز") { _, _ ->
                 try {
@@ -1012,16 +1001,8 @@ class SetupActivity : Activity() {
             .show()
     }
 
-    private fun checkWebView(client: AdbClient): Pair<Boolean, String> {
-        return try {
-            val output = client.run("dumpsys package com.google.android.webview").output
-            val version = Regex("versionName=([^\\s]+)").find(output)?.groupValues?.get(1) ?: ""
-            val major = version.split(".").firstOrNull()?.toIntOrNull() ?: 0
-            if (major >= 88) Pair(true, "WebView $version")
-            else Pair(false, "WebView $version (حدّثه من Google Play)")
-        } catch (_: Throwable) {
-            Pair(true, "تعذّر فحص WebView")
-        }
+    private fun checkNativeReadiness(): Pair<Boolean, String> {
+        return Pair(true, "100% Native · Android SDK ${android.os.Build.VERSION.SDK_INT}")
     }
 
     companion object {

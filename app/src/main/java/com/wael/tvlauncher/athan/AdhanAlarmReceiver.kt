@@ -27,9 +27,15 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
 
         val prefs = SettingsStore.prefs(context)
         if (!SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANENABLED, true)) return
+        val scope = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANSCOPE, "both")
+        val isHomeFg = com.wael.tvlauncher.setup.HomeButtonService.isMainForeground
+        val isSsFg = com.wael.tvlauncher.screensaver.ScreensaverDreamService.isActive
+        if (scope == "home" && !isHomeFg && isSsFg) return
+        if (scope == "screensaver" && !isSsFg) return
         val autoPlay = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANAUTOPLAY, true)
         val playMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANPLAYMODE, "snippet")
         val shortMode = playMode == "snippet"
+        val reminderSound = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANREMINDERSOUND, false)
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -46,6 +52,13 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
             .setContentText(text)
             .setAutoCancel(true)
         nm?.notify(prayer.hashCode() + reminderMin, builder.build())
+
+        if (isReminder && reminderSound) {
+            try {
+                val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+                android.media.RingtoneManager.getRingtone(context, uri)?.play()
+            } catch (_: Throwable) { }
+        }
 
         val canOverlay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Settings.canDrawOverlays(context)

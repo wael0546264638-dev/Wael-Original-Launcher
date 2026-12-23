@@ -976,9 +976,10 @@ class NativeHomeViews(
 
     private fun renderCompactSlots(slots: List<CompactSlot>) {
         compactBar.removeAllViews()
-        val labelTf = NativeResourcePool.getThmanyahFont(ctx, "medium")
-        val valueTf = NativeResourcePool.getThmanyahFont(ctx, "bold")
-        val subTf = NativeResourcePool.getThmanyahFont(ctx, "regular")
+        val sp = SettingsStore.prefs(ctx)
+        val labelTf = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getThmanyahFont(ctx, "medium"))
+        val valueTf = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getThmanyahFont(ctx, "bold"))
+        val subTf = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getThmanyahFont(ctx, "regular"))
 
         val count = slots.size.coerceAtMost(3)
         for (i in 0 until count) {
@@ -1209,7 +1210,10 @@ class NativeHomeViews(
         TextView(ctx).apply {
             text = str
             textSize = sizeSp
-            typeface = NativeResourcePool.getThmanyahFont(ctx, if (bold) "bold" else "regular")
+            typeface = SettingsStore.resolveFontWeightTypeface(
+                SettingsStore.prefs(ctx),
+                NativeResourcePool.getThmanyahFont(ctx, if (bold) "bold" else "regular")
+            )
             includeFontPadding = true
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)

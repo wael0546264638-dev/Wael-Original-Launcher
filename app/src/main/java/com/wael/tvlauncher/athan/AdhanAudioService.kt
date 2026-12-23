@@ -30,6 +30,7 @@ class AdhanAudioService : Service() {
     private var mediaSession: MediaSession? = null
     private var targetVolume = 0.85f
     private var maxDurationMs = 540_000L
+    private var duaPlayed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -63,6 +64,7 @@ class AdhanAudioService : Service() {
         maxDurationMs = if (shortMode || playMode == "snippet") snippetSec * 1000L else 540_000L
 
         triedFallback = false
+        duaPlayed = false
         createChannel()
         startForeground(2, buildNotification())
         requestAudioFocus()
@@ -124,7 +126,7 @@ class AdhanAudioService : Service() {
                 ready.setVolume(targetVolume, targetVolume)
                 ready.start()
             }
-            mp.setOnCompletionListener { stopSelf() }
+            mp.setOnCompletionListener { onAdhanFinished() }
             mp.setOnErrorListener { failedMp, _, _ ->
                 if (!triedFallback) {
                     triedFallback = true
@@ -178,13 +180,66 @@ class AdhanAudioService : Service() {
                 ready.setVolume(targetVolume, targetVolume)
                 ready.start()
             }
-            mp.setOnCompletionListener { stopSelf() }
+            mp.setOnCompletionListener { onAdhanFinished() }
             mp.prepareAsync()
             player = mp
             true
         } catch (_: Throwable) {
             false
         }
+    }
+
+    private fun onAdhanFinished() {
+        val duaEnabled = try {
+            SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_ADHANDUAENABLED, false)
+        } catch (_: Throwable) {
+            false
+        }
+        if (duaEnabled && !duaPlayed) {
+            duaPlayed = true
+            stopRunnable?.let { handler.removeCallbacks(it) }
+            fadeRunnable?.let { handler.removeCallbacks(it) }
+            if (playDuaAudio()) {
+                val sr = Runnable { stopSelf() }
+                stopRunnable = sr
+                handler.postDelayed(sr, 120_000L)
+                return
+            }
+        }
+        stopSelf()
+    }
+
+    private fun playDuaAudio(): Boolean {
+        return try {
+            player?.release()
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            setSource(mp, DUA_AFTER_ADHAN_URL)
+            mp.setVolume(targetVolume, targetVolume)
+            mp.setOnPreparedListener { ready ->
+                ready.setVolume(targetVolume, targetVolume)
+                ready.start()
+            }
+            mp.setOnCompletionListener { stopSelf() }
+            mp.setOnErrorListener { _, _, _ ->
+                stopSelf()
+                true
+            }
+            mp.prepareAsync()
+            player = mp
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    companion object {
+        private const val DUA_AFTER_ADHAN_URL = "https://archive.org/download/adhan.notifications/Dua_after_Adhan.mp3"
     }
 
     override fun onDestroy() {

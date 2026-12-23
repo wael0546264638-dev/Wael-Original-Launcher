@@ -43,6 +43,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import android.widget.TextView
 import android.widget.Toast
 import com.wael.tvlauncher.athan.AdhanAudioService
@@ -90,7 +93,7 @@ class SettingsActivity : Activity() {
             SectionDef("infobar", "📊", "شريط المعلومات", "تخصيص الخانات الثلاث والشفافية والتصميم الزجاجي"),
             SectionDef("ticker", "📰", "شريط الأخبار والعملات", "السرعة، الأقسام، أزواج العملات والسلع والمعادن"),
             SectionDef("fonts", "🔤", "الخطوط والأحجام", "خط الواجهة، القرآن، الساعة، الوزن ومقياس الخط"),
-            SectionDef("modes", "⚡", "الأداء والحركة", "أوضاع السلاسة، الحزم المخصصة وحركة الأيقونات"),
+            SectionDef("modes", "⚡", "الأداء والحركة", "المعاينة الحية، حركة الطقس والأيقونات"),
             SectionDef("modals", "🪟", "الشاشات السريعة", "فتح مباشر للشاشات الفرعية الأصلية في التطبيق"),
             SectionDef("notifications", "🔔", "الإشعارات", "المهام، الأعياد، المناسبات، التكرار وساعات الهدوء"),
             SectionDef("device", "⚙️", "إعدادات الجهاز", "النظام، الواي فاي، العرض، الصوت، الشاشة وعنوان الشبكة"),
@@ -205,8 +208,9 @@ class SettingsActivity : Activity() {
     private var livePreviewIsReminder: Boolean = false
     private val livePreviewAnimators = ArrayList<android.animation.ObjectAnimator>()
     private var livePreviewAutoHide: Runnable? = null
-    private lateinit var navScroll: ScrollView
-    private lateinit var navList: LinearLayout
+    private lateinit var navRecycler: RecyclerView
+    private lateinit var navAdapter: NavSectionAdapter
+    private var navItemsSnapshot: List<SectionDef> = emptyList()
     private lateinit var detailTitleView: TextView
     private lateinit var detailSubView: TextView
     private lateinit var detailScroll: ScrollView
@@ -245,6 +249,9 @@ class SettingsActivity : Activity() {
     private lateinit var chipSelectedBg: GradientDrawable
     private lateinit var chipFocusedBg: GradientDrawable
     private lateinit var navSelectedIdleBg: GradientDrawable
+    private lateinit var previewToggleFocusedBg: GradientDrawable
+    private lateinit var previewToggleOnBg: GradientDrawable
+    private lateinit var previewToggleOffBg: GradientDrawable
     private var globalFocusListener: android.view.ViewTreeObserver.OnGlobalFocusChangeListener? = null
 
     private val handler = Handler(Looper.getMainLooper())
@@ -368,61 +375,24 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
         }
 
-        navScroll = ScrollView(this).apply {
+        navAdapter = NavSectionAdapter()
+        navRecycler = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@SettingsActivity, LinearLayoutManager.VERTICAL, false)
+            adapter = navAdapter
+            setHasFixedSize(true)
+            setItemViewCacheSize(SECTIONS.size)
+            itemAnimator = null
+            overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
-            isSmoothScrollingEnabled = true
             isFocusable = false
             isFocusableInTouchMode = false
             clipToPadding = false
             setPadding(0, dp(2), 0, dp(36))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
-        navList = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            isFocusable = false
-            isFocusableInTouchMode = false
-            clipToPadding = false
-            setPadding(0, 0, 0, dp(8))
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        }
-        for (sec in SECTIONS) {
-            val navBtn = TextView(this).apply {
-                text = "${sec.icon}  ${sec.title}"
-                textSize = 13.5f
-                typeface = Typeface.DEFAULT_BOLD
-                isFocusable = true
-                isFocusableInTouchMode = true
-                isClickable = true
-                isSoundEffectsEnabled = false
-                setPadding(dp(10), dp(4), dp(10), dp(4))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(2) }
-                setOnFocusChangeListener { _, f ->
-                    if (isNavLocked) return@setOnFocusChangeListener
-                    if (f) {
-                        refreshNavStyles(focusedNavId = sec.id, showOpenedIdle = false)
-                        ensureChildVisibleInScroll(navScroll, navList, this)
-                        if (openedSectionId == null && activeSectionId != sec.id) {
-                            activeSectionId = sec.id
-                            updateSectionHeader(sec.id)
-                            scheduleLivePreviewRefresh(35L)
-                        }
-                    } else {
-                        val isOpenedIdle = openedSectionId != null && sec.id == openedSectionId
-                        styleNavBtn(this, focused = false, selected = isOpenedIdle)
-                    }
-                }
-                setOnClickListener {
-                    openSectionFromNav(sec.id)
-                }
-            }
-            navButtons[sec.id] = navBtn
-            navList.addView(navBtn)
-        }
-        navScroll.addView(navList)
+        submitNavSections(SECTIONS)
         splitDrawer.addView(
-            navScroll,
+            navRecycler,
             LinearLayout.LayoutParams(dp(188), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(10) }
         )
 
@@ -490,7 +460,8 @@ class SettingsActivity : Activity() {
                 val focusedNavEntry = navButtons.entries.firstOrNull { it.value === newFocus }
                 if (focusedNavEntry != null) {
                     refreshNavStyles(focusedNavId = focusedNavEntry.key, showOpenedIdle = false)
-                    ensureChildVisibleInScroll(navScroll, navList, newFocus)
+                    val secIdx = SECTIONS.indexOfFirst { it.id == focusedNavEntry.key }
+                    if (secIdx >= 0) navRecycler.smoothScrollToPosition(secIdx)
                     if (hoveredNavSectionId != focusedNavEntry.key) {
                         hoveredNavSectionId = focusedNavEntry.key
                         focusedElementPreview = "none"
@@ -515,7 +486,11 @@ class SettingsActivity : Activity() {
         updateLivePreview()
         updateSectionHeader(activeSectionId)
         showSectionPlaceholder()
-        navButtons[activeSectionId]?.post { navButtons[activeSectionId]?.requestFocus() }
+        navRecycler.post {
+            val activeIdx = SECTIONS.indexOfFirst { it.id == activeSectionId }.coerceAtLeast(0)
+            navRecycler.scrollToPosition(activeIdx)
+            (navButtons[activeSectionId] ?: navRecycler.findViewHolderForAdapterPosition(activeIdx)?.itemView)?.requestFocus()
+        }
         startClockTicker()
         preloadCatalogsAsync()
 
@@ -613,11 +588,8 @@ class SettingsActivity : Activity() {
     /** Blocks the right-column section list from taking focus or flashing while editing inside a section. */
     private fun lockNavColumn() {
         isNavLocked = true
-        if (::navScroll.isInitialized) {
-            navScroll.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        }
-        if (::navList.isInitialized) {
-            navList.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        if (::navRecycler.isInitialized) {
+            navRecycler.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
     }
 
@@ -636,13 +608,14 @@ class SettingsActivity : Activity() {
         activeSpotlightAdhkarCard = null
         activeSpotlightAdhkarMeta = null
         isNavLocked = false
-        if (::navScroll.isInitialized) {
-            navScroll.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        if (::navRecycler.isInitialized) {
+            navRecycler.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
-        if (::navList.isInitialized) {
-            navList.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        }
-        val btn = navButtons[activeSectionId] ?: navButtons[SECTIONS.first().id] ?: return false
+        val activeIdx = SECTIONS.indexOfFirst { it.id == activeSectionId }.coerceAtLeast(0)
+        val btn = navButtons[activeSectionId]
+            ?: navButtons[SECTIONS.first().id]
+            ?: navRecycler.findViewHolderForAdapterPosition(activeIdx)?.itemView
+            ?: return false
         suppressFocusGuard = true
         try {
             refreshNavStyles(focusedNavId = activeSectionId, showOpenedIdle = false)
@@ -691,6 +664,7 @@ class SettingsActivity : Activity() {
 
     override fun onPause() {
         flushPendingSliders()
+        SettingsStore.flushPendingPrefs(commitSync = false)
         flushDirtySettings()
         dispatchSessionBatchIfNeeded(markSessionSent = false)
         super.onPause()
@@ -699,6 +673,7 @@ class SettingsActivity : Activity() {
     @Deprecated("Back from the left column returns to the active section in the right column.")
     override fun onBackPressed() {
         flushPendingSliders()
+        SettingsStore.flushPendingPrefs(commitSync = false)
         if (openedSectionId != null && (isNavLocked || isInsideDetail(currentFocus))) {
             if (unlockNavColumnAndFocusActive(commitChanges = true)) {
                 return
@@ -733,6 +708,21 @@ class SettingsActivity : Activity() {
             cornerRadius = dp(12).toFloat()
             setColor(Color.argb(128, (ar * 0.25f + 22).toInt(), (ag * 0.25f + 30).toInt(), (ab * 0.25f + 48).toInt()))
         }
+        previewToggleFocusedBg = GradientDrawable().apply {
+            cornerRadius = dp(999).toFloat()
+            setColor(accentColor)
+            setStroke(dp(1), Color.WHITE)
+        }
+        previewToggleOnBg = GradientDrawable().apply {
+            cornerRadius = dp(999).toFloat()
+            setColor(Color.argb(185, (ar * 0.25f + 16).toInt(), (ag * 0.25f + 26).toInt(), (ab * 0.25f + 42).toInt()))
+            setStroke(dp(1), Color.argb(190, ar, ag, ab))
+        }
+        previewToggleOffBg = GradientDrawable().apply {
+            cornerRadius = dp(999).toFloat()
+            setColor(Color.argb(175, 24, 31, 47))
+            setStroke(dp(1), Color.rgb(66, 78, 102))
+        }
     }
 
     private fun isLivePreviewEnabled(): Boolean =
@@ -742,24 +732,11 @@ class SettingsActivity : Activity() {
         if (!::previewToggleBtn.isInitialized) return
         val enabled = isLivePreviewEnabled()
         val focused = previewToggleBtn.hasFocus()
-        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
         previewToggleBtn.text = if (enabled) "🟢 مفعّل" else "⚪ معطّل"
-        previewToggleBtn.background = GradientDrawable().apply {
-            cornerRadius = dp(999).toFloat()
-            when {
-                focused -> {
-                    setColor(accentColor)
-                    setStroke(dp(1), Color.WHITE)
-                }
-                enabled -> {
-                    setColor(Color.argb(185, (ar * 0.25f + 16).toInt(), (ag * 0.25f + 26).toInt(), (ab * 0.25f + 42).toInt()))
-                    setStroke(dp(1), Color.argb(190, ar, ag, ab))
-                }
-                else -> {
-                    setColor(Color.argb(175, 24, 31, 47))
-                    setStroke(dp(1), Color.rgb(66, 78, 102))
-                }
-            }
+        previewToggleBtn.background = when {
+            focused -> previewToggleFocusedBg
+            enabled -> previewToggleOnBg
+            else -> previewToggleOffBg
         }
         previewToggleBtn.setTextColor(
             when {
@@ -1299,15 +1276,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHANDUCKLEVEL, 0.1f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ADHANENABLED, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_RADIOVOLUME, 0.8f)}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ULTRAPERFMODE, SettingsStore.isLowRamDevice(this))}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ULTRASMOOTHMODE, true)}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TVSMOOTHMODE, true)}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_BALANCEDSMOOTHMODE, false)}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMODE, false)}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMSHADOWS, true)}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMGLOW, true)}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMBLUR, true)}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMOTION, true)}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFICATIONSENABLED, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFQUIETENABLED, false)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFSOUND, true)}|" +
@@ -2634,27 +2603,17 @@ class SettingsActivity : Activity() {
             }
 
             "modes" -> {
-                val ultraPerf = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ULTRAPERFMODE, SettingsStore.isLowRamDevice(this))
-                val ultraSmooth = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ULTRASMOOTHMODE, true)
-                val tvSmooth = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TVSMOOTHMODE, true)
-                val balSmooth = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_BALANCEDSMOOTHMODE, false)
-                val customOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMODE, false)
+                val wMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
+                val mHome = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONHOME, true)
+                val mCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONCARD, true)
+                val mSs = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONSS, true)
                 val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
-                flow.addView(makeGlassPill("⚡ أداء فائق", active = ultraPerf, textSp = 9.2f))
-                flow.addView(makeGlassPill("✨ فائق السلاسة", active = ultraSmooth, textSp = 9.2f))
-                flow.addView(makeGlassPill("📺 تلفاز سلس", active = tvSmooth, textSp = 9.2f))
-                flow.addView(makeGlassPill("⚖️ متوازن", active = balSmooth, textSp = 9.2f))
-                flow.addView(makeGlassPill("🎛️ مخصص", active = customOn, textSp = 9.2f))
+                flow.addView(makeGlassPill("🌤️ طقس: $wMotion", active = wMotion != "static", textSp = 9.2f))
+                flow.addView(makeGlassPill("🏠 الرئيسية", active = mHome, textSp = 9.2f))
+                flow.addView(makeGlassPill("🃏 البطاقة", active = mCard, textSp = 9.2f))
+                flow.addView(makeGlassPill("🌙 التوقف", active = mSs, textSp = 9.2f))
                 previewSmartBox.addView(flow)
-                if (customOn) {
-                    val sh = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMSHADOWS, true)
-                    val gl = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMGLOW, true)
-                    val bl = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMBLUR, true)
-                    val mo = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMOTION, true)
-                    addMetricRow("ظلال:${if (sh) "✓" else "✕"} • وهج:${if (gl) "✓" else "✕"} • ضبابية:${if (bl) "✓" else "✕"} • حركة:${if (mo) "✓" else "✕"}")
-                } else {
-                    addMetricRow("النبض واللمعان مسرّعان بالعتاد (60fps)")
-                }
+                addMetricRow("الواجهة نيتف 100% ومسرّعة بالعتاد تلقائياً (60fps)")
             }
 
             "notifications" -> {
@@ -4895,30 +4854,6 @@ class SettingsActivity : Activity() {
             updatePreviewToggleVisual()
             updateLivePreview()
         }
-        addSectionTitle("أوضاع السلاسة والأداء")
-        val lowRamDefault = SettingsStore.isLowRamDevice(this)
-        addToggleRow(
-            if (lowRamDefault) "وضع الأداء الفائق (Ultra Performance Mode) — مفعّل تلقائياً للأجهزة ≤ 2GB"
-            else "وضع الأداء الفائق (Ultra Performance Mode)",
-            SettingsStore.KEY_ULTRAPERFMODE,
-            lowRamDefault
-        )
-        addToggleRow("الوضع فائق السلاسة (Ultra Smooth)", SettingsStore.KEY_ULTRASMOOTHMODE, true)
-        addToggleRow("وضع السلاسة المتوازنة", SettingsStore.KEY_BALANCEDSMOOTHMODE, false)
-        addToggleRow("وضع التلفاز السلس (TV Smooth)", SettingsStore.KEY_TVSMOOTHMODE, true)
-
-        addSectionTitle("الوضع المخصص للأداء (Custom Mode)")
-        val customOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMODE, false)
-        addToggleRow("تفعيل التحكم المخصص للأداء", SettingsStore.KEY_CUSTOMMODE, false) {
-            rerenderKeepFocus("tog:${SettingsStore.KEY_CUSTOMMODE}")
-        }
-        if (customOn) {
-            addToggleRow("تفعيل الظلال", SettingsStore.KEY_CUSTOMSHADOWS, true)
-            addToggleRow("تفعيل الوهج", SettingsStore.KEY_CUSTOMGLOW, true)
-            addToggleRow("تفعيل الضبابية (Blur)", SettingsStore.KEY_CUSTOMBLUR, true)
-            addToggleRow("تفعيل الانتقالات الحركية", SettingsStore.KEY_CUSTOMMOTION, true)
-        }
-
         addSectionTitle("حركة أيقونة الطقس والأيقونات")
         val curWeatherMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
             .let { if (it in listOf("default", "static", "pulse", "float")) it else "default" }
@@ -7331,9 +7266,8 @@ class SettingsActivity : Activity() {
         ) {
             updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
         }
-        // Keep edits strictly in-memory + native Live Preview while inside SettingsActivity.
-        // Zero broadcasts hit the sleeping MainActivity WebView until Settings exits!
-        SettingsStore.updatePrefs(this, updates, broadcast = false, useApply = true, persist = false)
+        // Coalesce rapid slider/control writes via debounced batch commit (~80ms) while updating memory cache instantly.
+        SettingsStore.updatePrefsDebounced(this, updates, broadcast = false, persist = false)
         markSessionDirty(updates.keys)
         if (isLivePreviewEnabled() && key != KEY_LIVE_PREVIEW_ENABLED) {
             scheduleLivePreviewRefresh(0L)
@@ -8015,7 +7949,10 @@ class SettingsActivity : Activity() {
                             }
                             val nextIdx = (idx + if (dir == View.FOCUS_DOWN) 1 else -1)
                             if (nextIdx in SECTIONS.indices) {
-                                navButtons[SECTIONS[nextIdx].id]?.requestFocus()
+                                navRecycler.scrollToPosition(nextIdx)
+                                val nextView = navButtons[SECTIONS[nextIdx].id]
+                                    ?: navRecycler.findViewHolderForAdapterPosition(nextIdx)?.itemView
+                                nextView?.requestFocus()
                             }
                         }
                         return true
@@ -8044,6 +7981,7 @@ class SettingsActivity : Activity() {
         }
         globalFocusListener = null
         flushPendingSliders()
+        SettingsStore.flushPendingPrefs(commitSync = true)
         seekStepHandlers.clear()
         flushDirtySettings()
         if (isFinishing) {
@@ -8059,10 +7997,86 @@ class SettingsActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun submitNavSections(newSections: List<SectionDef>) {
+        val oldList = navItemsSnapshot
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldList.size
+            override fun getNewListSize(): Int = newSections.size
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                oldList[oldItemPosition].id == newSections[newItemPosition].id
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                oldList[oldItemPosition] == newSections[newItemPosition]
+        })
+        navItemsSnapshot = newSections
+        diff.dispatchUpdatesTo(navAdapter)
+    }
+
+    private inner class NavSectionViewHolder(val btn: TextView) : RecyclerView.ViewHolder(btn) {
+        var boundId: String = ""
+    }
+
+    private inner class NavSectionAdapter : RecyclerView.Adapter<NavSectionViewHolder>() {
+        init {
+            setHasStableIds(true)
+        }
+
+        override fun getItemCount(): Int = navItemsSnapshot.size
+
+        override fun getItemId(position: Int): Long = navItemsSnapshot[position].id.hashCode().toLong()
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): NavSectionViewHolder {
+            val navBtn = TextView(this@SettingsActivity).apply {
+                textSize = 13.5f
+                typeface = Typeface.DEFAULT_BOLD
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isSoundEffectsEnabled = false
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(2) }
+            }
+            return NavSectionViewHolder(navBtn)
+        }
+
+        override fun onBindViewHolder(holder: NavSectionViewHolder, position: Int) {
+            val sec = navItemsSnapshot[position]
+            val btn = holder.btn
+            if (holder.boundId.isNotEmpty() && navButtons[holder.boundId] === btn) {
+                navButtons.remove(holder.boundId)
+            }
+            holder.boundId = sec.id
+            navButtons[sec.id] = btn
+            btn.text = "${sec.icon}  ${sec.title}"
+            val isOpenedIdle = openedSectionId != null && sec.id == openedSectionId
+            styleNavBtn(btn, focused = btn.hasFocus(), selected = !btn.hasFocus() && isOpenedIdle)
+            btn.setOnFocusChangeListener { _, f ->
+                if (isNavLocked) return@setOnFocusChangeListener
+                if (f) {
+                    refreshNavStyles(focusedNavId = sec.id, showOpenedIdle = false)
+                    navRecycler.smoothScrollToPosition(position)
+                    if (openedSectionId == null && activeSectionId != sec.id) {
+                        activeSectionId = sec.id
+                        updateSectionHeader(sec.id)
+                        scheduleLivePreviewRefresh(35L)
+                    }
+                } else {
+                    val stillOpenedIdle = openedSectionId != null && sec.id == openedSectionId
+                    styleNavBtn(btn, focused = false, selected = stillOpenedIdle)
+                }
+            }
+            btn.setOnClickListener {
+                openSectionFromNav(sec.id)
+            }
+        }
+    }
+
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     override fun finish() {
         flushPendingSliders()
+        SettingsStore.flushPendingPrefs(commitSync = true)
         flushDirtySettings()
         dispatchSessionBatchIfNeeded()
         super.finish()

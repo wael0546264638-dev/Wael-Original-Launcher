@@ -184,9 +184,21 @@ object DockIconCache {
         var hasBanner = false
         var domColor = fallbackColor
 
-        // Tier 2: Disk WebP thumbnail
+        // Tier 2: Disk WebP thumbnail (bounded inSampleSize decode)
         if (diskFile.exists() && diskFile.length() > 0L && metaStr != null && metaStr.startsWith(META_PREFIX)) {
-            val bmp = try { BitmapFactory.decodeFile(diskFile.absolutePath) } catch (_: Throwable) { null }
+            val bmp = try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(diskFile.absolutePath, bounds)
+                var sample = 1
+                while ((bounds.outWidth / sample) > 288 || (bounds.outHeight / sample) > 288) {
+                    sample *= 2
+                }
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                BitmapFactory.decodeFile(diskFile.absolutePath, opts)
+            } catch (_: Throwable) { null }
             if (bmp != null) {
                 val parts = metaStr.split("|")
                 domColor = parts.getOrNull(1)?.toIntOrNull() ?: fallbackColor

@@ -39,7 +39,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.wael.tvlauncher.athan.AthanScheduler
-import com.wael.tvlauncher.bridge.SystemBridge
 import com.wael.tvlauncher.setup.FullSetupState
 import com.wael.tvlauncher.setup.SetupActivity
 import com.wael.tvlauncher.shared.NativeCenterCardView
@@ -189,6 +188,17 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private var lastAppliedWallpaperKey: String = ""
     private var wallpaperRotateIntervalMs: Long = 0L
     private var wallpaperNextRotateAtMs: Long = 0L
+    private var smartNotifEngine: SmartNotificationEngine? = null
+    private val screensaverIdleRunnable = Runnable {
+        if (isFinishing || isDestroyed || !isActivityResumed) return@Runnable
+        val sp = SettingsStore.prefs(this@MainActivity)
+        if (!SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERENABLED, true)) return@Runnable
+        val timeoutMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTIMEOUT, 5)
+        if (timeoutMin <= 0) return@Runnable
+        try {
+            startActivity(Intent(this@MainActivity, ScreensaverPreviewActivity::class.java))
+        } catch (_: Throwable) { }
+    }
     private val adhkarRotateRunnable = object : Runnable {
         override fun run() {
             if (isFinishing || isDestroyed || !isActivityResumed) return
@@ -297,7 +307,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         SettingsStore.KEY_SSCARDGLASSMODE,
         SettingsStore.KEY_WEATHERICONMOTION,
         SettingsStore.KEY_ICONMOTIONCARD,
-        SettingsStore.KEY_CUSTOMMOTION,
+        SettingsStore.KEY_FONTWEIGHTMODE,
         SettingsStore.KEY_TOPBARALPHA,
         SettingsStore.KEY_TOPBARSCALE,
         SettingsStore.KEY_COMPACTBARALPHA,
@@ -543,7 +553,6 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         if (needsDock) {
             val nextSig = computeDockSignature(sp)
             if (nextSig != lastDockSignature || dock.childCount == 0) {
-                try { SystemBridge.invalidateAppCache() } catch (_: Throwable) { }
                 try { buildDock(force = true) } catch (_: Throwable) { }
             }
             try { refreshDockLiveStyles() } catch (_: Throwable) { }
@@ -575,6 +584,12 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 val snap = NativeDataEngine.getSnapshot(this)
                 nativeHome?.updateCompactRich(NativeDataEngine.buildInfoBarSlotsJson(this, snap, isScreensaver = false))
                 nativeHome?.updateTickerRich(NativeDataEngine.buildTickerItemsJson(this, snap))
+            }
+            if (effectiveFull || filteredKeys.any { it.startsWith("notif") || it == SettingsStore.KEY_NOTIFICATIONSENABLED || it == SettingsStore.KEY_NOTESTASKS || it == SettingsStore.KEY_BIRTHDAYS }) {
+                smartNotifEngine?.onPrefsChanged()
+            }
+            if (effectiveFull || filteredKeys.any { it == SettingsStore.KEY_SCREENSAVERENABLED || it == SettingsStore.KEY_SCREENSAVERTIMEOUT }) {
+                resetScreensaverIdleTimer()
             }
             updateNativeBottomLayout()
             layoutNativeStageAndGhosts()
@@ -1217,6 +1232,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             updateNativeBottomLayout()
         }
 
+        smartNotifEngine = SmartNotificationEngine(this, rootLayout) { accentColor }
         setContentView(rootLayout)
 
         if (!receiverRegistered) {
@@ -1446,6 +1462,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         rescueHandler.postDelayed(adhkarRotateRunnable, 22_000L)
         syncWallpaperRotateTimer()
         try { nativeHome?.resumeAnimations() } catch (_: Throwable) { }
+        try { smartNotifEngine?.start() } catch (_: Throwable) { }
+        resetScreensaverIdleTimer()
         if (homeInitialized) {
             val replayLightKeys: Set<String>
             synchronized(pendingLightCssVarsKeys) {
@@ -1506,7 +1524,24 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         try { clockWidget?.stopTicking() } catch (_: Throwable) { }
         try { centerCard?.setHostPaused(true) } catch (_: Throwable) { }
         try { nativeHome?.pauseAnimations() } catch (_: Throwable) { }
+        try { smartNotifEngine?.pause() } catch (_: Throwable) { }
+        rescueHandler.removeCallbacks(screensaverIdleRunnable)
         super.onPause()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        resetScreensaverIdleTimer()
+    }
+
+    private fun resetScreensaverIdleTimer() {
+        rescueHandler.removeCallbacks(screensaverIdleRunnable)
+        if (!isActivityResumed || isFinishing || isDestroyed) return
+        val sp = SettingsStore.prefs(this)
+        if (!SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERENABLED, true)) return
+        val timeoutMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTIMEOUT, 5).coerceIn(0, 120)
+        if (timeoutMin <= 0) return
+        rescueHandler.postDelayed(screensaverIdleRunnable, timeoutMin * 60_000L)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -3781,7 +3816,10 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         NativeDataEngine.removeListener(this)
         rescueHandler.removeCallbacks(adhkarRotateRunnable)
         rescueHandler.removeCallbacks(wallpaperRotateRunnable)
+        rescueHandler.removeCallbacks(screensaverIdleRunnable)
         rescueHandler.removeCallbacksAndMessages(null)
+        try { smartNotifEngine?.destroy() } catch (_: Throwable) { }
+        smartNotifEngine = null
         try { dockArtExecutor.shutdownNow() } catch (_: Throwable) { }
         try { ioExecutor.shutdownNow() } catch (_: Throwable) { }
         try { cardGhost?.animate()?.cancel() } catch (_: Throwable) { }

@@ -328,11 +328,19 @@ object NativeDataEngine {
     }
 
     private fun fetchNewsRss(context: Context): Boolean {
+        val selectedRaw = SettingsStore.getStringSafely(SettingsStore.prefs(context), SettingsStore.KEY_SELECTEDNEWSSOURCES, "")
+        val selectedObj = try { if (selectedRaw.isNotBlank()) JSONObject(selectedRaw) else null } catch (_: Throwable) { null }
+        fun isCategoryAllowed(cat: String): Boolean {
+            if (selectedObj == null || cat == "sports") return true
+            if (!selectedObj.has(cat)) return true
+            val arr = selectedObj.optJSONArray(cat) ?: return true
+            return arr.length() > 0
+        }
         val feeds = listOf(
             Triple("worldNews", "عالمي", "https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9"),
             Triple("techNews", "تقنية", "https://aitnews.com/feed/"),
             Triple("sports", "رياضة", "https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/0e2a8301-86c5-42d1-a6e7-7f8db1be7d88")
-        )
+        ).filter { (cat, _, _) -> isCategoryAllowed(cat) }
         val out = JSONObject()
         var anyOk = false
         for ((cat, badge, url) in feeds) {

@@ -1343,15 +1343,13 @@ class NativeCenterCardView(
 
     private fun animateWeatherGlyph(iconView: View, iconKey: String, condText: String) {
         val sp = SettingsStore.prefs(context)
-        val customMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMODE, false)
-        val customMotionOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMOTION, true)
         val screenMotionOn = if (isScreensaver) {
             SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONSS, true)
         } else {
             SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONCARD, true)
         }
         val mode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
-        if (!screenMotionOn || (customMode && !customMotionOn) || mode == "static" || mode == "off") return
+        if (!screenMotionOn || mode == "static" || mode == "off") return
 
         val anim: Animator = when (mode) {
             "pulse" -> AnimatorSet().apply {
@@ -1518,8 +1516,10 @@ class NativeCenterCardView(
             }
         }
 
+        // Promote cardShell to a temporary hardware layer during the 380ms expand/collapse animation
+        try { cardShell.setLayerType(View.LAYER_TYPE_HARDWARE, null) } catch (_: Throwable) { }
         val va = ValueAnimator.ofInt(safeStart, targetH).apply {
-            duration = 350L
+            duration = 380L
             interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener { anim ->
                 val h = anim.animatedValue as Int
@@ -1532,8 +1532,12 @@ class NativeCenterCardView(
             }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
-                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                    try { cardShell.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
+                }
                 override fun onAnimationEnd(animation: Animator) {
+                    try { cardShell.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
                     heightAnimator = null
                     // CRITICAL: Keep exact targetH pinned after animation ends (never reset to WRAP_CONTENT -> zero bounce!)
                     if (!cancelled && !photoModeActive) {
@@ -1753,12 +1757,12 @@ class NativeCenterCardView(
         val uiFont = SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal")
         val effectiveUiFont = if (featuredMode && uiFont.equals("tajawal", ignoreCase = true)) "thmanyah" else uiFont
         val sacredFont = SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTSACRED, "amiri")
-        val tfTitleAmiri = NativeResourcePool.getFont(context, "amiri", bold = true)
-        val tfFeaturedHeader = NativeResourcePool.getThmanyahFont(context, "bold")
-        val tfBold = NativeResourcePool.getFont(context, effectiveUiFont, bold = true)
-        val tfNorm = NativeResourcePool.getFont(context, effectiveUiFont, bold = false)
-        val tfNumeral = if (featuredMode) NativeResourcePool.getThmanyahFont(context, "bold") else tfBold
-        val tfSacred = NativeResourcePool.getFont(context, sacredFont, bold = false)
+        val tfTitleAmiri = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getFont(context, "amiri", bold = true))
+        val tfFeaturedHeader = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getThmanyahFont(context, "bold"))
+        val tfBold = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getFont(context, effectiveUiFont, bold = true))
+        val tfNorm = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getFont(context, effectiveUiFont, bold = false))
+        val tfNumeral = if (featuredMode) tfFeaturedHeader else tfBold
+        val tfSacred = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getFont(context, sacredFont, bold = false))
         val eastern = SettingsStore.isEasternNumerals(sp)
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
 

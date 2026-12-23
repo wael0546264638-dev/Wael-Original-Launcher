@@ -220,9 +220,9 @@ class NativeClockWidget(
         analogView.visibility = if (isAnalog) View.VISIBLE else View.GONE
         digitalRow.visibility = if (isAnalog) View.GONE else View.VISIBLE
 
-        val tf = NativeResourcePool.getClockFont(context, clockStyle, fontClockPref)
-        val uiTf = NativeResourcePool.getFont(context, SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = false)
-        val uiBoldTf = NativeResourcePool.getFont(context, SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = true)
+        val tf = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getClockFont(context, clockStyle, fontClockPref))
+        val uiTf = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getFont(context, SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = false))
+        val uiBoldTf = SettingsStore.resolveFontWeightTypeface(sp, NativeResourcePool.getFont(context, SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal"), bold = true))
 
         analogView.isClassic = (clockStyle == "analog-classic")
         analogView.accentColor = accentColor

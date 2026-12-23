@@ -1,26 +1,17 @@
-# Keep WebView JavaScript bridge interfaces and annotations intact
--keepattributes JavascriptInterface,*Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions
+# Keep attributes and annotation metadata intact
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions
 
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
-
-# Keep all launcher bridge classes exposed to WebView
--keep class com.wael.tvlauncher.bridge.** { *; }
--keep class com.wael.tvlauncher.home.** { *; }
+# Keep 100% native home/screensaver views and helpers
 -keep class com.wael.tvlauncher.screensaver.** { *; }
-
-# Keep native home/screensaver views and bridges (WebView JS interfaces)
 -keep class com.wael.tvlauncher.NativeHomeViews { *; }
 -keep class com.wael.tvlauncher.NativeHomeViews$* { *; }
 -keep class com.wael.tvlauncher.ColorEngine { *; }
--keep class com.wael.tvlauncher.NativeHomeBridge { *; }
+-keep class com.wael.tvlauncher.SmartNotificationEngine { *; }
 -keep class com.wael.tvlauncher.screensaver.NativeScreensaverWeather { *; }
 -keep class com.wael.tvlauncher.screensaver.NativeScreensaverInfoBar { *; }
 -keep class com.wael.tvlauncher.screensaver.NativeScreensaverAdhkar { *; }
 -keep class com.wael.tvlauncher.screensaver.NativeScreensaverTicker { *; }
 -keep class com.wael.tvlauncher.screensaver.ScreensaverNativeController { *; }
--keep class com.wael.tvlauncher.screensaver.ScreensaverNativeBridge { *; }
 -keep class com.wael.tvlauncher.shared.NativeResourcePool { *; }
 -keep class com.wael.tvlauncher.shared.NativeDataEngine { *; }
 -keep class com.wael.tvlauncher.shared.NativeDataEngine$* { *; }
@@ -51,8 +42,7 @@
 -keep class com.wael.tvlauncher.FocusEngine { *; }
 -keep class com.wael.tvlauncher.FocusEngine$* { *; }
 
-# Keep androidx.webkit, profileinstaller, and org.json compatibility
--keep class androidx.webkit.** { *; }
+# Keep profileinstaller and org.json compatibility
 -keep class androidx.profileinstaller.** { *; }
 -keep class org.json.** { *; }
 -dontwarn androidx.profileinstaller.**

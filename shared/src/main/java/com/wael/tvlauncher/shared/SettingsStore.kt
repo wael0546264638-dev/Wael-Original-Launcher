@@ -60,15 +60,10 @@ object SettingsStore {
     const val KEY_CARDSCALE = "cardScale"
     const val KEY_CARDALPHA = "cardAlpha"
     const val KEY_CARDNOBLUR = "cardNoBlur"
-    const val KEY_TVSMOOTHMODE = "tvSmoothMode"
-    const val KEY_ULTRASMOOTHMODE = "ultraSmoothMode"
-    const val KEY_ULTRAPERFMODE = "ultraPerformanceMode"
-    const val KEY_BALANCEDSMOOTHMODE = "balancedSmoothMode"
     const val KEY_SAFEPACKMODE = "safePackMode"
     const val KEY_BALANCEDPACKMODE = "balancedPackMode"
     const val KEY_PERFPACKMODE = "perfPackMode"
     const val KEY_PROMODE = "proMode"
-    const val KEY_CUSTOMMODE = "customMode"
     const val KEY_EXPERIMENTALMODE = "experimentalMode"
     const val KEY_SIMPLELISTMODE = "simpleListMode"
     const val KEY_GRIDLISTMODE = "gridListMode"
@@ -87,10 +82,6 @@ object SettingsStore {
     const val KEY_EXPGLOWCOLORMODE = "expGlowColorMode"
     const val KEY_EXPGLOWOPACITY = "expGlowOpacity"
     const val KEY_EXPAPPHIDDEN = "expAppHidden"
-    const val KEY_CUSTOMSHADOWS = "customShadows"
-    const val KEY_CUSTOMGLOW = "customGlow"
-    const val KEY_CUSTOMBLUR = "customBlur"
-    const val KEY_CUSTOMMOTION = "customMotion"
     const val KEY_CUSTOMTICKERFAST = "customTickerFast"
     const val KEY_CUSTOMPERF = "customPerf"
     const val KEY_PERFLABMODE = "perfLabMode"
@@ -882,7 +873,6 @@ object SettingsStore {
         if (!sp.contains(KEY_PAGEBGCUSTOMHEX)) e.putString(KEY_PAGEBGCUSTOMHEX, "#0e1524")
         if (!sp.contains(KEY_ADHANOVERLAYSTYLE)) e.putString(KEY_ADHANOVERLAYSTYLE, "islamic-glass")
         if (!sp.contains(KEY_REMINDEROVERLAYSTYLE)) e.putString(KEY_REMINDEROVERLAYSTYLE, "top-capsule")
-        if (!sp.contains(KEY_ULTRAPERFMODE)) e.putBoolean(KEY_ULTRAPERFMODE, isLowRamDevice(context))
         if (!sp.contains(KEY_AUTO_UPDATE_CHECK)) e.putBoolean(KEY_AUTO_UPDATE_CHECK, true)
         // One-time v3 bar defaults reset so upgraded installs get the exact 4 requested default looks.
         if (!sp.getBoolean("__bar_color_defaults_v3", false)) {
@@ -1068,6 +1058,72 @@ object SettingsStore {
                 }
             }
         } catch (_: Throwable) {
+        }
+    }
+
+    private val debounceLock = Any()
+    private val debounceHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val pendingBatchUpdates = LinkedHashMap<String, Any?>()
+    private var pendingBatchBroadcast = false
+    private var pendingBatchPersist = false
+    private var pendingBatchCtx: Context? = null
+    private val flushBatchRunnable = Runnable { flushPendingPrefs() }
+
+    /** Coalesce rapid slider updates into a single SharedPreferences batch commit (~80ms). */
+    fun updatePrefsDebounced(
+        context: Context,
+        updates: Map<String, Any?>,
+        broadcast: Boolean = true,
+        persist: Boolean = true,
+        delayMs: Long = 80L
+    ) {
+        val appCtx = context.applicationContext ?: context
+        synchronized(debounceLock) {
+            pendingBatchCtx = appCtx
+            pendingBatchUpdates.putAll(updates)
+            if (broadcast) pendingBatchBroadcast = true
+            if (persist) pendingBatchPersist = true
+            // Update in-memory cache immediately so UI reads reflect latest value on frame 0
+            for ((k, v) in updates) {
+                putCacheValue(k, v)
+            }
+        }
+        debounceHandler.removeCallbacks(flushBatchRunnable)
+        debounceHandler.postDelayed(flushBatchRunnable, delayMs.coerceIn(16L, 400L))
+    }
+
+    /** Flush any queued debounced preference updates immediately (safe on onPause/onDestroy). */
+    fun flushPendingPrefs(commitSync: Boolean = false) {
+        val ctx: Context
+        val snap: LinkedHashMap<String, Any?>
+        val bcast: Boolean
+        val persist: Boolean
+        synchronized(debounceLock) {
+            if (pendingBatchUpdates.isEmpty()) return
+            ctx = pendingBatchCtx ?: return
+            snap = LinkedHashMap(pendingBatchUpdates)
+            bcast = pendingBatchBroadcast
+            persist = pendingBatchPersist
+            pendingBatchUpdates.clear()
+            pendingBatchBroadcast = false
+            pendingBatchPersist = false
+        }
+        debounceHandler.removeCallbacks(flushBatchRunnable)
+        updatePrefs(ctx, snap, broadcast = bcast, useApply = !commitSync, commitSync = commitSync, persist = persist)
+    }
+
+    /** Resolve an Android Typeface matching KEY_FONTWEIGHTMODE (300..900) cleanly across API 23..34+. */
+    fun resolveFontWeightTypeface(sp: SharedPreferences, base: android.graphics.Typeface? = null): android.graphics.Typeface {
+        val weight = getIntSafely(sp, KEY_FONTWEIGHTMODE, 400).coerceIn(100, 900)
+        val safeBase = base ?: android.graphics.Typeface.DEFAULT
+        return try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                android.graphics.Typeface.create(safeBase, weight, false)
+            } else {
+                android.graphics.Typeface.create(safeBase, if (weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            }
+        } catch (_: Throwable) {
+            if (weight >= 600) android.graphics.Typeface.DEFAULT_BOLD else safeBase
         }
     }
 
@@ -1822,12 +1878,6 @@ object SettingsStore {
         }
     }
 
-    /** Reads Ultra Performance Mode preference, defaulting to true on low-RAM devices (<= 2GB). */
-    fun isUltraPerfMode(context: Context): Boolean {
-        val sp = prefs(context)
-        return getBooleanSafely(sp, KEY_ULTRAPERFMODE, isLowRamDevice(context))
-    }
-
     private val BUNDLED_WALLPAPER_ASSETS = arrayOf(
         "images/wallpapers/wallpaper_desert_sunrise_1796509235907.jpg",
         "images/wallpapers/wallpaper_emerald_valley_1796509235868.jpg",
@@ -2013,8 +2063,19 @@ object SettingsStore {
                                 val bytes = conn.inputStream.use { it.readBytes() }
                                 if (bytes.size > 256) {
                                     try { cacheFile.writeBytes(bytes) } catch (_: Throwable) { }
-                                    bmp = decodeLocalFile(cacheFile)
-                                        ?: android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    bmp = decodeLocalFile(cacheFile) ?: run {
+                                        val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, b)
+                                        var s = 1
+                                        while (b.outWidth / (s * 2) >= reqW && b.outHeight / (s * 2) >= reqH) s *= 2
+                                        val o = android.graphics.BitmapFactory.Options().apply {
+                                            inSampleSize = s
+                                            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                                            inDither = true
+                                            inMutable = false
+                                        }
+                                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                                    }
                                 }
                             }
                         } catch (_: Throwable) { } finally {
