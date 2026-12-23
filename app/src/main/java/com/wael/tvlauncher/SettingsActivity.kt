@@ -2636,7 +2636,6 @@ class SettingsActivity : Activity() {
                 }
 
                 val chipRow = newFlowRow(hGapDp = 4, vGapDp = 4).apply {
-                    gravity = Gravity.CENTER
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
                 }
                 chipRow.addView(makeGlassPill(if (colorMode == "adaptive") "لون تكيفي" else "لون مخصص", active = true, textSp = 8.4f))
