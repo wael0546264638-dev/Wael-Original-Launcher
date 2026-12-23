@@ -186,7 +186,7 @@ class NativeClockWidget(
             SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKGRADIENTDIRECTION, "to-bottom")
         }
         use24Hour = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
-        easternDigits = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "western") == "eastern"
+        easternDigits = SettingsStore.isEasternNumerals(sp)
         dateFormat = if (isScreensaver) {
             SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERDATEFORMAT, "both")
         } else {
@@ -439,7 +439,8 @@ class NativeClockWidget(
         val daysRam = PrayerTimeCalculator.daysUntilRamadan(tzId, hijriOffset)
         if (daysRam != null && daysRam in 0..60) {
             ramadanBadge.visibility = View.VISIBLE
-            ramadanBadge.text = if (daysRam == 0) "رمضان مبارك" else "باقي على رمضان $daysRam يوماً"
+            val rawRam = if (daysRam == 0) "رمضان مبارك" else "باقي على رمضان $daysRam يوماً"
+            ramadanBadge.text = NativeResourcePool.localizeDigits(rawRam, easternDigits)
         } else {
             ramadanBadge.visibility = View.GONE
         }

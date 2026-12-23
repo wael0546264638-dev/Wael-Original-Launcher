@@ -338,6 +338,18 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
     private fun buildTickerJson(snap: NativeDataEngine.LiveSnapshot): String =
         NativeDataEngine.buildTickerItemsJson(context, snap)
 
+    fun applyAccentNow(color: Int = 0) {
+        val resolved = SettingsStore.resolveAccentColor(context)
+        val accent = if (resolved != 0) resolved else color
+        if (accent == 0) return
+        weather.setAccentColor(accent)
+        adhkar.setAccentColor(accent)
+        infoBar.setAccentColor(accent)
+        ticker.setAccentColor(accent)
+        clockWidget.setAccentColor(accent)
+        centerCard.setAccentColor(accent)
+    }
+
     fun applySettings() {
         val wpKey = SettingsStore.getActiveWallpaperCacheKey(context)
         if (wpKey != lastWallpaperKey) {

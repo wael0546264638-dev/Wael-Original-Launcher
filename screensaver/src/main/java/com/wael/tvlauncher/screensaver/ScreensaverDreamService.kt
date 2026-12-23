@@ -20,8 +20,13 @@ class ScreensaverDreamService : DreamService() {
 
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action.orEmpty()
             mainHandler.post {
-                controller?.applySettings()
+                if (action == "com.wael.tvlauncher.ACCENT_CHANGED") {
+                    controller?.applyAccentNow(intent?.getIntExtra("accentColor", 0) ?: 0)
+                } else {
+                    controller?.applySettings()
+                }
             }
         }
     }
@@ -38,7 +43,9 @@ class ScreensaverDreamService : DreamService() {
 
         if (!receiverRegistered) {
             try {
-                val filter = IntentFilter("com.wael.tvlauncher.SETTINGS_CHANGED")
+                val filter = IntentFilter("com.wael.tvlauncher.SETTINGS_CHANGED").apply {
+                    addAction("com.wael.tvlauncher.ACCENT_CHANGED")
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     registerReceiver(settingsReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
                 } else {

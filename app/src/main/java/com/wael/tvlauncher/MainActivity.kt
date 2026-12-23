@@ -359,6 +359,20 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (!homeInitialized) return
+            if (intent?.action == "com.wael.tvlauncher.ACCENT_CHANGED") {
+                val rgb = intent.getStringExtra("rgb").orEmpty().trim()
+                val col = intent.getIntExtra("accentColor", 0)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        if (rgb.isNotBlank()) {
+                            applyAccentColor(rgb)
+                        } else if (col != 0) {
+                            applyAccentColorInt(col)
+                        }
+                    }
+                }
+                return
+            }
             if (intent?.hasExtra("radioPlaying") == true) {
                 if (isActivityResumed) {
                     runOnUiThread { try { updateRadioButton() } catch (_: Throwable) { } }
@@ -468,6 +482,12 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             prefsDirtyForResume = false
             return
         }
+        val wpChanged = effectiveFull || filteredKeys.contains(SettingsStore.KEY_WALLPAPERIDX) ||
+            filteredKeys.contains(SettingsStore.KEY_CUSTOMWALLPAPERS) ||
+            filteredKeys.contains(SettingsStore.KEY_WALLPAPERTRANSITION)
+        if (wpChanged) {
+            refreshWallpaperUnderlay()
+        }
         accentColor = SettingsStore.resolveAccentColor(this)
 
         val lightOnlyKeys = if (effectiveFull) emptySet() else filteredKeys.filter { it in LIGHT_CSS_ONLY_KEYS }.toSet()
@@ -549,9 +569,6 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
         try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
         try { updateRadioButton() } catch (_: Throwable) { }
-        if (effectiveFull || heavyKeys.contains(SettingsStore.KEY_WALLPAPERIDX) || heavyKeys.contains(SettingsStore.KEY_CUSTOMWALLPAPERS) || heavyKeys.contains(SettingsStore.KEY_WALLPAPERTRANSITION)) {
-            refreshWallpaperUnderlay()
-        }
         if (effectiveFull || filteredKeys.contains(SettingsStore.KEY_WALLPAPERROTATEMINUTES) ||
             filteredKeys.contains(SettingsStore.KEY_AUTOROTATEWALLPAPERS) || filteredKeys.contains(SettingsStore.KEY_WALLPAPERIDX)
         ) {
@@ -1148,7 +1165,9 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         setContentView(rootLayout)
 
         if (!receiverRegistered) {
-            val filter = IntentFilter("com.wael.tvlauncher.SETTINGS_CHANGED")
+            val filter = IntentFilter("com.wael.tvlauncher.SETTINGS_CHANGED").apply {
+                addAction("com.wael.tvlauncher.ACCENT_CHANGED")
+            }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     registerReceiver(settingsReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -3350,24 +3369,36 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         FocusEngine.wireRow(dockList, isRtl = rtl, upId = upFromDock, downId = View.NO_ID, wrap = false)
     }
 
+    private fun applyAccentColorInt(color: Int) {
+        val resolved = SettingsStore.resolveAccentColor(this)
+        val finalColor = if (resolved != 0) resolved else color
+        accentColor = finalColor
+        if (::topBar.isInitialized) {
+            try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor) } catch (_: Throwable) { }
+        }
+        try { clockWidget?.setAccentColor(accentColor) } catch (_: Throwable) { }
+        try { centerCard?.setAccentColor(accentColor) } catch (_: Throwable) { }
+        try { nativeHome?.setAccentColor(accentColor) } catch (_: Throwable) { }
+        try { refreshDockLiveStyles() } catch (_: Throwable) { }
+        try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
+    }
+
     private fun applyAccentColor(rgb: String) {
         try {
             val parts = rgb.split(",")
             if (parts.size == 3) {
-                accentColor = Color.rgb(
+                val parsed = Color.rgb(
                     parts[0].trim().toInt().coerceIn(0, 255),
                     parts[1].trim().toInt().coerceIn(0, 255),
                     parts[2].trim().toInt().coerceIn(0, 255)
                 )
-                SettingsStore.persistResolvedAccentRgb(this, rgb, accentColor)
+                SettingsStore.persistResolvedAccentRgb(this, rgb, parsed)
+                applyAccentColorInt(parsed)
+                return
             }
         } catch (_: Throwable) {
         }
-        if (::topBar.isInitialized) {
-            ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor)
-        }
-        try { nativeHome?.setAccentColor(accentColor) } catch (_: Throwable) { }
-        refreshDockLiveStyles()
+        applyAccentColorInt(accentColor)
     }
 
     private fun refreshWallpaperUnderlay() {
@@ -3376,14 +3407,18 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         if (targetKey == lastAppliedWallpaperKey && iv.drawable != null) return
         ioExecutor.execute {
             val bmp = try { SettingsStore.loadWallpaperUnderlayBitmap(applicationContext) } catch (_: Throwable) { null }
+            val freshAccent = SettingsStore.resolveAccentColor(applicationContext)
             val mode = SettingsStore.getStringSafely(SettingsStore.prefs(applicationContext), SettingsStore.KEY_WALLPAPERTRANSITION, "fade")
-            if (bmp != null) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    if (bmp != null) {
                         try {
                             lastAppliedWallpaperKey = targetKey
                             NativeResourcePool.applyWallpaperTransition(iv, bmp, mode)
                         } catch (_: Throwable) { }
+                    }
+                    if (freshAccent != accentColor) {
+                        applyAccentColorInt(freshAccent)
                     }
                 }
             }

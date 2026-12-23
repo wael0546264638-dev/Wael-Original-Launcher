@@ -1073,12 +1073,14 @@ class SettingsActivity : Activity() {
         val gregSdf = SimpleDateFormat("EEEE d MMMM yyyy", Locale("ar")).apply { timeZone = tz }
         val hijriStr = PrayerTimeCalculator.hijriArabicToday(tzId)
         val gregStr = gregSdf.format(Date())
+        val isEasternPreview = SettingsStore.isEasternNumerals(sp)
         previewDateView.typeface = uiTf
-        previewDateView.text = when (dateFmtMode) {
+        val rawDatePreview = when (dateFmtMode) {
             "hijri" -> hijriStr
             "gregorian" -> gregStr
             else -> "$hijriStr\n$gregStr"
         }
+        previewDateView.text = if (isEasternPreview) toArabicDigits(rawDatePreview) else rawDatePreview
 
         val offsets = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYEROFFSETS, "{}")
         val mStr = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYERMETHOD, "auto")
@@ -1088,11 +1090,12 @@ class SettingsActivity : Activity() {
         val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         lastMinuteKey = System.currentTimeMillis() / 60_000L
         val nextP = prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin } ?: prayers.firstOrNull { it.id == "fajr" }
-        cachedNextPrayerLine = if (nextP != null) {
+        val rawPrayerLine = if (nextP != null) {
             "📍 $city  •  القادمة: ${nextP.name} (${PrayerTimeCalculator.formatArabic12h(nextP.minutes / 60, nextP.minutes % 60)})"
         } else {
             "📍 $city"
         }
+        cachedNextPrayerLine = if (isEasternPreview) toArabicDigits(rawPrayerLine) else rawPrayerLine
         previewLocationView.text = cachedNextPrayerLine
         previewLocationView.setTextColor(accentColor)
 
@@ -3269,7 +3272,7 @@ class SettingsActivity : Activity() {
         addChoiceChips(
             "أرقام الساعة",
             listOf("en" to "12:34 إنجليزية", "ar" to "١٢:٣٤ عربية"),
-            SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "en")
+            if (SettingsStore.isEasternNumerals(sp)) "ar" else "en"
         ) {
             savePref(SettingsStore.KEY_CLOCKNUMERALS, it)
         }
@@ -4543,7 +4546,7 @@ class SettingsActivity : Activity() {
                                 put("label", "$bName / $qName")
                                 put("symbol", qSym)
                                 put("value", "تحديث...")
-                                put("delta", "مباشر")
+                                put("delta", "")
                                 put("trend", "up")
                             })
                             existingIds.add(id)
@@ -7385,7 +7388,8 @@ class SettingsActivity : Activity() {
         }
         val period = if (use24) "" else if (h24 >= 12) " م" else " ص"
         val raw = timePart + period
-        return if (clockNum in setOf("ar", "arab") || isCalligraphyClockStyle(clockStyle)) toArabicDigits(raw) else raw
+        val normNum = clockNum.trim().lowercase(Locale.US)
+        return if (normNum in setOf("ar", "arab", "arabic", "eastern") || isCalligraphyClockStyle(clockStyle)) toArabicDigits(raw) else raw
     }
 
     private fun toArabicDigits(s: String): String {

@@ -57,6 +57,7 @@ class NativeScreensaverTicker(private val context: Context) {
     private var lastStyleSig: String = ""
     private var lastGroupWidth: Int = 0
     private var pendingLayoutListener: View.OnLayoutChangeListener? = null
+    private var savedPhaseFraction: Float = 0f
 
     private class UnboundedMarqueeTrack(context: Context) : LinearLayout(context) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -128,13 +129,25 @@ class NativeScreensaverTicker(private val context: Context) {
         return parsed
     }
 
+    private fun currentPlayFraction(): Float {
+        val a = animator ?: return savedPhaseFraction
+        val dur = a.duration
+        if (dur <= 0L) return savedPhaseFraction
+        return (a.currentPlayTime.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+    }
+
     /** Synchronously populate cached ticker items at frame 0 before WebView loads. */
     fun hydrateTickerNow(jsonArrayString: String?) {
         val parsed = parseCells(jsonArrayString)
         if (parsed.isEmpty()) return
+        if (parsed == allCells && track.childCount > 0 && lastGroupWidth > 0) {
+            tintExistingTrack(accentColor)
+            return
+        }
+        val preserve = track.childCount > 0 && (animator?.isRunning == true || savedPhaseFraction > 0f)
         allCells = parsed
         lastSig = ""
-        rebuild()
+        rebuild(preservePhase = preserve)
     }
 
     fun updateTickerJson(jsonArrayString: String?) {
@@ -142,10 +155,11 @@ class NativeScreensaverTicker(private val context: Context) {
         if (parsed.isEmpty()) return
         if (!jsonArrayString.isNullOrBlank()) SettingsStore.saveNativeTickerJson(context, jsonArrayString)
         mainHandler.post {
-            if (parsed == allCells) return@post
+            if (parsed == allCells && track.childCount > 0) return@post
+            val preserve = track.childCount > 0 && (animator?.isRunning == true || savedPhaseFraction > 0f)
             allCells = parsed
             lastSig = ""
-            rebuild()
+            rebuild(preservePhase = preserve)
         }
     }
 
@@ -215,10 +229,13 @@ class NativeScreensaverTicker(private val context: Context) {
         }
 
         if (scaleChanged || prevMode != currentMode) {
+            val preserve = track.childCount > 0 && (animator?.isRunning == true || savedPhaseFraction > 0f)
             lastSig = ""
-            rebuild()
+            rebuild(preservePhase = preserve)
         } else if (speedChanged && track.childCount > 0 && lastGroupWidth > 0) {
             rescaleRunningAnimation(lastGroupWidth)
+        } else if (track.childCount > 0) {
+            tintExistingTrack(accentColor)
         }
         if (currentMode == "hidden") {
             try { animator?.cancel() } catch (_: Throwable) { }
@@ -237,18 +254,22 @@ class NativeScreensaverTicker(private val context: Context) {
         for (c in allCells) append(c.kind).append(':').append(c.label).append(':').append(c.value).append(':').append(c.delta).append(':').append(c.badge).append(':').append(c.text).append(';')
     }
 
-    private fun rebuild() {
+    private fun rebuild(preservePhase: Boolean = true) {
         val cells = filteredCells()
         val sig = buildSig()
+        if (sig == lastSig && track.childCount > 0) return
         lastSig = sig
+        if (preservePhase) {
+            val f = currentPlayFraction()
+            if (f > 0f) savedPhaseFraction = f
+        } else {
+            savedPhaseFraction = 0f
+        }
         try { animator?.cancel() } catch (_: Throwable) { }
         pendingLayoutListener?.let { old -> try { track.removeOnLayoutChangeListener(old) } catch (_: Throwable) { } }
         pendingLayoutListener = null
         track.removeAllViews()
         if (cells.isEmpty() || currentMode == "hidden" || view.visibility != View.VISIBLE) return
-
-        // Never force LAYER_TYPE_HARDWARE on the giant multi-screen track (exceeds GL_MAX_TEXTURE_SIZE on TVs and stutters).
-        try { track.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
 
         val screenW = context.resources.displayMetrics.widthPixels.coerceAtLeast(dp(640))
         val hPx = visibleHeightPx().coerceAtLeast(1)
@@ -282,7 +303,9 @@ class NativeScreensaverTicker(private val context: Context) {
                 track.removeOnLayoutChangeListener(this)
                 if (pendingLayoutListener === this) pendingLayoutListener = null
                 lastGroupWidth = stride
-                startAnimation(stride, preservePhase = false)
+                val frac = savedPhaseFraction
+                savedPhaseFraction = 0f
+                startAnimation(stride, preservePhase = (frac > 0f), startFraction = frac)
             }
         }
         pendingLayoutListener = layoutListener
@@ -297,7 +320,9 @@ class NativeScreensaverTicker(private val context: Context) {
                     track.removeOnLayoutChangeListener(layoutListener)
                     pendingLayoutListener = null
                     lastGroupWidth = stride
-                    startAnimation(stride, preservePhase = false)
+                    val frac = savedPhaseFraction
+                    savedPhaseFraction = 0f
+                    startAnimation(stride, preservePhase = (frac > 0f), startFraction = frac)
                 }
             }
         }
@@ -460,9 +485,7 @@ class NativeScreensaverTicker(private val context: Context) {
         if (groupWidthPx <= 40 || currentMode == "hidden") return
         try { animator?.cancel() } catch (_: Throwable) { }
         val speed = speedPx.coerceAtLeast(10f)
-        val durationMs = ((groupWidthPx.toFloat() / speed) * 1000f * 1.65f).toLong().coerceAtLeast(8000L)
-        // RenderNode GPU translation runs natively at 60fps on Android API 21+ with zero oversized HW bitmap allocation.
-        try { track.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
+        val durationMs = ((groupWidthPx.toFloat() / speed) * 1000f * 2.0f).toLong().coerceAtLeast(8000L)
         val startX = -groupWidthPx.toFloat() + if (preservePhase) groupWidthPx.toFloat() * startFraction else 0f
         track.translationX = startX
         val anim = ObjectAnimator.ofFloat(track, View.TRANSLATION_X, -groupWidthPx.toFloat(), 0f).apply {

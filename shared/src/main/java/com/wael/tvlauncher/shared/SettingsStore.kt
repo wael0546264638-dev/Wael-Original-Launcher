@@ -1175,21 +1175,35 @@ object SettingsStore {
         }
     }
 
+    fun isEasternNumerals(sp: android.content.SharedPreferences): Boolean {
+        val raw = getStringSafely(sp, KEY_CLOCKNUMERALS, "en").trim().lowercase(java.util.Locale.US)
+        return raw == "ar" || raw == "arab" || raw == "arabic" || raw == "eastern"
+    }
+
     /** Persist extracted accent RGB cleanly without bumping __last_updated_ms or triggering WebView reload loops. */
-    fun persistResolvedAccentRgb(context: Context, rgb: String, resolvedColor: Int) {
+    fun persistResolvedAccentRgb(
+        context: Context,
+        rgb: String,
+        resolvedColor: Int,
+        forceBroadcast: Boolean = false
+    ) {
         try {
             val clean = rgb.trim()
             if (clean.isBlank()) return
             val sp = prefs(context)
             val prev = getStringSafely(sp, KEY_RESOLVEDACCENTRGB, "").trim()
-            if (prev == clean) return
-            sp.edit().putString(KEY_RESOLVEDACCENTRGB, clean).apply()
-            context.sendBroadcast(
-                android.content.Intent("com.wael.tvlauncher.ACCENT_CHANGED")
-                    .setPackage(context.packageName)
-                    .putExtra("accentColor", resolvedColor)
-                    .putExtra("rgb", clean)
-            )
+            val changed = prev != clean
+            if (changed) {
+                sp.edit().putString(KEY_RESOLVEDACCENTRGB, clean).apply()
+            }
+            if (changed || forceBroadcast) {
+                context.sendBroadcast(
+                    android.content.Intent("com.wael.tvlauncher.ACCENT_CHANGED")
+                        .setPackage(context.packageName)
+                        .putExtra("accentColor", resolvedColor)
+                        .putExtra("rgb", clean)
+                )
+            }
         } catch (_: Throwable) {
         }
     }
@@ -1307,7 +1321,7 @@ object SettingsStore {
                     put("label", "$bName / $qShort")
                     put("symbol", qSymbol)
                     put("value", "تحديث...")
-                    put("delta", "مباشر")
+                    put("delta", "")
                     put("trend", "up")
                     put("isAutoLocal", true)
                 })
@@ -1433,6 +1447,8 @@ object SettingsStore {
 
     @Volatile
     private var cachedWallpaperKey: String = ""
+    @Volatile
+    private var lastAccentBroadcastWpKey: String = ""
 
     @Volatile
     private var cachedWallpaperBitmap: android.graphics.Bitmap? = null
@@ -1519,6 +1535,15 @@ object SettingsStore {
 
             val existing = cachedWallpaperBitmap
             if (existing != null && !existing.isRecycled && cachedWallpaperKey == sourceKey) {
+                if (getStringSafely(sp, KEY_THEMECOLORMODE, "adaptive") == "adaptive" &&
+                    lastAccentBroadcastWpKey != sourceKey
+                ) {
+                    extractDominantAccentFromBitmap(existing)?.let { (col, rgbCsv) ->
+                        val switched = lastAccentBroadcastWpKey != sourceKey
+                        lastAccentBroadcastWpKey = sourceKey
+                        persistResolvedAccentRgb(context, rgbCsv, col, forceBroadcast = switched)
+                    }
+                }
                 return existing
             }
 
@@ -1627,7 +1652,9 @@ object SettingsStore {
                 cachedWallpaperBitmap = decoded
                 if (getStringSafely(sp, KEY_THEMECOLORMODE, "adaptive") == "adaptive") {
                     extractDominantAccentFromBitmap(decoded)?.let { (col, rgbCsv) ->
-                        persistResolvedAccentRgb(context, rgbCsv, col)
+                        val switched = lastAccentBroadcastWpKey != sourceKey
+                        lastAccentBroadcastWpKey = sourceKey
+                        persistResolvedAccentRgb(context, rgbCsv, col, forceBroadcast = switched)
                     }
                 }
             }

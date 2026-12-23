@@ -243,19 +243,48 @@ object NativeDataEngine {
     }
 
     private fun fetchMarkets(context: Context): Boolean {
-        val body = httpGet("https://open.er-api.com/v6/latest/USD", 8000) ?: return false
-        val obj = try { JSONObject(body) } catch (_: Throwable) { return false }
-        if (obj.optString("result", "") != "success") return false
-        val rates = obj.optJSONObject("rates") ?: return false
         val lp = livePrefs(context)
-        val prev = lp.getString("rates_json", "")
-        val compact = rates.toString()
-        if (compact == prev) return false
-        lp.edit()
-            .putString("rates_json", compact)
-            .putLong("rates_ts", System.currentTimeMillis())
-            .apply()
-        return true
+        var fxChanged = false
+        var cgChanged = false
+
+        val fxBody = httpGet("https://open.er-api.com/v6/latest/USD", 8000)
+        if (fxBody != null) {
+            val obj = try { JSONObject(fxBody) } catch (_: Throwable) { null }
+            if (obj?.optString("result", "") == "success") {
+                val rates = obj.optJSONObject("rates")
+                if (rates != null) {
+                    val prev = lp.getString("rates_json", "").orEmpty()
+                    val compact = rates.toString()
+                    if (compact != prev) {
+                        val ed = lp.edit()
+                        if (prev.isNotBlank()) {
+                            ed.putString("prev_rates_json", prev)
+                        }
+                        ed.putString("rates_json", compact)
+                        ed.putLong("rates_ts", System.currentTimeMillis())
+                        ed.apply()
+                        fxChanged = true
+                    }
+                }
+            }
+        }
+
+        val cgUrl = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,tether-gold,pax-gold,kinesis-silver&vs_currencies=usd&include_24hr_change=true"
+        val cgBody = httpGet(cgUrl, 7000)
+        if (!cgBody.isNullOrBlank()) {
+            val cgObj = try { JSONObject(cgBody) } catch (_: Throwable) { null }
+            if (cgObj != null && cgObj.length() > 0) {
+                val normalized = cgObj.toString()
+                if (normalized != lp.getString("cg_json", "").orEmpty()) {
+                    lp.edit()
+                        .putString("cg_json", normalized)
+                        .putLong("cg_ts", System.currentTimeMillis())
+                        .apply()
+                    cgChanged = true
+                }
+            }
+        }
+        return fxChanged || cgChanged
     }
 
     private fun fetchNewsRss(context: Context): Boolean {
@@ -519,6 +548,35 @@ object NativeDataEngine {
         else -> "أخبار"
     }
 
+    private fun formatForexRateValue(valNum: Double): String {
+        if (valNum.isNaN() || valNum.isInfinite() || valNum <= 0.0) return "—"
+        return when {
+            valNum >= 1000.0 -> String.format(Locale.US, "%,d", Math.round(valNum))
+            valNum >= 100.0 -> String.format(Locale.US, "%.1f", valNum)
+            else -> String.format(Locale.US, "%.2f", valNum)
+        }
+    }
+
+    private fun sanitizeNumericMarketDelta(rawDelta: String?, trendHint: String?): Pair<String, Boolean> {
+        val clean = (rawDelta ?: "").trim()
+        if (clean.isBlank() || clean == "مباشر" || clean == "تحديث..." || !clean.any { it in '0'..'9' }) {
+            return "" to (trendHint.equals("down", ignoreCase = true))
+        }
+        val isDown = trendHint.equals("down", ignoreCase = true) ||
+            clean.startsWith("-") ||
+            clean.contains("▼") ||
+            clean.contains("↓")
+        val stripped = clean
+            .replace("▲", "")
+            .replace("▼", "")
+            .replace("↑", "")
+            .replace("↓", "")
+            .trim()
+        if (stripped.isBlank()) return "" to isDown
+        val arrow = if (isDown) "▼" else "▲"
+        return "$arrow $stripped" to isDown
+    }
+
     private fun parseMarkets(
         context: Context,
         sp: android.content.SharedPreferences,
@@ -527,54 +585,194 @@ object NativeDataEngine {
         val out = ArrayList<MarketItem>()
         val ratesRaw = lp.getString("rates_json", null)
         val ratesObj = try { if (!ratesRaw.isNullOrBlank()) JSONObject(ratesRaw) else null } catch (_: Throwable) { null }
-        val userForexRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_FOREXITEMS, "")
-        if (ratesObj != null && userForexRaw.trim().startsWith("[")) {
-            try {
-                val arr = JSONArray(userForexRaw)
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val base = o.optString("base", "USD").uppercase(Locale.US)
-                    val quote = o.optString("quote", "ILS").uppercase(Locale.US)
-                    val rBase = if (base == "USD") 1.0 else ratesObj.optDouble(base, 0.0)
-                    val rQuote = if (quote == "USD") 1.0 else ratesObj.optDouble(quote, 0.0)
-                    if (rBase > 0.0 && rQuote > 0.0) {
-                        val valNum = rQuote / rBase
-                        out.add(MarketItem("$base/$quote", String.format(Locale.US, "%.2f", valNum), "", false))
+        val prevRatesRaw = lp.getString("prev_rates_json", null)
+        val prevRatesObj = try { if (!prevRatesRaw.isNullOrBlank()) JSONObject(prevRatesRaw) else null } catch (_: Throwable) { null }
+        val cgRaw = lp.getString("cg_json", null)
+        val cgObj = try { if (!cgRaw.isNullOrBlank()) JSONObject(cgRaw) else null } catch (_: Throwable) { null }
+
+        data class CurrencyMeta(val name: String, val shortName: String, val symbol: String)
+        val currencyMeta = HashMap<String, CurrencyMeta>()
+        val commodityById = HashMap<String, JSONObject>()
+        val commodityBySym = HashMap<String, JSONObject>()
+        var miscTickers: JSONArray? = null
+        try {
+            val rawMisc = readAssetText(context, "data/main/misc.json")
+            if (rawMisc.isNotBlank()) {
+                val misc = JSONObject(rawMisc)
+                miscTickers = misc.optJSONArray("TICKER_MARKETS")
+                val fxMetaArr = misc.optJSONArray("FOREX_CURRENCIES_AR")
+                if (fxMetaArr != null) {
+                    for (i in 0 until fxMetaArr.length()) {
+                        val c = fxMetaArr.optJSONObject(i) ?: continue
+                        val code = c.optString("code", "").uppercase(Locale.US)
+                        if (code.isNotBlank()) {
+                            currencyMeta[code] = CurrencyMeta(
+                                name = c.optString("name", code),
+                                shortName = c.optString("shortName", code).ifBlank { code },
+                                symbol = c.optString("symbol", code).ifBlank { code }
+                            )
+                        }
                     }
                 }
-            } catch (_: Throwable) { }
+                val cmdArr = misc.optJSONArray("FOREX_COMMODITIES_CATALOG")
+                if (cmdArr != null) {
+                    for (i in 0 until cmdArr.length()) {
+                        val c = cmdArr.optJSONObject(i) ?: continue
+                        val cid = c.optString("id", "")
+                        val sk = c.optString("symbolKey", "").lowercase(Locale.US)
+                        if (cid.isNotBlank()) commodityById[cid] = c
+                        if (sk.isNotBlank()) commodityBySym[sk] = c
+                    }
+                }
+            }
+        } catch (_: Throwable) { }
+
+        val userForexRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_FOREXITEMS, "")
+        val configuredArr: JSONArray = try {
+            val parsed = if (userForexRaw.trim().startsWith("[")) JSONArray(userForexRaw) else JSONArray()
+            if (parsed.length() > 0) {
+                parsed
+            } else {
+                val locRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LOCATION, "")
+                val cc = try { JSONObject(locRaw).optString("countryCode", "PS").ifBlank { "PS" } } catch (_: Throwable) { "PS" }
+                val seeded = SettingsStore.buildLocalCurrencyForexArray(context, cc)
+                for (c in SettingsStore.buildDefaultCommodities(context)) seeded.put(c)
+                seeded
+            }
+        } catch (_: Throwable) {
+            JSONArray()
         }
+
+        for (i in 0 until configuredArr.length()) {
+            val o = configuredArr.optJSONObject(i) ?: continue
+            val kind = o.optString("kind", "").lowercase(Locale.US)
+            val id = o.optString("id", "")
+            val symKey = o.optString("symbolKey", "").lowercase(Locale.US)
+            val rawBase = o.optString("base", "").trim()
+            val rawQuote = o.optString("quote", "").trim()
+            val isCommodity = (kind == "commodity") || symKey.isNotBlank() || id.startsWith("cmd-") ||
+                (rawBase.isBlank() && rawQuote.isBlank())
+
+            if (isCommodity) {
+                val preset = commodityById[id] ?: commodityBySym[symKey]
+                val label = o.optString("label", "").trim()
+                    .ifBlank { preset?.optString("label", "")?.trim().orEmpty() }
+                if (label.isBlank()) continue
+
+                var valStr = ""
+                var rawDelta = ""
+                var trendHint = o.optString("trend", preset?.optString("trend", "up") ?: "up")
+
+                val cgEntry: JSONObject? = when (symKey) {
+                    "silver" -> cgObj?.optJSONObject("kinesis-silver")
+                    "gold" -> cgObj?.optJSONObject("tether-gold") ?: cgObj?.optJSONObject("pax-gold")
+                    "bitcoin" -> cgObj?.optJSONObject("bitcoin")
+                    "ethereum" -> cgObj?.optJSONObject("ethereum")
+                    else -> null
+                }
+                val liveUsd = cgEntry?.optDouble("usd", Double.NaN) ?: Double.NaN
+                if (!liveUsd.isNaN() && liveUsd > 0.0) {
+                    valStr = if (symKey == "silver") {
+                        String.format(Locale.US, "$%.2f", liveUsd)
+                    } else {
+                        String.format(Locale.US, "$%,d", Math.round(liveUsd))
+                    }
+                    val chg = cgEntry?.optDouble("usd_24h_change", Double.NaN) ?: Double.NaN
+                    if (!chg.isNaN() && kotlin.math.abs(chg) >= 0.005) {
+                        rawDelta = String.format(Locale.US, "%+.2f%%", chg)
+                        trendHint = if (chg < 0.0) "down" else "up"
+                    }
+                }
+                if (valStr.isBlank()) {
+                    val cand = o.optString("value", "").trim()
+                    valStr = if (cand.isNotBlank() && cand != "تحديث...") cand else preset?.optString("value", "").orEmpty().trim()
+                }
+                if (rawDelta.isBlank()) {
+                    val candD = o.optString("delta", "").trim()
+                    rawDelta = if (candD.isNotBlank() && candD != "مباشر" && candD.any { it in '0'..'9' }) {
+                        candD
+                    } else {
+                        preset?.optString("delta", "").orEmpty().trim()
+                    }
+                }
+                if (valStr.isBlank()) continue
+                val (deltaFormatted, isDown) = sanitizeNumericMarketDelta(rawDelta, trendHint)
+                out.add(MarketItem(label, valStr, deltaFormatted, isDown))
+                continue
+            }
+
+            // Forex pair
+            val base = rawBase.ifBlank { "USD" }.uppercase(Locale.US)
+            val quote = rawQuote.ifBlank { "ILS" }.uppercase(Locale.US)
+            val bMeta = currencyMeta[base]
+            val qMeta = currencyMeta[quote]
+            val arabicLabel = o.optString("label", "").trim()
+                .ifBlank { "${bMeta?.shortName ?: base} / ${qMeta?.shortName ?: quote}" }
+            val sym = o.optString("symbol", "").trim().ifBlank { qMeta?.symbol ?: quote }
+
+            val rBase = if (base == "USD") 1.0 else (ratesObj?.optDouble(base, 0.0) ?: 0.0)
+            val rQuote = if (quote == "USD") 1.0 else (ratesObj?.optDouble(quote, 0.0) ?: 0.0)
+            if (rBase > 0.0 && rQuote > 0.0) {
+                val cross = rQuote / rBase
+                val valStr = "${formatForexRateValue(cross)} $sym".trim()
+                var rawDelta = ""
+                var trendHint = if (cross >= 1.0) "up" else "down"
+                val prBase = if (base == "USD") 1.0 else (prevRatesObj?.optDouble(base, 0.0) ?: 0.0)
+                val prQuote = if (quote == "USD") 1.0 else (prevRatesObj?.optDouble(quote, 0.0) ?: 0.0)
+                if (prBase > 0.0 && prQuote > 0.0) {
+                    val prevCross = prQuote / prBase
+                    if (prevCross > 0.0) {
+                        val pct = ((cross - prevCross) / prevCross) * 100.0
+                        if (kotlin.math.abs(pct) >= 0.005) {
+                            rawDelta = String.format(Locale.US, "%+.2f%%", pct)
+                            trendHint = if (pct < 0.0) "down" else "up"
+                        }
+                    }
+                }
+                if (rawDelta.isBlank()) {
+                    val itemDelta = o.optString("delta", "").trim()
+                    if (itemDelta.any { it in '0'..'9' }) {
+                        rawDelta = itemDelta
+                        trendHint = o.optString("trend", trendHint)
+                    }
+                }
+                val (deltaFormatted, isDown) = sanitizeNumericMarketDelta(rawDelta, trendHint)
+                out.add(MarketItem(arabicLabel, valStr, deltaFormatted, isDown))
+            } else {
+                val fallbackVal = o.optString("value", "").trim()
+                if (fallbackVal.isNotBlank() && fallbackVal != "تحديث..." && fallbackVal != "—") {
+                    val (deltaFormatted, isDown) = sanitizeNumericMarketDelta(o.optString("delta", ""), o.optString("trend", "up"))
+                    out.add(MarketItem(arabicLabel, fallbackVal, deltaFormatted, isDown))
+                }
+            }
+        }
+
         if (out.isEmpty() && ratesObj != null) {
             val ils = ratesObj.optDouble("ILS", 0.0)
             val eur = ratesObj.optDouble("EUR", 0.0)
             val jod = ratesObj.optDouble("JOD", 0.0)
             val sar = ratesObj.optDouble("SAR", 0.0)
             val egp = ratesObj.optDouble("EGP", 0.0)
-            if (ils > 0) out.add(MarketItem("USD/ILS", String.format(Locale.US, "%.2f ₪", ils), "", false))
-            if (eur > 0 && ils > 0) out.add(MarketItem("EUR/ILS", String.format(Locale.US, "%.2f ₪", ils / eur), "", false))
-            if (jod > 0 && ils > 0) out.add(MarketItem("JOD/ILS", String.format(Locale.US, "%.2f ₪", ils / jod), "", false))
-            if (sar > 0) out.add(MarketItem("USD/SAR", String.format(Locale.US, "%.2f", sar), "", false))
-            if (egp > 0) out.add(MarketItem("USD/EGP", String.format(Locale.US, "%.2f", egp), "", false))
+            if (ils > 0) out.add(MarketItem("دولار / شيكل", "${formatForexRateValue(ils)} ₪", "", false))
+            if (eur > 0 && ils > 0) out.add(MarketItem("يورو / شيكل", "${formatForexRateValue(ils / eur)} ₪", "", false))
+            if (jod > 0 && ils > 0) out.add(MarketItem("دينار أردني / شيكل", "${formatForexRateValue(ils / jod)} ₪", "", false))
+            if (sar > 0) out.add(MarketItem("دولار / ريال سعودي", "${formatForexRateValue(sar)} ر.س", "", false))
+            if (egp > 0) out.add(MarketItem("دولار / جنيه مصري", "${formatForexRateValue(egp)} ج.م", "", false))
         }
         // Fallback to bundled TICKER_MARKETS
-        if (out.isEmpty()) {
-            try {
-                val raw = readAssetText(context, "data/main/misc.json")
-                val arr = JSONObject(raw).optJSONArray("TICKER_MARKETS")
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        val label = o.optString("label", o.optString("name", "")).trim()
-                        val value = o.optString("value", o.optString("price", "")).trim()
-                        val delta = o.optString("delta", o.optString("change", "")).trim()
-                        val trend = o.optString("trend", "up").lowercase(Locale.US)
-                        val isDown = trend == "down" || delta.startsWith("-") || delta.contains("▼")
-                        if (label.isNotBlank() && value.isNotBlank()) {
-                            out.add(MarketItem(label, value, delta, isDown))
-                        }
-                    }
+        if (out.isEmpty() && miscTickers != null) {
+            for (i in 0 until miscTickers.length()) {
+                val o = miscTickers.optJSONObject(i) ?: continue
+                val label = o.optString("label", o.optString("name", "")).trim()
+                val value = o.optString("value", o.optString("price", "")).trim()
+                val (deltaFormatted, isDown) = sanitizeNumericMarketDelta(
+                    o.optString("delta", o.optString("change", "")),
+                    o.optString("trend", "up")
+                )
+                if (label.isNotBlank() && value.isNotBlank()) {
+                    out.add(MarketItem(label, value, deltaFormatted, isDown))
                 }
-            } catch (_: Throwable) { }
+            }
         }
         return out
     }
@@ -938,13 +1136,14 @@ object NativeDataEngine {
 
         val arr = JSONArray()
         if (enabled("markets")) {
-            for (m in snap.markets.take(6)) {
+            for (m in snap.markets.take(24)) {
+                val (cleanDelta, down) = sanitizeNumericMarketDelta(m.delta, if (m.isDown) "down" else "up")
                 arr.put(JSONObject().apply {
                     put("k", "market")
                     put("l", m.label)
                     put("v", m.value)
-                    put("d", m.delta)
-                    put("tr", if (m.isDown) "down" else "up")
+                    put("d", cleanDelta)
+                    put("tr", if (down) "down" else "up")
                 })
             }
         }
@@ -957,7 +1156,7 @@ object NativeDataEngine {
         for ((prefKey, mapKey) in pairs) {
             if (!enabled(prefKey)) continue
             val list = snap.newsByCategory[mapKey] ?: continue
-            for (n in list.take(4)) {
+            for (n in list.take(8)) {
                 arr.put(JSONObject().apply {
                     put("k", "news")
                     put("b", n.badge)

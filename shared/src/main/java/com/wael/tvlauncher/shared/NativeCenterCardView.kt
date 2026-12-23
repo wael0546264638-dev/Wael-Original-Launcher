@@ -212,10 +212,14 @@ class NativeCenterCardView(
         headerBox.gravity = Gravity.CENTER_VERTICAL
         headerBox.layoutDirection = View.LAYOUT_DIRECTION_RTL
 
-        titleView.setTextColor(highContrastAccent(accentColor))
+        titleView.setTextColor(crispHeaderTitleColor(accentColor))
         titleView.maxLines = 1
         titleView.ellipsize = TextUtils.TruncateAt.END
         titleView.includeFontPadding = false
+        titleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        titleView.paint.isAntiAlias = true
+        titleView.paint.isSubpixelText = true
+        titleView.paint.isDither = false
         titleView.gravity = Gravity.START or Gravity.CENTER_VERTICAL
         headerBox.addView(titleView, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
@@ -390,11 +394,26 @@ class NativeCenterCardView(
         }
     }
 
+    /** Razor-sharp, haze-free adaptive title color optimized for 0% transparency & glass modes. */
+    private fun crispHeaderTitleColor(baseColor: Int): Int {
+        val vivid = highContrastAccent(baseColor)
+        val needsExtraPop = cardNoBlur || cardAlpha <= 0.05f || (cardGlassMode && cardAlpha <= 0.75f)
+        val minLum = if (needsExtraPop) 0.76f else 0.68f
+        val lum = (0.2126f * Color.red(vivid) + 0.7152f * Color.green(vivid) + 0.0722f * Color.blue(vivid)) / 255f
+        return if (lum < minLum) {
+            val t = ((minLum - lum) / (1.0f - lum).coerceAtLeast(0.01f)).coerceIn(0.18f, 0.68f)
+            NativeResourcePool.mixColor(vivid, Color.WHITE, t)
+        } else {
+            vivid
+        }
+    }
+
     fun setAccentColor(color: Int) {
         if (accentColor != color) {
             accentColor = color
             val vivid = highContrastAccent(color)
-            titleView.setTextColor(vivid)
+            titleView.setTextColor(crispHeaderTitleColor(color))
+            titleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
             applySubtitleStyling(vivid)
             applyCardSurface()
             applyDividerGradient()
@@ -609,10 +628,11 @@ class NativeCenterCardView(
             readabilityScrimView.visibility = View.VISIBLE
             readabilityScrimView.alpha = 1.0f
             val scrimA = (scrimStrength * 0.28f).coerceIn(0.06f, 0.29f)
+            val headerScrimA = if (isZeroAlpha) (scrimA * 1.24f).coerceIn(0.08f, 0.36f) else scrimA
             readabilityScrimView.background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.argb((scrimA * 255f).toInt(), 6, 10, 18),
+                    Color.argb((headerScrimA * 255f).toInt(), 6, 10, 18),
                     Color.argb(((scrimA * 0.88f) * 255f).toInt(), 8, 13, 24),
                     Color.argb((scrimA * 255f).toInt(), 6, 10, 18)
                 )
@@ -1327,17 +1347,21 @@ class NativeCenterCardView(
         val tfBold = NativeResourcePool.getFont(context, uiFont, bold = true)
         val tfNorm = NativeResourcePool.getFont(context, uiFont, bold = false)
         val tfSacred = NativeResourcePool.getFont(context, sacredFont, bold = false)
-        val eastern = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "western") == "eastern"
+        val eastern = SettingsStore.isEasternNumerals(sp)
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
 
         // Deep, rich, high-saturation adaptive colors with crisp legibility across all 15 tabs
         val vividAccent = highContrastAccent(accentColor)
+        val crispTitleColor = crispHeaderTitleColor(accentColor)
 
         // Header title in distinctive Amiri Bold display font (far right), hint opposite (far left)
         titleView.typeface = tfTitleAmiri
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f * fontScale)
-        titleView.setTextColor(vividAccent)
+        titleView.setTextColor(crispTitleColor)
         titleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        titleView.paint.isAntiAlias = true
+        titleView.paint.isSubpixelText = true
+        titleView.paint.isDither = false
         titleView.alpha = 1.0f
         titleView.text = tabTitle(tab)
 

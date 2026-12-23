@@ -80,6 +80,7 @@ class NativeHomeViews(
     private var currentTickerCells: List<TickerCell> = emptyList()
     private var lastTickerSig: String = ""
     private var lastTickerGroupWidth: Int = 0
+    private var savedTickerFraction: Float = 0f
 
     // Weather state & animation
     private var weatherAnimator: Animator? = null
@@ -409,6 +410,38 @@ class NativeHomeViews(
         }
     }
 
+    private fun currentTickerFraction(): Float {
+        val anim = tickerAnimator ?: return savedTickerFraction
+        val dur = anim.duration
+        if (dur <= 0L) return savedTickerFraction
+        return (anim.currentPlayTime.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+    }
+
+    private fun resolveAdaptiveLabelColor(accent: Int): Int =
+        mixRgb(accent, Color.WHITE, 0.62f)
+
+    private fun resolveAdaptiveBadgeColor(accent: Int): Int {
+        val lum = (0.299f * Color.red(accent) + 0.587f * Color.green(accent) + 0.114f * Color.blue(accent)) / 255f
+        val lift = if (lum < 0.45f) 0.54f else if (lum < 0.65f) 0.38f else 0.22f
+        return mixRgb(accent, Color.WHITE, lift)
+    }
+
+    private fun tintExistingTickerTrack(color: Int) {
+        val badgeCol = resolveAdaptiveBadgeColor(color)
+        val labelCol = resolveAdaptiveLabelColor(color)
+        fun walk(v: View) {
+            when (v.tag) {
+                "adapt_badge" -> (v as? TextView)?.setTextColor(badgeCol)
+                "adapt_label" -> (v as? TextView)?.setTextColor(labelCol)
+                "adapt_dot" -> (v.background as? GradientDrawable)?.setColor(color)
+            }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+        }
+        walk(tickerTrack)
+    }
+
     fun setAccentColor(color: Int) {
         activity.runOnUiThread {
             if (accentColor != color) {
@@ -421,8 +454,12 @@ class NativeHomeViews(
                 applySettingsImpl()
                 if (currentCompactSlots.isNotEmpty()) renderCompactSlots(currentCompactSlots)
                 if (currentTickerCells.isNotEmpty()) {
-                    lastTickerSig = ""
-                    rebuildTickerTrack(currentTickerCells)
+                    lastTickerSig = buildTickerSig(currentTickerCells)
+                    if (tickerTrack.childCount > 0) {
+                        tintExistingTickerTrack(color)
+                    } else {
+                        rebuildTickerTrack(currentTickerCells, preservePhase = true)
+                    }
                 }
             }
         }
@@ -465,7 +502,7 @@ class NativeHomeViews(
         if (ta != null && ta.isPaused) {
             try { ta.resume() } catch (_: Throwable) { }
         } else if (lastTickerGroupWidth > 40 && tickerTrack.childCount > 0 && lastShowTicker) {
-            startTickerAnimation(lastTickerGroupWidth)
+            startTickerAnimation(lastTickerGroupWidth, preservePhase = true, startFraction = savedTickerFraction)
         }
         val wa = weatherAnimator
         if (wa != null && wa.isPaused) {
@@ -763,10 +800,10 @@ class NativeHomeViews(
         }
 
         if (currentTickerCells.isNotEmpty() && scaleChanged) {
-            lastTickerSig = ""
-            rebuildTickerTrack(currentTickerCells)
+            lastTickerSig = buildTickerSig(currentTickerCells)
+            rebuildTickerTrack(currentTickerCells, preservePhase = true)
         } else if (speedChanged && tickerTrack.childCount > 0 && lastTickerGroupWidth > 0) {
-            startTickerAnimation(lastTickerGroupWidth)
+            startTickerAnimation(lastTickerGroupWidth, preservePhase = true, startFraction = currentTickerFraction())
         }
     }
 
@@ -964,9 +1001,10 @@ class NativeHomeViews(
         val sig = buildTickerSig(cells)
         if (sig == lastTickerSig) return
         markDataReady()
+        val hadRunning = tickerTrack.childCount > 0 && (tickerAnimator?.isRunning == true || savedTickerFraction > 0f)
         lastTickerSig = sig
         currentTickerCells = cells
-        rebuildTickerTrack(cells)
+        rebuildTickerTrack(cells, preservePhase = hadRunning)
     }
 
     private fun buildTickerGroup(cells: List<TickerCell>): LinearLayout {
@@ -981,6 +1019,8 @@ class NativeHomeViews(
         val dotSize = dp((4.5f * currentTickerScale).roundToInt().coerceAtLeast(3))
         val dotMargin = dp((16f * currentTickerScale).roundToInt().coerceAtLeast(10))
         val itemGap = dp((6f * currentTickerScale).roundToInt().coerceAtLeast(4))
+        val labelColor = resolveAdaptiveLabelColor(accentColor)
+        val badgeColor = resolveAdaptiveBadgeColor(accentColor)
 
         for (cell in cells) {
             val itemView = LinearLayout(ctx).apply {
@@ -992,7 +1032,7 @@ class NativeHomeViews(
             }
             when (cell.kind) {
                 "market" -> {
-                    itemView.addView(tickerText(cell.label, textSizeSp, Color.parseColor("#E2E8F0"), bold = false))
+                    itemView.addView(tickerText(cell.label, textSizeSp, labelColor, bold = true).apply { tag = "adapt_label" })
                     if (cell.value.isNotEmpty()) {
                         itemView.addView(
                             tickerText(cell.value, textSizeSp, Color.WHITE, bold = true),
@@ -1017,7 +1057,7 @@ class NativeHomeViews(
                 "news" -> {
                     if (cell.badge.isNotEmpty()) {
                         val badgeLabel = if (cell.badge.startsWith("[")) cell.badge else "[${cell.badge}]"
-                        itemView.addView(tickerText(badgeLabel, textSizeSp, accentColor, bold = true))
+                        itemView.addView(tickerText(badgeLabel, textSizeSp, badgeColor, bold = true).apply { tag = "adapt_badge" })
                     }
                     itemView.addView(
                         tickerText(cell.text, textSizeSp, Color.parseColor("#F8FAFC"), bold = false),
@@ -1041,6 +1081,7 @@ class NativeHomeViews(
 
             // Colored adaptive dot separator
             val dot = View(ctx).apply {
+                tag = "adapt_dot"
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(accentColor)
@@ -1075,8 +1116,16 @@ class NativeHomeViews(
             }
         }
 
-    private fun rebuildTickerTrack(cells: List<TickerCell>) {
+    private fun rebuildTickerTrack(cells: List<TickerCell>, preservePhase: Boolean = false) {
         if (cells.isEmpty()) return
+        if (preservePhase) {
+            val f = currentTickerFraction()
+            if (f > 0f) savedTickerFraction = f
+        } else {
+            savedTickerFraction = 0f
+        }
+        try { tickerAnimator?.cancel() } catch (_: Throwable) { }
+
         val screenW = ctx.resources.displayMetrics.widthPixels.coerceAtLeast(dp(640))
         val barH = dp((42f * currentTickerScale).roundToInt().coerceAtLeast(36))
 
@@ -1102,8 +1151,6 @@ class NativeHomeViews(
         groupA.measure(unspec, hSpec)
         val groupW = groupA.measuredWidth.coerceAtLeast(screenW)
 
-        // Never allocate a giant offscreen HARDWARE texture on the multi-screen marquee track (prevents TV GPU stutter).
-        try { tickerTrack.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
         tickerTrack.removeAllViews()
         tickerTrack.addView(groupA, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         tickerTrack.addView(groupB, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1115,20 +1162,23 @@ class NativeHomeViews(
                 ?: groupA.measuredWidth.takeIf { it > 40 }
                 ?: groupW
             lastTickerGroupWidth = measuredGroupW
-            startTickerAnimation(measuredGroupW)
+            val frac = savedTickerFraction
+            savedTickerFraction = 0f
+            startTickerAnimation(measuredGroupW, preservePhase = (frac > 0f), startFraction = frac)
         }
     }
 
-    private fun startTickerAnimation(groupWidthPx: Int) {
+    private fun startTickerAnimation(groupWidthPx: Int, preservePhase: Boolean = false, startFraction: Float = 0f) {
         if (groupWidthPx <= 40 || animationsPaused) return
+        val effectiveFrac = if (preservePhase) startFraction.coerceIn(0f, 1f) else 0f
         try { tickerAnimator?.cancel() } catch (_: Throwable) { }
 
         val speed = tickerSpeedPx.coerceAtLeast(10f)
-        val durationMs = ((groupWidthPx.toFloat() / speed) * 1000f * 1.65f).toLong().coerceAtLeast(8000L)
+        val durationMs = ((groupWidthPx.toFloat() / speed) * 1000f * 2.0f).toLong().coerceAtLeast(8000L)
 
         // RenderNode GPU translation keeps RTL marquee smooth at 60fps with zero oversized texture overhead.
-        try { tickerTrack.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
-        tickerTrack.translationX = -groupWidthPx.toFloat()
+        val startX = -groupWidthPx.toFloat() + groupWidthPx.toFloat() * effectiveFrac
+        tickerTrack.translationX = startX
         val anim = ObjectAnimator.ofFloat(tickerTrack, View.TRANSLATION_X, -groupWidthPx.toFloat(), 0f).apply {
             interpolator = LinearInterpolator()
             repeatCount = ValueAnimator.INFINITE
@@ -1137,6 +1187,9 @@ class NativeHomeViews(
         }
         tickerAnimator = anim
         anim.start()
+        if (preservePhase && effectiveFrac > 0f) {
+            try { anim.currentPlayTime = (durationMs * effectiveFrac).toLong() } catch (_: Throwable) { }
+        }
     }
 
     private fun applyWeatherAnimation() {
