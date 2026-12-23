@@ -333,6 +333,8 @@ object SettingsStore {
     const val KEY_PAGEBGTHEME = "pageBgTheme"
     const val KEY_PAGEBGCUSTOMHEX = "pageBgCustomHex"
     const val KEY_CARDFOCUSGLOW = "cardFocusGlow"
+    const val KEY_CARDGLASSMODE = "cardGlassMode"
+    const val KEY_SSCARDGLASSMODE = "ssCardGlassMode"
     const val KEY_IMSAKIYYAHMODE = "imsakiyyahMode"
     const val KEY_HIJRIOFFSETDAYS = "hijriOffsetDays"
     const val KEY_IMSAKOFFSETMINUTES = "imsakOffsetMinutes"
@@ -782,6 +784,8 @@ object SettingsStore {
         if (!sp.contains(KEY_TOPBARSCALE)) e.putFloat(KEY_TOPBARSCALE, 1.0f)
         if (!sp.contains(KEY_CARDALPHA)) e.putFloat(KEY_CARDALPHA, 0.66f)
         if (!sp.contains(KEY_CARDFOCUSGLOW)) e.putBoolean(KEY_CARDFOCUSGLOW, true)
+        if (!sp.contains(KEY_CARDGLASSMODE)) e.putBoolean(KEY_CARDGLASSMODE, true)
+        if (!sp.contains(KEY_SSCARDGLASSMODE)) e.putBoolean(KEY_SSCARDGLASSMODE, true)
         if (!sp.contains(KEY_DOCKSCALE)) e.putFloat(KEY_DOCKSCALE, 1.0f)
         if (!sp.contains(KEY_DOCKSPACING)) e.putFloat(KEY_DOCKSPACING, 10.0f)
         if (!sp.contains(KEY_DOCKFOCUSSCALE)) e.putFloat(KEY_DOCKFOCUSSCALE, 1.08f)

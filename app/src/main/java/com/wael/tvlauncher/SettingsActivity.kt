@@ -1184,6 +1184,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDGLASSMODE, true)}|" +
             "${readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f)}|" +
             "${readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f)}|" +
             "${readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f)}|" +
@@ -1248,6 +1249,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_FONTWEIGHTMODE, 400)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERENABLED, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDGLASSMODE, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.1f)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKALPHA, 0.0f)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, "analog-simple")}|" +
@@ -1522,6 +1524,7 @@ class SettingsActivity : Activity() {
         when (secId) {
             "card" -> {
                 val showCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)
+                val glassMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDGLASSMODE, true)
                 val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f).coerceIn(0.0f, 1f)
                 val frame = readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f).coerceIn(0.5f, 3.0f)
                 val glow = readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f).coerceIn(0f, 1.5f)
@@ -1530,7 +1533,7 @@ class SettingsActivity : Activity() {
                 val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDNOBLUR, false)
                 val tabs = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_ENABLEDTABS, "[\"prayer\",\"weather\",\"news\",\"standings\",\"matches\",\"sacred\"]"))
 
-                // Layered outer glow halo
+                // Layered outer glow halo (active in both modes)
                 val outerPad = dp((glow * 5f).roundToInt().coerceIn(0, 8))
                 val outerHalo = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1548,18 +1551,25 @@ class SettingsActivity : Activity() {
                         orientation = GradientDrawable.Orientation.TOP_BOTTOM
                         val baseA = (alpha * 255f).roundToInt().coerceIn(0, 255)
                         val hi = (light * 36f).roundToInt().coerceIn(0, 70)
-                        colors = intArrayOf(
-                            Color.argb(baseA, minOf(255, hi + (ar * 0.22f).toInt()), minOf(255, hi + (ag * 0.22f).toInt()), minOf(255, hi + 16 + (ab * 0.22f).toInt())),
-                            Color.argb(baseA, 14, 20, 34)
-                        )
+                        colors = if (glassMode) {
+                            intArrayOf(
+                                Color.argb(baseA, minOf(255, hi + (ar * 0.22f).toInt()), minOf(255, hi + (ag * 0.22f).toInt()), minOf(255, hi + 16 + (ab * 0.22f).toInt())),
+                                Color.argb(baseA, 14, 20, 34)
+                            )
+                        } else {
+                            intArrayOf(
+                                Color.argb(baseA, minOf(255, (hi * 0.45f).toInt() + (ar * 0.10f).toInt() + 18), minOf(255, (hi * 0.45f).toInt() + (ag * 0.10f).toInt() + 22), minOf(255, (hi * 0.45f).toInt() + 28 + (ab * 0.10f).toInt())),
+                                Color.argb(baseA, 8, 12, 20)
+                            )
+                        }
                         setStroke(dp(frame.roundToInt().coerceIn(1, 3)), Color.argb((115 + glow * 85f).roundToInt().coerceIn(90, 255), ar, ag, ab))
                     }
                 }
-                // Specular top gloss shimmer line
+                // Specular top gloss shimmer line (illuminated in both modes: frosted sheen in glass mode, top ambient light in normal mode)
                 glassCard.addView(View(this).apply {
                     background = GradientDrawable().apply {
                         orientation = GradientDrawable.Orientation.RIGHT_LEFT
-                        colors = intArrayOf(Color.TRANSPARENT, Color.argb((light * 115f).roundToInt().coerceIn(40, 210), 255, 255, 255), Color.TRANSPARENT)
+                        colors = intArrayOf(Color.TRANSPARENT, Color.argb((light * (if (glassMode) 115f else 75f)).roundToInt().coerceIn(30, 210), 255, 255, 255), Color.TRANSPARENT)
                     }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(7) })
 
@@ -1596,7 +1606,7 @@ class SettingsActivity : Activity() {
                 val pcSs = (SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZESS, 1.0f) * 100f).roundToInt()
                 outerHalo.addView(glassCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 previewSmartBox.addView(outerHalo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • إطار ${String.format(Locale.US, "%.1f", frame)} • ${if (noBlur) "شفاف صريح" else "زجاجي"} • صور رئيسية ${pcHome}% / توقف ${pcSs}% • ${if (autoRot) "${rotSec}ث" else "ثابت"}")
+                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • ${if (glassMode) "نمط زجاجي" else "نمط داكن"} • إطار ${String.format(Locale.US, "%.1f", frame)} • ${if (noBlur) "شفاف صريح" else "ضبابي"} • صور رئيسية ${pcHome}% / توقف ${pcSs}% • ${if (autoRot) "${rotSec}ث" else "ثابت"}")
             }
 
             "detailWindows" -> {
@@ -2243,13 +2253,23 @@ class SettingsActivity : Activity() {
                     })
                 }
 
+                val ssCardGlass = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDGLASSMODE, true)
                 val cardBlock = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
                     setPadding(dp(6), dp(6), dp(6), dp(6))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(10).toFloat()
-                        setColor(Color.argb((ssCardA * 225f).roundToInt().coerceIn(18, 230), 22, 32, 52))
+                        val baseA = (ssCardA * 225f).roundToInt().coerceIn(18, 230)
+                        if (ssCardGlass) {
+                            orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                            colors = intArrayOf(
+                                Color.argb(baseA, (ar * 0.22f + 26).toInt().coerceAtMost(255), (ag * 0.22f + 36).toInt().coerceAtMost(255), (ab * 0.22f + 58).toInt().coerceAtMost(255)),
+                                Color.argb(baseA, 16, 24, 40)
+                            )
+                        } else {
+                            setColor(Color.argb(baseA, 12, 18, 28))
+                        }
                         setStroke(dp(if (activeGrp == "card") 2 else 1), if (activeGrp == "card") accentColor else Color.argb(90, 255, 255, 255))
                     }
                 }
@@ -3763,6 +3783,7 @@ class SettingsActivity : Activity() {
         ) { savePref(SettingsStore.KEY_SCREENSAVERDATEFORMAT, it) }
 
         addFloatSliderRow("شفافية أذكار شاشة التوقف", SettingsStore.KEY_SCREENSAVERADHKARALPHA, 0.78f, 0.0f, 1.0f)
+        addToggleRow("الوضع الزجاجي لبطاقة شاشة التوقف", SettingsStore.KEY_SSCARDGLASSMODE, true)
         addFloatSliderRow("شفافية بطاقة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f, 0.0f, 1.0f)
 
         addSectionTitle("كبسولة الطقس في شاشة التوقف")
@@ -3962,6 +3983,7 @@ class SettingsActivity : Activity() {
             else -> {
                 addSectionTitle("إعدادات البطاقة وإضاءتها")
                 addToggleRow("إظهار البطاقة الرئيسية", SettingsStore.KEY_SHOWMAINCARD, true)
+                addToggleRow("الوضع الزجاجي للبطاقة", SettingsStore.KEY_CARDGLASSMODE, true)
                 addToggleRow("عكس موضع البطاقة والساعة", SettingsStore.KEY_SWAPCENTERSTAGE, false)
                 addFloatSliderRow("حجم البطاقة", SettingsStore.KEY_CARDSCALE, 1.0f, 0.75f, 1.25f)
                 addFloatSliderRow("شفافية البطاقة", SettingsStore.KEY_CARDALPHA, 0.78f, 0.0f, 1.0f)

@@ -71,6 +71,7 @@ class NativeCenterCardView(
 
     // Soft outer glow halo container wrapping the actual card shell
     private val cardShell = FrameLayout(context)
+    private val readabilityScrimView = View(context)
     private val glassSpecularView = View(context)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val insetGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -137,6 +138,7 @@ class NativeCenterCardView(
     private var cardFrameDp: Float = 1.0f
     private var cardNoBlur: Boolean = false
     private var cardFocusGlow: Boolean = true
+    private var cardGlassMode: Boolean = true
     private var fontScale: Float = 1.0f
     private var maxHeightPx: Int = 0
 
@@ -161,11 +163,20 @@ class NativeCenterCardView(
         buildNormalCardViews()
         buildPhotoCardViews()
 
-        // Z-Order: (1) cardShell glass background -> (2) glassSpecularView inner lighting -> (3) normal/photo text content
+        // Z-Order:
+        // (1) cardShell background
+        // (2) readabilityScrimView: subtle dark protective scrim (rgba 6,10,18,0.42) for 100% legibility on 0% alpha / light wallpapers
+        // (3) glassSpecularView: inner lighting & sheen (active in BOTH Glass Mode and Normal Mode)
+        // (4) normalContainer / photoContainer: razor-sharp text & content
+        readabilityScrimView.isFocusable = false
+        readabilityScrimView.isClickable = false
+        readabilityScrimView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+
         glassSpecularView.isFocusable = false
         glassSpecularView.isClickable = false
         glassSpecularView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
 
+        cardShell.addView(readabilityScrimView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         cardShell.addView(glassSpecularView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         cardShell.addView(normalContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         cardShell.addView(photoContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -409,6 +420,7 @@ class NativeCenterCardView(
 
         // Strictly isolated Home vs Screensaver card settings
         if (isScreensaver) {
+            cardGlassMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDGLASSMODE, true)
             cardAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f).coerceIn(0f, 1f)
             cardScale = 1.0f
             photoCardSize = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZESS, 1.0f).coerceIn(0.60f, 1.40f)
@@ -419,6 +431,7 @@ class NativeCenterCardView(
             activeTabs = parseStringList(ssTabsRaw).ifEmpty { DEFAULT_TAB_ORDER }
             photoModeActive = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODESS, "off") == "replace"
         } else {
+            cardGlassMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDGLASSMODE, true)
             cardAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f).coerceIn(0f, 1f)
             cardScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDSCALE, 1.0f).coerceIn(0.75f, 1.30f)
             photoCardSize = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZE, 1.0f).coerceIn(0.60f, 1.40f)
@@ -531,6 +544,30 @@ class NativeCenterCardView(
         val isZeroAlpha = cardNoBlur || cardAlpha <= 0.005f
         val isFullAlpha = !cardNoBlur && cardAlpha >= 0.995f
 
+        // Dark Readability Scrim: Activates automatically as cardAlpha decreases towards 0%
+        // Provides a subtle protective backing rgba(6, 10, 18, 0.42) so all text is 100% readable over any bright background!
+        val scrimStrength = when {
+            isZeroAlpha || cardAlpha <= 0.08f -> 1.0f
+            cardAlpha >= 0.72f -> 0.0f
+            else -> (0.72f - cardAlpha) / 0.64f
+        }
+        if (scrimStrength > 0.01f && !photoModeActive) {
+            readabilityScrimView.visibility = View.VISIBLE
+            val scrimA = (scrimStrength * 0.42f).coerceIn(0.12f, 0.46f)
+            readabilityScrimView.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.argb((scrimA * 255f).toInt(), 6, 10, 18),
+                    Color.argb(((scrimA * 0.88f) * 255f).toInt(), 8, 13, 24),
+                    Color.argb((scrimA * 255f).toInt(), 6, 10, 18)
+                )
+            ).apply {
+                cornerRadius = radiusPx
+            }
+        } else {
+            readabilityScrimView.visibility = View.GONE
+        }
+
         val topFill: Int
         val botFill: Int
         when {
@@ -539,23 +576,25 @@ class NativeCenterCardView(
                 botFill = Color.rgb(10, 14, 24)
             }
             isZeroAlpha -> {
-                // LITERAL 0% opacity: hide ONLY background fill; ALL text, titles, borders, dividers stay 100% opaque!
+                // LITERAL 0% opacity: hide background fill; text protected by readability scrim
                 topFill = Color.TRANSPARENT
                 botFill = Color.TRANSPARENT
             }
-            isFullAlpha -> {
-                // LITERAL 100% opacity: solid opaque frosted fill, zero wallpaper bleed!
-                val baseDark = NativeResourcePool.mixColor(Color.rgb(14, 19, 31), accentColor, 0.09f)
-                val lit = if (cardLight > 0.01f) {
-                    NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.20f).coerceIn(0f, 0.34f))
-                } else baseDark
-                topFill = Color.argb(255, Color.red(lit), Color.green(lit), Color.blue(lit))
-                botFill = Color.argb(255, Color.red(baseDark), Color.green(baseDark), Color.blue(baseDark))
-            }
-            else -> {
-                val baseDark = NativeResourcePool.mixColor(Color.rgb(14, 19, 31), accentColor, 0.09f)
+            cardGlassMode -> {
+                // Frosted Glass Mode: crystalline glass gradient with subtle accent infusion
+                val baseDark = NativeResourcePool.mixColor(Color.rgb(15, 21, 35), accentColor, 0.12f)
                 val lit = if (cardLight > 0.01f) {
                     NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.24f).coerceIn(0f, 0.36f))
+                } else baseDark
+                val fillA = (cardAlpha * 255f).toInt().coerceIn(0, 255)
+                topFill = Color.argb(fillA, Color.red(lit), Color.green(lit), Color.blue(lit))
+                botFill = Color.argb(fillA, Color.red(baseDark), Color.green(baseDark), Color.blue(baseDark))
+            }
+            else -> {
+                // Normal / Dark Mode: sleek deep slate translucent appearance
+                val baseDark = Color.rgb(10, 14, 22)
+                val lit = if (cardLight > 0.01f) {
+                    NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.18f).coerceIn(0f, 0.30f))
                 } else baseDark
                 val fillA = (cardAlpha * 255f).toInt().coerceIn(0, 255)
                 topFill = Color.argb(fillA, Color.red(lit), Color.green(lit), Color.blue(lit))
@@ -582,7 +621,8 @@ class NativeCenterCardView(
             pausedForBrowse -> 0.96f
             cardFocused && cardFocusGlow -> 0.86f
             isZeroAlpha -> 0.65f
-            else -> if (isScreensaver) 0.62f else 0.46f
+            cardGlassMode -> if (isScreensaver) 0.62f else 0.48f
+            else -> if (isScreensaver) 0.52f else 0.40f
         }
         val strokeColor = if (strokeDp > 0.01f) {
             NativeResourcePool.withAlpha(accentColor, strokeAlpha)
@@ -602,8 +642,8 @@ class NativeCenterCardView(
         lastBgDrawable = gd
         cardShell.background = gd
 
-        // Frosted Glass Specular Inner Layer (directly between glass background and text content)
-        // Driven visibly by KEY_CARDLIGHT (slider), KEY_CARDGLOW (frame glow), and KEY_CARDFOCUSGLOW (focus/hover glow)
+        // Inner Lighting Layer: Active in BOTH Glass Mode and Normal Mode!
+        // Driven visibly by KEY_CARDLIGHT, KEY_CARDGLOW, and KEY_CARDFOCUSGLOW
         val hasLighting = !photoModeActive && (cardLight > 0.02f || (cardFocusGlow && (cardFocused || pausedForBrowse)))
         if (!hasLighting) {
             glassSpecularView.visibility = View.GONE
@@ -617,49 +657,72 @@ class NativeCenterCardView(
                 else -> 1.0f
             }
             val lightStrength = if (isZeroAlpha) (cardLight * 0.42f) else cardLight
-            val topSheenA = (lightStrength * 58f * focusBoost).toInt().coerceIn(0, 128)
-            val midSheenA = (lightStrength * 20f * focusBoost).toInt().coerceIn(0, 56)
-            val cornerGlowA = ((lightStrength * 44f + cardGlow * 28f) * focusBoost).toInt().coerceIn(0, 130)
-            val innerRimA = ((lightStrength * 48f + cardGlow * 32f) * focusBoost).toInt().coerceIn(0, 185)
             val ar = Color.red(accentColor)
             val ag = Color.green(accentColor)
             val ab = Color.blue(accentColor)
 
-            // Layer 1: Top-to-bottom specular frosted glass reflection
-            val topSheen = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(
-                    Color.argb(topSheenA, 255, 255, 255),
-                    Color.argb(midSheenA, ar, ag, ab),
-                    Color.TRANSPARENT
-                )
-            ).apply {
-                cornerRadius = radiusPx
-            }
+            if (cardGlassMode) {
+                // Frosted Glass Mode: Full specular reflection + corner radial glow + inner luminous rim
+                val topSheenA = (lightStrength * 58f * focusBoost).toInt().coerceIn(0, 128)
+                val midSheenA = (lightStrength * 20f * focusBoost).toInt().coerceIn(0, 56)
+                val cornerGlowA = ((lightStrength * 44f + cardGlow * 28f) * focusBoost).toInt().coerceIn(0, 130)
+                val innerRimA = ((lightStrength * 48f + cardGlow * 32f) * focusBoost).toInt().coerceIn(0, 185)
 
-            // Layer 2: Soft radial corner highlight from top-right (RTL visual leading edge)
-            val cornerGlow = GradientDrawable().apply {
-                gradientType = GradientDrawable.RADIAL_GRADIENT
-                gradientRadius = dpF(360f)
-                setGradientCenter(0.82f, 0.08f)
-                colors = intArrayOf(
-                    Color.argb(cornerGlowA, if (isActiveHover) ar else 255, if (isActiveHover) ag else 255, if (isActiveHover) ab else 255),
-                    Color.argb((cornerGlowA * 0.35f).toInt(), ar, ag, ab),
-                    Color.TRANSPARENT
-                )
-                cornerRadius = radiusPx
-            }
+                val topSheen = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        Color.argb(topSheenA, 255, 255, 255),
+                        Color.argb(midSheenA, ar, ag, ab),
+                        Color.TRANSPARENT
+                    )
+                ).apply { cornerRadius = radiusPx }
 
-            // Layer 3: Crisp luminous inner glass rim (accented on focus/hover when KEY_CARDFOCUSGLOW is ON)
-            val innerRim = GradientDrawable().apply {
-                setColor(Color.TRANSPARENT)
-                cornerRadius = radiusPx
-                setStroke(
-                    dp(if (isActiveHover) 1.5f else 1.0f).coerceAtLeast(1),
-                    if (isActiveHover) Color.argb(innerRimA, ar, ag, ab) else Color.argb(innerRimA, 255, 255, 255)
-                )
+                val cornerGlow = GradientDrawable().apply {
+                    gradientType = GradientDrawable.RADIAL_GRADIENT
+                    gradientRadius = dpF(360f)
+                    setGradientCenter(0.82f, 0.08f)
+                    colors = intArrayOf(
+                        Color.argb(cornerGlowA, if (isActiveHover) ar else 255, if (isActiveHover) ag else 255, if (isActiveHover) ab else 255),
+                        Color.argb((cornerGlowA * 0.35f).toInt(), ar, ag, ab),
+                        Color.TRANSPARENT
+                    )
+                    cornerRadius = radiusPx
+                }
+
+                val innerRim = GradientDrawable().apply {
+                    setColor(Color.TRANSPARENT)
+                    cornerRadius = radiusPx
+                    setStroke(
+                        dp(if (isActiveHover) 1.5f else 1.0f).coerceAtLeast(1),
+                        if (isActiveHover) Color.argb(innerRimA, ar, ag, ab) else Color.argb(innerRimA, 255, 255, 255)
+                    )
+                }
+                glassSpecularView.background = LayerDrawable(arrayOf(topSheen, cornerGlow, innerRim))
+            } else {
+                // Normal / Dark Mode: Ambient interior lighting tinted with accentColor + hover illumination
+                val topAmbientA = (lightStrength * 46f * focusBoost).toInt().coerceIn(0, 105)
+                val midAmbientA = (lightStrength * 16f * focusBoost).toInt().coerceIn(0, 42)
+                val rimStrokeA = ((lightStrength * 36f + cardGlow * 28f) * focusBoost).toInt().coerceIn(0, 145)
+
+                val topAmbient = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        Color.argb(topAmbientA, ar, ag, ab),
+                        Color.argb(midAmbientA, ar, ag, ab),
+                        Color.TRANSPARENT
+                    )
+                ).apply { cornerRadius = radiusPx }
+
+                val ambientRim = GradientDrawable().apply {
+                    setColor(Color.TRANSPARENT)
+                    cornerRadius = radiusPx
+                    setStroke(
+                        dp(if (isActiveHover) 1.5f else 1.0f).coerceAtLeast(1),
+                        Color.argb(rimStrokeA, ar, ag, ab)
+                    )
+                }
+                glassSpecularView.background = LayerDrawable(arrayOf(topAmbient, ambientRim))
             }
-            glassSpecularView.background = LayerDrawable(arrayOf(topSheen, cornerGlow, innerRim))
         }
     }
 
@@ -1144,21 +1207,29 @@ class NativeCenterCardView(
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
 
         // Crisp dark shadow keeps text 100% readable even when card background opacity is literally 0%
-        val crispShadowColor = 0xCC000000.toInt()
-        val adaptiveValueTint = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.24f)
+        val isZeroAlpha = cardNoBlur || cardAlpha <= 0.005f
+        val scrimStrength = when {
+            isZeroAlpha || cardAlpha <= 0.08f -> 1.0f
+            cardAlpha >= 0.72f -> 0.0f
+            else -> (0.72f - cardAlpha) / 0.64f
+        }
+
+        // High contrast, pure, bright colors with zero blurry shadowLayer
+        val brightAccent = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.32f)
+        val brightValue = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.36f)
 
         // Header title in distinctive Amiri Bold display font (both Home & Screensaver)
         titleView.typeface = tfTitleAmiri
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f * fontScale)
-        titleView.setTextColor(accentColor)
-        titleView.setShadowLayer(dpF(4f), 0f, dpF(1.5f), crispShadowColor)
+        titleView.setTextColor(brightAccent)
+        titleView.clearShadowLayer()
         titleView.alpha = 1.0f
         titleView.text = tabTitle(tab)
 
         subtitleView.typeface = tfNorm
         subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f * fontScale)
-        subtitleView.setTextColor(if (pausedForBrowse) accentColor else Color.argb(225, 241, 245, 249))
-        subtitleView.setShadowLayer(dpF(4f), 0f, dpF(1.5f), crispShadowColor)
+        subtitleView.setTextColor(if (pausedForBrowse) brightAccent else Color.rgb(241, 245, 249))
+        subtitleView.clearShadowLayer()
         subtitleView.alpha = 1.0f
         subtitleView.text = currentSubtitleText(tab)
 
@@ -1304,14 +1375,21 @@ class NativeCenterCardView(
             else -> entries.add(RowEntry("جاري عرض البيانات", ""))
         }
 
-        // Render rows with crisp 1dp dividers, adaptive value coloring & dark shadows (100% legible at 0% bg alpha)
+        // Render rows with crisp 1dp dividers, adaptive value coloring & optional readability backing
         for ((idx, item) in entries.withIndex()) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
                 alpha = 1.0f
-                setPadding(dp(2), (dp(7) * cardScale).toInt().coerceAtLeast(dp(5)), dp(2), (dp(7) * cardScale).toInt().coerceAtLeast(dp(5)))
+                val padH = if (scrimStrength > 0.05f) dp(8) else dp(2)
+                setPadding(padH, (dp(7) * cardScale).toInt().coerceAtLeast(dp(5)), padH, (dp(7) * cardScale).toInt().coerceAtLeast(dp(5)))
+                if (scrimStrength > 0.05f) {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dpF(8f)
+                        setColor(Color.argb((scrimStrength * 72f).toInt(), 6, 10, 18))
+                    }
+                }
             }
             if (item.weatherIconKey.isNotBlank()) {
                 val wView = WeatherGlyphView(context, item.weatherIconKey, item.weatherCond)
@@ -1321,13 +1399,13 @@ class NativeCenterCardView(
             }
             val textColor = when {
                 item.memorial -> Color.rgb(203, 213, 225) // #cbd5e1 calm slate silver
-                item.highlight -> accentColor
-                else -> Color.argb(248, 248, 250, 252)
+                item.highlight -> brightAccent
+                else -> Color.rgb(255, 255, 255)
             }
             val valueColor = when {
                 item.memorial -> Color.rgb(203, 213, 225)
-                item.highlight -> accentColor
-                else -> adaptiveValueTint
+                item.highlight -> brightAccent
+                else -> brightValue
             }
             val lTv = TextView(context).apply {
                 val localized = NativeResourcePool.localizeDigits(item.left, eastern)
@@ -1338,8 +1416,8 @@ class NativeCenterCardView(
                 }
                 typeface = if (item.sacred) tfSacred else if (item.highlight || item.memorial) tfBold else tfNorm
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (item.sacred) 15.8f else if (item.sacredRef) 13.5f else if (item.isNews) 13.5f else 14f) * fontScale * cardScale.coerceIn(0.85f, 1.15f))
-                setTextColor(if (item.sacredRef) NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.16f) else textColor)
-                setShadowLayer(dpF(4f), 0f, dpF(1.5f), crispShadowColor)
+                setTextColor(if (item.sacredRef) NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.22f) else textColor)
+                clearShadowLayer()
                 maxLines = if (item.sacred) 4 else if (item.isNews) 2 else 1
                 ellipsize = TextUtils.TruncateAt.END
                 includeFontPadding = false
@@ -1353,7 +1431,7 @@ class NativeCenterCardView(
                     typeface = tfBold
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * fontScale * cardScale.coerceIn(0.85f, 1.15f))
                     setTextColor(valueColor)
-                    setShadowLayer(dpF(4f), 0f, dpF(1.5f), crispShadowColor)
+                    clearShadowLayer()
                     maxLines = 1
                     includeFontPadding = false
                     alpha = 1.0f

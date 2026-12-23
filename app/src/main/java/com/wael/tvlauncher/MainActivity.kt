@@ -223,6 +223,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         SettingsStore.KEY_CARDFRAME,
         SettingsStore.KEY_CARDNOBLUR,
         SettingsStore.KEY_CARDFOCUSGLOW,
+        SettingsStore.KEY_CARDGLASSMODE,
+        SettingsStore.KEY_SSCARDGLASSMODE,
         SettingsStore.KEY_WEATHERICONMOTION,
         SettingsStore.KEY_ICONMOTIONCARD,
         SettingsStore.KEY_CUSTOMMOTION,
