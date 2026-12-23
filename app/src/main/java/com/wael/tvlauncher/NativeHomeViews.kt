@@ -712,7 +712,7 @@ class NativeHomeViews(
             }
         }
 
-        val cAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARALPHA, 1.0f).coerceIn(0f, 1f)
+        val cAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARALPHA, 0.85f).coerceIn(0f, 1f)
         val barStyle = SettingsStore.resolveCompactBarStyle(s)
         val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARNOBLUR, false)
         val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARCOLORPULL, 0.0f).coerceIn(0f, 1f)
@@ -810,7 +810,7 @@ class NativeHomeViews(
         val wantVis = if (showTicker && dataReady) View.VISIBLE else if (showTicker) View.INVISIBLE else View.GONE
         if (prevVis != wantVis) tickerBar.visibility = wantVis
 
-        val tAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERALPHA, 0.88f).coerceIn(0f, 1f)
+        val tAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERALPHA, 1.0f).coerceIn(0f, 1f)
         val tScale = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
         val tSpeed = SettingsStore.getIntSafely(s, SettingsStore.KEY_TICKERSPEED, 45).coerceIn(10, 180)
         val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_TICKERNOBLUR, false)
@@ -850,8 +850,8 @@ class NativeHomeViews(
                 )
             } else if (!adaptive) {
                 val aBot = (tAlpha * 255f).roundToInt().coerceIn(0, 255)
-                val aMid = (tAlpha * 0.96f * 255f).roundToInt().coerceIn(0, 255)
-                val aTop = (tAlpha * 0.92f * 255f).roundToInt().coerceIn(0, 255)
+                val aMid = if (tAlpha >= 0.995f) 255 else (tAlpha * 0.96f * 255f).roundToInt().coerceIn(0, 255)
+                val aTop = if (tAlpha >= 0.995f) 255 else (tAlpha * 0.92f * 255f).roundToInt().coerceIn(0, 255)
                 val botRgb = Color.rgb(4, 6, 10)
                 val midRgb = Color.rgb(8, 10, 15)
                 val topRgb = Color.rgb(14, 17, 24)
@@ -869,8 +869,8 @@ class NativeHomeViews(
                 )
             } else {
                 val aBot = (tAlpha * 255f).roundToInt().coerceIn(0, 255)
-                val aMid = (tAlpha * 0.96f * 255f).roundToInt().coerceIn(0, 255)
-                val aTop = (tAlpha * 0.92f * 255f).roundToInt().coerceIn(0, 255)
+                val aMid = if (tAlpha >= 0.995f) 255 else (tAlpha * 0.96f * 255f).roundToInt().coerceIn(0, 255)
+                val aTop = if (tAlpha >= 0.995f) 255 else (tAlpha * 0.92f * 255f).roundToInt().coerceIn(0, 255)
                 val effMix = (0.32f + 0.68f * pull).coerceIn(0.32f, 1.0f)
                 val darkBase = Color.rgb(6, 9, 15)
                 val botRgb = mixRgb(darkBase, mixRgb(palette.panel, palette.accent, 0.22f), effMix)

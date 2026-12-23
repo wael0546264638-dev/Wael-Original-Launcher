@@ -181,7 +181,7 @@ class NativeScreensaverTicker(private val context: Context) {
         currentMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERMODE, "all").ifBlank { "all" }
         val newScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
         val newSpeed = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45).coerceIn(10, 180)
-        val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.94f).coerceIn(0f, 1f)
+        val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 1.0f).coerceIn(0f, 1f)
         val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)
         val adaptive = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERADAPTIVECOLOR, true)
         val pull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 0.72f).coerceIn(0f, 1f)
@@ -205,8 +205,8 @@ class NativeScreensaverTicker(private val context: Context) {
                 )
             } else if (!adaptive) {
                 val aBot = (alpha * 255f).roundToInt().coerceIn(0, 255)
-                val aMid = (alpha * 0.98f * 255f).roundToInt().coerceIn(0, 255)
-                val aTop = (alpha * 0.95f * 255f).roundToInt().coerceIn(0, 255)
+                val aMid = if (alpha >= 0.995f) 255 else (alpha * 0.98f * 255f).roundToInt().coerceIn(0, 255)
+                val aTop = if (alpha >= 0.995f) 255 else (alpha * 0.95f * 255f).roundToInt().coerceIn(0, 255)
                 val botRgb = Color.rgb(4, 6, 10)
                 val midRgb = Color.rgb(8, 10, 15)
                 val topRgb = Color.rgb(14, 17, 24)
@@ -223,8 +223,8 @@ class NativeScreensaverTicker(private val context: Context) {
                 )
             } else {
                 val aBot = (alpha * 255f).roundToInt().coerceIn(0, 255)
-                val aMid = (alpha * 0.98f * 255f).roundToInt().coerceIn(0, 255)
-                val aTop = (alpha * 0.95f * 255f).roundToInt().coerceIn(0, 255)
+                val aMid = if (alpha >= 0.995f) 255 else (alpha * 0.98f * 255f).roundToInt().coerceIn(0, 255)
+                val aTop = if (alpha >= 0.995f) 255 else (alpha * 0.95f * 255f).roundToInt().coerceIn(0, 255)
                 val effMix = (0.32f + 0.68f * pull).coerceIn(0.32f, 1.0f)
                 val darkBase = Color.rgb(6, 9, 15)
                 val botRgb = mixRgb(darkBase, mixRgb(palette.panel, palette.accent, 0.24f), effMix)
