@@ -246,6 +246,7 @@ object SettingsStore {
     const val KEY_COMPACTBARALPHA = "compactBarAlpha"
     const val KEY_COMPACTBARNOBLUR = "compactBarNoBlur"
     const val KEY_COMPACTBARGLASS = "compactBarGlass"
+    const val KEY_COMPACTBARSTYLE = "compactBarStyle"
     const val KEY_COMPACTBARCOLORPULL = "compactBarColorPull"
     const val KEY_COMPACTBARSLOTS = "compactBarSlots"
     const val KEY_COMPACTBARDIVIDERS = "compactBarDividers"
@@ -323,6 +324,7 @@ object SettingsStore {
     const val KEY_SCREENSAVERADHKARALPHA = "screensaverAdhkarAlpha"
     const val KEY_SCREENSAVERINFOBARALPHA = "screensaverInfoBarAlpha"
     const val KEY_SCREENSAVERINFOBARNOBLUR = "screensaverInfoBarNoBlur"
+    const val KEY_SCREENSAVERINFOBARSTYLE = "screensaverInfoBarStyle"
     const val KEY_SCREENSAVERINFOBARCOLORPULL = "screensaverInfoBarColorPull"
     const val KEY_SCREENSAVERINFOBARDIVIDERS = "screensaverInfoBarDividers"
     const val KEY_SCREENSAVERTICKERNOBLUR = "screensaverTickerNoBlur"
@@ -849,6 +851,7 @@ object SettingsStore {
         if (!sp.contains(KEY_SHOWCOMPACTBAR)) e.putBoolean(KEY_SHOWCOMPACTBAR, true)
         if (!sp.contains(KEY_COMPACTBARALPHA)) e.putFloat(KEY_COMPACTBARALPHA, 0.85f)
         if (!sp.contains(KEY_COMPACTBARGLASS)) e.putBoolean(KEY_COMPACTBARGLASS, false)
+        if (!sp.contains(KEY_COMPACTBARSTYLE)) e.putString(KEY_COMPACTBARSTYLE, "dark-glass")
         if (!sp.contains(KEY_COMPACTBARCOLORPULL)) e.putFloat(KEY_COMPACTBARCOLORPULL, 0.0f)
         if (!sp.contains(KEY_COMPACTBARNOBLUR)) e.putBoolean(KEY_COMPACTBARNOBLUR, false)
         if (!sp.contains(KEY_COMPACTBARDIVIDERS)) e.putBoolean(KEY_COMPACTBARDIVIDERS, true)
@@ -860,6 +863,7 @@ object SettingsStore {
         if (!sp.contains(KEY_SCREENSAVERSHOWINFOBAR)) e.putBoolean(KEY_SCREENSAVERSHOWINFOBAR, true)
         if (!sp.contains(KEY_SCREENSAVERINFOBARALPHA)) e.putFloat(KEY_SCREENSAVERINFOBARALPHA, 0.82f)
         if (!sp.contains(KEY_SCREENSAVERINFOBARNOBLUR)) e.putBoolean(KEY_SCREENSAVERINFOBARNOBLUR, false)
+        if (!sp.contains(KEY_SCREENSAVERINFOBARSTYLE)) e.putString(KEY_SCREENSAVERINFOBARSTYLE, "dark-glass")
         if (!sp.contains(KEY_SCREENSAVERINFOBARCOLORPULL)) e.putFloat(KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f)
         if (!sp.contains(KEY_SCREENSAVERINFOBARDIVIDERS)) e.putBoolean(KEY_SCREENSAVERINFOBARDIVIDERS, true)
         if (!sp.contains(KEY_SCREENSAVERTICKERNOBLUR)) e.putBoolean(KEY_SCREENSAVERTICKERNOBLUR, false)
@@ -892,10 +896,29 @@ object SettingsStore {
             e.putFloat(KEY_SCREENSAVERTICKERCOLORPULL, 0.72f)
             e.putBoolean("__bar_color_defaults_v3", true)
         }
+        // One-time v4 default: switch both bottom info bars to Dark Black Glass Gradient ("dark-glass").
+        if (!sp.getBoolean("__bar_color_defaults_v4", false)) {
+            e.putString(KEY_COMPACTBARSTYLE, "dark-glass")
+            e.putString(KEY_SCREENSAVERINFOBARSTYLE, "dark-glass")
+            e.putBoolean(KEY_COMPACTBARGLASS, false)
+            e.putBoolean("__bar_color_defaults_v4", true)
+        }
         e.putBoolean("__defaults_seeded_v2", true)
         e.putBoolean("__defaults_seeded", true)
         e.apply()
         savePersistentState(context)
+    }
+
+    fun resolveCompactBarStyle(sp: SharedPreferences): String {
+        val style = getStringSafely(sp, KEY_COMPACTBARSTYLE, "").trim()
+        if (style == "dark-glass" || style == "glass" || style == "solid") return style
+        return if (getBooleanSafely(sp, KEY_COMPACTBARGLASS, false)) "glass" else "dark-glass"
+    }
+
+    fun resolveSsInfoBarStyle(sp: SharedPreferences): String {
+        val style = getStringSafely(sp, KEY_SCREENSAVERINFOBARSTYLE, "").trim()
+        if (style == "dark-glass" || style == "glass" || style == "solid") return style
+        return "dark-glass"
     }
 
     /** Atomically merge native updates into SharedPreferences + dedicated web prefs, persist to disk, and broadcast. */
@@ -1277,7 +1300,45 @@ object SettingsStore {
         return android.graphics.Color.rgb(r, g, b)
     }
 
-    private fun relLum(color: Int): Double {
+    @Volatile
+    private var cachedCardLumaWpKey: String = ""
+
+    @Volatile
+    private var cachedCardLumaVal: Float = 0.55f
+
+    /** Estimate 75th-percentile perceptual brightness (0..1) behind the center card from cached wallpaper bitmap. */
+    fun estimateCardWallpaperLuma(context: Context): Float {
+        val bmp = getCachedWallpaperBitmapOrNull() ?: return 0.55f
+        val wpKey = cachedWallpaperKey
+        if (wpKey.isNotEmpty() && cachedCardLumaWpKey == wpKey) return cachedCardLumaVal
+        return try {
+            val w = bmp.width
+            val h = bmp.height
+            if (w < 8 || h < 8) return 0.55f
+            val lumas = FloatArray(25)
+            var idx = 0
+            for (iy in 0 until 5) {
+                val py = ((0.22f + iy * 0.13f) * h).toInt().coerceIn(0, h - 1)
+                for (ix in 0 until 5) {
+                    val px = ((0.25f + ix * 0.125f) * w).toInt().coerceIn(0, w - 1)
+                    val c = bmp.getPixel(px, py)
+                    val l = (0.2126f * android.graphics.Color.red(c) +
+                        0.7152f * android.graphics.Color.green(c) +
+                        0.0722f * android.graphics.Color.blue(c)) / 255f
+                    lumas[idx++] = l
+                }
+            }
+            java.util.Arrays.sort(lumas)
+            val p75 = lumas[18].coerceIn(0.08f, 0.96f)
+            cachedCardLumaWpKey = wpKey
+            cachedCardLumaVal = p75
+            p75
+        } catch (_: Throwable) {
+            0.55f
+        }
+    }
+
+    fun relLum(color: Int): Double {
         fun lin(c: Int): Double {
             val v = c / 255.0
             return if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
@@ -1287,12 +1348,24 @@ object SettingsStore {
             0.0722 * lin(android.graphics.Color.blue(color))
     }
 
-    private fun wcagContrast(c1: Int, c2: Int): Double {
+    fun wcagContrast(c1: Int, c2: Int): Double {
         val l1 = relLum(c1)
         val l2 = relLum(c2)
         val hi = maxOf(l1, l2)
         val lo = minOf(l1, l2)
         return (hi + 0.05) / (lo + 0.05)
+    }
+
+    /** Guarantee WCAG contrast ratio against an estimated effective background color by lifting luminance smoothly. */
+    fun ensureContrastOnBg(fgColor: Int, bgColor: Int, minContrast: Double = 4.5): Int {
+        if (wcagContrast(fgColor, bgColor) >= minContrast) return fgColor
+        val bgLum = relLum(bgColor)
+        val targetTarget = if (bgLum < 0.45) android.graphics.Color.WHITE else android.graphics.Color.rgb(12, 16, 24)
+        for (step in 1..14) {
+            val cand = mixArgb(fgColor, targetTarget, step / 14f)
+            if (wcagContrast(cand, bgColor) >= minContrast) return cand
+        }
+        return targetTarget
     }
 
     private fun readableHsl(hDeg: Float, s: Float, startL: Float, stepL: Float, onColor: Int): Int {

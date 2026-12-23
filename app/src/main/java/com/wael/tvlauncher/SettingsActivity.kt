@@ -1245,6 +1245,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTBAR, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.85f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, false)}|" +
+            "${SettingsStore.resolveCompactBarStyle(sp)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARNOBLUR, false)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARCOLORPULL, 0.0f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARDIVIDERS, true)}|" +
@@ -1279,6 +1280,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.82f)}|" +
+            "${SettingsStore.resolveSsInfoBarStyle(sp)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)}|" +
@@ -1573,23 +1575,34 @@ class SettingsActivity : Activity() {
                     background = GradientDrawable().apply {
                         cornerRadius = dp(15).toFloat()
                         orientation = GradientDrawable.Orientation.TOP_BOTTOM
-                        val baseA = (alpha * 255f).roundToInt().coerceIn(0, 255)
+                        val effA = if (noBlur) 0 else (alpha * 255f).roundToInt().coerceIn(0, 255)
+                        val lowF = when {
+                            noBlur -> 1f
+                            alpha < 0.45f -> ((0.45f - alpha) / 0.45f).coerceIn(0f, 1f)
+                            else -> 0f
+                        }
+                        val veilA = if (lowF > 0.01f) (lowF * 88f).roundToInt().coerceIn(0, 96) else 0
                         val hi = (light * 36f).roundToInt().coerceIn(0, 70)
-                        colors = if (featuredMode) {
+                        colors = if (veilA > 0 && effA < 60) {
+                            intArrayOf(
+                                Color.argb(veilA, 6, 10, 18),
+                                Color.argb(veilA, 4, 7, 13)
+                            )
+                        } else if (featuredMode) {
                             val pr = Color.red(pal.panel); val pg = Color.green(pal.panel); val pb = Color.blue(pal.panel)
                             intArrayOf(
-                                Color.argb(baseA, minOf(255, pr + (hi * 0.45f).toInt()), minOf(255, pg + (hi * 0.45f).toInt()), minOf(255, pb + (hi * 0.45f).toInt())),
-                                Color.argb(baseA, pr, pg, pb)
+                                Color.argb(effA, minOf(255, pr + (hi * 0.45f).toInt()), minOf(255, pg + (hi * 0.45f).toInt()), minOf(255, pb + (hi * 0.45f).toInt())),
+                                Color.argb(effA, pr, pg, pb)
                             )
                         } else if (glassMode) {
                             intArrayOf(
-                                Color.argb(baseA, minOf(255, hi + (ar * 0.22f).toInt()), minOf(255, hi + (ag * 0.22f).toInt()), minOf(255, hi + 16 + (ab * 0.22f).toInt())),
-                                Color.argb(baseA, 14, 20, 34)
+                                Color.argb(effA, minOf(255, hi + (ar * 0.22f).toInt()), minOf(255, hi + (ag * 0.22f).toInt()), minOf(255, hi + 16 + (ab * 0.22f).toInt())),
+                                Color.argb(effA, 14, 20, 34)
                             )
                         } else {
                             intArrayOf(
-                                Color.argb(baseA, minOf(255, (hi * 0.45f).toInt() + (ar * 0.10f).toInt() + 18), minOf(255, (hi * 0.45f).toInt() + (ag * 0.10f).toInt() + 22), minOf(255, (hi * 0.45f).toInt() + 28 + (ab * 0.10f).toInt())),
-                                Color.argb(baseA, 8, 12, 20)
+                                Color.argb(effA, minOf(255, (hi * 0.45f).toInt() + (ar * 0.10f).toInt() + 18), minOf(255, (hi * 0.45f).toInt() + (ag * 0.10f).toInt() + 22), minOf(255, (hi * 0.45f).toInt() + 28 + (ab * 0.10f).toInt())),
+                                Color.argb(effA, 8, 12, 20)
                             )
                         }
                         val stA = if (featuredMode) (90 + glow * 70f).roundToInt().coerceIn(70, 220) else (115 + glow * 85f).roundToInt().coerceIn(90, 255)
@@ -1604,16 +1617,52 @@ class SettingsActivity : Activity() {
                     }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(7) })
 
-                glassCard.addView(TextView(this).apply {
-                    text = if (showCard) {
-                        if (featuredMode) "الوضع المميز ✓ • مواقيت اليوم" else "🃏 البطاقة الرئيسية • ${(scale * 100).roundToInt()}%"
-                    } else "🃏 البطاقة مخفية في الرئيسية"
-                    textSize = if (featuredMode) 10.5f else 11.5f
-                    typeface = if (featuredMode) loadAssetTypeface("fonts/ThmanyahDisplay-Bold.otf", "tajawal") else Typeface.DEFAULT_BOLD
-                    setTextColor(if (featuredMode) cardAccent else Color.WHITE)
-                    gravity = Gravity.CENTER
-                    setPadding(0, 0, 0, dp(6))
-                })
+                if (featuredMode && showCard) {
+                    val headerLine = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, 0, 0, dp(5))
+                    }
+                    headerLine.addView(TextView(this).apply {
+                        text = "الصلاة"
+                        textSize = 10.5f
+                        typeface = loadAssetTypeface("fonts/ThmanyahDisplay-Bold.otf", "tajawal")
+                        setTextColor(cardAccent)
+                        maxLines = 1
+                        includeFontPadding = false
+                    })
+                    headerLine.addView(View(this).apply {
+                        background = GradientDrawable().apply {
+                            orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                            colors = intArrayOf(
+                                Color.argb(125, Color.red(cardAccent), Color.green(cardAccent), Color.blue(cardAccent)),
+                                Color.argb(45, Color.red(cardAccent), Color.green(cardAccent), Color.blue(cardAccent)),
+                                Color.TRANSPARENT
+                            )
+                        }
+                    }, LinearLayout.LayoutParams(0, dp(1), 1f).apply {
+                        marginStart = dp(6)
+                        marginEnd = dp(6)
+                    })
+                    headerLine.addView(TextView(this).apply {
+                        text = "مواقيت اليوم"
+                        textSize = 8.4f
+                        setTextColor(if (noBlur || alpha < 0.25f) Color.rgb(228, 236, 246) else pal.sub)
+                        maxLines = 1
+                        includeFontPadding = false
+                    })
+                    glassCard.addView(headerLine, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                } else {
+                    glassCard.addView(TextView(this).apply {
+                        text = if (showCard) "🃏 البطاقة الرئيسية • ${(scale * 100).roundToInt()}%" else "🃏 البطاقة مخفية في الرئيسية"
+                        textSize = 11.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        setPadding(0, 0, 0, dp(6))
+                    })
+                }
                 // Mini tab pills bar
                 val tabFlow = newFlowRow(hGapDp = 3, vGapDp = 3)
                 val tabLabels = ALL_TABS.toMap()
@@ -1933,7 +1982,8 @@ class SettingsActivity : Activity() {
             "infobar" -> {
                 val show = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTBAR, true)
                 val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.85f).coerceIn(0f, 1f)
-                val glass = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, false)
+                val barStyle = SettingsStore.resolveCompactBarStyle(sp)
+                val glass = (barStyle == "glass")
                 val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARNOBLUR, false)
                 val pull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARCOLORPULL, 0.0f).coerceIn(0f, 1f)
                 val showDividers = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARDIVIDERS, true)
@@ -1941,6 +1991,7 @@ class SettingsActivity : Activity() {
                 val slotArr = try { if (rawSlots.isNotBlank()) JSONArray(rawSlots) else null } catch (_: Throwable) { null }
                 val defaults = listOf("prayer", "islamicEvents", "match")
                 val labelMap = SLOT_TYPE_OPTIONS.toMap()
+                val pal = SettingsStore.resolveAdaptivePalette(this)
                 val fullyTransparent = noBlur || alpha <= 0.004f
                 val box = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1951,6 +2002,27 @@ class SettingsActivity : Activity() {
                         if (fullyTransparent) {
                             setColor(Color.TRANSPARENT)
                             setStroke(dp(1), Color.argb(85, 255, 255, 255))
+                        } else if (barStyle == "dark-glass") {
+                            val pr = Color.red(pal.panel); val pg = Color.green(pal.panel); val pb = Color.blue(pal.panel)
+                            val botMix = 0.22f * pull
+                            val midMix = 0.14f * pull
+                            val topMix = 0.22f * pull
+                            val botR = (3 + (pr - 3) * botMix).roundToInt().coerceIn(0, 255)
+                            val botG = (5 + (pg - 5) * botMix).roundToInt().coerceIn(0, 255)
+                            val botB = (9 + (pb - 9) * botMix).roundToInt().coerceIn(0, 255)
+                            val midR = (6 + (ar - 6) * midMix).roundToInt().coerceIn(0, 255)
+                            val midG = (9 + (ag - 9) * midMix).roundToInt().coerceIn(0, 255)
+                            val midB = (15 + (ab - 15) * midMix).roundToInt().coerceIn(0, 255)
+                            val topR = (12 + (ar - 12) * topMix).roundToInt().coerceIn(0, 255)
+                            val topG = (16 + (ag - 16) * topMix).roundToInt().coerceIn(0, 255)
+                            val topB = (26 + (ab - 26) * topMix).roundToInt().coerceIn(0, 255)
+                            colors = intArrayOf(
+                                Color.argb((alpha * 255f).roundToInt().coerceIn(0, 255), botR, botG, botB),
+                                Color.argb((alpha * 0.58f * 255f).roundToInt().coerceIn(0, 255), midR, midG, midB),
+                                Color.argb((alpha * 0.14f * 255f).roundToInt().coerceIn(0, 255), topR, topG, topB)
+                            )
+                            val borderA = ((0.12f + 0.16f * pull).coerceIn(0.08f, 0.30f) * 255f).roundToInt()
+                            setStroke(dp(1), Color.argb(borderA, ar, ag, ab))
                         } else {
                             val botMix = if (glass) (0.28f * pull) else (0.16f * pull)
                             val topMix = if (glass) (0.48f * pull) else (0.44f * pull)
@@ -2001,7 +2073,7 @@ class SettingsActivity : Activity() {
                         col.addView(TextView(this).apply {
                             text = "${iconMap[mappedType] ?: "◈"} ${if (visible) "نشط" else "مخفي"}"
                             textSize = 7.8f
-                            setTextColor(Color.argb(235, ar, ag, ab))
+                            setTextColor(pal.accent)
                             gravity = Gravity.CENTER
                             maxLines = 1
                         })
@@ -2028,7 +2100,12 @@ class SettingsActivity : Activity() {
                 val chips = newFlowRow(hGapDp = 4, vGapDp = 4).apply {
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) }
                 }
-                chips.addView(makeGlassPill(if (glass) "زجاجي" else "أسود داكن", active = true, textSp = 8.8f))
+                val styleLabel = when (barStyle) {
+                    "dark-glass" -> "التدرج الزجاجي الأسود الداكن"
+                    "glass" -> "زجاجي تكيفي"
+                    else -> "داكن متدرج موحد"
+                }
+                chips.addView(makeGlassPill(styleLabel, active = true, textSp = 8.8f))
                 chips.addView(makeGlassPill("شفافية ${(alpha * 100).roundToInt()}%", textSp = 8.8f))
                 chips.addView(makeGlassPill("سحب ${(pull * 100).roundToInt()}%", textSp = 8.8f))
                 previewSmartBox.addView(chips)
@@ -2088,15 +2165,26 @@ class SettingsActivity : Activity() {
                         gravity = Gravity.CENTER
                     }
                     val txtSz = (9.6f * scale).coerceIn(8.5f, 11.8f)
+                    val tPal = SettingsStore.resolveAdaptivePalette(this)
+                    val richCol = tPal.accent
                     tickerRow.addView(TextView(this).apply {
                         text = "[محلي]"
                         textSize = txtSz
                         typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(accentColor)
+                        setTextColor(richCol)
                         maxLines = 1
                     })
                     tickerRow.addView(TextView(this).apply {
-                        text = " • USD 3.68 "
+                        val ssb = android.text.SpannableStringBuilder(" • دولار / شيكل 3.68 ₪ ")
+                        val labelEnd = ssb.indexOf("3.68")
+                        if (labelEnd > 0) {
+                            ssb.setSpan(android.text.style.ForegroundColorSpan(richCol), 3, labelEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                        val symIdx = ssb.indexOf("₪")
+                        if (symIdx >= 0) {
+                            ssb.setSpan(android.text.style.ForegroundColorSpan(richCol), symIdx, symIdx + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                        text = ssb
                         textSize = txtSz
                         typeface = Typeface.DEFAULT_BOLD
                         setTextColor(Color.WHITE)
@@ -2112,7 +2200,8 @@ class SettingsActivity : Activity() {
                     tickerRow.addView(TextView(this).apply {
                         text = " • ذهب "
                         textSize = txtSz
-                        setTextColor(Color.parseColor("#E2E8F0"))
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(richCol)
                         maxLines = 1
                     })
                     tickerRow.addView(TextView(this).apply {
@@ -2344,6 +2433,7 @@ class SettingsActivity : Activity() {
                         } else 3
                     } catch (_: Throwable) { 3 }
                     val ssInfoA = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.82f).coerceIn(0f, 1f)
+                    val ssInfoStyle = SettingsStore.resolveSsInfoBarStyle(sp)
                     val ssInfoPull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f).coerceIn(0f, 1f)
                     val ssInfoNoBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)
                     val ssInfoDiv = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
@@ -2375,6 +2465,25 @@ class SettingsActivity : Activity() {
                                 if (infoTransparent) {
                                     setColor(Color.TRANSPARENT)
                                     setStroke(dp(1), Color.argb(65, 255, 255, 255))
+                                } else if (ssInfoStyle == "dark-glass") {
+                                    val pr = Color.red(ssPal.panel); val pg = Color.green(ssPal.panel); val pb = Color.blue(ssPal.panel)
+                                    val bMix = 0.22f * ssInfoPull
+                                    val mMix = 0.14f * ssInfoPull
+                                    val tMix = 0.22f * ssInfoPull
+                                    colors = intArrayOf(
+                                        Color.argb((ssInfoA * 255f).roundToInt().coerceIn(0, 255), (3 + (pr - 3) * bMix).roundToInt(), (5 + (pg - 5) * bMix).roundToInt(), (9 + (pb - 9) * bMix).roundToInt()),
+                                        Color.argb((ssInfoA * 0.58f * 255f).roundToInt().coerceIn(0, 255), (6 + (ar - 6) * mMix).roundToInt(), (9 + (ag - 9) * mMix).roundToInt(), (15 + (ab - 15) * mMix).roundToInt()),
+                                        Color.argb((ssInfoA * 0.14f * 255f).roundToInt().coerceIn(0, 255), (12 + (ar - 12) * tMix).roundToInt(), (16 + (ag - 16) * tMix).roundToInt(), (26 + (ab - 26) * tMix).roundToInt())
+                                    )
+                                    setStroke(dp(1), Color.argb(((0.12f + 0.16f * ssInfoPull).coerceIn(0.08f, 0.30f) * 255f).roundToInt(), ar, ag, ab))
+                                } else if (ssInfoStyle == "glass") {
+                                    val bMix = 0.10f * ssInfoPull
+                                    val tMix = 0.36f * ssInfoPull
+                                    colors = intArrayOf(
+                                        Color.argb((ssInfoA * 255f).roundToInt().coerceIn(12, 255), (Color.red(ssPal.panel) * (1f - bMix) + ar * bMix).roundToInt(), (Color.green(ssPal.panel) * (1f - bMix) + ag * bMix).roundToInt(), (Color.blue(ssPal.panel) * (1f - bMix) + ab * bMix).roundToInt()),
+                                        Color.argb((ssInfoA * 0.54f * 255f).roundToInt().coerceIn(8, 180), (Color.red(ssPal.panel) * (1f - tMix) + ar * tMix).roundToInt(), (Color.green(ssPal.panel) * (1f - tMix) + ag * tMix).roundToInt(), (Color.blue(ssPal.panel) * (1f - tMix) + ab * tMix).roundToInt())
+                                    )
+                                    setStroke(dp(1), Color.argb(80, ar, ag, ab))
                                 } else {
                                     val tMix = 0.42f * ssInfoPull
                                     val tR = (0 + ar * tMix).roundToInt().coerceIn(0, 255)
@@ -2389,12 +2498,13 @@ class SettingsActivity : Activity() {
                             }
                         }
                         val infoTxt = if (ssInfoSrc == "custom") "مخصص ($ssSlotCount)" else "معلومات"
-                        val slotLabels = listOf(infoTxt, "${(ssInfoA * 100).roundToInt()}%", "سحب ${(ssInfoPull * 100).roundToInt()}%")
+                        val styleShort = when (ssInfoStyle) { "dark-glass" -> "زجاجي داكن"; "glass" -> "زجاجي"; else -> "داكن" }
+                        val slotLabels = listOf(infoTxt, styleShort, "${(ssInfoA * 100).roundToInt()}%")
                         slotLabels.forEachIndexed { idx, lbl ->
                             infoMini.addView(TextView(this).apply {
                                 text = lbl
                                 textSize = 7.0f
-                                setTextColor(Color.WHITE)
+                                setTextColor(if (idx == 0) ssPal.accent else Color.WHITE)
                                 gravity = Gravity.CENTER
                                 maxLines = 1
                                 includeFontPadding = false
@@ -2409,13 +2519,21 @@ class SettingsActivity : Activity() {
                     }
                     if (ssTicker != "hidden") {
                         val tickTransparent = ssTickNoBlur || ssTickA <= 0.004f
-                        val modeLbl = when (ssTicker) { "news" -> "[محلي] أخبار"; "markets" -> "USD ▲0.3% ▼0.4%"; else -> "[رياضة] • ▼0.4%" }
+                        val modeLbl = when (ssTicker) { "news" -> "[محلي] أخبار"; "markets" -> "دولار 3.68 ₪ ▲0.3% ▼0.4%"; else -> "[رياضة] • دولار ₪ ▼0.4%" }
                         val tickMini = TextView(this).apply {
-                            val badgeCol = Color.rgb(minOf(255, (ar * 0.45f + 140).toInt()), minOf(255, (ag * 0.45f + 140).toInt()), minOf(255, (ab * 0.45f + 140).toInt()))
+                            val badgeCol = ssPal.accent
                             val ssb = android.text.SpannableStringBuilder("$modeLbl • ${(ssTickA * 100).roundToInt()}% • سرعة $ssTickSpeed")
                             val brEnd = modeLbl.indexOf(']') + 1
                             if (brEnd > 0) {
                                 ssb.setSpan(android.text.style.ForegroundColorSpan(badgeCol), 0, brEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                            val symIdx = ssb.indexOf("₪")
+                            if (symIdx >= 0) {
+                                ssb.setSpan(android.text.style.ForegroundColorSpan(badgeCol), symIdx, symIdx + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                            val curWordIdx = ssb.indexOf("دولار")
+                            if (curWordIdx >= 0) {
+                                ssb.setSpan(android.text.style.ForegroundColorSpan(badgeCol), curWordIdx, curWordIdx + 5, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                             }
                             val downIdx = ssb.indexOf("▼")
                             if (downIdx >= 0) {
@@ -3929,6 +4047,18 @@ class SettingsActivity : Activity() {
         addToggleRow("عكس موضع الساعة والبطاقة", SettingsStore.KEY_SCREENSAVERSWAPLAYOUT, false)
         addToggleRow("إظهار سطر الصلاة القادمة", SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE, true)
         addToggleRow("إظهار شريط المعلومات السفلي", SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
+        addChoiceChips(
+            "نمط خلفية شريط معلومات شاشة التوقف",
+            listOf(
+                "dark-glass" to "التدرج الزجاجي الأسود الداكن",
+                "glass" to "زجاجي تكيفي",
+                "solid" to "داكن متدرج موحد"
+            ),
+            SettingsStore.resolveSsInfoBarStyle(sp)
+        ) {
+            savePref(SettingsStore.KEY_SCREENSAVERINFOBARSTYLE, it)
+            rerenderKeepFocus("chip:نمط خلفية شريط معلومات شاشة التوقف:$it")
+        }
         addToggleRow("إظهار الخطوط الفاصلة في شريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
         addFloatSliderRow("شفافية شريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.82f, 0.0f, 1.0f)
         addFloatSliderRow("نسبة سحب اللون من الخلفية لشريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f, 0.0f, 1.0f)
@@ -4468,7 +4598,19 @@ class SettingsActivity : Activity() {
         addToggleRow("إظهار شريط المعلومات السفلي", SettingsStore.KEY_SHOWCOMPACTBAR, true)
         addFloatSliderRow("شفافية شريط المعلومات", SettingsStore.KEY_COMPACTBARALPHA, 0.85f, 0.0f, 1.0f)
         addFloatSliderRow("نسبة سحب اللون من الخلفية", SettingsStore.KEY_COMPACTBARCOLORPULL, 0.0f, 0.0f, 1.0f)
-        addToggleRow("النمط الزجاجي لشريط المعلومات", SettingsStore.KEY_COMPACTBARGLASS, false)
+        addChoiceChips(
+            "نمط خلفية شريط المعلومات",
+            listOf(
+                "dark-glass" to "التدرج الزجاجي الأسود الداكن",
+                "glass" to "زجاجي تكيفي",
+                "solid" to "داكن متدرج موحد"
+            ),
+            SettingsStore.resolveCompactBarStyle(sp)
+        ) {
+            savePref(SettingsStore.KEY_COMPACTBARSTYLE, it)
+            savePref(SettingsStore.KEY_COMPACTBARGLASS, it == "glass")
+            rerenderKeepFocus("chip:نمط خلفية شريط المعلومات:$it")
+        }
         addToggleRow("إيقاف الضبابية (NoBlur)", SettingsStore.KEY_COMPACTBARNOBLUR, false)
         addToggleRow("إظهار الخطوط الفاصلة بين الخانات الثلاث", SettingsStore.KEY_COMPACTBARDIVIDERS, true)
 

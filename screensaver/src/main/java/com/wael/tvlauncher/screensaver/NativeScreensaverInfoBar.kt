@@ -94,6 +94,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
         view.visibility = if (show) View.VISIBLE else View.GONE
 
         val alpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.82f).coerceIn(0f, 1f)
+        val barStyle = SettingsStore.resolveSsInfoBarStyle(s)
         val dividersOn = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
         val noBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)
         val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f).coerceIn(0f, 1f)
@@ -106,7 +107,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
             }
         }
 
-        val styleSig = "$alpha|$dividersOn|$noBlur|$pull|$accentColor|${palette.panel}|${palette.accent}"
+        val styleSig = "$alpha|$barStyle|$dividersOn|$noBlur|$pull|$accentColor|${palette.panel}|${palette.accent}"
         if (styleSig == lastStyleSig && view.background != null) return
         lastStyleSig = styleSig
 
@@ -121,8 +122,8 @@ class NativeScreensaverInfoBar(private val context: Context) {
         val effectiveDividers = dividersOn && !fullyTransparent
         val dividerColor = if (effectiveDividers) NativeResourcePool.withAlpha(palette.accent, 0.24f) else Color.TRANSPARENT
 
-        view.background = if (fullyTransparent) {
-            GlassBarDrawable(
+        view.background = when {
+            fullyTransparent -> GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT),
                 positions = floatArrayOf(0f, 0.70f, 1f),
@@ -133,25 +134,72 @@ class NativeScreensaverInfoBar(private val context: Context) {
                 showDividers = effectiveDividers,
                 dividerInsetFraction = 0.20f
             )
-        } else {
-            val aInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
-            val botRgb = mixRgb(palette.panel, palette.accent, 0.10f * pull)
-            val midRgb = mixRgb(palette.panel, palette.accent, 0.22f * pull)
-            val topRgb = mixRgb(palette.tile, palette.accent, 0.34f * pull)
-            val bottomColor = Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb))
-            val midColor = Color.argb((alpha * 0.76f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb((alpha * 0.42f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
-            GlassBarDrawable(
-                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
-                fillColors = intArrayOf(bottomColor, midColor, topColor),
-                positions = floatArrayOf(0f, 0.68f, 1f),
-                topBorderColor = NativeResourcePool.withAlpha(palette.accent, 0.24f),
-                topBorderPx = dp(1),
-                dividerColor = dividerColor,
-                dividerWidthPx = dp(1),
-                showDividers = effectiveDividers,
-                dividerInsetFraction = 0.20f
-            )
+            barStyle == "dark-glass" -> {
+                // التدرج الزجاجي الأسود الداكن (الافتراضي): أسود زجاجي كثيف في الأسفل خلف النصوص، أخف في الوسط، وأكثر شفافية في الأعلى
+                val aBot = (alpha * 255f).roundToInt().coerceIn(0, 255)
+                val aMid = (alpha * 0.58f * 255f).roundToInt().coerceIn(0, 255)
+                val aTop = (alpha * 0.14f * 255f).roundToInt().coerceIn(0, 255)
+                val botRgb = mixRgb(Color.rgb(3, 5, 9), palette.panel, 0.22f * pull)
+                val midRgb = mixRgb(Color.rgb(6, 9, 15), palette.accent, 0.14f * pull)
+                val topRgb = mixRgb(Color.rgb(12, 16, 26), palette.accent, 0.22f * pull)
+                GlassBarDrawable(
+                    orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                    fillColors = intArrayOf(
+                        Color.argb(aBot, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
+                        Color.argb(aMid, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                        Color.argb(aTop, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                    ),
+                    positions = floatArrayOf(0f, 0.56f, 1f),
+                    topBorderColor = NativeResourcePool.withAlpha(palette.accent, (0.12f + 0.16f * pull).coerceIn(0.08f, 0.30f)),
+                    topBorderPx = dp(1),
+                    dividerColor = dividerColor,
+                    dividerWidthPx = dp(1),
+                    showDividers = effectiveDividers,
+                    dividerInsetFraction = 0.20f
+                )
+            }
+            barStyle == "glass" -> {
+                val aInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
+                val botRgb = mixRgb(palette.panel, palette.accent, 0.10f * pull)
+                val midRgb = mixRgb(palette.panel, palette.accent, 0.22f * pull)
+                val topRgb = mixRgb(mixRgb(palette.panel, palette.accent, 0.36f * pull), Color.WHITE, 0.14f)
+                GlassBarDrawable(
+                    orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                    fillColors = intArrayOf(
+                        Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
+                        Color.argb((alpha * 0.78f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                        Color.argb((alpha * 0.52f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                    ),
+                    positions = floatArrayOf(0f, 0.68f, 1f),
+                    topBorderColor = NativeResourcePool.withAlpha(palette.accent, 0.24f),
+                    topBorderPx = dp(1),
+                    dividerColor = dividerColor,
+                    dividerWidthPx = dp(1),
+                    showDividers = effectiveDividers,
+                    dividerInsetFraction = 0.20f
+                )
+            }
+            else -> {
+                val aInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
+                val botRgb = mixRgb(palette.panel, palette.accent, 0.14f * pull)
+                val midRgb = mixRgb(palette.panel, palette.accent, 0.26f * pull)
+                val topRgb = mixRgb(palette.tile, palette.accent, 0.34f * pull)
+                GlassBarDrawable(
+                    orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                    fillColors = intArrayOf(
+                        Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
+                        Color.argb(aInt, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                        Color.argb(aInt, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                    ),
+                    positions = floatArrayOf(0f, 0.68f, 1f),
+                    topBorderColor = NativeResourcePool.withAlpha(palette.accent, (0.18f + 0.24f * pull).coerceIn(0.16f, 0.45f)),
+                    topBorderPx = dp(1),
+                    dividerColor = dividerColor,
+                    dividerWidthPx = dp(1),
+                    showDividers = effectiveDividers,
+                    dividerInsetFraction = 0.20f
+                )
+            }
         }
         try { view.elevation = 0f; view.translationZ = 0f } catch (_: Throwable) { }
     }
@@ -183,11 +231,6 @@ class NativeScreensaverInfoBar(private val context: Context) {
 
         view.removeAllViews()
         if (items.isEmpty()) return
-
-        val ar = Color.red(accentColor)
-        val ag = Color.green(accentColor)
-        val ab = Color.blue(accentColor)
-        val dividersOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
 
         val labelTf = NativeResourcePool.getThmanyahFont(context, "medium")
         val valueTf = NativeResourcePool.getThmanyahFont(context, "bold")

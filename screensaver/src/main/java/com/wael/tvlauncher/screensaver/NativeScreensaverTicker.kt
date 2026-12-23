@@ -11,6 +11,9 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -345,8 +348,8 @@ class NativeScreensaverTicker(private val context: Context) {
         val dotMargin = dp((20f * currentScale).roundToInt().coerceAtLeast(12))
         val itemGap = dp((9f * currentScale).roundToInt().coerceAtLeast(5))
 
-        val badgeColor = palette.highlightPh
-        val marketLabelColor = palette.highlightPh
+        val badgeColor = palette.accent
+        val marketLabelColor = palette.accent
         val dotColor = NativeResourcePool.withAlpha(palette.accent, 0.85f)
 
         for (cell in cells) {
@@ -361,8 +364,12 @@ class NativeScreensaverTicker(private val context: Context) {
                 "market" -> {
                     item.addView(tickerText(cell.label, textSize, marketLabelColor, bold = true).apply { tag = "adapt_label" })
                     if (cell.value.isNotEmpty()) {
+                        val valTv = tickerText("", valSize, Color.WHITE, bold = true).apply {
+                            tag = "adapt_value:${cell.value}"
+                            text = formatTickerValueSpannable(cell.value, marketLabelColor)
+                        }
                         item.addView(
-                            tickerText(cell.value, valSize, palette.text, bold = true),
+                            valTv,
                             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                 marginStart = itemGap
                                 gravity = Gravity.CENTER_VERTICAL
@@ -425,15 +432,44 @@ class NativeScreensaverTicker(private val context: Context) {
         return group
     }
 
+    private fun formatTickerValueSpannable(rawValue: String, currencyColor: Int): CharSequence {
+        val sb = SpannableStringBuilder(rawValue)
+        var i = 0
+        while (i < rawValue.length) {
+            val ch = rawValue[i]
+            val isNumChar = (ch in '0'..'9') || (ch in '٠'..'٩') ||
+                ch == '.' || ch == ',' || ch == '/' || ch == '-' || ch == '+' || ch == '%' || ch.isWhitespace()
+            if (!isNumChar) {
+                val start = i
+                while (i < rawValue.length) {
+                    val c2 = rawValue[i]
+                    val num2 = (c2 in '0'..'9') || (c2 in '٠'..'٩') ||
+                        c2 == '.' || c2 == ',' || c2 == '/' || c2 == '-' || c2 == '+' || c2 == '%' || c2.isWhitespace()
+                    if (num2) break
+                    i++
+                }
+                sb.setSpan(ForegroundColorSpan(currencyColor), start, i, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else {
+                i++
+            }
+        }
+        return sb
+    }
+
     private fun tintExistingTrack(color: Int) {
         val badgeColor = resolveAdaptiveBadgeColor(color)
         val labelColor = resolveAdaptiveLabelColor(color)
         val dotColor = resolveAdaptiveDotColor(color)
         fun walk(v: View) {
-            when (v.tag) {
-                "adapt_badge" -> (v as? TextView)?.setTextColor(badgeColor)
-                "adapt_label" -> (v as? TextView)?.setTextColor(labelColor)
-                "adapt_dot" -> (v.background as? GradientDrawable)?.setColor(dotColor)
+            val tagStr = v.tag as? String
+            when {
+                tagStr == "adapt_badge" -> (v as? TextView)?.setTextColor(badgeColor)
+                tagStr == "adapt_label" -> (v as? TextView)?.setTextColor(labelColor)
+                tagStr == "adapt_dot" -> (v.background as? GradientDrawable)?.setColor(dotColor)
+                tagStr != null && tagStr.startsWith("adapt_value:") -> {
+                    val rawVal = tagStr.removePrefix("adapt_value:")
+                    (v as? TextView)?.text = formatTickerValueSpannable(rawVal, labelColor)
+                }
             }
             if (v is ViewGroup) {
                 for (i in 0 until v.childCount) walk(v.getChildAt(i))
@@ -443,14 +479,10 @@ class NativeScreensaverTicker(private val context: Context) {
     }
 
     private fun resolveAdaptiveBadgeColor(accent: Int): Int =
-        if (palette.accent == accent) palette.highlightPh else {
-            val lum = (0.299f * Color.red(accent) + 0.587f * Color.green(accent) + 0.114f * Color.blue(accent)) / 255f
-            val lift = if (lum < 0.45f) 0.58f else if (lum < 0.65f) 0.46f else 0.34f
-            mixRgb(accent, Color.WHITE, lift)
-        }
+        if (palette.accent == accent) palette.accent else accent
 
     private fun resolveAdaptiveLabelColor(accent: Int): Int =
-        if (palette.accent == accent) palette.highlightPh else mixRgb(accent, Color.WHITE, 0.62f)
+        if (palette.accent == accent) palette.accent else accent
 
     private fun resolveAdaptiveDotColor(accent: Int): Int =
         NativeResourcePool.withAlpha(if (palette.accent == accent) palette.accent else accent, 0.85f)

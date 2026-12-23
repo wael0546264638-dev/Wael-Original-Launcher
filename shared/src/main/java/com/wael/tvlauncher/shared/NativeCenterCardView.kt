@@ -96,6 +96,7 @@ class NativeCenterCardView(
     private val normalContainer = LinearLayout(context)
     private val headerBox = LinearLayout(context)
     private val titleView = TextView(context)
+    private val inlineHeaderDivider = View(context)
     private val subtitleView = TextView(context)
     private val headerDivider = View(context)
     private val bodyScroll = ScrollView(context)
@@ -160,6 +161,8 @@ class NativeCenterCardView(
     private var lastBgDrawable: GradientDrawable? = null
     private var lastProgressDrawable: GradientDrawable? = null
     private var lastDividerDrawable: GradientDrawable? = null
+    private var lastInlineDividerDrawable: GradientDrawable? = null
+    private var currentVeilAlpha: Float = 0f
 
     init {
         layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -223,19 +226,27 @@ class NativeCenterCardView(
         titleView.paint.isSubpixelText = true
         titleView.paint.isDither = false
         titleView.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        headerBox.addView(titleView, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        headerBox.addView(titleView, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+        inlineHeaderDivider.visibility = View.GONE
+        headerBox.addView(
+            inlineHeaderDivider,
+            LinearLayout.LayoutParams(0, dp(1).coerceAtLeast(1), 1f).apply {
+                marginStart = dp(10)
+                marginEnd = dp(10)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        )
 
         subtitleView.setTextColor(Color.rgb(226, 232, 240))
         subtitleView.maxLines = 1
         subtitleView.ellipsize = TextUtils.TruncateAt.END
         subtitleView.includeFontPadding = false
         subtitleView.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        headerBox.addView(subtitleView, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(10)
-        })
+        headerBox.addView(subtitleView, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         normalContainer.addView(headerBox, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        // 2dp adaptive gradient divider bar under header
+        // 2dp adaptive gradient divider bar under header (used in Classic mode; hidden in Featured Mode inline header)
         normalContainer.addView(headerDivider, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(2)).apply {
             topMargin = dp(6)
             bottomMargin = dp(4)
@@ -396,18 +407,40 @@ class NativeCenterCardView(
         }
     }
 
+    private fun lowAlphaFactor(): Float {
+        val effAlpha = if (cardNoBlur) 0f else cardAlpha
+        return ((0.48f - effAlpha) / 0.48f).coerceIn(0f, 1f)
+    }
+
+    private fun effectiveCardBgColor(): Int {
+        val effAlpha = if (cardNoBlur) 0f else cardAlpha
+        val wpLuma = SettingsStore.estimateCardWallpaperLuma(context)
+        val wpByte = (wpLuma * 255f).toInt().coerceIn(20, 245)
+        val wpApprox = Color.rgb(wpByte, wpByte, wpByte)
+        val panelBase = if (featuredMode) palette.panel else Color.rgb(6, 10, 18)
+        val cover = (effAlpha + currentVeilAlpha * (1f - effAlpha)).coerceIn(0f, 1f)
+        return NativeResourcePool.mixColor(wpApprox, panelBase, cover)
+    }
+
+    private fun applyContrastColor(color: Int, minContrast: Double = 4.5): Int {
+        val f = lowAlphaFactor()
+        if (f <= 0.05f) return color
+        return SettingsStore.ensureContrastOnBg(color, effectiveCardBgColor(), minContrast)
+    }
+
     /** Razor-sharp, haze-free adaptive title color optimized for 0% transparency & glass modes. */
     private fun crispHeaderTitleColor(baseColor: Int): Int {
         val vivid = highContrastAccent(baseColor)
         val needsExtraPop = cardNoBlur || cardAlpha <= 0.05f || (cardGlassMode && cardAlpha <= 0.75f)
         val minLum = if (needsExtraPop) 0.76f else 0.68f
         val lum = (0.2126f * Color.red(vivid) + 0.7152f * Color.green(vivid) + 0.0722f * Color.blue(vivid)) / 255f
-        return if (lum < minLum) {
+        val baseOut = if (lum < minLum) {
             val t = ((minLum - lum) / (1.0f - lum).coerceAtLeast(0.01f)).coerceIn(0.18f, 0.68f)
             NativeResourcePool.mixColor(vivid, Color.WHITE, t)
         } else {
             vivid
         }
+        return applyContrastColor(baseOut, 4.8)
     }
 
     fun setAccentColor(color: Int) {
@@ -415,11 +448,11 @@ class NativeCenterCardView(
         if (accentColor != color || palette != nextPal) {
             accentColor = color
             palette = nextPal
+            applyCardSurface()
             val vivid = if (featuredMode) featuredHeaderAccent() else highContrastAccent(color)
             titleView.setTextColor(if (featuredMode) vivid else crispHeaderTitleColor(color))
-            titleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+            applyTitleContrastShadow()
             applySubtitleStyling(vivid)
-            applyCardSurface()
             applyDividerGradient()
             applyProgressGradient()
             renderDots()
@@ -431,8 +464,20 @@ class NativeCenterCardView(
     }
 
     private fun featuredHeaderAccent(): Int {
-        val needsLift = cardNoBlur || cardAlpha <= 0.05f
-        return if (needsLift) NativeResourcePool.mixColor(palette.accent, Color.WHITE, 0.25f) else palette.accent
+        val f = lowAlphaFactor()
+        val lifted = if (f > 0.05f) NativeResourcePool.mixColor(palette.accent, Color.WHITE, 0.28f * f) else palette.accent
+        return applyContrastColor(lifted, 4.8)
+    }
+
+    private fun applyTitleContrastShadow() {
+        val f = lowAlphaFactor()
+        val wpLuma = SettingsStore.estimateCardWallpaperLuma(context)
+        if (f > 0.55f && wpLuma > 0.52f) {
+            val a = ((f - 0.55f) / 0.45f * 115f).toInt().coerceIn(0, 115)
+            titleView.setShadowLayer(dpF(0.75f), 0f, dpF(0.6f), Color.argb(a, 2, 5, 10))
+        } else {
+            titleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        }
     }
 
     fun setFocusedVisual(focused: Boolean) {
@@ -456,7 +501,7 @@ class NativeCenterCardView(
         applyCardSurface()
         applyDividerGradient()
         subtitleView.text = currentSubtitleText(getCurrentTabKey())
-        applySubtitleStyling(highContrastAccent(accentColor))
+        applySubtitleStyling(if (featuredMode) featuredHeaderAccent() else highContrastAccent(accentColor))
         syncProgressPlayback()
         invalidate()
     }
@@ -634,29 +679,27 @@ class NativeCenterCardView(
         val activeAccent = if (featuredMode) palette.accent else accentColor
         val panelBase = if (featuredMode) palette.panel else Color.rgb(6, 10, 18)
 
-        // Unified Full-Card Dark Readability Scrim: Covers 100% of cardShell edge-to-edge with matching 12dp corners
-        val scrimStrength = when {
-            isZeroAlpha || cardAlpha <= 0.08f -> 1.0f
-            cardAlpha >= 0.78f -> 0.0f
-            else -> (0.78f - cardAlpha) / 0.70f
-        }
-        if (scrimStrength > 0.01f && !photoModeActive) {
+        // Uniform Contrast Veil: WCAG-aware uniform protective scrim across 100% of cardShell at low/0% alpha
+        val lowF = lowAlphaFactor()
+        if (lowF > 0.01f && !photoModeActive) {
+            val wpLuma = SettingsStore.estimateCardWallpaperLuma(context)
+            val veilA = ((0.22f + wpLuma * 0.22f) * lowF).coerceIn(0.06f, 0.44f)
+            currentVeilAlpha = veilA
             readabilityScrimView.visibility = View.VISIBLE
             readabilityScrimView.alpha = 1.0f
-            val scrimA = (scrimStrength * 0.28f).coerceIn(0.06f, 0.29f)
-            val headerScrimA = if (isZeroAlpha) (scrimA * 1.24f).coerceIn(0.08f, 0.36f) else scrimA
             val pr = Color.red(panelBase); val pg = Color.green(panelBase); val pb = Color.blue(panelBase)
             readabilityScrimView.background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.argb((headerScrimA * 255f).toInt(), pr, pg, pb),
-                    Color.argb(((scrimA * 0.88f) * 255f).toInt(), pr, pg, pb),
-                    Color.argb((scrimA * 255f).toInt(), pr, pg, pb)
+                    Color.argb(((veilA * 1.04f).coerceAtMost(0.46f) * 255f).toInt(), pr, pg, pb),
+                    Color.argb(((veilA * 0.98f) * 255f).toInt(), pr, pg, pb),
+                    Color.argb(((veilA * 1.02f).coerceAtMost(0.45f) * 255f).toInt(), pr, pg, pb)
                 )
             ).apply {
                 cornerRadius = radiusPx
             }
         } else {
+            currentVeilAlpha = 0f
             readabilityScrimView.visibility = View.GONE
         }
 
@@ -844,17 +887,6 @@ class NativeCenterCardView(
 
     private fun applyDividerGradient() {
         val activeAccent = if (featuredMode) palette.accent else accentColor
-        val targetH = if (featuredMode) dp(1).coerceAtLeast(1) else dp(2)
-        (headerDivider.layoutParams as? MarginLayoutParams)?.let { lp ->
-            val targetTop = if (featuredMode) dp(4) else dp(6)
-            val targetBot = dp(4)
-            if (lp.height != targetH || lp.topMargin != targetTop || lp.bottomMargin != targetBot) {
-                lp.height = targetH
-                lp.topMargin = targetTop
-                lp.bottomMargin = targetBot
-                headerDivider.layoutParams = lp
-            }
-        }
         val strongA = when {
             pausedForBrowse -> 255
             cardFocused -> 255
@@ -866,27 +898,87 @@ class NativeCenterCardView(
             featuredMode -> 92
             else -> 97
         }
-        val gd = (lastDividerDrawable ?: GradientDrawable()).apply {
-            orientation = GradientDrawable.Orientation.RIGHT_LEFT
-            colors = if (featuredMode) {
-                intArrayOf(
+
+        if (featuredMode) {
+            // Inline Micro Header: hairline sits on the same horizontal row between title and hint, saving vertical space
+            headerDivider.visibility = View.GONE
+            inlineHeaderDivider.visibility = View.VISIBLE
+            (titleView.layoutParams as? LinearLayout.LayoutParams)?.let { tlp ->
+                if (tlp.width != LinearLayout.LayoutParams.WRAP_CONTENT || tlp.weight != 0f) {
+                    tlp.width = LinearLayout.LayoutParams.WRAP_CONTENT
+                    tlp.weight = 0f
+                    titleView.layoutParams = tlp
+                }
+            }
+            titleView.maxWidth = (dp(230) * cardScale).toInt().coerceAtLeast(dp(150))
+            (headerBox.layoutParams as? MarginLayoutParams)?.let { hlp ->
+                val wantBot = dp(4)
+                if (hlp.bottomMargin != wantBot) {
+                    hlp.bottomMargin = wantBot
+                    headerBox.layoutParams = hlp
+                }
+            }
+            (inlineHeaderDivider.layoutParams as? LinearLayout.LayoutParams)?.let { ilp ->
+                val h = dp(1).coerceAtLeast(1)
+                if (ilp.height != h) {
+                    ilp.height = h
+                    inlineHeaderDivider.layoutParams = ilp
+                }
+            }
+            val inlineGd = (lastInlineDividerDrawable ?: GradientDrawable()).apply {
+                orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                colors = intArrayOf(
                     Color.argb(strongA, Color.red(activeAccent), Color.green(activeAccent), Color.blue(activeAccent)),
                     Color.argb(midA, Color.red(activeAccent), Color.green(activeAccent), Color.blue(activeAccent)),
                     Color.TRANSPARENT
                 )
-            } else {
-                val whiteA = if (pausedForBrowse || cardFocused) 72 else 46
-                intArrayOf(
+                cornerRadius = dpF(999f)
+            }
+            lastInlineDividerDrawable = inlineGd
+            inlineHeaderDivider.background = inlineGd
+        } else {
+            // Classic Header: title spans full width and 2dp gradient bar sits underneath
+            inlineHeaderDivider.visibility = View.GONE
+            headerDivider.visibility = View.VISIBLE
+            (titleView.layoutParams as? LinearLayout.LayoutParams)?.let { tlp ->
+                if (tlp.width != 0 || tlp.weight != 1f) {
+                    tlp.width = 0
+                    tlp.weight = 1f
+                    titleView.layoutParams = tlp
+                }
+            }
+            titleView.maxWidth = Int.MAX_VALUE
+            (headerBox.layoutParams as? MarginLayoutParams)?.let { hlp ->
+                if (hlp.bottomMargin != 0) {
+                    hlp.bottomMargin = 0
+                    headerBox.layoutParams = hlp
+                }
+            }
+            (headerDivider.layoutParams as? MarginLayoutParams)?.let { lp ->
+                val targetH = dp(2)
+                val targetTop = dp(6)
+                val targetBot = dp(4)
+                if (lp.height != targetH || lp.topMargin != targetTop || lp.bottomMargin != targetBot) {
+                    lp.height = targetH
+                    lp.topMargin = targetTop
+                    lp.bottomMargin = targetBot
+                    headerDivider.layoutParams = lp
+                }
+            }
+            val whiteA = if (pausedForBrowse || cardFocused) 72 else 46
+            val gd = (lastDividerDrawable ?: GradientDrawable()).apply {
+                orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                colors = intArrayOf(
                     Color.argb(strongA, Color.red(activeAccent), Color.green(activeAccent), Color.blue(activeAccent)),
                     Color.argb(midA, Color.red(activeAccent), Color.green(activeAccent), Color.blue(activeAccent)),
                     Color.argb(whiteA, 255, 255, 255),
                     Color.TRANSPARENT
                 )
+                cornerRadius = dpF(999f)
             }
-            cornerRadius = dpF(999f)
+            lastDividerDrawable = gd
+            headerDivider.background = gd
         }
-        lastDividerDrawable = gd
-        headerDivider.background = gd
     }
 
     private fun applyProgressGradient() {
@@ -1138,8 +1230,14 @@ class NativeCenterCardView(
         tabDotsRow.visibility = if (count > 1) View.VISIBLE else View.GONE
         progressTrack.visibility = View.VISIBLE
         if (count <= 1) return
-        val activeCol = if (featuredMode) palette.accent else accentColor
-        val inactiveCol = if (featuredMode) NativeResourcePool.withAlpha(palette.sub, 0.55f) else Color.argb(95, 255, 255, 255)
+        val activeCol = applyContrastColor(if (featuredMode) palette.accent else accentColor, 4.2)
+        val lowF = lowAlphaFactor()
+        val inactiveBase = if (featuredMode) {
+            NativeResourcePool.mixColor(palette.sub, Color.WHITE, 0.70f * lowF)
+        } else {
+            Color.rgb(200, 210, 224)
+        }
+        val inactiveCol = NativeResourcePool.withAlpha(inactiveBase, if (lowF > 0.2f) 0.72f else 0.55f)
         for (i in 0 until count) {
             val active = i == activeTabIdx
             val dot = View(context).apply {
@@ -1156,12 +1254,22 @@ class NativeCenterCardView(
     }
 
     private fun applySubtitleStyling(vividAccent: Int) {
-        subtitleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        val lowF = lowAlphaFactor()
+        if (lowF > 0.05f) {
+            subtitleView.setShadowLayer(dpF(1.0f), 0f, dpF(0.75f), Color.argb((200f * lowF).toInt().coerceIn(0, 210), 2, 5, 10))
+        } else {
+            subtitleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        }
         subtitleView.alpha = 1.0f
         subtitleView.background = null
         subtitleView.setPadding(0, 0, 0, 0)
-        val idleSub = if (featuredMode) palette.sub else Color.rgb(226, 232, 240)
-        subtitleView.setTextColor(if (pausedForBrowse) vividAccent else idleSub)
+        val rawSub = if (featuredMode) {
+            NativeResourcePool.mixColor(palette.sub, Color.WHITE, 0.78f * lowF)
+        } else {
+            Color.rgb(226, 232, 240)
+        }
+        val idleSub = applyContrastColor(rawSub, 4.5)
+        subtitleView.setTextColor(if (pausedForBrowse) applyContrastColor(vividAccent, 4.6) else idleSub)
     }
 
     private fun currentSubtitleText(tab: String): String {
@@ -1265,11 +1373,17 @@ class NativeCenterCardView(
         rowsContainer.measure(wExact, hUnsp)
         footerBox.measure(wExact, hUnsp)
 
-        val divLp = headerDivider.layoutParams as? MarginLayoutParams
-        val rawDivH = divLp?.height?.takeIf { it > 0 } ?: if (featuredMode) dp(1).coerceAtLeast(1) else dp(2)
-        val divH = rawDivH + (divLp?.topMargin ?: dp(6)) + (divLp?.bottomMargin ?: dp(4))
+        val headerLp = headerBox.layoutParams as? MarginLayoutParams
+        val headerBot = headerLp?.bottomMargin ?: 0
+        val divH = if (headerDivider.visibility == View.GONE) {
+            0
+        } else {
+            val divLp = headerDivider.layoutParams as? MarginLayoutParams
+            val rawDivH = divLp?.height?.takeIf { it > 0 } ?: dp(2)
+            rawDivH + (divLp?.topMargin ?: dp(6)) + (divLp?.bottomMargin ?: dp(4))
+        }
         val nonBodyH = normalContainer.paddingTop + normalContainer.paddingBottom +
-            headerBox.measuredHeight + divH + footerBox.measuredHeight
+            headerBox.measuredHeight + headerBot + divH + footerBox.measuredHeight
         val naturalH = nonBodyH + rowsContainer.measuredHeight
 
         // If content exceeds screen cap, bound bodyScroll so it scrolls internally; otherwise hug exact content tightly
@@ -1421,15 +1535,18 @@ class NativeCenterCardView(
         val eastern = SettingsStore.isEasternNumerals(sp)
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
 
-        // Deep, rich, high-saturation adaptive colors with crisp legibility across all 15 tabs
-        val vividAccent = if (featuredMode) featuredHeaderAccent() else highContrastAccent(accentColor)
+        // Deep, rich, high-saturation adaptive colors with WCAG contrast protection across all 15 tabs
+        val vividAccent = applyContrastColor(
+            if (featuredMode) featuredHeaderAccent() else highContrastAccent(accentColor),
+            4.8
+        )
         val crispTitleColor = if (featuredMode) vividAccent else crispHeaderTitleColor(accentColor)
 
         // Header title: Featured Mode -> Inline Micro Header (ThmanyahDisplay-Bold ~14.5sp); Classic -> Amiri Bold 20sp
         titleView.typeface = if (featuredMode) tfFeaturedHeader else tfTitleAmiri
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (featuredMode) 14.5f else 20f) * fontScale)
         titleView.setTextColor(crispTitleColor)
-        titleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        applyTitleContrastShadow()
         titleView.paint.isAntiAlias = true
         titleView.paint.isSubpixelText = true
         titleView.paint.isDither = false
@@ -1604,34 +1721,38 @@ class NativeCenterCardView(
                 row.addView(wView, LinearLayout.LayoutParams(iconSz, iconSz).apply { marginEnd = dp(9) })
                 animateWeatherGlyph(wView, item.weatherIconKey, item.weatherCond)
             }
-            val textColor = if (featuredMode) {
+            val lowF = lowAlphaFactor()
+            val textColorRaw = if (featuredMode) {
                 when {
-                    item.memorial -> palette.sub
-                    item.sacredExp -> NativeResourcePool.mixColor(palette.text, palette.sub, 0.32f)
+                    item.memorial -> NativeResourcePool.mixColor(palette.sub, Color.WHITE, 0.78f * lowF)
+                    item.sacredExp -> NativeResourcePool.mixColor(NativeResourcePool.mixColor(palette.text, palette.sub, 0.32f), Color.WHITE, 0.70f * lowF)
                     item.highlight || item.sacredRef -> vividAccent
-                    else -> palette.text
+                    else -> if (lowF > 0.2f) NativeResourcePool.mixColor(palette.text, Color.WHITE, lowF) else palette.text
                 }
             } else {
                 when {
-                    item.memorial -> Color.rgb(218, 226, 236)
-                    item.sacredExp -> Color.rgb(214, 224, 240)
+                    item.memorial -> NativeResourcePool.mixColor(Color.rgb(218, 226, 236), Color.WHITE, 0.75f * lowF)
+                    item.sacredExp -> NativeResourcePool.mixColor(Color.rgb(214, 224, 240), Color.WHITE, 0.75f * lowF)
                     item.highlight || item.sacredRef -> vividAccent
-                    else -> Color.rgb(248, 250, 252)
+                    else -> if (lowF > 0.2f) Color.WHITE else Color.rgb(248, 250, 252)
                 }
             }
-            val valueColor = if (featuredMode) {
+            val valueColorRaw = if (featuredMode) {
                 when {
-                    item.memorial -> palette.sub
+                    item.memorial -> NativeResourcePool.mixColor(palette.sub, Color.WHITE, 0.78f * lowF)
                     item.highlight -> vividAccent
-                    else -> palette.highlightPh
+                    else -> NativeResourcePool.mixColor(palette.highlightPh, Color.WHITE, 0.65f * lowF)
                 }
             } else {
                 when {
-                    item.memorial -> Color.rgb(218, 226, 236)
+                    item.memorial -> NativeResourcePool.mixColor(Color.rgb(218, 226, 236), Color.WHITE, 0.75f * lowF)
                     item.highlight -> vividAccent
-                    else -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.24f)
+                    else -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.24f + 0.50f * lowF)
                 }
             }
+            val textColor = applyContrastColor(textColorRaw, 5.0)
+            val valueColor = applyContrastColor(valueColorRaw, 4.8)
+            val contourAlpha = if (lowF > 0.05f) (205f * lowF).toInt().coerceIn(0, 210) else 0
             val lTv = TextView(context).apply {
                 val localized = NativeResourcePool.localizeDigits(item.left, eastern)
                 text = when {
@@ -1650,7 +1771,11 @@ class NativeCenterCardView(
                     }) * fontScale * cardScale.coerceIn(0.85f, 1.15f)
                 )
                 setTextColor(textColor)
-                setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+                if (contourAlpha > 0) {
+                    setShadowLayer(dpF(1.05f), 0f, dpF(0.75f), Color.argb(contourAlpha, 2, 5, 10))
+                } else {
+                    setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+                }
                 maxLines = when {
                     item.sacred -> 4
                     item.sacredExp -> 3
@@ -1669,7 +1794,11 @@ class NativeCenterCardView(
                     typeface = tfNumeral
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f * fontScale * cardScale.coerceIn(0.85f, 1.15f))
                     setTextColor(valueColor)
-                    setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+                    if (contourAlpha > 0) {
+                        setShadowLayer(dpF(1.05f), 0f, dpF(0.75f), Color.argb(contourAlpha, 2, 5, 10))
+                    } else {
+                        setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+                    }
                     maxLines = 1
                     includeFontPadding = false
                     alpha = 1.0f

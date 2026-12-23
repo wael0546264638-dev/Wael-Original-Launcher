@@ -17,7 +17,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -422,24 +425,49 @@ class NativeHomeViews(
     }
 
     private fun resolveAdaptiveLabelColor(accent: Int): Int =
-        if (palette.accent == accent) palette.highlightPh else mixRgb(accent, Color.WHITE, 0.62f)
+        if (palette.accent == accent) palette.accent else accent
 
     private fun resolveAdaptiveBadgeColor(accent: Int): Int =
-        if (palette.accent == accent) palette.highlightPh else {
-            val lum = (0.299f * Color.red(accent) + 0.587f * Color.green(accent) + 0.114f * Color.blue(accent)) / 255f
-            val lift = if (lum < 0.45f) 0.54f else if (lum < 0.65f) 0.38f else 0.22f
-            mixRgb(accent, Color.WHITE, lift)
+        if (palette.accent == accent) palette.accent else accent
+
+    private fun formatTickerValueSpannable(rawValue: String, currencyColor: Int): CharSequence {
+        val sb = SpannableStringBuilder(rawValue)
+        var i = 0
+        while (i < rawValue.length) {
+            val ch = rawValue[i]
+            val isNumChar = (ch in '0'..'9') || (ch in '٠'..'٩') ||
+                ch == '.' || ch == ',' || ch == '/' || ch == '-' || ch == '+' || ch == '%' || ch.isWhitespace()
+            if (!isNumChar) {
+                val start = i
+                while (i < rawValue.length) {
+                    val c2 = rawValue[i]
+                    val num2 = (c2 in '0'..'9') || (c2 in '٠'..'٩') ||
+                        c2 == '.' || c2 == ',' || c2 == '/' || c2 == '-' || c2 == '+' || c2 == '%' || c2.isWhitespace()
+                    if (num2) break
+                    i++
+                }
+                sb.setSpan(ForegroundColorSpan(currencyColor), start, i, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else {
+                i++
+            }
         }
+        return sb
+    }
 
     private fun tintExistingTickerTrack(color: Int) {
         val badgeCol = resolveAdaptiveBadgeColor(color)
         val labelCol = resolveAdaptiveLabelColor(color)
         val dotCol = if (palette.accent == color) palette.accent else color
         fun walk(v: View) {
-            when (v.tag) {
-                "adapt_badge" -> (v as? TextView)?.setTextColor(badgeCol)
-                "adapt_label" -> (v as? TextView)?.setTextColor(labelCol)
-                "adapt_dot" -> (v.background as? GradientDrawable)?.setColor(dotCol)
+            val tagStr = v.tag as? String
+            when {
+                tagStr == "adapt_badge" -> (v as? TextView)?.setTextColor(badgeCol)
+                tagStr == "adapt_label" -> (v as? TextView)?.setTextColor(labelCol)
+                tagStr == "adapt_dot" -> (v.background as? GradientDrawable)?.setColor(dotCol)
+                tagStr != null && tagStr.startsWith("adapt_value:") -> {
+                    val rawVal = tagStr.removePrefix("adapt_value:")
+                    (v as? TextView)?.text = formatTickerValueSpannable(rawVal, labelCol)
+                }
             }
             if (v is ViewGroup) {
                 for (i in 0 until v.childCount) walk(v.getChildAt(i))
@@ -684,10 +712,10 @@ class NativeHomeViews(
         }
 
         val cAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARALPHA, 0.85f).coerceIn(0f, 1f)
-        val isGlass = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARGLASS, false)
+        val barStyle = SettingsStore.resolveCompactBarStyle(s)
         val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARNOBLUR, false)
         val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARCOLORPULL, 0.0f).coerceIn(0f, 1f)
-        val styleSig = "$cAlpha|$isGlass|$isNoBlur|$pull|$dividersOn|$accentColor|${palette.panel}|${palette.accent}"
+        val styleSig = "$cAlpha|$barStyle|$isNoBlur|$pull|$dividersOn|$accentColor|${palette.panel}|${palette.accent}"
         if (styleSig == lastCompactStyleSig && compactBar.background != null) return
         lastCompactStyleSig = styleSig
 
@@ -695,8 +723,8 @@ class NativeHomeViews(
         val effectiveDividers = dividersOn && !fullyTransparent
         val dividerColor = if (effectiveDividers) NativeResourcePool.withAlpha(palette.accent, 0.22f) else Color.TRANSPARENT
 
-        compactBar.background = if (fullyTransparent) {
-            GlassBarDrawable(
+        compactBar.background = when {
+            fullyTransparent -> GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT),
                 positions = floatArrayOf(0f, 0.70f, 1f),
@@ -706,45 +734,70 @@ class NativeHomeViews(
                 dividerWidthPx = dp(1),
                 showDividers = effectiveDividers
             )
-        } else if (isGlass) {
-            val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
-            val botRgb = mixRgb(palette.panel, palette.accent, 0.08f * pull)
-            val midRgb = mixRgb(palette.panel, palette.accent, 0.22f * pull)
-            val topRgb = mixRgb(mixRgb(palette.panel, palette.accent, 0.36f * pull), Color.WHITE, 0.14f)
-            GlassBarDrawable(
-                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
-                fillColors = intArrayOf(
-                    Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
-                    Color.argb((cAlpha * 0.80f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
-                    Color.argb((cAlpha * 0.56f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
-                ),
-                positions = floatArrayOf(0f, 0.70f, 1f),
-                topBorderColor = NativeResourcePool.withAlpha(palette.accent, 0.24f),
-                topBorderPx = dp(1),
-                dividerColor = dividerColor,
-                dividerWidthPx = dp(1),
-                showDividers = effectiveDividers
-            )
-        } else {
-            val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
-            val botRgb = mixRgb(palette.panel, palette.accent, 0.14f * pull)
-            val midRgb = mixRgb(palette.panel, palette.accent, 0.26f * pull)
-            val topRgb = mixRgb(palette.tile, palette.accent, 0.34f * pull)
-            val borderCol = NativeResourcePool.withAlpha(palette.accent, (0.18f + 0.24f * pull).coerceIn(0.16f, 0.45f))
-            GlassBarDrawable(
-                orientation = GradientDrawable.Orientation.BOTTOM_TOP,
-                fillColors = intArrayOf(
-                    Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
-                    Color.argb(aInt, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
-                    Color.argb(aInt, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
-                ),
-                positions = floatArrayOf(0f, 0.68f, 1f),
-                topBorderColor = borderCol,
-                topBorderPx = dp(1),
-                dividerColor = dividerColor,
-                dividerWidthPx = dp(1),
-                showDividers = effectiveDividers
-            )
+            barStyle == "dark-glass" -> {
+                // التدرج الزجاجي الأسود الداكن (الافتراضي): أسود زجاجي كثيف في الأسفل خلف النصوص، أخف في الوسط، وأكثر شفافية في الأعلى
+                val aBot = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
+                val aMid = (cAlpha * 0.58f * 255f).roundToInt().coerceIn(0, 255)
+                val aTop = (cAlpha * 0.14f * 255f).roundToInt().coerceIn(0, 255)
+                val botRgb = mixRgb(Color.rgb(3, 5, 9), palette.panel, 0.22f * pull)
+                val midRgb = mixRgb(Color.rgb(6, 9, 15), palette.accent, 0.14f * pull)
+                val topRgb = mixRgb(Color.rgb(12, 16, 26), palette.accent, 0.22f * pull)
+                GlassBarDrawable(
+                    orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                    fillColors = intArrayOf(
+                        Color.argb(aBot, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
+                        Color.argb(aMid, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                        Color.argb(aTop, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                    ),
+                    positions = floatArrayOf(0f, 0.56f, 1f),
+                    topBorderColor = NativeResourcePool.withAlpha(palette.accent, (0.12f + 0.16f * pull).coerceIn(0.08f, 0.30f)),
+                    topBorderPx = dp(1),
+                    dividerColor = dividerColor,
+                    dividerWidthPx = dp(1),
+                    showDividers = effectiveDividers
+                )
+            }
+            barStyle == "glass" -> {
+                val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
+                val botRgb = mixRgb(palette.panel, palette.accent, 0.08f * pull)
+                val midRgb = mixRgb(palette.panel, palette.accent, 0.22f * pull)
+                val topRgb = mixRgb(mixRgb(palette.panel, palette.accent, 0.36f * pull), Color.WHITE, 0.14f)
+                GlassBarDrawable(
+                    orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                    fillColors = intArrayOf(
+                        Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
+                        Color.argb((cAlpha * 0.80f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                        Color.argb((cAlpha * 0.56f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                    ),
+                    positions = floatArrayOf(0f, 0.70f, 1f),
+                    topBorderColor = NativeResourcePool.withAlpha(palette.accent, 0.24f),
+                    topBorderPx = dp(1),
+                    dividerColor = dividerColor,
+                    dividerWidthPx = dp(1),
+                    showDividers = effectiveDividers
+                )
+            }
+            else -> {
+                val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
+                val botRgb = mixRgb(palette.panel, palette.accent, 0.14f * pull)
+                val midRgb = mixRgb(palette.panel, palette.accent, 0.26f * pull)
+                val topRgb = mixRgb(palette.tile, palette.accent, 0.34f * pull)
+                val borderCol = NativeResourcePool.withAlpha(palette.accent, (0.18f + 0.24f * pull).coerceIn(0.16f, 0.45f))
+                GlassBarDrawable(
+                    orientation = GradientDrawable.Orientation.BOTTOM_TOP,
+                    fillColors = intArrayOf(
+                        Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
+                        Color.argb(aInt, Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                        Color.argb(aInt, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                    ),
+                    positions = floatArrayOf(0f, 0.68f, 1f),
+                    topBorderColor = borderCol,
+                    topBorderPx = dp(1),
+                    dividerColor = dividerColor,
+                    dividerWidthPx = dp(1),
+                    showDividers = effectiveDividers
+                )
+            }
         }
     }
 
@@ -1032,8 +1085,8 @@ class NativeHomeViews(
         val dotSize = dp((4.5f * currentTickerScale).roundToInt().coerceAtLeast(3))
         val dotMargin = dp((16f * currentTickerScale).roundToInt().coerceAtLeast(10))
         val itemGap = dp((6f * currentTickerScale).roundToInt().coerceAtLeast(4))
-        val labelColor = palette.highlightPh
-        val badgeColor = palette.highlightPh
+        val labelColor = palette.accent
+        val badgeColor = palette.accent
         val dotCol = palette.accent
 
         for (cell in cells) {
@@ -1048,8 +1101,12 @@ class NativeHomeViews(
                 "market" -> {
                     itemView.addView(tickerText(cell.label, textSizeSp, labelColor, bold = true).apply { tag = "adapt_label" })
                     if (cell.value.isNotEmpty()) {
+                        val valTv = tickerText("", textSizeSp, Color.WHITE, bold = true).apply {
+                            tag = "adapt_value:${cell.value}"
+                            text = formatTickerValueSpannable(cell.value, labelColor)
+                        }
                         itemView.addView(
-                            tickerText(cell.value, textSizeSp, palette.text, bold = true),
+                            valTv,
                             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                 marginStart = itemGap
                                 gravity = Gravity.CENTER_VERTICAL

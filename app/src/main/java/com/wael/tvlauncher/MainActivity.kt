@@ -300,6 +300,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         SettingsStore.KEY_TOPBARSCALE,
         SettingsStore.KEY_COMPACTBARALPHA,
         SettingsStore.KEY_COMPACTBARGLASS,
+        SettingsStore.KEY_COMPACTBARSTYLE,
         SettingsStore.KEY_COMPACTBARNOBLUR,
         SettingsStore.KEY_COMPACTBARCOLORPULL,
         SettingsStore.KEY_COMPACTBARDIVIDERS,
@@ -331,6 +332,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 SettingsStore.KEY_TOPBARSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
                 SettingsStore.KEY_COMPACTBARALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.85f).toDouble())
                 SettingsStore.KEY_COMPACTBARGLASS -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
+                SettingsStore.KEY_COMPACTBARSTYLE -> obj.put(k, SettingsStore.resolveCompactBarStyle(sp))
                 SettingsStore.KEY_COMPACTBARNOBLUR -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, false))
                 SettingsStore.KEY_COMPACTBARCOLORPULL -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.0f).toDouble())
                 SettingsStore.KEY_COMPACTBARDIVIDERS -> obj.put(k, SettingsStore.getBooleanSafely(sp, k, true))
