@@ -526,6 +526,7 @@ class OnboardingActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dpF(v: Float): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun panelBackground(): GradientDrawable = GradientDrawable().apply {
         cornerRadius = dp(24).toFloat()
@@ -1344,7 +1345,7 @@ class OnboardingActivity : Activity() {
                 )
             ).apply {
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(1.5f), Color.argb(140, ar, ag, ab))
+                setStroke(dpF(1.5f), Color.argb(140, ar, ag, ab))
             }
             setPadding(dp(14), dp(10), dp(14), dp(12))
         }
@@ -1407,7 +1408,7 @@ class OnboardingActivity : Activity() {
                             else -> Color.argb(85, 30, 41, 59)
                         }
                     )
-                    setStroke(dp(1.2f), if (f) Color.WHITE else if (isAccent) accentColor else Color.argb(90, 255, 255, 255))
+                    setStroke(dpF(1.2f), if (f) Color.WHITE else if (isAccent) accentColor else Color.argb(90, 255, 255, 255))
                 }
                 btn.setTextColor(if (f) Color.rgb(10, 14, 24) else Color.WHITE)
             }
@@ -1545,7 +1546,7 @@ class OnboardingActivity : Activity() {
                             cornerRadius = dp(12).toFloat()
                             orientation = GradientDrawable.Orientation.TOP_BOTTOM
                             colors = intArrayOf(Color.argb(200, (ar * 0.2f + 25).toInt(), (ag * 0.2f + 35).toInt(), (ab * 0.2f + 55).toInt()), Color.argb(220, 12, 18, 30))
-                            setStroke(dp(1.2f), Color.argb(160, ar, ag, ab))
+                            setStroke(dpF(1.2f), Color.argb(160, ar, ag, ab))
                         }
                     }
                     // Specular shimmer
@@ -1662,7 +1663,7 @@ class OnboardingActivity : Activity() {
                             cornerRadius = dp(10).toFloat()
                             orientation = GradientDrawable.Orientation.RIGHT_LEFT
                             colors = intArrayOf(Color.argb(160, 40, 28, 12), Color.argb(180, 20, 25, 40))
-                            setStroke(dp(1.2f), Color.argb(180, 251, 191, 36))
+                            setStroke(dpF(1.2f), Color.argb(180, 251, 191, 36))
                         }
                     }
                     val crescentTv = TextView(this).apply {
@@ -1790,7 +1791,7 @@ class OnboardingActivity : Activity() {
                             cornerRadius = dp(12).toFloat()
                             orientation = GradientDrawable.Orientation.TOP_BOTTOM
                             colors = intArrayOf(Color.argb(190, 22, 34, 56), Color.argb(220, 10, 16, 28))
-                            setStroke(dp(1.2f), Color.argb(160, ar, ag, ab))
+                            setStroke(dpF(1.2f), Color.argb(160, ar, ag, ab))
                         }
                     }
                     val ayaTv = TextView(this).apply {
