@@ -241,6 +241,7 @@ class NativeCenterCardView(
         bodyScroll.isFocusable = false
         rowsContainer.orientation = LinearLayout.VERTICAL
         rowsContainer.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        rowsContainer.setPadding(0, 0, 0, dp(4))
         bodyScroll.addView(rowsContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         normalContainer.addView(bodyScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -370,15 +371,22 @@ class NativeCenterCardView(
     fun getActiveTabListCsv(): String = activeTabs.joinToString(",")
     fun isPhotoCardActive(): Boolean = photoModeActive
 
-    /** Deep, rich, high-saturation accent color that never looks washed-out or pale over bright wallpapers. */
+    /** Luminous, high-contrast adaptive color preserving wallpaper hue while eliminating dark blur on TV displays. */
     private fun highContrastAccent(baseColor: Int): Int {
         val hsv = FloatArray(3)
         Color.colorToHSV(baseColor, hsv)
         if (hsv[1] > 0.08f) {
-            hsv[1] = (hsv[1] * 1.32f).coerceIn(0.62f, 1.0f)
+            hsv[1] = (hsv[1] * 1.10f).coerceIn(0.48f, 0.78f)
         }
-        hsv[2] = hsv[2].coerceIn(0.84f, 0.98f)
-        return Color.HSVToColor(255, hsv)
+        hsv[2] = 1.0f
+        val pure = Color.HSVToColor(255, hsv)
+        val lum = (0.2126f * Color.red(pure) + 0.7152f * Color.green(pure) + 0.0722f * Color.blue(pure)) / 255f
+        return if (lum < 0.62f) {
+            val t = ((0.62f - lum) / (1.0f - lum).coerceAtLeast(0.01f)).coerceIn(0f, 0.72f)
+            NativeResourcePool.mixColor(pure, Color.WHITE, t)
+        } else {
+            pure
+        }
     }
 
     fun setAccentColor(color: Int) {
@@ -1159,7 +1167,7 @@ class NativeCenterCardView(
 
     private fun computeExactNormalHeight(widthPx: Int): Int {
         val cap = if (maxHeightPx > 0) maxHeightPx else dp(520)
-        val innerW = (widthPx - normalContainer.paddingLeft - normalContainer.paddingRight).coerceAtLeast(dp(120))
+        val innerW = (widthPx - paddingLeft - paddingRight - normalContainer.paddingLeft - normalContainer.paddingRight).coerceAtLeast(dp(120))
         val wExact = MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY)
         val hUnsp = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
 
@@ -1172,10 +1180,11 @@ class NativeCenterCardView(
         val nonBodyH = normalContainer.paddingTop + normalContainer.paddingBottom +
             headerBox.measuredHeight + divH + footerBox.measuredHeight
         val naturalH = nonBodyH + rowsContainer.measuredHeight
+        val targetNaturalH = naturalH + dp(26)
 
-        // If content exceeds screen cap, bound bodyScroll so it scrolls internally; otherwise hug exact content
+        // If content exceeds screen cap, bound bodyScroll so it scrolls internally; otherwise hug content + 26dp safety margin
         val bLp = bodyScroll.layoutParams
-        val wantBodyH = if (naturalH > cap) {
+        val wantBodyH = if (targetNaturalH > cap) {
             (cap - nonBodyH).coerceAtLeast(dp(40))
         } else {
             LayoutParams.WRAP_CONTENT
@@ -1184,7 +1193,7 @@ class NativeCenterCardView(
             bLp.height = wantBodyH
             bodyScroll.layoutParams = bLp
         }
-        return naturalH.coerceAtMost(cap).coerceAtLeast(nonBodyH + dp(12))
+        return targetNaturalH.coerceAtMost(cap).coerceAtLeast(nonBodyH + dp(38))
     }
 
     private fun pinExactNormalHeight(widthPx: Int) {
@@ -1339,11 +1348,7 @@ class NativeCenterCardView(
 
         rowsContainer.removeAllViews()
         rowsContainer.alpha = 1.0f
-        val dividerColor = if (cardNoBlur || cardAlpha <= 0.12f) {
-            Color.argb(128, 255, 255, 255)
-        } else {
-            Color.argb(54, 255, 255, 255)
-        }
+        bodyScroll.scrollTo(0, 0)
 
         val entries = ArrayList<RowEntry>()
         when (tab) {
@@ -1482,8 +1487,8 @@ class NativeCenterCardView(
                     setPadding(dp(10), rowPadV, dp(10), rowPadV)
                     background = GradientDrawable().apply {
                         cornerRadius = dpF(8f)
-                        setColor(NativeResourcePool.mixColor(Color.argb(150, 6, 10, 18), vividAccent, 0.14f))
-                        setStroke(dp(1).coerceAtLeast(1), NativeResourcePool.withAlpha(vividAccent, 0.68f))
+                        setColor(NativeResourcePool.withAlpha(vividAccent, 0.14f))
+                        setStroke(dp(1).coerceAtLeast(1), NativeResourcePool.withAlpha(vividAccent, 0.58f))
                     }
                 } else {
                     setPadding(dp(2), rowPadV, dp(2), rowPadV)
@@ -1496,14 +1501,14 @@ class NativeCenterCardView(
                 animateWeatherGlyph(wView, item.weatherIconKey, item.weatherCond)
             }
             val textColor = when {
-                item.memorial -> Color.rgb(203, 213, 225) // #cbd5e1 calm slate silver
-                item.highlight -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.12f)
+                item.memorial -> Color.rgb(218, 226, 236)
+                item.highlight -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.20f)
                 else -> Color.rgb(248, 250, 252)
             }
             val valueColor = when {
-                item.memorial -> Color.rgb(203, 213, 225)
-                item.highlight -> vividAccent
-                else -> vividAccent
+                item.memorial -> Color.rgb(218, 226, 236)
+                item.highlight -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.30f)
+                else -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.24f)
             }
             val lTv = TextView(context).apply {
                 val localized = NativeResourcePool.localizeDigits(item.left, eastern)
@@ -1533,14 +1538,8 @@ class NativeCenterCardView(
                     maxLines = 1
                     includeFontPadding = false
                     alpha = 1.0f
-                    if (!item.highlight) {
-                        setPadding(dp(8), dp(2), dp(8), dp(2))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dpF(6f)
-                            setColor(Color.argb(90, 6, 10, 18))
-                            setStroke(dp(1).coerceAtLeast(1), NativeResourcePool.withAlpha(vividAccent, 0.34f))
-                        }
-                    }
+                    background = null
+                    setPaddingRelative(dp(10), 0, 0, 0)
                 }
                 row.addView(rTv, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                     marginStart = dp(8)
@@ -1548,10 +1547,19 @@ class NativeCenterCardView(
             }
             rowsContainer.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            // Clean 1dp hairline divider between rows
+            // Soft horizontal gradient glass hairline (transparent -> 28% luminous white -> transparent)
             if (idx < entries.lastIndex) {
                 rowsContainer.addView(
-                    View(context).apply { setBackgroundColor(dividerColor) },
+                    View(context).apply {
+                        background = GradientDrawable(
+                            GradientDrawable.Orientation.LEFT_RIGHT,
+                            intArrayOf(
+                                Color.TRANSPARENT,
+                                Color.argb(72, 255, 255, 255),
+                                Color.TRANSPARENT
+                            )
+                        )
+                    },
                     LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1))
                 )
             }
