@@ -81,6 +81,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private var dimOverlay: View? = null
     private var centerStage: LinearLayout? = null
     private var clockColumn: LinearLayout? = null
+    private var clockTopDivider: View? = null
     private var clockWidget: NativeClockWidget? = null
     private var centerCard: NativeCenterCardView? = null
     private var adhkarIdx = 0
@@ -230,6 +231,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                             try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this@MainActivity), freshAccent) } catch (_: Throwable) { }
                         }
                         try { clockWidget?.setAccentColor(freshAccent) } catch (_: Throwable) { }
+                        try { ColorEngine.applyClockTopDivider(clockTopDivider, freshAccent) } catch (_: Throwable) { }
                         try { centerCard?.setAccentColor(freshAccent) } catch (_: Throwable) { }
                         try { nativeHome?.setAccentColor(freshAccent) } catch (_: Throwable) { }
                         try { nativeHome?.applySettings() } catch (_: Throwable) { }
@@ -545,6 +547,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             dimOverlay?.setBackgroundColor(Color.argb((dimAlpha * 255f).toInt(), 0, 0, 0))
             clockWidget?.setAccentColor(accentColor)
             clockWidget?.applySettings()
+            ColorEngine.applyClockTopDivider(clockTopDivider, accentColor)
             centerCard?.setAccentColor(accentColor)
             centerCard?.applySettings()
             rebuildNativeStageOrder()
@@ -715,6 +718,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                     if (freshAccent != accentColor) {
                         accentColor = freshAccent
                         clockWidget?.setAccentColor(freshAccent)
+                        ColorEngine.applyClockTopDivider(clockTopDivider, freshAccent)
                         centerCard?.setAccentColor(freshAccent)
                         nativeHome?.setAccentColor(freshAccent)
                         nativeHome?.applySettings()
@@ -765,12 +769,25 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         clockWidget = cw
         val cc = NativeCenterCardView(this, isScreensaver = false).apply { setAccentColor(accentColor) }
         centerCard = cc
+        val clockDivider = View(this).apply {
+            isFocusable = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        clockTopDivider = clockDivider
+        ColorEngine.applyClockTopDivider(clockDivider, accentColor)
         val cCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             clipChildren = false
             clipToPadding = false
+            addView(clockDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                marginStart = dp(28)
+                marginEnd = dp(28)
+                bottomMargin = dp(10)
+            })
             addView(cw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
@@ -1158,6 +1175,18 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             nh.compactBar.addOnLayoutChangeListener(reanchorListener)
             nh.tickerBar.addOnLayoutChangeListener(reanchorListener)
             dockScroll?.addOnLayoutChangeListener(reanchorListener)
+            val stageCeilingListener = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                if ((bottom - top) != (oldBottom - oldTop) || top != oldTop || bottom != oldBottom) {
+                    rootLayout.post {
+                        if (!isFinishing && !isDestroyed) {
+                            layoutNativeStageAndGhosts()
+                        }
+                    }
+                }
+            }
+            nh.weatherView.addOnLayoutChangeListener(stageCeilingListener)
+            topBar.addOnLayoutChangeListener(stageCeilingListener)
+            cCol.addOnLayoutChangeListener(stageCeilingListener)
 
             val nativeZ = dpF(24f)
             val ghostZ = dpF(26f)
@@ -1286,10 +1315,13 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val locRoot = IntArray(2)
         rootLayout.getLocationInWindow(locRoot)
 
-        // Enforce strict TopBar ceiling & dynamic bottom reserve above Dock/Bars so card NEVER overlaps TopBar!
+        // Enforce strict ceiling below BOTH TopBar & Weather Capsule + dynamic bottom reserve above Dock/Bars
         val rootH = rootLayout.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val topBarBottom = if (::topBar.isInitialized && topBar.height > 0) topBar.bottom else dp(56)
-        val topPad = (topBarBottom + dp(12)).coerceAtLeast(dp(62))
+        val wv = nativeHome?.weatherView
+        val weatherBottom = if (wv != null && wv.visibility == View.VISIBLE && wv.height > 0) wv.bottom else 0
+        val topCeiling = maxOf(topBarBottom, weatherBottom)
+        val topPad = (topCeiling + dp(14)).coerceAtLeast(dp(76))
         val dockH = dockScroll?.height?.takeIf { it > 0 } ?: dp(96)
         val bottomPad = (lastChromeHeightPx + dockH + dp(12)).coerceAtLeast(dp(168))
         centerStage?.let { stage ->
@@ -1299,6 +1331,29 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         }
         val maxCardH = (rootH - topPad - bottomPad).coerceAtLeast(dp(180))
         centerCard?.setMaxHeightPx(maxCardH)
+
+        // Guarantee clockColumn (including its top 1dp adaptive divider) NEVER climbs above weatherBottom / topCeiling
+        clockColumn?.let { col ->
+            val h = col.height
+            if (h > maxCardH && h > 0) {
+                val fitScale = (maxCardH.toFloat() / h.toFloat()).coerceIn(0.76f, 1.0f)
+                col.pivotX = col.width * 0.5f
+                col.pivotY = col.height * 0.5f
+                if (kotlin.math.abs(col.scaleX - fitScale) > 0.005f) {
+                    col.scaleX = fitScale
+                    col.scaleY = fitScale
+                }
+            } else if (col.scaleX != 1f || col.scaleY != 1f) {
+                col.scaleX = 1f
+                col.scaleY = 1f
+            }
+            val minClockTop = topCeiling + dp(12)
+            val visualTop = col.top + col.height * (1f - col.scaleY) * 0.5f
+            val pushDown = (minClockTop - visualTop).coerceAtLeast(0f)
+            if (kotlin.math.abs(col.translationY - pushDown) > 0.5f) {
+                col.translationY = pushDown
+            }
+        }
 
         fun alignGhostTo(ghost: View?, target: View?) {
             if (ghost == null || target == null || target.visibility != View.VISIBLE || target.width <= 2 || target.height <= 2) return
@@ -3398,6 +3453,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this), accentColor) } catch (_: Throwable) { }
         }
         try { clockWidget?.setAccentColor(accentColor) } catch (_: Throwable) { }
+        try { ColorEngine.applyClockTopDivider(clockTopDivider, accentColor) } catch (_: Throwable) { }
         try { centerCard?.setAccentColor(accentColor) } catch (_: Throwable) { }
         try { nativeHome?.setAccentColor(accentColor) } catch (_: Throwable) { }
         try { refreshDockLiveStyles() } catch (_: Throwable) { }

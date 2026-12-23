@@ -259,11 +259,51 @@ object NativeDataEngine {
                         val ed = lp.edit()
                         if (prev.isNotBlank()) {
                             ed.putString("prev_rates_json", prev)
+                            ed.putLong("prev_rates_ts", System.currentTimeMillis())
                         }
                         ed.putString("rates_json", compact)
                         ed.putLong("rates_ts", System.currentTimeMillis())
                         ed.apply()
                         fxChanged = true
+                    }
+                }
+            }
+        }
+
+        // Seed previous-day USD cross rates from currency-api CDN when prev_rates_json is missing or identical to current rates
+        val curRatesRaw = lp.getString("rates_json", "").orEmpty()
+        val prevRatesRaw = lp.getString("prev_rates_json", "").orEmpty()
+        val prevRatesTs = lp.getLong("prev_rates_ts", 0L)
+        val needHistoricalPrev = prevRatesRaw.isBlank() || prevRatesRaw == curRatesRaw ||
+            (System.currentTimeMillis() - prevRatesTs > 20 * 3600_000L && !fxChanged)
+        if (needHistoricalPrev) {
+            val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            for (daysAgo in listOf(1, 2, 3)) {
+                val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+                    add(java.util.Calendar.DAY_OF_YEAR, -daysAgo)
+                }
+                val dateStr = sdf.format(cal.time)
+                val histBody = httpGet("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@$dateStr/v1/currencies/usd.json", 6500)
+                if (!histBody.isNullOrBlank()) {
+                    val histUsd = try { JSONObject(histBody).optJSONObject("usd") } catch (_: Throwable) { null }
+                    if (histUsd != null && histUsd.optDouble("ils", 0.0) > 0.0) {
+                        val upper = JSONObject()
+                        val keys = histUsd.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            upper.put(k.uppercase(Locale.US), histUsd.optDouble(k, 0.0))
+                        }
+                        val histCompact = upper.toString()
+                        if (histCompact != curRatesRaw && histCompact != prevRatesRaw) {
+                            lp.edit()
+                                .putString("prev_rates_json", histCompact)
+                                .putLong("prev_rates_ts", System.currentTimeMillis())
+                                .apply()
+                            fxChanged = true
+                        }
+                        break
                     }
                 }
             }
@@ -595,11 +635,19 @@ object NativeDataEngine {
         val commodityById = HashMap<String, JSONObject>()
         val commodityBySym = HashMap<String, JSONObject>()
         var miscTickers: JSONArray? = null
+        val fxPresetById = HashMap<String, JSONObject>()
         try {
             val rawMisc = readAssetText(context, "data/main/misc.json")
             if (rawMisc.isNotBlank()) {
                 val misc = JSONObject(rawMisc)
                 miscTickers = misc.optJSONArray("TICKER_MARKETS")
+                if (miscTickers != null) {
+                    for (i in 0 until miscTickers.length()) {
+                        val mt = miscTickers.optJSONObject(i) ?: continue
+                        val mid = mt.optString("id", "").trim()
+                        if (mid.isNotBlank()) fxPresetById[mid] = mt
+                    }
+                }
                 val fxMetaArr = misc.optJSONArray("FOREX_CURRENCIES_AR")
                 if (fxMetaArr != null) {
                     for (i in 0 until fxMetaArr.length()) {
@@ -715,8 +763,10 @@ object NativeDataEngine {
             if (rBase > 0.0 && rQuote > 0.0) {
                 val cross = rQuote / rBase
                 val valStr = "${formatForexRateValue(cross)} $sym".trim()
+                val fxPreset = fxPresetById[id] ?: fxPresetById["fx-$base-$quote"]
                 var rawDelta = ""
-                var trendHint = if (cross >= 1.0) "up" else "down"
+                var trendHint = o.optString("trend", fxPreset?.optString("trend", "") ?: "").trim()
+                    .ifBlank { if (cross >= 1.0) "up" else "down" }
                 val prBase = if (base == "USD") 1.0 else (prevRatesObj?.optDouble(base, 0.0) ?: 0.0)
                 val prQuote = if (quote == "USD") 1.0 else (prevRatesObj?.optDouble(quote, 0.0) ?: 0.0)
                 if (prBase > 0.0 && prQuote > 0.0) {
@@ -725,6 +775,9 @@ object NativeDataEngine {
                         val pct = ((cross - prevCross) / prevCross) * 100.0
                         if (kotlin.math.abs(pct) >= 0.005) {
                             rawDelta = String.format(Locale.US, "%+.2f%%", pct)
+                            trendHint = if (pct < 0.0) "down" else "up"
+                        } else if (kotlin.math.abs(pct) >= 0.0001) {
+                            rawDelta = String.format(Locale.US, "%+.3f%%", pct)
                             trendHint = if (pct < 0.0) "down" else "up"
                         }
                     }
@@ -741,23 +794,45 @@ object NativeDataEngine {
             } else {
                 val fallbackVal = o.optString("value", "").trim()
                 if (fallbackVal.isNotBlank() && fallbackVal != "تحديث..." && fallbackVal != "—") {
-                    val (deltaFormatted, isDown) = sanitizeNumericMarketDelta(o.optString("delta", ""), o.optString("trend", "up"))
+                    val fxPreset = fxPresetById[id] ?: fxPresetById["fx-$base-$quote"]
+                    val tr = o.optString("trend", fxPreset?.optString("trend", "up") ?: "up")
+                    val (deltaFormatted, isDown) = sanitizeNumericMarketDelta(o.optString("delta", ""), tr)
                     out.add(MarketItem(arabicLabel, fallbackVal, deltaFormatted, isDown))
                 }
             }
         }
 
         if (out.isEmpty() && ratesObj != null) {
-            val ils = ratesObj.optDouble("ILS", 0.0)
-            val eur = ratesObj.optDouble("EUR", 0.0)
-            val jod = ratesObj.optDouble("JOD", 0.0)
-            val sar = ratesObj.optDouble("SAR", 0.0)
-            val egp = ratesObj.optDouble("EGP", 0.0)
-            if (ils > 0) out.add(MarketItem("دولار / شيكل", "${formatForexRateValue(ils)} ₪", "", false))
-            if (eur > 0 && ils > 0) out.add(MarketItem("يورو / شيكل", "${formatForexRateValue(ils / eur)} ₪", "", false))
-            if (jod > 0 && ils > 0) out.add(MarketItem("دينار أردني / شيكل", "${formatForexRateValue(ils / jod)} ₪", "", false))
-            if (sar > 0) out.add(MarketItem("دولار / ريال سعودي", "${formatForexRateValue(sar)} ر.س", "", false))
-            if (egp > 0) out.add(MarketItem("دولار / جنيه مصري", "${formatForexRateValue(egp)} ج.م", "", false))
+            fun buildQuickFx(label: String, sym: String, baseCode: String, quoteCode: String, fallbackDown: Boolean) {
+                val rb = if (baseCode == "USD") 1.0 else ratesObj.optDouble(baseCode, 0.0)
+                val rq = if (quoteCode == "USD") 1.0 else ratesObj.optDouble(quoteCode, 0.0)
+                if (rb <= 0.0 || rq <= 0.0) return
+                val cross = rq / rb
+                val prb = if (baseCode == "USD") 1.0 else (prevRatesObj?.optDouble(baseCode, 0.0) ?: 0.0)
+                val prq = if (quoteCode == "USD") 1.0 else (prevRatesObj?.optDouble(quoteCode, 0.0) ?: 0.0)
+                var rawD = ""
+                var tr = if (fallbackDown) "down" else "up"
+                if (prb > 0.0 && prq > 0.0) {
+                    val prevCross = prq / prb
+                    if (prevCross > 0.0) {
+                        val pct = ((cross - prevCross) / prevCross) * 100.0
+                        if (kotlin.math.abs(pct) >= 0.005) {
+                            rawD = String.format(Locale.US, "%+.2f%%", pct)
+                            tr = if (pct < 0.0) "down" else "up"
+                        } else if (kotlin.math.abs(pct) >= 0.0001) {
+                            rawD = String.format(Locale.US, "%+.3f%%", pct)
+                            tr = if (pct < 0.0) "down" else "up"
+                        }
+                    }
+                }
+                val (df, dn) = sanitizeNumericMarketDelta(rawD, tr)
+                out.add(MarketItem(label, "${formatForexRateValue(cross)} $sym", df, dn))
+            }
+            buildQuickFx("دولار / شيكل", "₪", "USD", "ILS", false)
+            buildQuickFx("يورو / شيكل", "₪", "EUR", "ILS", true)
+            buildQuickFx("دينار أردني / شيكل", "₪", "JOD", "ILS", false)
+            buildQuickFx("دولار / ريال سعودي", "ر.س", "USD", "SAR", false)
+            buildQuickFx("دولار / جنيه مصري", "ج.م", "USD", "EGP", false)
         }
         // Fallback to bundled TICKER_MARKETS
         if (out.isEmpty() && miscTickers != null) {

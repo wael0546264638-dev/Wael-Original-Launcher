@@ -148,7 +148,7 @@ class NativeScreensaverTicker(private val context: Context) {
         val parsed = parseCells(jsonArrayString)
         if (parsed.isEmpty()) return
         if (parsed == allCells && track.childCount > 0 && lastGroupWidth > 0) {
-            tintExistingTrack(accentColor)
+            tintExistingTrack(palette.accent)
             return
         }
         val preserve = track.childCount > 0 && (animator?.isRunning == true || savedPhaseFraction > 0f)
@@ -376,19 +376,24 @@ class NativeScreensaverTicker(private val context: Context) {
                             }
                         )
                     }
-                    if (cell.delta.isNotEmpty()) {
-                        val isDown = cell.trend == "down" || cell.delta.contains("▼") || cell.delta.contains("↓")
-                        val deltaColor = if (isDown) Color.parseColor("#FF3B30") else Color.parseColor("#4ADE80")
-                        val arrow = if (isDown) "▼" else "▲"
-                        val deltaText = if (cell.delta.contains("▲") || cell.delta.contains("▼")) cell.delta else "${cell.delta} $arrow"
-                        item.addView(
-                            tickerText(deltaText, deltaSize, deltaColor, bold = true),
-                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                marginStart = itemGap
-                                gravity = Gravity.CENTER_VERTICAL
-                            }
-                        )
+                    val isDown = cell.trend.equals("down", ignoreCase = true) ||
+                        cell.delta.contains("▼") ||
+                        cell.delta.contains("↓") ||
+                        cell.delta.trimStart().startsWith("-")
+                    val deltaColor = if (isDown) Color.parseColor("#FF3B30") else Color.parseColor("#4ADE80")
+                    val arrow = if (isDown) "▼" else "▲"
+                    val deltaText = when {
+                        cell.delta.isBlank() -> arrow
+                        cell.delta.contains("▲") || cell.delta.contains("▼") -> cell.delta
+                        else -> "$arrow ${cell.delta}"
                     }
+                    item.addView(
+                        tickerText(deltaText, deltaSize, deltaColor, bold = true),
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginStart = itemGap
+                            gravity = Gravity.CENTER_VERTICAL
+                        }
+                    )
                 }
                 "news" -> {
                     if (cell.badge.isNotEmpty()) {

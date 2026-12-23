@@ -1113,19 +1113,24 @@ class NativeHomeViews(
                             }
                         )
                     }
-                    if (cell.delta.isNotEmpty()) {
-                        val isDown = cell.trend == "down" || cell.delta.contains("▼") || cell.delta.contains("↓")
-                        val deltaColor = if (isDown) Color.parseColor("#FF3B30") else Color.parseColor("#4ADE80")
-                        val arrow = if (isDown) "▼" else "▲"
-                        val deltaText = if (cell.delta.contains("▲") || cell.delta.contains("▼")) cell.delta else "${cell.delta} $arrow"
-                        itemView.addView(
-                            tickerText(deltaText, textSizeSp * 0.92f, deltaColor, bold = true),
-                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                marginStart = itemGap
-                                gravity = Gravity.CENTER_VERTICAL
-                            }
-                        )
+                    val isDown = cell.trend.equals("down", ignoreCase = true) ||
+                        cell.delta.contains("▼") ||
+                        cell.delta.contains("↓") ||
+                        cell.delta.trimStart().startsWith("-")
+                    val deltaColor = if (isDown) Color.parseColor("#FF3B30") else Color.parseColor("#4ADE80")
+                    val arrow = if (isDown) "▼" else "▲"
+                    val deltaText = when {
+                        cell.delta.isBlank() -> arrow
+                        cell.delta.contains("▲") || cell.delta.contains("▼") -> cell.delta
+                        else -> "$arrow ${cell.delta}"
                     }
+                    itemView.addView(
+                        tickerText(deltaText, textSizeSp * 0.92f, deltaColor, bold = true),
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginStart = itemGap
+                            gravity = Gravity.CENTER_VERTICAL
+                        }
+                    )
                 }
                 "news" -> {
                     if (cell.badge.isNotEmpty()) {

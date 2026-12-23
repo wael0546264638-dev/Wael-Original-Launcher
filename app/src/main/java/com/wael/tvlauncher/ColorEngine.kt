@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.util.LruCache
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import com.wael.tvlauncher.shared.NativeResourcePool
@@ -188,6 +189,28 @@ object ColorEngine {
             } else if (child is Button) {
                 applyPillState(child, density, alpha, scale, accentColor, circular, child.hasFocus())
             }
+        }
+    }
+
+    /** 1dp thin horizontal divider above Home clock: transparent at both ends, adaptive ColorEngine tint in center. */
+    fun applyClockTopDivider(divider: View?, accentColor: Int) {
+        val v = divider ?: return
+        val pal = SettingsStore.resolveAdaptivePalette(v.context)
+        val base = if (accentColor != 0) pal.accent else pal.accent
+        val midCol = NativeResourcePool.withAlpha(base, 0.88f)
+        val edgeCol = NativeResourcePool.withAlpha(base, 0.28f)
+        val d = v.resources.displayMetrics.density
+        v.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(
+                Color.TRANSPARENT,
+                edgeCol,
+                midCol,
+                edgeCol,
+                Color.TRANSPARENT
+            )
+        ).apply {
+            cornerRadius = d * 999f
         }
     }
 }

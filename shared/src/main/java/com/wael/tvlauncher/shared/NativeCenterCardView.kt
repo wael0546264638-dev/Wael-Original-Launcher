@@ -463,9 +463,20 @@ class NativeCenterCardView(
         }
     }
 
+    private fun richAdaptiveAccent(): Int {
+        val base = palette.accent
+        val hsv = FloatArray(3)
+        Color.colorToHSV(base, hsv)
+        if (hsv[1] > 0.08f) {
+            hsv[1] = (hsv[1] * 1.18f).coerceAtMost(0.95f)
+        }
+        return Color.HSVToColor(255, hsv)
+    }
+
     private fun featuredHeaderAccent(): Int {
         val f = lowAlphaFactor()
-        val lifted = if (f > 0.05f) NativeResourcePool.mixColor(palette.accent, Color.WHITE, 0.28f * f) else palette.accent
+        val rich = richAdaptiveAccent()
+        val lifted = if (f > 0.05f) NativeResourcePool.mixColor(rich, Color.WHITE, 0.18f * f) else rich
         return applyContrastColor(lifted, 4.8)
     }
 
@@ -676,7 +687,7 @@ class NativeCenterCardView(
         val isZeroAlpha = cardNoBlur || cardAlpha <= 0.005f
         val isFullAlpha = !cardNoBlur && cardAlpha >= 0.995f
 
-        val activeAccent = if (featuredMode) palette.accent else accentColor
+        val activeAccent = if (featuredMode) richAdaptiveAccent() else accentColor
         val panelBase = if (featuredMode) palette.panel else Color.rgb(6, 10, 18)
 
         // Uniform Contrast Veil: WCAG-aware uniform protective scrim across 100% of cardShell at low/0% alpha
@@ -716,11 +727,11 @@ class NativeCenterCardView(
                 botFill = Color.TRANSPARENT
             }
             featuredMode && cardGlassMode -> {
-                // Featured Mode (SaudiTV Adaptive Panel + subtle glass sheen)
-                val baseDark = palette.panel
-                val topTint = NativeResourcePool.mixColor(baseDark, activeAccent, 0.08f)
+                // Featured Mode (SaudiTV Adaptive Panel + rich adaptive tint matching InfoBar/Ticker)
+                val baseDark = NativeResourcePool.mixColor(palette.panel, activeAccent, 0.06f)
+                val topTint = NativeResourcePool.mixColor(palette.panel, activeAccent, 0.16f)
                 val lit = if (cardLight > 0.01f) {
-                    NativeResourcePool.mixColor(topTint, Color.WHITE, (cardLight * 0.14f).coerceIn(0f, 0.24f))
+                    NativeResourcePool.mixColor(topTint, Color.WHITE, (cardLight * 0.12f).coerceIn(0f, 0.22f))
                 } else topTint
                 val fillA = (cardAlpha * 255f).toInt().coerceIn(0, 255)
                 topFill = Color.argb(fillA, Color.red(lit), Color.green(lit), Color.blue(lit))
@@ -728,10 +739,11 @@ class NativeCenterCardView(
             }
             featuredMode && !cardGlassMode -> {
                 // Featured Mode Dark / Solid Adaptive Panel
-                val baseDark = palette.panel
+                val baseDark = NativeResourcePool.mixColor(palette.panel, activeAccent, 0.05f)
+                val topTint = NativeResourcePool.mixColor(palette.panel, activeAccent, 0.12f)
                 val lit = if (cardLight > 0.01f) {
-                    NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.10f).coerceIn(0f, 0.18f))
-                } else baseDark
+                    NativeResourcePool.mixColor(topTint, Color.WHITE, (cardLight * 0.09f).coerceIn(0f, 0.16f))
+                } else topTint
                 val fillA = (cardAlpha * 255f).toInt().coerceIn(0, 255)
                 topFill = Color.argb(fillA, Color.red(lit), Color.green(lit), Color.blue(lit))
                 botFill = Color.argb(fillA, Color.red(baseDark), Color.green(baseDark), Color.blue(baseDark))
@@ -775,11 +787,11 @@ class NativeCenterCardView(
         // Adaptive glowing focus border (calmer harmony in Featured Mode)
         val strokeAlpha = when {
             pausedForBrowse -> 0.96f
-            cardFocused && cardFocusGlow -> 0.86f
-            featuredMode && isZeroAlpha -> 0.54f
-            featuredMode && cardGlassMode -> if (isScreensaver) 0.46f else 0.36f
-            featuredMode -> if (isScreensaver) 0.38f else 0.30f
-            isZeroAlpha -> 0.65f
+            cardFocused && cardFocusGlow -> 0.88f
+            featuredMode && isZeroAlpha -> 0.62f
+            featuredMode && cardGlassMode -> if (isScreensaver) 0.54f else 0.46f
+            featuredMode -> if (isScreensaver) 0.46f else 0.38f
+            isZeroAlpha -> 0.68f
             cardGlassMode -> if (isScreensaver) 0.62f else 0.48f
             else -> if (isScreensaver) 0.52f else 0.40f
         }
@@ -816,9 +828,9 @@ class NativeCenterCardView(
                 else -> 1.0f
             }
             val lightStrength = if (isZeroAlpha) (cardLight * 0.42f) else cardLight
-            val ar = Color.red(accentColor)
-            val ag = Color.green(accentColor)
-            val ab = Color.blue(accentColor)
+            val ar = Color.red(activeAccent)
+            val ag = Color.green(activeAccent)
+            val ab = Color.blue(activeAccent)
 
             if (cardGlassMode) {
                 // Frosted Glass Mode: Full specular reflection + corner radial glow + inner luminous rim
@@ -886,16 +898,18 @@ class NativeCenterCardView(
     }
 
     private fun applyDividerGradient() {
-        val activeAccent = if (featuredMode) palette.accent else accentColor
+        val lowF = lowAlphaFactor()
+        val activeAccent = if (featuredMode) richAdaptiveAccent() else accentColor
         val strongA = when {
-            pausedForBrowse -> 255
-            cardFocused -> 255
-            featuredMode -> 205
+            pausedForBrowse || cardFocused -> 255
+            lowF > 0.08f -> (215f + 40f * lowF).toInt().coerceIn(215, 255)
+            featuredMode -> 225
             else -> 217
         }
         val midA = when {
-            pausedForBrowse || cardFocused -> 158
-            featuredMode -> 92
+            pausedForBrowse || cardFocused -> 165
+            lowF > 0.08f -> (108f + 56f * lowF).toInt().coerceIn(108, 175)
+            featuredMode -> 112
             else -> 97
         }
 
@@ -918,24 +932,44 @@ class NativeCenterCardView(
                     headerBox.layoutParams = hlp
                 }
             }
+            val needContrastHalo = lowF > 0.08f
             (inlineHeaderDivider.layoutParams as? LinearLayout.LayoutParams)?.let { ilp ->
-                val h = dp(1).coerceAtLeast(1)
+                val h = if (needContrastHalo) dp(2).coerceAtLeast(2) else dp(1).coerceAtLeast(1)
                 if (ilp.height != h) {
                     ilp.height = h
                     inlineHeaderDivider.layoutParams = ilp
                 }
             }
+            val inlineCol = if (lowF > 0.1f) {
+                NativeResourcePool.mixColor(activeAccent, Color.WHITE, 0.22f * lowF)
+            } else activeAccent
             val inlineGd = (lastInlineDividerDrawable ?: GradientDrawable()).apply {
                 orientation = GradientDrawable.Orientation.RIGHT_LEFT
                 colors = intArrayOf(
-                    Color.argb(strongA, Color.red(activeAccent), Color.green(activeAccent), Color.blue(activeAccent)),
-                    Color.argb(midA, Color.red(activeAccent), Color.green(activeAccent), Color.blue(activeAccent)),
+                    Color.argb(strongA, Color.red(inlineCol), Color.green(inlineCol), Color.blue(inlineCol)),
+                    Color.argb(midA, Color.red(inlineCol), Color.green(inlineCol), Color.blue(inlineCol)),
                     Color.TRANSPARENT
                 )
                 cornerRadius = dpF(999f)
             }
             lastInlineDividerDrawable = inlineGd
-            inlineHeaderDivider.background = inlineGd
+            if (needContrastHalo) {
+                val shadowA = (115f * lowF).toInt().coerceIn(0, 125)
+                val shadowGd = GradientDrawable(
+                    GradientDrawable.Orientation.RIGHT_LEFT,
+                    intArrayOf(
+                        Color.argb(shadowA, 2, 5, 10),
+                        Color.argb((shadowA * 0.55f).toInt(), 2, 5, 10),
+                        Color.TRANSPARENT
+                    )
+                ).apply { cornerRadius = dpF(999f) }
+                val ld = LayerDrawable(arrayOf(shadowGd, inlineGd))
+                ld.setLayerInset(0, 0, dp(1).coerceAtLeast(1), 0, 0)
+                ld.setLayerInset(1, 0, 0, 0, dp(1).coerceAtLeast(1))
+                inlineHeaderDivider.background = ld
+            } else {
+                inlineHeaderDivider.background = inlineGd
+            }
         } else {
             // Classic Header: title spans full width and 2dp gradient bar sits underneath
             inlineHeaderDivider.visibility = View.GONE
@@ -982,7 +1016,7 @@ class NativeCenterCardView(
     }
 
     private fun applyProgressGradient() {
-        val activeAccent = if (featuredMode) palette.accent else accentColor
+        val activeAccent = if (featuredMode) richAdaptiveAccent() else accentColor
         val gd = (lastProgressDrawable ?: GradientDrawable()).apply {
             orientation = GradientDrawable.Orientation.RIGHT_LEFT
             colors = intArrayOf(
@@ -1230,7 +1264,7 @@ class NativeCenterCardView(
         tabDotsRow.visibility = if (count > 1) View.VISIBLE else View.GONE
         progressTrack.visibility = View.VISIBLE
         if (count <= 1) return
-        val activeCol = applyContrastColor(if (featuredMode) palette.accent else accentColor, 4.2)
+        val activeCol = applyContrastColor(if (featuredMode) richAdaptiveAccent() else accentColor, 4.2)
         val lowF = lowAlphaFactor()
         val inactiveBase = if (featuredMode) {
             NativeResourcePool.mixColor(palette.sub, Color.WHITE, 0.70f * lowF)
@@ -1738,10 +1772,11 @@ class NativeCenterCardView(
                 }
             }
             val valueColorRaw = if (featuredMode) {
+                val richAccent = richAdaptiveAccent()
                 when {
                     item.memorial -> NativeResourcePool.mixColor(palette.sub, Color.WHITE, 0.78f * lowF)
                     item.highlight -> vividAccent
-                    else -> NativeResourcePool.mixColor(palette.highlightPh, Color.WHITE, 0.65f * lowF)
+                    else -> NativeResourcePool.mixColor(richAccent, Color.WHITE, 0.18f + 0.36f * lowF)
                 }
             } else {
                 when {
@@ -1811,25 +1846,51 @@ class NativeCenterCardView(
             }
             rowsContainer.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            // Soft horizontal gradient glass hairline (adaptive accent tint in Featured Mode, luminous white in Classic)
+            // Horizontal gradient glass hairline — stays crisp even at 0% transparency over bright wallpapers (SaudiTV contrast pattern)
             if (idx < entries.lastIndex) {
-                val hairlineMid = if (featuredMode) {
-                    NativeResourcePool.withAlpha(palette.accent, 0.22f)
+                val richAccent = if (featuredMode) richAdaptiveAccent() else accentColor
+                val hairlineBase = if (featuredMode) {
+                    if (lowF > 0.08f) NativeResourcePool.mixColor(richAccent, Color.WHITE, 0.26f * lowF) else richAccent
                 } else {
-                    Color.argb(72, 255, 255, 255)
+                    if (lowF > 0.08f) Color.WHITE else NativeResourcePool.mixColor(Color.WHITE, richAccent, 0.20f)
                 }
+                val midAlpha = (0.34f + 0.38f * lowF).coerceIn(0.30f, 0.74f)
+                val edgeAlpha = (midAlpha * 0.48f).coerceIn(0.14f, 0.38f)
+                val hairlineEdge = NativeResourcePool.withAlpha(hairlineBase, edgeAlpha)
+                val hairlineMid = NativeResourcePool.withAlpha(hairlineBase, midAlpha)
+                val topLine = GradientDrawable(
+                    GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        hairlineEdge,
+                        hairlineMid,
+                        hairlineEdge,
+                        Color.TRANSPARENT
+                    )
+                )
+                val needContrastShadow = lowF > 0.08f
+                val dividerBg = if (needContrastShadow) {
+                    val darkA = (118f * lowF).toInt().coerceIn(0, 125)
+                    val darkEdge = Color.argb((darkA * 0.45f).toInt(), 2, 5, 10)
+                    val darkMid = Color.argb(darkA, 2, 5, 10)
+                    val shadowLine = GradientDrawable(
+                        GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(Color.TRANSPARENT, darkEdge, darkMid, darkEdge, Color.TRANSPARENT)
+                    )
+                    LayerDrawable(arrayOf(shadowLine, topLine)).apply {
+                        val px1 = dp(1).coerceAtLeast(1)
+                        setLayerInset(0, 0, px1, 0, 0)
+                        setLayerInset(1, 0, 0, 0, px1)
+                    }
+                } else {
+                    topLine
+                }
+                val lineHeightPx = if (needContrastShadow) dp(2).coerceAtLeast(2) else dp(1).coerceAtLeast(1)
                 rowsContainer.addView(
                     View(context).apply {
-                        background = GradientDrawable(
-                            GradientDrawable.Orientation.LEFT_RIGHT,
-                            intArrayOf(
-                                Color.TRANSPARENT,
-                                hairlineMid,
-                                Color.TRANSPARENT
-                            )
-                        )
+                        background = dividerBg
                     },
-                    LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1))
+                    LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, lineHeightPx)
                 )
             }
         }
