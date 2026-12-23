@@ -71,8 +71,20 @@ class NativeCenterCardView(
 
     // Soft outer glow halo container wrapping the actual card shell
     private val cardShell = FrameLayout(context)
-    private val readabilityScrimView = View(context)
-    private val glassSpecularView = View(context)
+    private val readabilityScrimView: View = object : View(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(widthMeasureSpec) else 0
+            val h = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(heightMeasureSpec) else 0
+            setMeasuredDimension(w, h)
+        }
+    }
+    private val glassSpecularView: View = object : View(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(widthMeasureSpec) else 0
+            val h = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(heightMeasureSpec) else 0
+            setMeasuredDimension(w, h)
+        }
+    }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val insetGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glowRect = RectF()
@@ -192,25 +204,27 @@ class NativeCenterCardView(
     private fun buildNormalCardViews() {
         normalContainer.orientation = LinearLayout.VERTICAL
         normalContainer.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        normalContainer.setPadding(dp(18), dp(12), dp(18), dp(9))
+        normalContainer.setPadding(dp(18), dp(12), dp(18), dp(8))
 
-        // Header: Title (accent display font) + Subtitle (muted, turns accent on tabs-active)
-        headerBox.orientation = LinearLayout.VERTICAL
-        headerBox.gravity = Gravity.START
+        // Header: Single horizontal RTL row -> Title on far right (START), small hint on far left (END)
+        headerBox.orientation = LinearLayout.HORIZONTAL
+        headerBox.gravity = Gravity.CENTER_VERTICAL
         headerBox.layoutDirection = View.LAYOUT_DIRECTION_RTL
 
-        titleView.setTextColor(accentColor)
+        titleView.setTextColor(highContrastAccent(accentColor))
         titleView.maxLines = 1
         titleView.ellipsize = TextUtils.TruncateAt.END
         titleView.includeFontPadding = false
-        headerBox.addView(titleView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        titleView.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        headerBox.addView(titleView, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
-        subtitleView.setTextColor(Color.argb(175, 241, 245, 249))
+        subtitleView.setTextColor(Color.rgb(226, 232, 240))
         subtitleView.maxLines = 1
         subtitleView.ellipsize = TextUtils.TruncateAt.END
         subtitleView.includeFontPadding = false
-        headerBox.addView(subtitleView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(2)
+        subtitleView.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        headerBox.addView(subtitleView, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(10)
         })
         normalContainer.addView(headerBox, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -220,7 +234,7 @@ class NativeCenterCardView(
             bottomMargin = dp(5)
         })
 
-        // Scrollable content viewport that adapts height cleanly
+        // Scrollable content viewport sized dynamically to exact content height (no stretch weight)
         bodyScroll.isVerticalScrollBarEnabled = false
         bodyScroll.overScrollMode = View.OVER_SCROLL_NEVER
         bodyScroll.isFillViewport = false
@@ -228,9 +242,7 @@ class NativeCenterCardView(
         rowsContainer.orientation = LinearLayout.VERTICAL
         rowsContainer.layoutDirection = View.LAYOUT_DIRECTION_RTL
         bodyScroll.addView(rowsContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        normalContainer.addView(bodyScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            weight = 1f
-        })
+        normalContainer.addView(bodyScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // Persistent footer: Dots + RTL Progress Bar
         footerBox.orientation = LinearLayout.VERTICAL
@@ -308,10 +320,25 @@ class NativeCenterCardView(
 
     /** Enforces strict top ceiling below TopBar / Weather so card never overlaps header chrome. */
     fun setMaxHeightPx(limitPx: Int) {
-        val safeLimit = limitPx.coerceAtLeast(dp(160))
+        val safeLimit = limitPx.coerceAtLeast(dp(120))
         if (maxHeightPx != safeLimit) {
             maxHeightPx = safeLimit
-            requestLayout()
+            if (!photoModeActive && width > 0 && heightAnimator?.isRunning != true) {
+                pinExactNormalHeight(width)
+            } else {
+                requestLayout()
+            }
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (!photoModeActive && w > 0 && w != oldw && heightAnimator?.isRunning != true) {
+            post {
+                if (!photoModeActive && isAttachedToWindow && width > 0 && heightAnimator?.isRunning != true) {
+                    pinExactNormalHeight(width)
+                }
+            }
         }
     }
 
@@ -330,10 +357,10 @@ class NativeCenterCardView(
                 maxHeightPx > 0 -> maxHeightPx
                 else -> hSize
             }
-            if (heightAnimator?.isRunning == true && hMode == MeasureSpec.EXACTLY) {
-                MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(150)), MeasureSpec.EXACTLY)
+            if (hMode == MeasureSpec.EXACTLY) {
+                MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(60)), MeasureSpec.EXACTLY)
             } else {
-                MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(160)), MeasureSpec.AT_MOST)
+                MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(60)), MeasureSpec.AT_MOST)
             }
         }
         super.onMeasure(widthMeasureSpec, effHeightSpec)
@@ -343,15 +370,30 @@ class NativeCenterCardView(
     fun getActiveTabListCsv(): String = activeTabs.joinToString(",")
     fun isPhotoCardActive(): Boolean = photoModeActive
 
+    /** Deep, rich, high-saturation accent color that never looks washed-out or pale over bright wallpapers. */
+    private fun highContrastAccent(baseColor: Int): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(baseColor, hsv)
+        if (hsv[1] > 0.08f) {
+            hsv[1] = (hsv[1] * 1.32f).coerceIn(0.62f, 1.0f)
+        }
+        hsv[2] = hsv[2].coerceIn(0.84f, 0.98f)
+        return Color.HSVToColor(255, hsv)
+    }
+
     fun setAccentColor(color: Int) {
         if (accentColor != color) {
             accentColor = color
-            titleView.setTextColor(color)
-            if (pausedForBrowse) subtitleView.setTextColor(color)
+            val vivid = highContrastAccent(color)
+            titleView.setTextColor(vivid)
+            applySubtitleStyling(vivid)
             applyCardSurface()
             applyDividerGradient()
             applyProgressGradient()
             renderDots()
+            if (!photoModeActive) {
+                renderNormalTab(animate = false)
+            }
             invalidate()
         }
     }
@@ -377,7 +419,7 @@ class NativeCenterCardView(
         applyCardSurface()
         applyDividerGradient()
         subtitleView.text = currentSubtitleText(getCurrentTabKey())
-        subtitleView.setTextColor(if (paused) accentColor else Color.argb(175, 241, 245, 249))
+        applySubtitleStyling(highContrastAccent(accentColor))
         syncProgressPlayback()
         invalidate()
     }
@@ -465,10 +507,10 @@ class NativeCenterCardView(
         val show = if (isScreensaver) true else SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)
         visibility = if (show) View.VISIBLE else View.GONE
 
-        // Scale inner card padding proportionally while respecting TopBar ceiling
-        val pv = (dp(12) * cardScale).toInt().coerceIn(dp(8), dp(18))
-        val ph = (dp(18) * cardScale).toInt().coerceIn(dp(12), dp(26))
-        val pb = (dp(9) * cardScale).toInt().coerceIn(dp(6), dp(14))
+        // Scale inner card padding proportionally while keeping a compact 8dp bottom anchor
+        val pv = (dp(12) * cardScale).toInt().coerceIn(dp(8), dp(16))
+        val ph = (dp(18) * cardScale).toInt().coerceIn(dp(12), dp(24))
+        val pb = dp(8)
         normalContainer.setPadding(ph, pv, ph, pb)
 
         photoImageView.scaleType = if (photoFit == "contain") {
@@ -544,21 +586,21 @@ class NativeCenterCardView(
         val isZeroAlpha = cardNoBlur || cardAlpha <= 0.005f
         val isFullAlpha = !cardNoBlur && cardAlpha >= 0.995f
 
-        // Dark Readability Scrim: Activates automatically as cardAlpha decreases towards 0%
-        // Provides a subtle protective backing rgba(6, 10, 18, 0.42) so all text is 100% readable over any bright background!
+        // Unified Full-Card Dark Readability Scrim: Covers 100% of cardShell edge-to-edge with matching 12dp corners
         val scrimStrength = when {
             isZeroAlpha || cardAlpha <= 0.08f -> 1.0f
-            cardAlpha >= 0.72f -> 0.0f
-            else -> (0.72f - cardAlpha) / 0.64f
+            cardAlpha >= 0.78f -> 0.0f
+            else -> (0.78f - cardAlpha) / 0.70f
         }
         if (scrimStrength > 0.01f && !photoModeActive) {
             readabilityScrimView.visibility = View.VISIBLE
-            val scrimA = (scrimStrength * 0.42f).coerceIn(0.12f, 0.46f)
+            readabilityScrimView.alpha = 1.0f
+            val scrimA = (scrimStrength * 0.46f).coerceIn(0.10f, 0.48f)
             readabilityScrimView.background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
                     Color.argb((scrimA * 255f).toInt(), 6, 10, 18),
-                    Color.argb(((scrimA * 0.88f) * 255f).toInt(), 8, 13, 24),
+                    Color.argb(((scrimA * 0.92f) * 255f).toInt(), 8, 13, 24),
                     Color.argb((scrimA * 255f).toInt(), 6, 10, 18)
                 )
             ).apply {
@@ -773,7 +815,6 @@ class NativeCenterCardView(
         } else {
             photoContainer.visibility = View.GONE
             normalContainer.visibility = View.VISIBLE
-            (cardShell.layoutParams as? LayoutParams)?.height = LayoutParams.WRAP_CONTENT
             renderNormalTab(animate = animate)
         }
     }
@@ -1012,8 +1053,30 @@ class NativeCenterCardView(
         }
     }
 
+    private fun applySubtitleStyling(vividAccent: Int) {
+        subtitleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        subtitleView.alpha = 1.0f
+        if (pausedForBrowse) {
+            subtitleView.setTextColor(vividAccent)
+            subtitleView.setPadding(dp(8), dp(2), dp(8), dp(2))
+            subtitleView.background = GradientDrawable().apply {
+                cornerRadius = dpF(8f)
+                setColor(Color.argb(135, 8, 13, 24))
+                setStroke(dp(1), NativeResourcePool.withAlpha(vividAccent, 0.72f))
+            }
+        } else {
+            subtitleView.setTextColor(Color.rgb(226, 232, 240))
+            subtitleView.setPadding(dp(8), dp(2), dp(8), dp(2))
+            subtitleView.background = GradientDrawable().apply {
+                cornerRadius = dpF(8f)
+                setColor(Color.argb(95, 8, 13, 24))
+                setStroke(dp(1).coerceAtLeast(1), Color.argb(52, 255, 255, 255))
+            }
+        }
+    }
+
     private fun currentSubtitleText(tab: String): String {
-        if (pausedForBrowse) return "وضع التصفح · ◀ ▶ لتبديل التبويب · OK للتفاصيل"
+        if (pausedForBrowse) return "وضع التصفح · ◀ ▶ للتبديل · OK للتفاصيل"
         val sp = SettingsStore.prefs(context)
         val locRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LOCATION, "")
         val city = try { JSONObject(locRaw).optString("cityName", "أريحا") } catch (_: Throwable) { "أريحا" }
@@ -1094,6 +1157,53 @@ class NativeCenterCardView(
         anim.start()
     }
 
+    private fun computeExactNormalHeight(widthPx: Int): Int {
+        val cap = if (maxHeightPx > 0) maxHeightPx else dp(520)
+        val innerW = (widthPx - normalContainer.paddingLeft - normalContainer.paddingRight).coerceAtLeast(dp(120))
+        val wExact = MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY)
+        val hUnsp = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+
+        headerBox.measure(wExact, hUnsp)
+        rowsContainer.measure(wExact, hUnsp)
+        footerBox.measure(wExact, hUnsp)
+
+        val divLp = headerDivider.layoutParams as? MarginLayoutParams
+        val divH = dp(2) + (divLp?.topMargin ?: dp(7)) + (divLp?.bottomMargin ?: dp(5))
+        val nonBodyH = normalContainer.paddingTop + normalContainer.paddingBottom +
+            headerBox.measuredHeight + divH + footerBox.measuredHeight
+        val naturalH = nonBodyH + rowsContainer.measuredHeight
+
+        // If content exceeds screen cap, bound bodyScroll so it scrolls internally; otherwise hug exact content
+        val bLp = bodyScroll.layoutParams
+        val wantBodyH = if (naturalH > cap) {
+            (cap - nonBodyH).coerceAtLeast(dp(40))
+        } else {
+            LayoutParams.WRAP_CONTENT
+        }
+        if (bLp != null && bLp.height != wantBodyH) {
+            bLp.height = wantBodyH
+            bodyScroll.layoutParams = bLp
+        }
+        return naturalH.coerceAtMost(cap).coerceAtLeast(nonBodyH + dp(12))
+    }
+
+    private fun pinExactNormalHeight(widthPx: Int) {
+        if (photoModeActive || widthPx <= 0) return
+        val targetH = computeExactNormalHeight(widthPx)
+        (cardShell.layoutParams as? LayoutParams)?.let { slp ->
+            if (slp.height != LayoutParams.MATCH_PARENT) {
+                slp.height = LayoutParams.MATCH_PARENT
+                cardShell.layoutParams = slp
+            }
+        }
+        val lp = layoutParams
+        if (lp != null && lp.height != targetH) {
+            lp.height = targetH
+            layoutParams = lp
+        }
+        requestLayout()
+    }
+
     private fun animateCardHeightToTarget(startHeightPx: Int) {
         if (photoModeActive || !isAttachedToWindow) return
         val w = width
@@ -1102,20 +1212,12 @@ class NativeCenterCardView(
             return
         }
         val cap = if (maxHeightPx > 0) maxHeightPx else dp(520)
-        // Measure the exact natural height of normalContainer BEFORE animating
-        val widthSpec = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
-        val heightSpec = MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(160)), MeasureSpec.AT_MOST)
-        normalContainer.measure(widthSpec, heightSpec)
-        val targetH = normalContainer.measuredHeight.coerceIn(dp(150), cap.coerceAtLeast(dp(150)))
-        val safeStart = startHeightPx.coerceIn(dp(150), cap.coerceAtLeast(dp(150)))
+        val targetH = computeExactNormalHeight(w)
+        val safeStart = startHeightPx.coerceIn(dp(60), cap.coerceAtLeast(dp(60)))
 
         heightAnimator?.cancel()
         if (kotlin.math.abs(targetH - safeStart) <= 2) {
-            val lp = layoutParams
-            if (lp != null && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
-                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                layoutParams = lp
-            }
+            pinExactNormalHeight(w)
             return
         }
 
@@ -1133,7 +1235,7 @@ class NativeCenterCardView(
         }
 
         val va = ValueAnimator.ofInt(safeStart, targetH).apply {
-            duration = 380L
+            duration = 350L
             interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener { anim ->
                 val h = anim.animatedValue as Int
@@ -1149,16 +1251,20 @@ class NativeCenterCardView(
                 override fun onAnimationCancel(animation: Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: Animator) {
                     heightAnimator = null
+                    // CRITICAL: Keep exact targetH pinned after animation ends (never reset to WRAP_CONTENT -> zero bounce!)
                     if (!cancelled && !photoModeActive) {
                         (cardShell.layoutParams as? LayoutParams)?.let { slp ->
-                            slp.height = LayoutParams.WRAP_CONTENT
-                            cardShell.layoutParams = slp
+                            if (slp.height != LayoutParams.MATCH_PARENT) {
+                                slp.height = LayoutParams.MATCH_PARENT
+                                cardShell.layoutParams = slp
+                            }
                         }
                         val lp = layoutParams
-                        if (lp != null) {
-                            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        if (lp != null && lp.height != targetH) {
+                            lp.height = targetH
                             layoutParams = lp
                         }
+                        requestLayout()
                     }
                 }
             })
@@ -1206,32 +1312,21 @@ class NativeCenterCardView(
         val eastern = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "western") == "eastern"
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
 
-        // Crisp dark shadow keeps text 100% readable even when card background opacity is literally 0%
-        val isZeroAlpha = cardNoBlur || cardAlpha <= 0.005f
-        val scrimStrength = when {
-            isZeroAlpha || cardAlpha <= 0.08f -> 1.0f
-            cardAlpha >= 0.72f -> 0.0f
-            else -> (0.72f - cardAlpha) / 0.64f
-        }
+        // Deep, rich, high-saturation adaptive colors with crisp legibility across all 15 tabs
+        val vividAccent = highContrastAccent(accentColor)
 
-        // High contrast, pure, bright colors with zero blurry shadowLayer
-        val brightAccent = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.32f)
-        val brightValue = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.36f)
-
-        // Header title in distinctive Amiri Bold display font (both Home & Screensaver)
+        // Header title in distinctive Amiri Bold display font (far right), hint opposite (far left)
         titleView.typeface = tfTitleAmiri
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f * fontScale)
-        titleView.setTextColor(brightAccent)
+        titleView.setTextColor(vividAccent)
         titleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         titleView.alpha = 1.0f
         titleView.text = tabTitle(tab)
 
         subtitleView.typeface = tfNorm
-        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f * fontScale)
-        subtitleView.setTextColor(if (pausedForBrowse) brightAccent else Color.rgb(241, 245, 249))
-        subtitleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
-        subtitleView.alpha = 1.0f
+        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * fontScale)
         subtitleView.text = currentSubtitleText(tab)
+        applySubtitleStyling(vividAccent)
 
         val locRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LOCATION, "")
         val loc = try { JSONObject(locRaw) } catch (_: Throwable) { JSONObject() }
@@ -1375,20 +1470,23 @@ class NativeCenterCardView(
             else -> entries.add(RowEntry("جاري عرض البيانات", ""))
         }
 
-        // Render rows with crisp 1dp dividers, adaptive value coloring & optional readability backing
+        // Render rows cleanly with unified card scrim, subtle 1dp dividers, and high-contrast highlighted strip
+        val rowPadV = (dp(7) * cardScale).toInt().coerceAtLeast(dp(5))
         for ((idx, item) in entries.withIndex()) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
                 alpha = 1.0f
-                val padH = if (scrimStrength > 0.05f) dp(8) else dp(2)
-                setPadding(padH, (dp(7) * cardScale).toInt().coerceAtLeast(dp(5)), padH, (dp(7) * cardScale).toInt().coerceAtLeast(dp(5)))
-                if (scrimStrength > 0.05f) {
+                if (item.highlight) {
+                    setPadding(dp(10), rowPadV, dp(10), rowPadV)
                     background = GradientDrawable().apply {
                         cornerRadius = dpF(8f)
-                        setColor(Color.argb((scrimStrength * 72f).toInt(), 6, 10, 18))
+                        setColor(NativeResourcePool.mixColor(Color.argb(150, 6, 10, 18), vividAccent, 0.14f))
+                        setStroke(dp(1).coerceAtLeast(1), NativeResourcePool.withAlpha(vividAccent, 0.68f))
                     }
+                } else {
+                    setPadding(dp(2), rowPadV, dp(2), rowPadV)
                 }
             }
             if (item.weatherIconKey.isNotBlank()) {
@@ -1399,24 +1497,24 @@ class NativeCenterCardView(
             }
             val textColor = when {
                 item.memorial -> Color.rgb(203, 213, 225) // #cbd5e1 calm slate silver
-                item.highlight -> brightAccent
-                else -> Color.rgb(255, 255, 255)
+                item.highlight -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.12f)
+                else -> Color.rgb(248, 250, 252)
             }
             val valueColor = when {
                 item.memorial -> Color.rgb(203, 213, 225)
-                item.highlight -> brightAccent
-                else -> brightValue
+                item.highlight -> vividAccent
+                else -> vividAccent
             }
             val lTv = TextView(context).apply {
                 val localized = NativeResourcePool.localizeDigits(item.left, eastern)
                 text = when {
-                    item.sacred -> formatSacredSpannable(localized, accentColor)
-                    item.sacredRef -> formatSacredSpannable(localized, accentColor)
+                    item.sacred -> formatSacredSpannable(localized, vividAccent)
+                    item.sacredRef -> formatSacredSpannable(localized, vividAccent)
                     else -> localized
                 }
                 typeface = if (item.sacred) tfSacred else if (item.highlight || item.memorial) tfBold else tfNorm
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (item.sacred) 15.8f else if (item.sacredRef) 13.5f else if (item.isNews) 13.5f else 14f) * fontScale * cardScale.coerceIn(0.85f, 1.15f))
-                setTextColor(if (item.sacredRef) NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.22f) else textColor)
+                setTextColor(if (item.sacredRef) vividAccent else textColor)
                 setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                 maxLines = if (item.sacred) 4 else if (item.isNews) 2 else 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -1429,29 +1527,33 @@ class NativeCenterCardView(
                 val rTv = TextView(context).apply {
                     text = NativeResourcePool.localizeDigits(item.right, eastern)
                     typeface = tfBold
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * fontScale * cardScale.coerceIn(0.85f, 1.15f))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.2f * fontScale * cardScale.coerceIn(0.85f, 1.15f))
                     setTextColor(valueColor)
                     setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                     maxLines = 1
                     includeFontPadding = false
                     alpha = 1.0f
-                    setPadding(dp(10), 0, 0, 0)
+                    if (!item.highlight) {
+                        setPadding(dp(8), dp(2), dp(8), dp(2))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dpF(6f)
+                            setColor(Color.argb(90, 6, 10, 18))
+                            setStroke(dp(1).coerceAtLeast(1), NativeResourcePool.withAlpha(vividAccent, 0.34f))
+                        }
+                    }
                 }
-                row.addView(rTv, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+                row.addView(rTv, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(8)
+                })
             }
             rowsContainer.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            // Crisp 1dp divider between rows with subtle dark backing when bg is transparent
+            // Clean 1dp hairline divider between rows
             if (idx < entries.lastIndex) {
-                val divWrap = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    alpha = 1.0f
-                }
-                divWrap.addView(View(context).apply { setBackgroundColor(dividerColor) }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)))
-                if (cardNoBlur || cardAlpha <= 0.12f) {
-                    divWrap.addView(View(context).apply { setBackgroundColor(0x99000000.toInt()) }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)))
-                }
-                rowsContainer.addView(divWrap, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                rowsContainer.addView(
+                    View(context).apply { setBackgroundColor(dividerColor) },
+                    LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1))
+                )
             }
         }
 
@@ -1468,18 +1570,22 @@ class NativeCenterCardView(
             heightAnimator = null
             rowsContainer.alpha = 1f
             rowsContainer.translationY = 0f
-            (cardShell.layoutParams as? LayoutParams)?.let { slp ->
-                if (!photoModeActive && slp.height != LayoutParams.WRAP_CONTENT) {
-                    slp.height = LayoutParams.WRAP_CONTENT
-                    cardShell.layoutParams = slp
+            if (width > 0) {
+                pinExactNormalHeight(width)
+            } else {
+                (cardShell.layoutParams as? LayoutParams)?.let { slp ->
+                    if (!photoModeActive && slp.height != LayoutParams.WRAP_CONTENT) {
+                        slp.height = LayoutParams.WRAP_CONTENT
+                        cardShell.layoutParams = slp
+                    }
                 }
+                val lp = layoutParams
+                if (lp != null && !photoModeActive && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    layoutParams = lp
+                }
+                requestLayout()
             }
-            val lp = layoutParams
-            if (lp != null && !photoModeActive && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
-                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                layoutParams = lp
-            }
-            requestLayout()
         }
     }
 
@@ -1705,6 +1811,11 @@ class NativeCenterCardView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         syncProgressPlayback()
+        post {
+            if (!photoModeActive && isAttachedToWindow && width > 0 && heightAnimator?.isRunning != true) {
+                pinExactNormalHeight(width)
+            }
+        }
     }
 
     override fun onDetachedFromWindow() {
