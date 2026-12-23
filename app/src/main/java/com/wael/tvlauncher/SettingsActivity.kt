@@ -1196,12 +1196,12 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COLORPULLDEGREE, 1.0f)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")}|" +
-            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.50f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFEATUREDMODE, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDGLASSMODE, true)}|" +
             "${readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f)}|" +
-            "${readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f)}|" +
-            "${readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f)}|" +
+            "${readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.25f)}|" +
+            "${readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 0.35f)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDSCALE, 1.0f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDNOBLUR, false)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)}|" +
@@ -1243,7 +1243,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHKARALPHA, 0.78f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTBAR, true)}|" +
-            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.85f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 1.0f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARGLASS, false)}|" +
             "${SettingsStore.resolveCompactBarStyle(sp)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARNOBLUR, false)}|" +
@@ -1263,7 +1263,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_FONTSCALE, 1.0f)}|" +
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_FONTWEIGHTMODE, 400)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERENABLED, true)}|" +
-            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.50f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDFEATUREDMODE, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDGLASSMODE, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.1f)}|" +
@@ -1279,7 +1279,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERSWAPLAYOUT, false)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)}|" +
-            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.82f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 1.0f)}|" +
             "${SettingsStore.resolveSsInfoBarStyle(sp)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f)}|" +
@@ -1550,10 +1550,10 @@ class SettingsActivity : Activity() {
                 val showCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)
                 val featuredMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFEATUREDMODE, true)
                 val glassMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDGLASSMODE, true)
-                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f).coerceIn(0.0f, 1f)
+                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.50f).coerceIn(0.0f, 1f)
                 val frame = readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f).coerceIn(0.5f, 3.0f)
-                val glow = readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f).coerceIn(0f, 1.5f)
-                val light = readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f).coerceIn(0.5f, 1.5f)
+                val glow = readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.25f).coerceIn(0f, 1.5f)
+                val light = readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 0.35f).coerceIn(0.0f, 1.5f)
                 val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDSCALE, 1.0f).coerceIn(0.75f, 1.25f)
                 val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDNOBLUR, false)
                 val tabs = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_ENABLEDTABS, "[\"prayer\",\"weather\",\"news\",\"standings\",\"matches\",\"sacred\"]"))
@@ -1982,7 +1982,7 @@ class SettingsActivity : Activity() {
 
             "infobar" -> {
                 val show = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTBAR, true)
-                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 0.85f).coerceIn(0f, 1f)
+                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COMPACTBARALPHA, 1.0f).coerceIn(0f, 1f)
                 val barStyle = SettingsStore.resolveCompactBarStyle(sp)
                 val glass = (barStyle == "glass")
                 val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_COMPACTBARNOBLUR, false)
@@ -2259,7 +2259,7 @@ class SettingsActivity : Activity() {
 
             "screensaver" -> {
                 val ssEnabled = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERENABLED, true)
-                val ssCardA = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f).coerceIn(0f, 1f)
+                val ssCardA = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.50f).coerceIn(0f, 1f)
                 val ssClockScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.1f).coerceIn(0.7f, 1.4f)
                 val ssClockAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKALPHA, 0.0f).coerceIn(0f, 0.85f)
                 val ssClockStyle = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSTYLE, "analog-simple")
@@ -2445,7 +2445,7 @@ class SettingsActivity : Activity() {
                             (0 until a.length()).count { a.optJSONObject(it)?.optBoolean("visible", true) != false }
                         } else 3
                     } catch (_: Throwable) { 3 }
-                    val ssInfoA = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.82f).coerceIn(0f, 1f)
+                    val ssInfoA = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 1.0f).coerceIn(0f, 1f)
                     val ssInfoStyle = SettingsStore.resolveSsInfoBarStyle(sp)
                     val ssInfoPull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f).coerceIn(0f, 1f)
                     val ssInfoNoBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)
@@ -4049,7 +4049,7 @@ class SettingsActivity : Activity() {
         addFloatSliderRow("شفافية أذكار شاشة التوقف", SettingsStore.KEY_SCREENSAVERADHKARALPHA, 0.78f, 0.0f, 1.0f)
         addToggleRow("الوضع المميز لبطاقة شاشة التوقف", SettingsStore.KEY_SSCARDFEATUREDMODE, true)
         addToggleRow("الوضع الزجاجي لبطاقة شاشة التوقف", SettingsStore.KEY_SSCARDGLASSMODE, true)
-        addFloatSliderRow("شفافية بطاقة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f, 0.0f, 1.0f)
+        addFloatSliderRow("شفافية بطاقة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.50f, 0.0f, 1.0f)
 
         addSectionTitle("كبسولة الطقس في شاشة التوقف")
         addFloatPxSliderRow("سمك إطار كبسولة الطقس", SettingsStore.KEY_SSWEATHERBORDERWIDTH, 1.5f, 0.0f, 3.0f)
@@ -4088,7 +4088,7 @@ class SettingsActivity : Activity() {
             rerenderKeepFocus("chip:نمط خلفية شريط معلومات شاشة التوقف:$it")
         }
         addToggleRow("إظهار الخطوط الفاصلة في شريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
-        addFloatSliderRow("شفافية شريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.82f, 0.0f, 1.0f)
+        addFloatSliderRow("شفافية شريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 1.0f, 0.0f, 1.0f)
         addFloatSliderRow("نسبة سحب اللون من الخلفية لشريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f, 0.0f, 1.0f)
         addToggleRow("إيقاف الضبابية (NoBlur) لشريط معلومات شاشة التوقف", SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)
 
@@ -4265,10 +4265,10 @@ class SettingsActivity : Activity() {
                 addToggleRow("الوضع الزجاجي للبطاقة", SettingsStore.KEY_CARDGLASSMODE, true)
                 addToggleRow("عكس موضع البطاقة والساعة", SettingsStore.KEY_SWAPCENTERSTAGE, false)
                 addFloatSliderRow("حجم البطاقة", SettingsStore.KEY_CARDSCALE, 1.0f, 0.75f, 1.25f)
-                addFloatSliderRow("شفافية البطاقة", SettingsStore.KEY_CARDALPHA, 0.78f, 0.0f, 1.0f)
+                addFloatSliderRow("شفافية البطاقة", SettingsStore.KEY_CARDALPHA, 0.50f, 0.0f, 1.0f)
                 addToggleRow("إضاءة وتوهج البطاقة عند التمرير", SettingsStore.KEY_CARDFOCUSGLOW, true)
-                addFloatSliderRow("توهج إطار البطاقة", SettingsStore.KEY_CARDGLOW, readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f), 0.0f, 1.5f)
-                addFloatSliderRow("إضاءة زجاج البطاقة", SettingsStore.KEY_CARDLIGHT, readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f), 0.0f, 1.5f)
+                addFloatSliderRow("توهج إطار البطاقة", SettingsStore.KEY_CARDGLOW, readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.25f), 0.0f, 1.5f)
+                addFloatSliderRow("إضاءة زجاج البطاقة", SettingsStore.KEY_CARDLIGHT, readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 0.35f), 0.0f, 1.5f)
                 addFloatSliderRow("سُمك إطار البطاقة", SettingsStore.KEY_CARDFRAME, readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f), 0.5f, 3.0f)
                 addToggleRow("إلغاء الضبابية للبطاقة (NoBlur)", SettingsStore.KEY_CARDNOBLUR, false)
                 addToggleRow("تبديل تلقائي للتبويبات", SettingsStore.KEY_AUTOROTATE, true)
@@ -4624,7 +4624,7 @@ class SettingsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     private fun renderInfobarSection(sp: SharedPreferences) {
         addToggleRow("إظهار شريط المعلومات السفلي", SettingsStore.KEY_SHOWCOMPACTBAR, true)
-        addFloatSliderRow("شفافية شريط المعلومات", SettingsStore.KEY_COMPACTBARALPHA, 0.85f, 0.0f, 1.0f)
+        addFloatSliderRow("شفافية شريط المعلومات", SettingsStore.KEY_COMPACTBARALPHA, 1.0f, 0.0f, 1.0f)
         addFloatSliderRow("نسبة سحب اللون من الخلفية", SettingsStore.KEY_COMPACTBARCOLORPULL, 0.0f, 0.0f, 1.0f)
         addChoiceChips(
             "نمط خلفية شريط المعلومات",

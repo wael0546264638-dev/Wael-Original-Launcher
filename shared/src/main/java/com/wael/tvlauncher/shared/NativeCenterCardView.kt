@@ -379,15 +379,17 @@ class NativeCenterCardView(
                 lastMeasuredParentCapPx = hSize
             }
             val effCap = effectiveCapPx()
-            val cap = if (hMode != MeasureSpec.UNSPECIFIED && hSize > 0 && hMode != MeasureSpec.EXACTLY) {
-                minOf(effCap, hSize)
-            } else {
-                effCap
-            }
-            if (hMode == MeasureSpec.EXACTLY) {
-                MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(60)), MeasureSpec.EXACTLY)
-            } else {
-                MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(60)), MeasureSpec.AT_MOST)
+            when (hMode) {
+                MeasureSpec.EXACTLY -> {
+                    val pinnedH = hSize.coerceIn(dp(60), effCap.coerceAtLeast(dp(60)))
+                    MeasureSpec.makeMeasureSpec(pinnedH, MeasureSpec.EXACTLY)
+                }
+                MeasureSpec.AT_MOST -> {
+                    MeasureSpec.makeMeasureSpec(minOf(effCap, hSize).coerceAtLeast(dp(60)), MeasureSpec.AT_MOST)
+                }
+                else -> {
+                    MeasureSpec.makeMeasureSpec(effCap.coerceAtLeast(dp(60)), MeasureSpec.AT_MOST)
+                }
             }
         }
         super.onMeasure(widthMeasureSpec, effHeightSpec)
@@ -542,8 +544,8 @@ class NativeCenterCardView(
         val sp = SettingsStore.prefs(context)
 
         // Shared card styling knobs (matches src/styles.css variables)
-        cardGlow = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDGLOW, 0.6f).coerceIn(0f, 1.5f)
-        cardLight = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDLIGHT, 1.0f).coerceIn(0f, 1.5f)
+        cardGlow = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDGLOW, 0.25f).coerceIn(0f, 1.5f)
+        cardLight = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDLIGHT, 0.35f).coerceIn(0f, 1.5f)
         cardFrameDp = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDFRAME, 1.0f).coerceIn(0f, 4f)
         cardNoBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDNOBLUR, false)
         cardFocusGlow = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFOCUSGLOW, true)
@@ -554,7 +556,7 @@ class NativeCenterCardView(
         if (isScreensaver) {
             featuredMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDFEATUREDMODE, true)
             cardGlassMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDGLASSMODE, true)
-            cardAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f).coerceIn(0f, 1f)
+            cardAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.50f).coerceIn(0f, 1f)
             cardScale = 1.0f
             photoCardSize = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZESS, 1.0f).coerceIn(0.60f, 1.40f)
             fontScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERFONTSIZE, 1.0f).coerceIn(0.75f, 1.35f)
@@ -566,7 +568,7 @@ class NativeCenterCardView(
         } else {
             featuredMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFEATUREDMODE, true)
             cardGlassMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDGLASSMODE, true)
-            cardAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f).coerceIn(0f, 1f)
+            cardAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.50f).coerceIn(0f, 1f)
             cardScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDSCALE, 1.0f).coerceIn(0.75f, 1.30f)
             photoCardSize = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZE, 1.0f).coerceIn(0.60f, 1.40f)
             fontScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_FONTSCALE, 1.0f).coerceIn(0.75f, 1.35f)
@@ -1319,7 +1321,7 @@ class NativeCenterCardView(
             if (!list.isNullOrEmpty()) {
                 val n = list.size
                 val cur = list[((sacredCycleIdx % n) + n) % n]
-                if (cur.kind.equals("quran", ignoreCase = true)) "آية قرآنية والتفسير" else "حديث شريف والشرح"
+                if (cur.kind.equals("quran", ignoreCase = true)) "آية قرآنية" else "حديث شريف"
             } else {
                 "آية وحديث"
             }
@@ -1404,7 +1406,9 @@ class NativeCenterCardView(
                     if (kotlin.math.abs(child.textSize - targetPx) > 0.25f) {
                         child.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetPx)
                     }
-                    child.setLineSpacing(dpF(if (scale < 0.85f) 1.0f * scale else 1.5f * scale), 1.0f)
+                    val isSacredRow = getCurrentTabKey() == "sacred"
+                    val baseLs = if (isSacredRow) 2.8f else if (scale < 0.85f) 1.0f else 1.5f
+                    child.setLineSpacing(dpF(baseLs * scale), 1.0f)
                 } else if (child is WeatherGlyphView) {
                     val baseIcon = (child.tag as? Int) ?: child.layoutParams.width
                     val sz = (baseIcon * scale).toInt().coerceAtLeast(minIconPx)
@@ -1872,14 +1876,9 @@ class NativeCenterCardView(
                     if (item.reference.isNotBlank()) {
                         entries.add(RowEntry("۞ ${item.reference}", "", highlight = true, sacredRef = true))
                     }
-                    if (item.explanation.isNotBlank()) {
-                        val expLabel = if (isQuran) "التفسير الميسّر:" else "الشرح:"
-                        entries.add(RowEntry("$expLabel ${item.explanation.trim()}", "", sacredExp = true))
-                    }
                 } else {
                     entries.add(RowEntry("﴿أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ﴾", "", sacred = true))
                     entries.add(RowEntry("۞ سورة الرعد · الآية ٢٨", "", highlight = true, sacredRef = true))
-                    entries.add(RowEntry("التفسير الميسّر: تطمئن قلوب المؤمنين وتستقر بذكر الله وطاعته.", "", sacredExp = true))
                 }
             }
             "notes" -> {
@@ -1984,18 +1983,14 @@ class NativeCenterCardView(
                 typeface = if (item.sacred) tfSacred else if (item.highlight || item.memorial || item.sacredRef) tfBold else tfNorm
                 val baseSp = when {
                     item.sacred -> when {
-                        sacredTotalChars > 420 -> 10.6f
-                        sacredTotalChars > 280 -> 11.6f
-                        sacredTotalChars > 160 -> 12.6f
-                        else -> 13.8f
+                        sacredTotalChars > 320 -> 12.6f
+                        sacredTotalChars > 220 -> 14.0f
+                        sacredTotalChars > 140 -> 15.4f
+                        sacredTotalChars > 75 -> 17.2f
+                        else -> 19.0f
                     }
-                    item.sacredRef -> if (sacredTotalChars > 320) 10.6f else 11.8f
-                    item.sacredExp -> when {
-                        sacredTotalChars > 420 -> 9.2f
-                        sacredTotalChars > 280 -> 9.8f
-                        sacredTotalChars > 160 -> 10.5f
-                        else -> 11.2f
-                    }
+                    item.sacredRef -> if (sacredTotalChars > 260) 11.8f else 13.0f
+                    item.sacredExp -> 11.2f
                     item.isNews -> 12.0f
                     tab == "notes" -> 12.0f
                     tab == "standings" -> 12.2f
@@ -2013,6 +2008,9 @@ class NativeCenterCardView(
                 } else {
                     setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                 }
+                if (item.sacred || item.sacredRef) {
+                    gravity = Gravity.CENTER
+                }
                 maxLines = when {
                     item.sacred || item.sacredExp || item.sacredRef -> Int.MAX_VALUE
                     tab == "notes" -> 3
@@ -2023,7 +2021,7 @@ class NativeCenterCardView(
                 ellipsize = if (isLongWrapTab) null else TextUtils.TruncateAt.END
                 includeFontPadding = true
                 alpha = 1.0f
-                setLineSpacing(dpF(1.5f), 1.0f)
+                setLineSpacing(dpF(if (item.sacred) 3.0f else 1.5f), 1.0f)
             }
             row.addView(lTv, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             if (item.right.isNotBlank()) {

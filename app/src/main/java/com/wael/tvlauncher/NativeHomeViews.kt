@@ -712,7 +712,7 @@ class NativeHomeViews(
             }
         }
 
-        val cAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARALPHA, 0.85f).coerceIn(0f, 1f)
+        val cAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARALPHA, 1.0f).coerceIn(0f, 1f)
         val barStyle = SettingsStore.resolveCompactBarStyle(s)
         val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARNOBLUR, false)
         val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARCOLORPULL, 0.0f).coerceIn(0f, 1f)

@@ -792,7 +792,10 @@ object SettingsStore {
         if (!sp.contains(KEY_PRAYERMETHOD)) e.putString(KEY_PRAYERMETHOD, "auto")
         if (!sp.contains(KEY_TOPBARALPHA)) e.putFloat(KEY_TOPBARALPHA, 0.78f)
         if (!sp.contains(KEY_TOPBARSCALE)) e.putFloat(KEY_TOPBARSCALE, 1.0f)
-        if (!sp.contains(KEY_CARDALPHA)) e.putFloat(KEY_CARDALPHA, 0.66f)
+        if (!sp.contains(KEY_CARDALPHA)) e.putFloat(KEY_CARDALPHA, 0.50f)
+        if (!sp.contains(KEY_SCREENSAVERCARDALPHA)) e.putFloat(KEY_SCREENSAVERCARDALPHA, 0.50f)
+        if (!sp.contains(KEY_CARDLIGHT)) e.putFloat(KEY_CARDLIGHT, 0.35f)
+        if (!sp.contains(KEY_CARDGLOW)) e.putFloat(KEY_CARDGLOW, 0.25f)
         if (!sp.contains(KEY_CARDFOCUSGLOW)) e.putBoolean(KEY_CARDFOCUSGLOW, true)
         if (!sp.contains(KEY_CARDGLASSMODE)) e.putBoolean(KEY_CARDGLASSMODE, true)
         if (!sp.contains(KEY_SSCARDGLASSMODE)) e.putBoolean(KEY_SSCARDGLASSMODE, true)
@@ -850,9 +853,9 @@ object SettingsStore {
         if (!sp.contains(KEY_DATEFORMAT)) e.putString(KEY_DATEFORMAT, "both")
         if (!sp.contains(KEY_ADHKARALPHA)) e.putFloat(KEY_ADHKARALPHA, 0.78f)
         if (!sp.contains(KEY_SHOWCOMPACTBAR)) e.putBoolean(KEY_SHOWCOMPACTBAR, true)
-        if (!sp.contains(KEY_COMPACTBARALPHA)) e.putFloat(KEY_COMPACTBARALPHA, 0.85f)
+        if (!sp.contains(KEY_COMPACTBARALPHA)) e.putFloat(KEY_COMPACTBARALPHA, 1.0f)
         if (!sp.contains(KEY_COMPACTBARGLASS)) e.putBoolean(KEY_COMPACTBARGLASS, false)
-        if (!sp.contains(KEY_COMPACTBARSTYLE)) e.putString(KEY_COMPACTBARSTYLE, "dark-glass")
+        if (!sp.contains(KEY_COMPACTBARSTYLE)) e.putString(KEY_COMPACTBARSTYLE, "solid")
         if (!sp.contains(KEY_COMPACTBARCOLORPULL)) e.putFloat(KEY_COMPACTBARCOLORPULL, 0.0f)
         if (!sp.contains(KEY_COMPACTBARNOBLUR)) e.putBoolean(KEY_COMPACTBARNOBLUR, false)
         if (!sp.contains(KEY_COMPACTBARDIVIDERS)) e.putBoolean(KEY_COMPACTBARDIVIDERS, true)
@@ -862,9 +865,9 @@ object SettingsStore {
         if (!sp.contains(KEY_TICKERADAPTIVECOLOR)) e.putBoolean(KEY_TICKERADAPTIVECOLOR, true)
         if (!sp.contains(KEY_TICKERCOLORPULL)) e.putFloat(KEY_TICKERCOLORPULL, 0.0f)
         if (!sp.contains(KEY_SCREENSAVERSHOWINFOBAR)) e.putBoolean(KEY_SCREENSAVERSHOWINFOBAR, true)
-        if (!sp.contains(KEY_SCREENSAVERINFOBARALPHA)) e.putFloat(KEY_SCREENSAVERINFOBARALPHA, 0.82f)
+        if (!sp.contains(KEY_SCREENSAVERINFOBARALPHA)) e.putFloat(KEY_SCREENSAVERINFOBARALPHA, 1.0f)
         if (!sp.contains(KEY_SCREENSAVERINFOBARNOBLUR)) e.putBoolean(KEY_SCREENSAVERINFOBARNOBLUR, false)
-        if (!sp.contains(KEY_SCREENSAVERINFOBARSTYLE)) e.putString(KEY_SCREENSAVERINFOBARSTYLE, "dark-glass")
+        if (!sp.contains(KEY_SCREENSAVERINFOBARSTYLE)) e.putString(KEY_SCREENSAVERINFOBARSTYLE, "solid")
         if (!sp.contains(KEY_SCREENSAVERINFOBARCOLORPULL)) e.putFloat(KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f)
         if (!sp.contains(KEY_SCREENSAVERINFOBARDIVIDERS)) e.putBoolean(KEY_SCREENSAVERINFOBARDIVIDERS, true)
         if (!sp.contains(KEY_SCREENSAVERTICKERNOBLUR)) e.putBoolean(KEY_SCREENSAVERTICKERNOBLUR, false)
@@ -905,6 +908,21 @@ object SettingsStore {
             e.putBoolean(KEY_COMPACTBARGLASS, false)
             e.putBoolean("__bar_color_defaults_v4", true)
         }
+        // One-time v5 calibration: medium-transparency card with light inner & border glow, and opaque info bar by default.
+        if (!sp.getBoolean("__ui_defaults_v5", false)) {
+            e.putFloat(KEY_CARDALPHA, 0.50f)
+            e.putFloat(KEY_SCREENSAVERCARDALPHA, 0.50f)
+            e.putFloat(KEY_CARDLIGHT, 0.35f)
+            e.putFloat(KEY_CARDGLOW, 0.25f)
+            e.putBoolean(KEY_COMPACTBARNOBLUR, false)
+            e.putFloat(KEY_COMPACTBARALPHA, 1.0f)
+            e.putString(KEY_COMPACTBARSTYLE, "solid")
+            e.putBoolean(KEY_COMPACTBARGLASS, false)
+            e.putBoolean(KEY_SCREENSAVERINFOBARNOBLUR, false)
+            e.putFloat(KEY_SCREENSAVERINFOBARALPHA, 1.0f)
+            e.putString(KEY_SCREENSAVERINFOBARSTYLE, "solid")
+            e.putBoolean("__ui_defaults_v5", true)
+        }
         e.putBoolean("__defaults_seeded_v2", true)
         e.putBoolean("__defaults_seeded", true)
         e.apply()
@@ -914,13 +932,13 @@ object SettingsStore {
     fun resolveCompactBarStyle(sp: SharedPreferences): String {
         val style = getStringSafely(sp, KEY_COMPACTBARSTYLE, "").trim()
         if (style == "dark-glass" || style == "glass" || style == "solid") return style
-        return if (getBooleanSafely(sp, KEY_COMPACTBARGLASS, false)) "glass" else "dark-glass"
+        return if (getBooleanSafely(sp, KEY_COMPACTBARGLASS, false)) "glass" else "solid"
     }
 
     fun resolveSsInfoBarStyle(sp: SharedPreferences): String {
         val style = getStringSafely(sp, KEY_SCREENSAVERINFOBARSTYLE, "").trim()
         if (style == "dark-glass" || style == "glass" || style == "solid") return style
-        return "dark-glass"
+        return "solid"
     }
 
     /** Atomically merge native updates into SharedPreferences + dedicated web prefs, persist to disk, and broadcast. */
