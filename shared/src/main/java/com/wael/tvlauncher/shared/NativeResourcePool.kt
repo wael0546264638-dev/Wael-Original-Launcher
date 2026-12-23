@@ -33,6 +33,10 @@ object NativeResourcePool {
         typefaceCache[key]?.let { return it }
 
         val assetPath = when (id) {
+            "thmanyah", "thmanyah-regular" -> if (bold) "fonts/ThmanyahDisplay-Bold.otf" else "fonts/Thmanyah-Regular.otf"
+            "thmanyah-medium" -> "fonts/Thmanyah-Medium.otf"
+            "thmanyah-light" -> "fonts/Thmanyah-Light.otf"
+            "thmanyah-display", "thmanyahdisplay" -> "fonts/ThmanyahDisplay-Bold.otf"
             "amiri", "amiri-regular" -> if (bold) "fonts/Amiri-Bold.ttf" else "fonts/Amiri-Regular.ttf"
             "amiri-bold" -> "fonts/Amiri-Bold.ttf"
             "amiri-quran", "quran" -> "fonts/AmiriQuran-Regular.ttf"
@@ -42,18 +46,51 @@ object NativeResourcePool {
             else -> null
         }
 
-        val resolved = if (assetPath != null) {
-            try {
+        var resolved: Typeface? = null
+        if (assetPath != null) {
+            resolved = try {
                 Typeface.createFromAsset(context.applicationContext.assets, assetPath)
             } catch (_: Throwable) {
-                if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                null
             }
-        } else {
-            if (bold) Typeface.create("sans-serif-medium", Typeface.BOLD)
-            else Typeface.create("sans-serif", Typeface.NORMAL)
         }
-        typefaceCache[key] = resolved
-        return resolved
+        if (resolved == null) {
+            val resId = when (id) {
+                "tajawal" -> if (bold) R.font.tajawal_700 else R.font.tajawal_400
+                "cairo" -> if (bold) R.font.cairo_700 else R.font.cairo_400
+                "almarai" -> if (bold) R.font.almarai_700 else R.font.almarai_400
+                "readex", "readex_pro" -> if (bold) R.font.readex_pro_700 else R.font.readex_pro_400
+                "ibm", "ibmplex", "ibm_plex_sans_arabic" -> if (bold) R.font.ibm_plex_sans_arabic_700 else R.font.ibm_plex_sans_arabic_400
+                "notokufi", "noto_kufi_arabic" -> if (bold) R.font.noto_kufi_arabic_700 else R.font.noto_kufi_arabic_400
+                "rubik" -> if (bold) R.font.rubik_700 else R.font.rubik_400
+                "scheherazade", "scheherazade_new" -> if (bold) R.font.scheherazade_new_700 else R.font.scheherazade_new_400
+                else -> 0
+            }
+            if (resId != 0 && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                resolved = try {
+                    context.applicationContext.resources.getFont(resId)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+        val finalTf = resolved ?: if (bold) {
+            Typeface.create("sans-serif-medium", Typeface.BOLD)
+        } else {
+            Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        typefaceCache[key] = finalTf
+        return finalTf
+    }
+
+    /** Convenience helper for Thmanyah font weights across UI, cards, and numerals. */
+    fun getThmanyahFont(context: Context, weight: String = "regular"): Typeface {
+        return when (weight.trim().lowercase()) {
+            "bold", "display" -> getFont(context, "thmanyah-display", bold = true)
+            "medium" -> getFont(context, "thmanyah-medium", bold = false)
+            "light" -> getFont(context, "thmanyah-light", bold = false)
+            else -> getFont(context, "thmanyah", bold = false)
+        }
     }
 
     /** Clock-style-specific typeface mapper (supports all 10 clock styles cleanly). */

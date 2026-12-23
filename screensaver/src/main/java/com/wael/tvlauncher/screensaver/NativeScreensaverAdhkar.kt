@@ -20,12 +20,13 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.wael.tvlauncher.shared.NativeResourcePool
 import com.wael.tvlauncher.shared.SettingsStore
 import kotlin.math.roundToInt
 
 /**
  * Native rendering of the screensaver adhkar capsule (1:1 with .adhkar-pill),
- * driven by its own isolated screensaverAdhkarAlpha setting.
+ * driven by its own isolated screensaverAdhkarAlpha setting and AdaptivePalette tokens.
  */
 class NativeScreensaverAdhkar(private val context: Context) {
 
@@ -70,7 +71,7 @@ class NativeScreensaverAdhkar(private val context: Context) {
         titleTv = TextView(context).apply {
             text = "أذكار الصباح والمساء"
             textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = NativeResourcePool.getThmanyahFont(context, "bold")
             includeFontPadding = false
             setTextColor(Color.parseColor("#F8FAFC"))
             setShadowLayer(dpF(5f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
@@ -80,7 +81,7 @@ class NativeScreensaverAdhkar(private val context: Context) {
         metaTv = TextView(context).apply {
             text = "اضغط موافق"
             textSize = 12f
-            typeface = Typeface.DEFAULT
+            typeface = NativeResourcePool.getThmanyahFont(context, "regular")
             includeFontPadding = false
             setTextColor(Color.argb(200, 241, 245, 249))
             setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(130, 0, 0, 0))
@@ -99,7 +100,6 @@ class NativeScreensaverAdhkar(private val context: Context) {
         mainHandler.post {
             if (accentColor != color) {
                 accentColor = color
-                iconIv.setImageDrawable(CrescentIconDrawable(accentColor))
                 applySettingsImpl()
             }
         }
@@ -124,15 +124,19 @@ class NativeScreensaverAdhkar(private val context: Context) {
 
     private fun applySettingsImpl() {
         accentColor = SettingsStore.resolveAccentColor(context)
+        val pal = SettingsStore.resolveAdaptivePalette(context)
         val aAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERADHKARALPHA, 0.78f).coerceIn(0f, 1f)
         val isTransparent = aAlpha <= 0.005f
+        iconIv.setImageDrawable(CrescentIconDrawable(pal.accent))
+        titleTv.setTextColor(pal.text)
+        metaTv.setTextColor(pal.sub)
         view.background = if (isTransparent) {
             null
         } else {
             GradientDrawable().apply {
                 cornerRadius = dpF(14f)
-                setColor(Color.argb((aAlpha * 255f).roundToInt().coerceIn(0, 255), 16, 21, 32))
-                setStroke(dp(1), Color.argb(((aAlpha * 0.24f) * 255f).roundToInt().coerceIn(0, 255), 255, 255, 255))
+                setColor(NativeResourcePool.withAlpha(pal.panel, aAlpha))
+                setStroke(dp(1), NativeResourcePool.withAlpha(pal.accent, (aAlpha * 0.30f).coerceIn(0.08f, 0.38f)))
             }
         }
     }

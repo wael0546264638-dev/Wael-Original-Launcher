@@ -1197,6 +1197,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFEATUREDMODE, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDGLASSMODE, true)}|" +
             "${readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f)}|" +
             "${readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f)}|" +
@@ -1262,6 +1263,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_FONTWEIGHTMODE, 400)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERENABLED, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDFEATUREDMODE, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDGLASSMODE, true)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKSCALE, 1.1f)}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCLOCKALPHA, 0.0f)}|" +
@@ -1543,6 +1545,7 @@ class SettingsActivity : Activity() {
         when (secId) {
             "card" -> {
                 val showCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)
+                val featuredMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFEATUREDMODE, true)
                 val glassMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDGLASSMODE, true)
                 val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f).coerceIn(0.0f, 1f)
                 val frame = readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f).coerceIn(0.5f, 3.0f)
@@ -1551,6 +1554,8 @@ class SettingsActivity : Activity() {
                 val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDSCALE, 1.0f).coerceIn(0.75f, 1.25f)
                 val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDNOBLUR, false)
                 val tabs = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_ENABLEDTABS, "[\"prayer\",\"weather\",\"news\",\"standings\",\"matches\",\"sacred\"]"))
+                val pal = SettingsStore.resolveAdaptivePalette(this)
+                val cardAccent = if (featuredMode) pal.accent else accentColor
 
                 // Layered outer glow halo (active in both modes)
                 val outerPad = dp((glow * 5f).roundToInt().coerceIn(0, 8))
@@ -1559,7 +1564,7 @@ class SettingsActivity : Activity() {
                     setPadding(outerPad, outerPad, outerPad, outerPad)
                     background = GradientDrawable().apply {
                         cornerRadius = dp(20).toFloat()
-                        setColor(Color.argb((glow * 58f).roundToInt().coerceIn(0, 105), ar, ag, ab))
+                        setColor(Color.argb((glow * 58f).roundToInt().coerceIn(0, 105), Color.red(cardAccent), Color.green(cardAccent), Color.blue(cardAccent)))
                     }
                 }
                 val glassCard = LinearLayout(this).apply {
@@ -1570,7 +1575,13 @@ class SettingsActivity : Activity() {
                         orientation = GradientDrawable.Orientation.TOP_BOTTOM
                         val baseA = (alpha * 255f).roundToInt().coerceIn(0, 255)
                         val hi = (light * 36f).roundToInt().coerceIn(0, 70)
-                        colors = if (glassMode) {
+                        colors = if (featuredMode) {
+                            val pr = Color.red(pal.panel); val pg = Color.green(pal.panel); val pb = Color.blue(pal.panel)
+                            intArrayOf(
+                                Color.argb(baseA, minOf(255, pr + (hi * 0.45f).toInt()), minOf(255, pg + (hi * 0.45f).toInt()), minOf(255, pb + (hi * 0.45f).toInt())),
+                                Color.argb(baseA, pr, pg, pb)
+                            )
+                        } else if (glassMode) {
                             intArrayOf(
                                 Color.argb(baseA, minOf(255, hi + (ar * 0.22f).toInt()), minOf(255, hi + (ag * 0.22f).toInt()), minOf(255, hi + 16 + (ab * 0.22f).toInt())),
                                 Color.argb(baseA, 14, 20, 34)
@@ -1581,10 +1592,11 @@ class SettingsActivity : Activity() {
                                 Color.argb(baseA, 8, 12, 20)
                             )
                         }
-                        setStroke(dp(frame.roundToInt().coerceIn(1, 3)), Color.argb((115 + glow * 85f).roundToInt().coerceIn(90, 255), ar, ag, ab))
+                        val stA = if (featuredMode) (90 + glow * 70f).roundToInt().coerceIn(70, 220) else (115 + glow * 85f).roundToInt().coerceIn(90, 255)
+                        setStroke(dp(frame.roundToInt().coerceIn(1, 3)), Color.argb(stA, Color.red(cardAccent), Color.green(cardAccent), Color.blue(cardAccent)))
                     }
                 }
-                // Specular top gloss shimmer line (illuminated in both modes: frosted sheen in glass mode, top ambient light in normal mode)
+                // Specular top gloss shimmer line
                 glassCard.addView(View(this).apply {
                     background = GradientDrawable().apply {
                         orientation = GradientDrawable.Orientation.RIGHT_LEFT
@@ -1593,10 +1605,12 @@ class SettingsActivity : Activity() {
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(7) })
 
                 glassCard.addView(TextView(this).apply {
-                    text = if (showCard) "🃏 البطاقة الرئيسية • ${(scale * 100).roundToInt()}%" else "🃏 البطاقة مخفية في الرئيسية"
-                    textSize = 11.5f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.WHITE)
+                    text = if (showCard) {
+                        if (featuredMode) "الوضع المميز ✓ • مواقيت اليوم" else "🃏 البطاقة الرئيسية • ${(scale * 100).roundToInt()}%"
+                    } else "🃏 البطاقة مخفية في الرئيسية"
+                    textSize = if (featuredMode) 10.5f else 11.5f
+                    typeface = if (featuredMode) loadAssetTypeface("fonts/ThmanyahDisplay-Bold.otf", "tajawal") else Typeface.DEFAULT_BOLD
+                    setTextColor(if (featuredMode) cardAccent else Color.WHITE)
                     gravity = Gravity.CENTER
                     setPadding(0, 0, 0, dp(6))
                 })
@@ -1613,19 +1627,17 @@ class SettingsActivity : Activity() {
                     glassCard.addView(View(this).apply {
                         background = GradientDrawable().apply {
                             cornerRadius = dp(999).toFloat()
-                            setColor(Color.argb(65, 226, 232, 240))
+                            setColor(if (featuredMode) Color.argb(85, Color.red(pal.text), Color.green(pal.text), Color.blue(pal.text)) else Color.argb(65, 226, 232, 240))
                         }
                     }, LinearLayout.LayoutParams((dp(190) * wFrac).toInt(), dp(4)).apply { topMargin = dp(6) })
                 }
-                val swapStage = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SWAPCENTERSTAGE, false)
-                val focusGlowOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFOCUSGLOW, true)
                 val autoRot = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_AUTOROTATE, true)
                 val rotSec = SettingsStore.getIntSafely(sp, SettingsStore.KEY_CARDROTATESECONDS, 10)
                 val pcHome = (SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZE, 1.0f) * 100f).roundToInt()
                 val pcSs = (SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZESS, 1.0f) * 100f).roundToInt()
                 outerHalo.addView(glassCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 previewSmartBox.addView(outerHalo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • ${if (glassMode) "نمط زجاجي" else "نمط داكن"} • إطار ${String.format(Locale.US, "%.1f", frame)} • ${if (noBlur) "شفاف صريح" else "ضبابي"} • صور رئيسية ${pcHome}% / توقف ${pcSs}% • ${if (autoRot) "${rotSec}ث" else "ثابت"}")
+                addMetricRow("${if (featuredMode) "الوضع المميز" else "كلاسيكي"} • شفافية ${(alpha * 100).roundToInt()}% • ${if (glassMode) "زجاجي" else "داكن"} • إطار ${String.format(Locale.US, "%.1f", frame)} • ${if (noBlur) "شفاف صريح" else "ضبابي"} • صور ${pcHome}%/${pcSs}% • ${if (autoRot) "${rotSec}ث" else "ثابت"}")
             }
 
             "detailWindows" -> {
@@ -2272,7 +2284,10 @@ class SettingsActivity : Activity() {
                     })
                 }
 
+                val ssCardFeatured = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDFEATUREDMODE, true)
                 val ssCardGlass = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDGLASSMODE, true)
+                val ssPal = SettingsStore.resolveAdaptivePalette(this)
+                val ssCardAccent = if (ssCardFeatured) ssPal.accent else accentColor
                 val cardBlock = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
@@ -2280,7 +2295,9 @@ class SettingsActivity : Activity() {
                     background = GradientDrawable().apply {
                         cornerRadius = dp(10).toFloat()
                         val baseA = (ssCardA * 225f).roundToInt().coerceIn(18, 230)
-                        if (ssCardGlass) {
+                        if (ssCardFeatured) {
+                            setColor(Color.argb(baseA, Color.red(ssPal.panel), Color.green(ssPal.panel), Color.blue(ssPal.panel)))
+                        } else if (ssCardGlass) {
                             orientation = GradientDrawable.Orientation.TOP_BOTTOM
                             colors = intArrayOf(
                                 Color.argb(baseA, (ar * 0.22f + 26).toInt().coerceAtMost(255), (ag * 0.22f + 36).toInt().coerceAtMost(255), (ab * 0.22f + 58).toInt().coerceAtMost(255)),
@@ -2289,20 +2306,20 @@ class SettingsActivity : Activity() {
                         } else {
                             setColor(Color.argb(baseA, 12, 18, 28))
                         }
-                        setStroke(dp(if (activeGrp == "card") 2 else 1), if (activeGrp == "card") accentColor else Color.argb(90, 255, 255, 255))
+                        setStroke(dp(if (activeGrp == "card") 2 else 1), if (activeGrp == "card") ssCardAccent else if (ssCardFeatured) Color.argb(95, Color.red(ssCardAccent), Color.green(ssCardAccent), Color.blue(ssCardAccent)) else Color.argb(90, 255, 255, 255))
                     }
                 }
                 cardBlock.addView(TextView(this).apply {
-                    text = "🃏 بطاقة التوقف"
+                    text = if (ssCardFeatured) "بطاقة التوقف ★" else "🃏 بطاقة التوقف"
                     textSize = (9f * ssFontSize).coerceIn(8f, 12f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.WHITE)
+                    typeface = if (ssCardFeatured) loadAssetTypeface("fonts/ThmanyahDisplay-Bold.otf", "tajawal") else Typeface.DEFAULT_BOLD
+                    setTextColor(if (ssCardFeatured) ssCardAccent else Color.WHITE)
                     gravity = Gravity.CENTER
                 })
                 cardBlock.addView(TextView(this).apply {
-                    text = "تبديل كل ${ssRot}ث"
+                    text = if (ssCardFeatured) "مميز · ${ssRot}ث" else "تبديل كل ${ssRot}ث"
                     textSize = 7.6f
-                    setTextColor(Color.rgb(186, 202, 226))
+                    setTextColor(if (ssCardFeatured) ssPal.sub else Color.rgb(186, 202, 226))
                     gravity = Gravity.CENTER
                 })
 
@@ -3885,6 +3902,7 @@ class SettingsActivity : Activity() {
         ) { savePref(SettingsStore.KEY_SCREENSAVERDATEFORMAT, it) }
 
         addFloatSliderRow("شفافية أذكار شاشة التوقف", SettingsStore.KEY_SCREENSAVERADHKARALPHA, 0.78f, 0.0f, 1.0f)
+        addToggleRow("الوضع المميز لبطاقة شاشة التوقف", SettingsStore.KEY_SSCARDFEATUREDMODE, true)
         addToggleRow("الوضع الزجاجي لبطاقة شاشة التوقف", SettingsStore.KEY_SSCARDGLASSMODE, true)
         addFloatSliderRow("شفافية بطاقة شاشة التوقف", SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f, 0.0f, 1.0f)
 
@@ -4085,6 +4103,7 @@ class SettingsActivity : Activity() {
             else -> {
                 addSectionTitle("إعدادات البطاقة وإضاءتها")
                 addToggleRow("إظهار البطاقة الرئيسية", SettingsStore.KEY_SHOWMAINCARD, true)
+                addToggleRow("الوضع المميز للبطاقة (Featured Mode)", SettingsStore.KEY_CARDFEATUREDMODE, true)
                 addToggleRow("الوضع الزجاجي للبطاقة", SettingsStore.KEY_CARDGLASSMODE, true)
                 addToggleRow("عكس موضع البطاقة والساعة", SettingsStore.KEY_SWAPCENTERSTAGE, false)
                 addFloatSliderRow("حجم البطاقة", SettingsStore.KEY_CARDSCALE, 1.0f, 0.75f, 1.25f)
@@ -7317,7 +7336,14 @@ class SettingsActivity : Activity() {
     }
 
     private fun loadTypefaceSafe(fontKey: String, bold: Boolean): Typeface {
-        val resId = when (fontKey.lowercase(Locale.US)) {
+        val clean = fontKey.lowercase(Locale.US)
+        if (clean == "thmanyah" || clean == "thmanyah-regular" || clean == "thmanyah-display") {
+            return loadAssetTypeface(
+                if (bold) "fonts/ThmanyahDisplay-Bold.otf" else "fonts/Thmanyah-Regular.otf",
+                "tajawal"
+            )
+        }
+        val resId = when (clean) {
             "tajawal" -> if (bold) SharedR.font.tajawal_700 else SharedR.font.tajawal_400
             "amiri" -> if (bold) SharedR.font.amiri_700 else SharedR.font.amiri_400
             "almarai" -> if (bold) SharedR.font.almarai_700 else SharedR.font.almarai_400

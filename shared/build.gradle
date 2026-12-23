@@ -21,9 +21,8 @@ android {
     }
 
     androidResources {
-        // Audio and fonts stay compressed in the APK; Phase 2 can disable
-        // compression for selected audio files if MediaPlayer needs it.
-        noCompress += ['ttf']
+        // Keep font assets uncompressed so Typeface.createFromAsset loads both .ttf and .otf smoothly.
+        noCompress += ['ttf', 'otf']
     }
 
     compileOptions {

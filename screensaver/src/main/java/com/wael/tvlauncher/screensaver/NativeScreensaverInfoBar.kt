@@ -23,6 +23,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.wael.tvlauncher.shared.GlassBarDrawable
+import com.wael.tvlauncher.shared.NativeResourcePool
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,6 +41,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
     private val sp: SharedPreferences get() = SettingsStore.prefs(context)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var accentColor: Int = SettingsStore.resolveAccentColor(context)
+    private var palette: SettingsStore.AdaptivePalette = SettingsStore.resolveAdaptivePalette(context)
     private var lastItemsJson: String = ""
     private var lastDividers: Boolean = true
     private var lastStyleSig: String = ""
@@ -66,8 +68,10 @@ class NativeScreensaverInfoBar(private val context: Context) {
 
     fun setAccentColor(color: Int) {
         mainHandler.post {
-            if (accentColor != color) {
+            val nextPal = SettingsStore.resolveAdaptivePalette(context)
+            if (accentColor != color || palette != nextPal) {
                 accentColor = color
+                palette = nextPal
                 applySettingsImpl()
                 if (lastItemsJson.isNotEmpty()) {
                     val cached = lastItemsJson
@@ -85,13 +89,13 @@ class NativeScreensaverInfoBar(private val context: Context) {
     private fun applySettingsImpl() {
         val s = sp
         accentColor = SettingsStore.resolveAccentColor(context)
+        palette = SettingsStore.resolveAdaptivePalette(context)
         val show = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SCREENSAVERSHOWINFOBAR, true)
         view.visibility = if (show) View.VISIBLE else View.GONE
 
         val alpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARALPHA, 0.82f).coerceIn(0f, 1f)
         val dividersOn = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
         val noBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARNOBLUR, false)
-        // Default 0%: pure black glass BOTTOM_TOP gradient; responds immediately when user pulls color.
         val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SCREENSAVERINFOBARCOLORPULL, 0.0f).coerceIn(0f, 1f)
         if (dividersOn != lastDividers) {
             lastDividers = dividersOn
@@ -102,11 +106,10 @@ class NativeScreensaverInfoBar(private val context: Context) {
             }
         }
 
-        val styleSig = "$alpha|$dividersOn|$noBlur|$pull|$accentColor"
+        val styleSig = "$alpha|$dividersOn|$noBlur|$pull|$accentColor|${palette.panel}|${palette.accent}"
         if (styleSig == lastStyleSig && view.background != null) return
         lastStyleSig = styleSig
 
-        // Pad/font sizes follow CSS clamp(..., vh/vw, ...); bottom is 2dp so it sits flush on the ticker (0dp gap).
         view.setPadding(
             clampW(16f, 0.03f, 44f),
             clampH(8f, 0.014f, 16f),
@@ -116,7 +119,7 @@ class NativeScreensaverInfoBar(private val context: Context) {
 
         val fullyTransparent = noBlur || alpha <= 0.004f
         val effectiveDividers = dividersOn && !fullyTransparent
-        val dividerColor = if (effectiveDividers) Color.argb(56, 255, 255, 255) else Color.TRANSPARENT
+        val dividerColor = if (effectiveDividers) NativeResourcePool.withAlpha(palette.accent, 0.24f) else Color.TRANSPARENT
 
         view.background = if (fullyTransparent) {
             GlassBarDrawable(
@@ -132,17 +135,17 @@ class NativeScreensaverInfoBar(private val context: Context) {
             )
         } else {
             val aInt = (alpha * 255f).roundToInt().coerceIn(0, 255)
-            // Classic black glass gradient BOTTOM_TOP: opaque black bottom -> translucent dark mid -> sheen glass top.
-            val midRgb = mixRgb(Color.BLACK, accentColor, 0.24f * pull)
-            val topRgb = mixRgb(mixRgb(Color.BLACK, accentColor, 0.42f * pull), Color.WHITE, 0.24f)
-            val bottomColor = Color.argb(aInt, 0, 0, 0)
-            val midColor = Color.argb((alpha * 0.72f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
-            val topColor = Color.argb((alpha * 0.36f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+            val botRgb = mixRgb(palette.panel, palette.accent, 0.10f * pull)
+            val midRgb = mixRgb(palette.panel, palette.accent, 0.22f * pull)
+            val topRgb = mixRgb(palette.tile, palette.accent, 0.34f * pull)
+            val bottomColor = Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb))
+            val midColor = Color.argb((alpha * 0.76f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb))
+            val topColor = Color.argb((alpha * 0.42f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
             GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(bottomColor, midColor, topColor),
                 positions = floatArrayOf(0f, 0.68f, 1f),
-                topBorderColor = Color.argb(66, 255, 255, 255),
+                topBorderColor = NativeResourcePool.withAlpha(palette.accent, 0.24f),
                 topBorderPx = dp(1),
                 dividerColor = dividerColor,
                 dividerWidthPx = dp(1),
@@ -150,7 +153,6 @@ class NativeScreensaverInfoBar(private val context: Context) {
                 dividerInsetFraction = 0.20f
             )
         }
-        // No elevation: the bar must sit flush above the ticker (0dp gap, no shadow band).
         try { view.elevation = 0f; view.translationZ = 0f } catch (_: Throwable) { }
     }
 
@@ -187,6 +189,10 @@ class NativeScreensaverInfoBar(private val context: Context) {
         val ab = Color.blue(accentColor)
         val dividersOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERINFOBARDIVIDERS, true)
 
+        val labelTf = NativeResourcePool.getThmanyahFont(context, "medium")
+        val valueTf = NativeResourcePool.getThmanyahFont(context, "bold")
+        val subTf = NativeResourcePool.getThmanyahFont(context, "regular")
+
         val labelSize = clampPx(10.5f, screenH() * 0.0135f, 13.5f).toFloat()
         val valueSize = clampPx(14f, screenH() * 0.02f, 21f).toFloat()
         val subSize = clampPx(10.5f, screenH() * 0.013f, 13f).toFloat()
@@ -217,8 +223,8 @@ class NativeScreensaverInfoBar(private val context: Context) {
             val icon = ImageView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply { marginEnd = itemGap }
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                setImageDrawable(SvgSlotIconDrawable(slotType, accentColor))
-                alpha = 0.9f
+                setImageDrawable(SvgSlotIconDrawable(slotType, palette.accent))
+                alpha = 0.92f
             }
 
             val col = LinearLayout(context).apply {
@@ -228,9 +234,9 @@ class NativeScreensaverInfoBar(private val context: Context) {
             val labelTv = TextView(context).apply {
                 text = label
                 textSize = labelSize
-                typeface = Typeface.DEFAULT // CSS font-weight 500
+                typeface = labelTf
                 includeFontPadding = true
-                setTextColor(Color.argb(255, ar, ag, ab))
+                setTextColor(palette.accent)
                 setShadowLayer(dpF(5f), 0f, dpF(2f), Color.argb(158, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -238,9 +244,9 @@ class NativeScreensaverInfoBar(private val context: Context) {
             val valueTv = TextView(context).apply {
                 text = value
                 textSize = valueSize
-                typeface = Typeface.DEFAULT_BOLD // CSS font-weight 800
+                typeface = valueTf
                 includeFontPadding = true
-                setTextColor(Color.WHITE)
+                setTextColor(palette.text)
                 setShadowLayer(dpF(5f), 0f, dpF(2f), Color.argb(158, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -248,9 +254,9 @@ class NativeScreensaverInfoBar(private val context: Context) {
             val subTv = TextView(context).apply {
                 text = sub
                 textSize = subSize
-                typeface = Typeface.DEFAULT // CSS font-weight 500
+                typeface = subTf
                 includeFontPadding = true
-                setTextColor(Color.argb(173, 255, 255, 255)) // rgba(255,255,255,0.68)
+                setTextColor(palette.sub)
                 setShadowLayer(dpF(5f), 0f, dpF(2f), Color.argb(158, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END

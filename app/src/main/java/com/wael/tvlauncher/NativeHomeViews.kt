@@ -28,6 +28,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.wael.tvlauncher.shared.GlassBarDrawable
+import com.wael.tvlauncher.shared.NativeResourcePool
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -63,8 +64,9 @@ class NativeHomeViews(
     private val ctx: Context = activity
     private val sp: SharedPreferences get() = SettingsStore.prefs(ctx)
 
-    // Resolved wallpaper adaptive accent color
+    // Resolved wallpaper adaptive accent color & full AdaptivePalette
     private var accentColor: Int = SettingsStore.resolveAccentColor(ctx)
+    private var palette: SettingsStore.AdaptivePalette = SettingsStore.resolveAdaptivePalette(ctx)
 
     // Root views
     val weatherView: LinearLayout
@@ -146,7 +148,7 @@ class NativeHomeViews(
         weatherTemp = TextView(ctx).apply {
             text = "—"
             textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = NativeResourcePool.getThmanyahFont(ctx, "bold")
             includeFontPadding = false
             setTextColor(Color.WHITE)
             setShadowLayer(dpF(6f), 0f, dpF(1.5f), Color.argb(145, 0, 0, 0))
@@ -155,7 +157,7 @@ class NativeHomeViews(
         weatherCond = TextView(ctx).apply {
             text = ""
             textSize = 13f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = NativeResourcePool.getThmanyahFont(ctx, "medium")
             includeFontPadding = false
             setTextColor(Color.argb(240, 248, 250, 252))
             setShadowLayer(dpF(5f), 0f, dpF(1f), Color.argb(135, 0, 0, 0))
@@ -188,6 +190,7 @@ class NativeHomeViews(
         weatherSub = TextView(ctx).apply {
             text = ""
             textSize = 11.5f
+            typeface = NativeResourcePool.getThmanyahFont(ctx, "regular")
             includeFontPadding = false
             setTextColor(Color.argb(204, 241, 245, 249))
             setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(130, 0, 0, 0))
@@ -230,7 +233,7 @@ class NativeHomeViews(
         adhkarTitle = TextView(ctx).apply {
             text = "أذكار الصباح والمساء"
             textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = NativeResourcePool.getThmanyahFont(ctx, "bold")
             includeFontPadding = false
             setTextColor(Color.parseColor("#F8FAFC"))
             setShadowLayer(dpF(5f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
@@ -241,6 +244,7 @@ class NativeHomeViews(
         adhkarMeta = TextView(ctx).apply {
             text = "اضغط موافق"
             textSize = 12f
+            typeface = NativeResourcePool.getThmanyahFont(ctx, "regular")
             includeFontPadding = false
             setTextColor(Color.argb(200, 241, 245, 249))
             setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(130, 0, 0, 0))
@@ -418,22 +422,24 @@ class NativeHomeViews(
     }
 
     private fun resolveAdaptiveLabelColor(accent: Int): Int =
-        mixRgb(accent, Color.WHITE, 0.62f)
+        if (palette.accent == accent) palette.highlightPh else mixRgb(accent, Color.WHITE, 0.62f)
 
-    private fun resolveAdaptiveBadgeColor(accent: Int): Int {
-        val lum = (0.299f * Color.red(accent) + 0.587f * Color.green(accent) + 0.114f * Color.blue(accent)) / 255f
-        val lift = if (lum < 0.45f) 0.54f else if (lum < 0.65f) 0.38f else 0.22f
-        return mixRgb(accent, Color.WHITE, lift)
-    }
+    private fun resolveAdaptiveBadgeColor(accent: Int): Int =
+        if (palette.accent == accent) palette.highlightPh else {
+            val lum = (0.299f * Color.red(accent) + 0.587f * Color.green(accent) + 0.114f * Color.blue(accent)) / 255f
+            val lift = if (lum < 0.45f) 0.54f else if (lum < 0.65f) 0.38f else 0.22f
+            mixRgb(accent, Color.WHITE, lift)
+        }
 
     private fun tintExistingTickerTrack(color: Int) {
         val badgeCol = resolveAdaptiveBadgeColor(color)
         val labelCol = resolveAdaptiveLabelColor(color)
+        val dotCol = if (palette.accent == color) palette.accent else color
         fun walk(v: View) {
             when (v.tag) {
                 "adapt_badge" -> (v as? TextView)?.setTextColor(badgeCol)
                 "adapt_label" -> (v as? TextView)?.setTextColor(labelCol)
-                "adapt_dot" -> (v.background as? GradientDrawable)?.setColor(color)
+                "adapt_dot" -> (v.background as? GradientDrawable)?.setColor(dotCol)
             }
             if (v is ViewGroup) {
                 for (i in 0 until v.childCount) walk(v.getChildAt(i))
@@ -444,8 +450,10 @@ class NativeHomeViews(
 
     fun setAccentColor(color: Int) {
         activity.runOnUiThread {
-            if (accentColor != color) {
+            val nextPal = SettingsStore.resolveAdaptivePalette(ctx)
+            if (accentColor != color || palette != nextPal) {
                 accentColor = color
+                palette = nextPal
                 SettingsStore.saveNativeAccent(ctx, color)
                 lastCompactStyleSig = ""
                 lastTickerStyleSig = ""
@@ -456,7 +464,7 @@ class NativeHomeViews(
                 if (currentTickerCells.isNotEmpty()) {
                     lastTickerSig = buildTickerSig(currentTickerCells)
                     if (tickerTrack.childCount > 0) {
-                        tintExistingTickerTrack(color)
+                        tintExistingTickerTrack(palette.accent)
                     } else {
                         rebuildTickerTrack(currentTickerCells, preservePhase = true)
                     }
@@ -538,8 +546,9 @@ class NativeHomeViews(
 
     private fun applySettingsImpl() {
         val s = sp
-        // Refresh accent from store in case mode/custom hex changed before callback
+        // Refresh accent & adaptive palette in case mode/custom hex/wallpaper changed
         accentColor = SettingsStore.resolveAccentColor(ctx)
+        palette = SettingsStore.resolveAdaptivePalette(ctx)
 
         val prevShowTicker = lastShowTicker
         val prevShowCompact = lastShowCompact
@@ -566,28 +575,32 @@ class NativeHomeViews(
         val wantVis = if (showWeather && dataReady) View.VISIBLE else if (showWeather) View.INVISIBLE else View.GONE
         if (weatherView.visibility != wantVis) weatherView.visibility = wantVis
 
-        val styleSig = "$wAlpha|$wBorderDp|$adaptiveBorder|$weatherFocused|$accentColor"
+        val styleSig = "$wAlpha|$wBorderDp|$adaptiveBorder|$weatherFocused|$accentColor|${palette.panel}|${palette.accent}"
         if (styleSig == lastWeatherStyleSig && weatherView.background != null) return
         lastWeatherStyleSig = styleSig
 
         val isTransparent = wAlpha <= 0.005f
         val showBorder = adaptiveBorder && wBorderDp > 0.01f && !isTransparent
-        val ar = Color.red(accentColor)
-        val ag = Color.green(accentColor)
-        val ab = Color.blue(accentColor)
+        val ar = Color.red(palette.accent)
+        val ag = Color.green(palette.accent)
+        val ab = Color.blue(palette.accent)
+
+        weatherTemp.setTextColor(palette.text)
+        weatherCond.setTextColor(palette.text)
+        weatherSub.setTextColor(palette.sub)
 
         weatherView.background = if (isTransparent) {
             null
         } else {
-            val effAlpha = if (weatherFocused) (wAlpha + 0.06f).coerceAtMost(1f) else wAlpha
-            val topAlpha = if (weatherFocused) (wAlpha * 0.18f) else (wAlpha * 0.14f)
+            val effAlpha = if (weatherFocused) (wAlpha + 0.10f).coerceAtMost(1f) else wAlpha
+            val topTint = NativeResourcePool.mixColor(palette.panel, palette.accent, if (weatherFocused) 0.22f else 0.10f)
             GradientDrawable().apply {
                 cornerRadius = dpF(16f)
                 gradientType = GradientDrawable.LINEAR_GRADIENT
                 orientation = GradientDrawable.Orientation.TL_BR
                 colors = intArrayOf(
-                    Color.argb((topAlpha * 255f).roundToInt().coerceIn(0, 255), 255, 255, 255),
-                    Color.argb((effAlpha * 255f).roundToInt().coerceIn(0, 255), 16, 22, 36)
+                    NativeResourcePool.withAlpha(topTint, (effAlpha * 0.88f).coerceIn(0f, 1f)),
+                    NativeResourcePool.withAlpha(palette.panel, effAlpha)
                 )
                 when {
                     weatherFocused && adaptiveBorder ->
@@ -595,7 +608,7 @@ class NativeHomeViews(
                     showBorder ->
                         setStroke(
                             dpF(wBorderDp).roundToInt().coerceAtLeast(1),
-                            Color.argb(((wAlpha * 0.72f) * 255f).roundToInt().coerceIn(0, 255), ar, ag, ab)
+                            NativeResourcePool.withAlpha(palette.accent, (wAlpha * 0.62f).coerceIn(0.15f, 0.85f))
                         )
                 }
             }
@@ -619,28 +632,37 @@ class NativeHomeViews(
         val wantVis = if (dataReady) View.VISIBLE else View.INVISIBLE
         if (adhkarView.visibility != wantVis) adhkarView.visibility = wantVis
 
-        val styleSig = "$aAlpha|$adhkarFocused|$accentColor"
+        val styleSig = "$aAlpha|$adhkarFocused|$accentColor|${palette.panel}|${palette.pill}|${palette.accent}"
         if (styleSig == lastAdhkarStyleSig && adhkarView.background != null) return
         lastAdhkarStyleSig = styleSig
 
-        val ar = Color.red(accentColor)
-        val ag = Color.green(accentColor)
-        val ab = Color.blue(accentColor)
-
-        adhkarIcon.setImageDrawable(SvgSlotIconDrawable("islamicEvents", accentColor))
-
         val isTransparent = aAlpha <= 0.01f
-        adhkarView.background = when {
-            adhkarFocused -> GradientDrawable().apply {
+        if (adhkarFocused) {
+            // SaudiTV Pill Focus Flip: pal.pill + pal.onPill text & crescent icon
+            adhkarIcon.setImageDrawable(SvgSlotIconDrawable("islamicEvents", palette.onPill))
+            adhkarTitle.setTextColor(palette.onPill)
+            adhkarTitle.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+            adhkarMeta.setTextColor(palette.onPillSub)
+            adhkarMeta.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+            adhkarView.background = GradientDrawable().apply {
                 cornerRadius = dpF(14f)
-                setColor(Color.argb(56, ar, ag, ab))
-                setStroke(dpF(1.5f).roundToInt().coerceAtLeast(1), Color.argb(190, ar, ag, ab))
+                setColor(NativeResourcePool.withAlpha(palette.pill, 0.95f))
+                setStroke(dpF(1.5f).roundToInt().coerceAtLeast(1), palette.pill)
             }
-            isTransparent -> null
-            else -> GradientDrawable().apply {
-                cornerRadius = dpF(14f)
-                setColor(Color.argb((aAlpha * 255f).roundToInt().coerceIn(0, 255), 0, 0, 0))
-                setStroke(dp(1), Color.argb(((aAlpha * 0.24f) * 255f).roundToInt().coerceIn(0, 255), 255, 255, 255))
+        } else {
+            adhkarIcon.setImageDrawable(SvgSlotIconDrawable("islamicEvents", palette.accent))
+            adhkarTitle.setTextColor(palette.text)
+            adhkarTitle.setShadowLayer(dpF(5f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
+            adhkarMeta.setTextColor(palette.sub)
+            adhkarMeta.setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(130, 0, 0, 0))
+            adhkarView.background = if (isTransparent) {
+                null
+            } else {
+                GradientDrawable().apply {
+                    cornerRadius = dpF(14f)
+                    setColor(NativeResourcePool.withAlpha(palette.panel, aAlpha))
+                    setStroke(dp(1), NativeResourcePool.withAlpha(palette.accent, (aAlpha * 0.34f).coerceIn(0.10f, 0.42f)))
+                }
             }
         }
     }
@@ -662,17 +684,16 @@ class NativeHomeViews(
         }
 
         val cAlpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARALPHA, 0.85f).coerceIn(0f, 1f)
-        // Home default: explicit pure dark black bar (glass is opt-in, color pull defaults to 0%).
         val isGlass = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARGLASS, false)
         val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_COMPACTBARNOBLUR, false)
         val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_COMPACTBARCOLORPULL, 0.0f).coerceIn(0f, 1f)
-        val styleSig = "$cAlpha|$isGlass|$isNoBlur|$pull|$dividersOn|$accentColor"
+        val styleSig = "$cAlpha|$isGlass|$isNoBlur|$pull|$dividersOn|$accentColor|${palette.panel}|${palette.accent}"
         if (styleSig == lastCompactStyleSig && compactBar.background != null) return
         lastCompactStyleSig = styleSig
 
         val fullyTransparent = isNoBlur || cAlpha <= 0.004f
         val effectiveDividers = dividersOn && !fullyTransparent
-        val dividerColor = if (effectiveDividers) Color.argb(56, 255, 255, 255) else Color.TRANSPARENT
+        val dividerColor = if (effectiveDividers) NativeResourcePool.withAlpha(palette.accent, 0.22f) else Color.TRANSPARENT
 
         compactBar.background = if (fullyTransparent) {
             GlassBarDrawable(
@@ -687,30 +708,29 @@ class NativeHomeViews(
             )
         } else if (isGlass) {
             val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
-            val midRgb = mixRgb(Color.BLACK, accentColor, 0.28f * pull)
-            val topRgb = mixRgb(mixRgb(Color.BLACK, accentColor, 0.48f * pull), Color.WHITE, 0.24f)
+            val botRgb = mixRgb(palette.panel, palette.accent, 0.08f * pull)
+            val midRgb = mixRgb(palette.panel, palette.accent, 0.22f * pull)
+            val topRgb = mixRgb(mixRgb(palette.panel, palette.accent, 0.36f * pull), Color.WHITE, 0.14f)
             GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(
-                    Color.argb(aInt, 0, 0, 0),
-                    Color.argb((cAlpha * 0.76f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
-                    Color.argb((cAlpha * 0.52f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
+                    Color.argb(aInt, Color.red(botRgb), Color.green(botRgb), Color.blue(botRgb)),
+                    Color.argb((cAlpha * 0.80f * 255f).roundToInt().coerceIn(0, 255), Color.red(midRgb), Color.green(midRgb), Color.blue(midRgb)),
+                    Color.argb((cAlpha * 0.56f * 255f).roundToInt().coerceIn(0, 255), Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
                 ),
                 positions = floatArrayOf(0f, 0.70f, 1f),
-                topBorderColor = Color.argb(61, 255, 255, 255),
+                topBorderColor = NativeResourcePool.withAlpha(palette.accent, 0.24f),
                 topBorderPx = dp(1),
                 dividerColor = dividerColor,
                 dividerWidthPx = dp(1),
                 showDividers = effectiveDividers
             )
         } else {
-            // Default Home Info Bar: explicit pure dark black at 0% pull, blends wallpaper accent smoothly at 1–100%.
             val aInt = (cAlpha * 255f).roundToInt().coerceIn(0, 255)
-            val botRgb = mixRgb(Color.rgb(0, 0, 0), accentColor, 0.16f * pull)
-            val midRgb = mixRgb(Color.rgb(4, 4, 6), accentColor, 0.30f * pull)
-            val topRgb = mixRgb(Color.rgb(8, 8, 10), accentColor, 0.44f * pull)
-            val borderRgb = mixRgb(Color.WHITE, accentColor, 0.55f * pull)
-            val borderColor = Color.argb((42f + 56f * pull).roundToInt().coerceIn(36, 120), Color.red(borderRgb), Color.green(borderRgb), Color.blue(borderRgb))
+            val botRgb = mixRgb(palette.panel, palette.accent, 0.14f * pull)
+            val midRgb = mixRgb(palette.panel, palette.accent, 0.26f * pull)
+            val topRgb = mixRgb(palette.tile, palette.accent, 0.34f * pull)
+            val borderCol = NativeResourcePool.withAlpha(palette.accent, (0.18f + 0.24f * pull).coerceIn(0.16f, 0.45f))
             GlassBarDrawable(
                 orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                 fillColors = intArrayOf(
@@ -719,7 +739,7 @@ class NativeHomeViews(
                     Color.argb(aInt, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
                 ),
                 positions = floatArrayOf(0f, 0.68f, 1f),
-                topBorderColor = borderColor,
+                topBorderColor = borderCol,
                 topBorderPx = dp(1),
                 dividerColor = dividerColor,
                 dividerWidthPx = dp(1),
@@ -740,7 +760,6 @@ class NativeHomeViews(
         val tSpeed = SettingsStore.getIntSafely(s, SettingsStore.KEY_TICKERSPEED, 45).coerceIn(10, 180)
         val isNoBlur = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_TICKERNOBLUR, false)
         val adaptive = SettingsStore.getBooleanSafely(s, SettingsStore.KEY_TICKERADAPTIVECOLOR, true)
-        // Home default: explicit pure dark black (0% pull); responds immediately when user adjusts pull slider.
         val pull = SettingsStore.getFloatSafely(s, SettingsStore.KEY_TICKERCOLORPULL, 0.0f).coerceIn(0f, 1f)
 
         val scaleChanged = kotlin.math.abs(tScale - currentTickerScale) > 0.01f
@@ -756,12 +775,9 @@ class NativeHomeViews(
             tickerBar.requestLayout()
         }
 
-        val styleSig = "$tAlpha|$isNoBlur|$adaptive|$pull|$accentColor"
+        val styleSig = "$tAlpha|$isNoBlur|$adaptive|$pull|$accentColor|${palette.panel}|${palette.accent}"
         if (styleSig != lastTickerStyleSig || tickerBar.background == null) {
             lastTickerStyleSig = styleSig
-            val ar = Color.red(accentColor)
-            val ag = Color.green(accentColor)
-            val ab = Color.blue(accentColor)
             val fullyTransparent = isNoBlur || tAlpha <= 0.004f
 
             tickerBar.background = if (fullyTransparent) {
@@ -777,14 +793,10 @@ class NativeHomeViews(
                 val aMid = (tAlpha * 0.96f * 255f).roundToInt().coerceIn(0, 255)
                 val aTop = (tAlpha * 0.92f * 255f).roundToInt().coerceIn(0, 255)
                 val tintMix = if (adaptive) pull else 0f
-                val botRgb = mixRgb(Color.rgb(0, 0, 0), accentColor, 0.14f * tintMix)
-                val midRgb = mixRgb(Color.rgb(4, 4, 6), accentColor, 0.28f * tintMix)
-                val topRgb = mixRgb(Color.rgb(8, 8, 10), accentColor, 0.42f * tintMix)
-                val borderCol = if (adaptive && tintMix > 0.01f) {
-                    Color.argb((42f + 68f * tintMix).roundToInt().coerceIn(36, 130), ar, ag, ab)
-                } else {
-                    Color.argb(38, 255, 255, 255)
-                }
+                val botRgb = mixRgb(palette.panel, palette.accent, 0.14f * tintMix)
+                val midRgb = mixRgb(palette.panel, palette.accent, 0.24f * tintMix)
+                val topRgb = mixRgb(palette.tile, palette.accent, 0.34f * tintMix)
+                val borderCol = NativeResourcePool.withAlpha(palette.accent, (0.16f + 0.28f * tintMix).coerceIn(0.14f, 0.48f))
                 GlassBarDrawable(
                     orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                     fillColors = intArrayOf(
@@ -883,9 +895,9 @@ class NativeHomeViews(
 
     private fun renderCompactSlots(slots: List<CompactSlot>) {
         compactBar.removeAllViews()
-        val ar = Color.red(accentColor)
-        val ag = Color.green(accentColor)
-        val ab = Color.blue(accentColor)
+        val labelTf = NativeResourcePool.getThmanyahFont(ctx, "medium")
+        val valueTf = NativeResourcePool.getThmanyahFont(ctx, "bold")
+        val subTf = NativeResourcePool.getThmanyahFont(ctx, "regular")
 
         val count = slots.size.coerceAtMost(3)
         for (i in 0 until count) {
@@ -909,9 +921,9 @@ class NativeHomeViews(
             val labelTv = TextView(ctx).apply {
                 text = labelText
                 textSize = 9.5f
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = labelTf
                 includeFontPadding = true
-                setTextColor(Color.argb(235, ar, ag, ab))
+                setTextColor(palette.accent)
                 setShadowLayer(dpF(3f), 0f, dpF(1f), Color.argb(145, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -926,15 +938,15 @@ class NativeHomeViews(
             }
             val iconIv = ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                setImageDrawable(SvgSlotIconDrawable(slot.type, accentColor))
+                setImageDrawable(SvgSlotIconDrawable(slot.type, palette.accent))
             }
             val valueText = slot.value.ifBlank { slot.fallbackText }
             val valueTv = TextView(ctx).apply {
                 text = valueText
                 textSize = 13f
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = valueTf
                 includeFontPadding = true
-                setTextColor(Color.WHITE)
+                setTextColor(palette.text)
                 setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(165, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -946,8 +958,9 @@ class NativeHomeViews(
             val subTv = TextView(ctx).apply {
                 text = slot.sub
                 textSize = 9.5f
+                typeface = subTf
                 includeFontPadding = true
-                setTextColor(Color.argb(190, 241, 245, 249))
+                setTextColor(palette.sub)
                 setShadowLayer(dpF(3f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -1019,8 +1032,9 @@ class NativeHomeViews(
         val dotSize = dp((4.5f * currentTickerScale).roundToInt().coerceAtLeast(3))
         val dotMargin = dp((16f * currentTickerScale).roundToInt().coerceAtLeast(10))
         val itemGap = dp((6f * currentTickerScale).roundToInt().coerceAtLeast(4))
-        val labelColor = resolveAdaptiveLabelColor(accentColor)
-        val badgeColor = resolveAdaptiveBadgeColor(accentColor)
+        val labelColor = palette.highlightPh
+        val badgeColor = palette.highlightPh
+        val dotCol = palette.accent
 
         for (cell in cells) {
             val itemView = LinearLayout(ctx).apply {
@@ -1035,7 +1049,7 @@ class NativeHomeViews(
                     itemView.addView(tickerText(cell.label, textSizeSp, labelColor, bold = true).apply { tag = "adapt_label" })
                     if (cell.value.isNotEmpty()) {
                         itemView.addView(
-                            tickerText(cell.value, textSizeSp, Color.WHITE, bold = true),
+                            tickerText(cell.value, textSizeSp, palette.text, bold = true),
                             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                 marginStart = itemGap
                                 gravity = Gravity.CENTER_VERTICAL
@@ -1045,8 +1059,10 @@ class NativeHomeViews(
                     if (cell.delta.isNotEmpty()) {
                         val isDown = cell.trend == "down" || cell.delta.contains("▼") || cell.delta.contains("↓")
                         val deltaColor = if (isDown) Color.parseColor("#FF3B30") else Color.parseColor("#4ADE80")
+                        val arrow = if (isDown) "▼" else "▲"
+                        val deltaText = if (cell.delta.contains("▲") || cell.delta.contains("▼")) cell.delta else "${cell.delta} $arrow"
                         itemView.addView(
-                            tickerText(cell.delta, textSizeSp * 0.92f, deltaColor, bold = true),
+                            tickerText(deltaText, textSizeSp * 0.92f, deltaColor, bold = true),
                             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                 marginStart = itemGap
                                 gravity = Gravity.CENTER_VERTICAL
@@ -1060,7 +1076,7 @@ class NativeHomeViews(
                         itemView.addView(tickerText(badgeLabel, textSizeSp, badgeColor, bold = true).apply { tag = "adapt_badge" })
                     }
                     itemView.addView(
-                        tickerText(cell.text, textSizeSp, Color.parseColor("#F8FAFC"), bold = false),
+                        tickerText(cell.text, textSizeSp, palette.text, bold = false),
                         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                             marginStart = if (cell.badge.isNotEmpty()) itemGap else 0
                             gravity = Gravity.CENTER_VERTICAL
@@ -1068,7 +1084,7 @@ class NativeHomeViews(
                     )
                 }
                 else -> {
-                    itemView.addView(tickerText(cell.text, textSizeSp, Color.parseColor("#F8FAFC"), bold = false))
+                    itemView.addView(tickerText(cell.text, textSizeSp, palette.text, bold = false))
                 }
             }
 
@@ -1084,7 +1100,7 @@ class NativeHomeViews(
                 tag = "adapt_dot"
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(accentColor)
+                    setColor(dotCol)
                 }
             }
             group.addView(
@@ -1103,7 +1119,7 @@ class NativeHomeViews(
         TextView(ctx).apply {
             text = str
             textSize = sizeSp
-            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            typeface = NativeResourcePool.getThmanyahFont(ctx, if (bold) "bold" else "regular")
             includeFontPadding = true
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)

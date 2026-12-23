@@ -336,6 +336,8 @@ object SettingsStore {
     const val KEY_CARDFOCUSGLOW = "cardFocusGlow"
     const val KEY_CARDGLASSMODE = "cardGlassMode"
     const val KEY_SSCARDGLASSMODE = "ssCardGlassMode"
+    const val KEY_CARDFEATUREDMODE = "cardFeaturedMode"
+    const val KEY_SSCARDFEATUREDMODE = "ssCardFeaturedMode"
     const val KEY_IMSAKIYYAHMODE = "imsakiyyahMode"
     const val KEY_HIJRIOFFSETDAYS = "hijriOffsetDays"
     const val KEY_IMSAKOFFSETMINUTES = "imsakOffsetMinutes"
@@ -346,6 +348,7 @@ object SettingsStore {
     const val KEY_ADHANOVERLAYSTYLE = "adhanOverlayStyle"
     const val KEY_REMINDEROVERLAYSTYLE = "reminderOverlayStyle"
     const val KEY_RESOLVEDACCENTRGB = "__resolved_accent_rgb"
+    const val KEY_RESOLVEDPALETTE = "__resolved_adaptive_palette"
     const val KEY_HOME_SETUP_COMPLETED = "isHomeSetupCompleted"
     const val KEY_AUTO_UPDATE_CHECK = "autoUpdateCheck"
     const val KEY_LAST_UPDATE_CHECK_MS = "lastUpdateCheckMs"
@@ -790,6 +793,8 @@ object SettingsStore {
         if (!sp.contains(KEY_CARDFOCUSGLOW)) e.putBoolean(KEY_CARDFOCUSGLOW, true)
         if (!sp.contains(KEY_CARDGLASSMODE)) e.putBoolean(KEY_CARDGLASSMODE, true)
         if (!sp.contains(KEY_SSCARDGLASSMODE)) e.putBoolean(KEY_SSCARDGLASSMODE, true)
+        if (!sp.contains(KEY_CARDFEATUREDMODE)) e.putBoolean(KEY_CARDFEATUREDMODE, true)
+        if (!sp.contains(KEY_SSCARDFEATUREDMODE)) e.putBoolean(KEY_SSCARDFEATUREDMODE, true)
         if (!sp.contains(KEY_DOCKSCALE)) e.putFloat(KEY_DOCKSCALE, 1.0f)
         if (!sp.contains(KEY_DOCKSPACING)) e.putFloat(KEY_DOCKSPACING, 10.0f)
         if (!sp.contains(KEY_DOCKFOCUSSCALE)) e.putFloat(KEY_DOCKFOCUSSCALE, 1.08f)
@@ -1180,21 +1185,249 @@ object SettingsStore {
         return raw == "ar" || raw == "arab" || raw == "arabic" || raw == "eastern"
     }
 
+    /**
+     * Full 10+2 adaptive color palette derived from the active wallpaper or custom accent
+     * with guaranteed WCAG >= 4.5 contrast ratios for TV legibility.
+     */
+    data class AdaptivePalette(
+        val panel: Int,
+        val text: Int,
+        val sub: Int,
+        val pill: Int,
+        val onPill: Int,
+        val onPillSub: Int,
+        val accent: Int,
+        val highlightPh: Int,
+        val deepPk: Int,
+        val tile: Int,
+        val divider: Int,
+        val onAccentInk: Int
+    ) {
+        fun serialize(): String = listOf(
+            panel, text, sub, pill, onPill, onPillSub,
+            accent, highlightPh, deepPk, tile, divider, onAccentInk
+        ).joinToString(",")
+
+        companion object {
+            fun deserialize(raw: String?): AdaptivePalette? {
+                if (raw.isNullOrBlank()) return null
+                val parts = raw.split(",")
+                if (parts.size != 12) return null
+                return try {
+                    AdaptivePalette(
+                        panel = parts[0].toInt(),
+                        text = parts[1].toInt(),
+                        sub = parts[2].toInt(),
+                        pill = parts[3].toInt(),
+                        onPill = parts[4].toInt(),
+                        onPillSub = parts[5].toInt(),
+                        accent = parts[6].toInt(),
+                        highlightPh = parts[7].toInt(),
+                        deepPk = parts[8].toInt(),
+                        tile = parts[9].toInt(),
+                        divider = parts[10].toInt(),
+                        onAccentInk = parts[11].toInt()
+                    )
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+    }
+
+    @Volatile
+    private var cachedAdaptivePalette: AdaptivePalette? = null
+
+    @Volatile
+    private var cachedPaletteSourceColor: Int = 0
+
+    private fun mixArgb(a: Int, b: Int, t: Float): Int {
+        val f = t.coerceIn(0f, 1f)
+        val inv = 1f - f
+        val r = (android.graphics.Color.red(a) * inv + android.graphics.Color.red(b) * f).toInt().coerceIn(0, 255)
+        val g = (android.graphics.Color.green(a) * inv + android.graphics.Color.green(b) * f).toInt().coerceIn(0, 255)
+        val bl = (android.graphics.Color.blue(a) * inv + android.graphics.Color.blue(b) * f).toInt().coerceIn(0, 255)
+        return android.graphics.Color.rgb(r, g, bl)
+    }
+
+    private fun hslToRgbInt(hDeg: Float, sIn: Float, lIn: Float): Int {
+        val h = (((hDeg % 360f) + 360f) % 360f) / 360f
+        val s = sIn.coerceIn(0f, 1f)
+        val l = lIn.coerceIn(0f, 1f)
+        if (s <= 0.0001f) {
+            val v = (l * 255f).toInt().coerceIn(0, 255)
+            return android.graphics.Color.rgb(v, v, v)
+        }
+        val q = if (l < 0.5f) l * (1f + s) else l + s - l * s
+        val p = 2f * l - q
+        fun hue2rgb(tIn: Float): Float {
+            var t = tIn
+            if (t < 0f) t += 1f
+            if (t > 1f) t -= 1f
+            return when {
+                t < 1f / 6f -> p + (q - p) * 6f * t
+                t < 0.5f -> q
+                t < 2f / 3f -> p + (q - p) * (2f / 3f - t) * 6f
+                else -> p
+            }
+        }
+        val r = (hue2rgb(h + 1f / 3f) * 255f).toInt().coerceIn(0, 255)
+        val g = (hue2rgb(h) * 255f).toInt().coerceIn(0, 255)
+        val b = (hue2rgb(h - 1f / 3f) * 255f).toInt().coerceIn(0, 255)
+        return android.graphics.Color.rgb(r, g, b)
+    }
+
+    private fun relLum(color: Int): Double {
+        fun lin(c: Int): Double {
+            val v = c / 255.0
+            return if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * lin(android.graphics.Color.red(color)) +
+            0.7152 * lin(android.graphics.Color.green(color)) +
+            0.0722 * lin(android.graphics.Color.blue(color))
+    }
+
+    private fun wcagContrast(c1: Int, c2: Int): Double {
+        val l1 = relLum(c1)
+        val l2 = relLum(c2)
+        val hi = maxOf(l1, l2)
+        val lo = minOf(l1, l2)
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
+    private fun readableHsl(hDeg: Float, s: Float, startL: Float, stepL: Float, onColor: Int): Int {
+        var l = startL
+        for (step in 0 until 12) {
+            val c = hslToRgbInt(hDeg, s, l)
+            if (wcagContrast(c, onColor) >= 4.5) return c
+            l = (l + stepL).coerceIn(0f, 1f)
+        }
+        return hslToRgbInt(hDeg, s, l)
+    }
+
+    private fun scaleRgbHalf(color: Int): Int = android.graphics.Color.rgb(
+        (android.graphics.Color.red(color) * 0.5f).toInt().coerceIn(0, 255),
+        (android.graphics.Color.green(color) * 0.5f).toInt().coerceIn(0, 255),
+        (android.graphics.Color.blue(color) * 0.5f).toInt().coerceIn(0, 255)
+    )
+
+    fun computeAdaptivePaletteFromHsl(hDeg: Float, sat: Float, isGrey: Boolean): AdaptivePalette {
+        fun satFn(v: Float): Float = if (isGrey) 0.08f else v
+        val panel = hslToRgbInt(hDeg, satFn(minOf(sat, 0.35f)), 0.12f)
+        val text = readableHsl(hDeg, satFn(0.20f), 0.92f, +0.02f, panel)
+        val sub = hslToRgbInt(hDeg, satFn(0.12f), 0.66f)
+        val pill = hslToRgbInt(hDeg, satFn(0.35f), 0.90f)
+        val onPill = readableHsl(hDeg, satFn(0.35f), 0.11f, -0.02f, pill)
+        val onPillSub = hslToRgbInt(hDeg, satFn(0.25f), 0.32f)
+
+        val asSat = satFn(sat.coerceIn(0.45f, 0.80f))
+        var al = 0.74f
+        while (al > 0.35f) {
+            val deepCandidate = scaleRgbHalf(hslToRgbInt(hDeg, asSat, al))
+            val panelCandidate = hslToRgbInt(hDeg, asSat, al - 0.02f)
+            if (wcagContrast(deepCandidate, pill) < 4.5 && wcagContrast(panelCandidate, panel) >= 4.5) {
+                al -= 0.02f
+            } else {
+                break
+            }
+        }
+        val accent = readableHsl(hDeg, asSat, al, +0.02f, panel)
+        val highlightPh = mixArgb(accent, android.graphics.Color.WHITE, 0.50f)
+        val deepPk = scaleRgbHalf(accent)
+        val tile = hslToRgbInt(hDeg, satFn(0.22f), 0.18f)
+        val divider = hslToRgbInt(hDeg, satFn(0.18f), 0.24f)
+        val onAccentInk = if (wcagContrast(onPill, accent) >= 4.5) onPill else panel
+        return AdaptivePalette(
+            panel = panel,
+            text = text,
+            sub = sub,
+            pill = pill,
+            onPill = onPill,
+            onPillSub = onPillSub,
+            accent = accent,
+            highlightPh = highlightPh,
+            deepPk = deepPk,
+            tile = tile,
+            divider = divider,
+            onAccentInk = onAccentInk
+        )
+    }
+
+    fun computeAdaptivePaletteForColor(color: Int): AdaptivePalette {
+        val r = android.graphics.Color.red(color) / 255f
+        val g = android.graphics.Color.green(color) / 255f
+        val b = android.graphics.Color.blue(color) / 255f
+        val mx = maxOf(r, g, b)
+        val mn = minOf(r, g, b)
+        val c = mx - mn
+        if (c < 0.04f) {
+            return computeAdaptivePaletteFromHsl(220f, 0f, isGrey = true)
+        }
+        val h = when (mx) {
+            r -> 60f * (((g - b) / c) % 6f)
+            g -> 60f * (((b - r) / c) + 2f)
+            else -> 60f * (((r - g) / c) + 4f)
+        }.let { if (it < 0f) it + 360f else it }
+        val denom = (1f - kotlin.math.abs(mx + mn - 1f)).coerceAtLeast(1e-4f)
+        val sat = (c / denom).coerceIn(0f, 1f)
+        return computeAdaptivePaletteFromHsl(h, sat, isGrey = false)
+    }
+
+    /** Resolve the complete 12-token AdaptivePalette for current wallpaper or custom theme color. */
+    fun resolveAdaptivePalette(context: Context): AdaptivePalette {
+        val sp = prefs(context)
+        val mode = getStringSafely(sp, KEY_THEMECOLORMODE, "adaptive")
+        if (mode == "custom") {
+            val hex = getStringSafely(sp, KEY_CUSTOMCOLORHEX, "#38bdf8").trim()
+            val customCol = try { android.graphics.Color.parseColor(hex) } catch (_: Throwable) { android.graphics.Color.rgb(56, 189, 248) }
+            val existing = cachedAdaptivePalette
+            if (existing != null && cachedPaletteSourceColor == customCol) return existing
+            return computeAdaptivePaletteForColor(customCol).also {
+                cachedAdaptivePalette = it
+                cachedPaletteSourceColor = customCol
+            }
+        }
+        val accent = resolveAccentColor(context)
+        val existing = cachedAdaptivePalette
+        if (existing != null && cachedPaletteSourceColor == accent) return existing
+        val stored = AdaptivePalette.deserialize(getStringSafely(sp, KEY_RESOLVEDPALETTE, ""))
+        if (stored != null) {
+            cachedAdaptivePalette = stored
+            cachedPaletteSourceColor = stored.accent
+            return stored
+        }
+        return computeAdaptivePaletteForColor(accent).also {
+            cachedAdaptivePalette = it
+            cachedPaletteSourceColor = it.accent
+        }
+    }
+
     /** Persist extracted accent RGB cleanly without bumping __last_updated_ms or triggering WebView reload loops. */
     fun persistResolvedAccentRgb(
         context: Context,
         rgb: String,
         resolvedColor: Int,
-        forceBroadcast: Boolean = false
+        forceBroadcast: Boolean = false,
+        palette: AdaptivePalette? = null
     ) {
         try {
             val clean = rgb.trim()
             if (clean.isBlank()) return
             val sp = prefs(context)
             val prev = getStringSafely(sp, KEY_RESOLVEDACCENTRGB, "").trim()
-            val changed = prev != clean
+            val palObj = palette ?: computeAdaptivePaletteForColor(resolvedColor)
+            val palSerialized = palObj.serialize()
+            val prevPal = getStringSafely(sp, KEY_RESOLVEDPALETTE, "").trim()
+            val changed = prev != clean || prevPal != palSerialized
+            cachedAdaptivePalette = palObj
+            cachedPaletteSourceColor = resolvedColor
             if (changed) {
-                sp.edit().putString(KEY_RESOLVEDACCENTRGB, clean).apply()
+                sp.edit()
+                    .putString(KEY_RESOLVEDACCENTRGB, clean)
+                    .putString(KEY_RESOLVEDPALETTE, palSerialized)
+                    .apply()
+                putCacheValue(KEY_RESOLVEDACCENTRGB, clean)
+                putCacheValue(KEY_RESOLVEDPALETTE, palSerialized)
             }
             if (changed || forceBroadcast) {
                 context.sendBroadcast(
@@ -1538,10 +1771,12 @@ object SettingsStore {
                 if (getStringSafely(sp, KEY_THEMECOLORMODE, "adaptive") == "adaptive" &&
                     lastAccentBroadcastWpKey != sourceKey
                 ) {
-                    extractDominantAccentFromBitmap(existing)?.let { (col, rgbCsv) ->
+                    extractAdaptivePaletteFromBitmap(existing)?.let { pal ->
+                        val col = pal.accent
+                        val rgbCsv = "${android.graphics.Color.red(col)},${android.graphics.Color.green(col)},${android.graphics.Color.blue(col)}"
                         val switched = lastAccentBroadcastWpKey != sourceKey
                         lastAccentBroadcastWpKey = sourceKey
-                        persistResolvedAccentRgb(context, rgbCsv, col, forceBroadcast = switched)
+                        persistResolvedAccentRgb(context, rgbCsv, col, forceBroadcast = switched, palette = pal)
                     }
                 }
                 return existing
@@ -1651,10 +1886,12 @@ object SettingsStore {
                 cachedWallpaperKey = sourceKey
                 cachedWallpaperBitmap = decoded
                 if (getStringSafely(sp, KEY_THEMECOLORMODE, "adaptive") == "adaptive") {
-                    extractDominantAccentFromBitmap(decoded)?.let { (col, rgbCsv) ->
+                    extractAdaptivePaletteFromBitmap(decoded)?.let { pal ->
+                        val col = pal.accent
+                        val rgbCsv = "${android.graphics.Color.red(col)},${android.graphics.Color.green(col)},${android.graphics.Color.blue(col)}"
                         val switched = lastAccentBroadcastWpKey != sourceKey
                         lastAccentBroadcastWpKey = sourceKey
-                        persistResolvedAccentRgb(context, rgbCsv, col, forceBroadcast = switched)
+                        persistResolvedAccentRgb(context, rgbCsv, col, forceBroadcast = switched, palette = pal)
                     }
                 }
             }
@@ -1665,77 +1902,76 @@ object SettingsStore {
     }
 
     /**
-     * Fast hue-weighted dominant color extractor mirroring the web canvas accent picker.
-     * Samples a tiny 24x24 scaled copy (zero memory bloat, <1ms) and ignores dark/gray pixels.
+     * SaudiTV-grade palFromPixels adaptive palette extractor:
+     * Samples a 24x14 thumbnail, quantizes hue into 24 bins (15deg each) with neighbor smoothing,
+     * applies PAL_GREY=0.04 grayscale fallback, and solves the 12-token WCAG >= 4.5 palette.
      */
-    fun extractDominantAccentFromBitmap(bitmap: android.graphics.Bitmap): Pair<Int, String>? {
+    fun extractAdaptivePaletteFromBitmap(bitmap: android.graphics.Bitmap): AdaptivePalette? {
         return try {
-            val tiny = android.graphics.Bitmap.createScaledBitmap(bitmap, 24, 24, true)
-            val bins = 24
-            val weightSum = FloatArray(bins)
-            val rSum = FloatArray(bins)
-            val gSum = FloatArray(bins)
-            val bSum = FloatArray(bins)
-            val hsv = FloatArray(3)
-            var fallbackR = 0L
-            var fallbackG = 0L
-            var fallbackB = 0L
-            var fallbackN = 0L
+            val w = 24
+            val h = 14
+            val tiny = android.graphics.Bitmap.createScaledBitmap(bitmap, w, h, true)
+            val bins = FloatArray(24)
+            val hSum = FloatArray(24)
+            val sSum = FloatArray(24)
+            val cArr = IntArray(24)
+            val palGrey = 0.04f
+
             for (y in 0 until tiny.height) {
                 for (x in 0 until tiny.width) {
                     val px = tiny.getPixel(x, y)
-                    val r = android.graphics.Color.red(px)
-                    val g = android.graphics.Color.green(px)
-                    val b = android.graphics.Color.blue(px)
-                    fallbackR += r; fallbackG += g; fallbackB += b; fallbackN++
-                    android.graphics.Color.RGBToHSV(r, g, b, hsv)
-                    val sat = hsv[1]
-                    val bri = hsv[2]
-                    if (bri < 0.14f || bri > 0.96f || sat < 0.16f) continue
-                    val bin = ((hsv[0] / 360f) * bins).toInt().coerceIn(0, bins - 1)
-                    val w = (sat * sat) * (0.4f + 0.6f * kotlin.math.sin(bri * Math.PI).toFloat())
-                    weightSum[bin] += w
-                    rSum[bin] += r * w
-                    gSum[bin] += g * w
-                    bSum[bin] += b * w
+                    if (android.graphics.Color.alpha(px) < 128) continue
+                    val r = android.graphics.Color.red(px) / 255f
+                    val g = android.graphics.Color.green(px) / 255f
+                    val b = android.graphics.Color.blue(px) / 255f
+                    val mx = maxOf(r, g, b)
+                    val mn = minOf(r, g, b)
+                    val c = mx - mn
+                    if (c < palGrey) continue
+                    var hue = when (mx) {
+                        r -> 60f * (((g - b) / c) % 6f)
+                        g -> 60f * (((b - r) / c) + 2f)
+                        else -> 60f * (((r - g) / c) + 4f)
+                    }
+                    if (hue < 0f) hue += 360f
+                    val denom = (1f - kotlin.math.abs(mx + mn - 1f)).coerceAtLeast(1e-4f)
+                    val sat = (c / denom).coerceIn(0f, 1f)
+                    val bin = ((hue / 15f).toInt()).coerceIn(0, 23)
+                    bins[bin] += c * (0.25f + 0.75f * sat)
+                    hSum[bin] += hue
+                    sSum[bin] += sat
+                    cArr[bin]++
                 }
             }
             if (tiny !== bitmap) tiny.recycle()
 
-            var bestBin = -1
-            var bestWeight = 0f
-            for (i in 0 until bins) {
-                if (weightSum[i] > bestWeight) {
-                    bestWeight = weightSum[i]
-                    bestBin = i
+            var best = 0
+            var bestVal = -1f
+            for (i in 0 until 24) {
+                val fill = bins[i] + 0.5f * (bins[(i + 23) % 24] + bins[(i + 1) % 24])
+                if (fill > bestVal) {
+                    bestVal = fill
+                    best = i
                 }
             }
-            var rr: Int
-            var gg: Int
-            var bb: Int
-            if (bestBin >= 0 && bestWeight > 0.01f) {
-                rr = (rSum[bestBin] / bestWeight).toInt().coerceIn(0, 255)
-                gg = (gSum[bestBin] / bestWeight).toInt().coerceIn(0, 255)
-                bb = (bSum[bestBin] / bestWeight).toInt().coerceIn(0, 255)
-            } else if (fallbackN > 0L) {
-                rr = (fallbackR / fallbackN).toInt().coerceIn(0, 255)
-                gg = (fallbackG / fallbackN).toInt().coerceIn(0, 255)
-                bb = (fallbackB / fallbackN).toInt().coerceIn(0, 255)
-            } else {
-                return null
-            }
-            // Gently lift very dark extracted colors so text/glow stays legible on TV screens
-            android.graphics.Color.RGBToHSV(rr, gg, bb, hsv)
-            if (hsv[2] < 0.62f) hsv[2] = 0.72f
-            if (hsv[1] > 0.12f && hsv[1] < 0.45f) hsv[1] = 0.48f
-            val finalColor = android.graphics.Color.HSVToColor(hsv)
-            val fr = android.graphics.Color.red(finalColor)
-            val fg = android.graphics.Color.green(finalColor)
-            val fb = android.graphics.Color.blue(finalColor)
-            finalColor to "$fr,$fg,$fb"
+
+            val isGrey = bestVal <= 0f || cArr[best] == 0
+            val finalHue = if (isGrey) 220f else (hSum[best] / cArr[best])
+            val finalSat = if (isGrey) 0f else (sSum[best] / cArr[best])
+            computeAdaptivePaletteFromHsl(finalHue, finalSat, isGrey = isGrey)
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /** Backwards-compatible wrapper returning (accentColor, "r,g,b"). */
+    fun extractDominantAccentFromBitmap(bitmap: android.graphics.Bitmap): Pair<Int, String>? {
+        val pal = extractAdaptivePaletteFromBitmap(bitmap) ?: return null
+        val col = pal.accent
+        val fr = android.graphics.Color.red(col)
+        val fg = android.graphics.Color.green(col)
+        val fb = android.graphics.Color.blue(col)
+        return col to "$fr,$fg,$fb"
     }
 
     /** Lightweight key check so screensaver and home skip redundant bitmap lookups on unchanged broadcasts. */

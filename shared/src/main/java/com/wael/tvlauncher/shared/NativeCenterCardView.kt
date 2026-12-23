@@ -116,6 +116,8 @@ class NativeCenterCardView(
 
     // --- State ---
     private var accentColor: Int = Color.rgb(56, 189, 248)
+    private var palette: SettingsStore.AdaptivePalette = SettingsStore.resolveAdaptivePalette(context)
+    private var featuredMode: Boolean = true
     private var cardFocused: Boolean = false
     private var pausedForBrowse: Boolean = false
     private var isHostPaused: Boolean = false
@@ -409,10 +411,12 @@ class NativeCenterCardView(
     }
 
     fun setAccentColor(color: Int) {
-        if (accentColor != color) {
+        val nextPal = SettingsStore.resolveAdaptivePalette(context)
+        if (accentColor != color || palette != nextPal) {
             accentColor = color
-            val vivid = highContrastAccent(color)
-            titleView.setTextColor(crispHeaderTitleColor(color))
+            palette = nextPal
+            val vivid = if (featuredMode) featuredHeaderAccent() else highContrastAccent(color)
+            titleView.setTextColor(if (featuredMode) vivid else crispHeaderTitleColor(color))
             titleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
             applySubtitleStyling(vivid)
             applyCardSurface()
@@ -424,6 +428,11 @@ class NativeCenterCardView(
             }
             invalidate()
         }
+    }
+
+    private fun featuredHeaderAccent(): Int {
+        val needsLift = cardNoBlur || cardAlpha <= 0.05f
+        return if (needsLift) NativeResourcePool.mixColor(palette.accent, Color.WHITE, 0.25f) else palette.accent
     }
 
     fun setFocusedVisual(focused: Boolean) {
@@ -493,8 +502,11 @@ class NativeCenterCardView(
         cardNoBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDNOBLUR, false)
         cardFocusGlow = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFOCUSGLOW, true)
 
+        palette = SettingsStore.resolveAdaptivePalette(context)
+
         // Strictly isolated Home vs Screensaver card settings
         if (isScreensaver) {
+            featuredMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDFEATUREDMODE, true)
             cardGlassMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SSCARDGLASSMODE, true)
             cardAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f).coerceIn(0f, 1f)
             cardScale = 1.0f
@@ -506,6 +518,7 @@ class NativeCenterCardView(
             activeTabs = parseStringList(ssTabsRaw).ifEmpty { DEFAULT_TAB_ORDER }
             photoModeActive = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODESS, "off") == "replace"
         } else {
+            featuredMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFEATUREDMODE, true)
             cardGlassMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDGLASSMODE, true)
             cardAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f).coerceIn(0f, 1f)
             cardScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDSCALE, 1.0f).coerceIn(0.75f, 1.30f)
@@ -618,6 +631,9 @@ class NativeCenterCardView(
         val isZeroAlpha = cardNoBlur || cardAlpha <= 0.005f
         val isFullAlpha = !cardNoBlur && cardAlpha >= 0.995f
 
+        val activeAccent = if (featuredMode) palette.accent else accentColor
+        val panelBase = if (featuredMode) palette.panel else Color.rgb(6, 10, 18)
+
         // Unified Full-Card Dark Readability Scrim: Covers 100% of cardShell edge-to-edge with matching 12dp corners
         val scrimStrength = when {
             isZeroAlpha || cardAlpha <= 0.08f -> 1.0f
@@ -629,12 +645,13 @@ class NativeCenterCardView(
             readabilityScrimView.alpha = 1.0f
             val scrimA = (scrimStrength * 0.28f).coerceIn(0.06f, 0.29f)
             val headerScrimA = if (isZeroAlpha) (scrimA * 1.24f).coerceIn(0.08f, 0.36f) else scrimA
+            val pr = Color.red(panelBase); val pg = Color.green(panelBase); val pb = Color.blue(panelBase)
             readabilityScrimView.background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.argb((headerScrimA * 255f).toInt(), 6, 10, 18),
-                    Color.argb(((scrimA * 0.88f) * 255f).toInt(), 8, 13, 24),
-                    Color.argb((scrimA * 255f).toInt(), 6, 10, 18)
+                    Color.argb((headerScrimA * 255f).toInt(), pr, pg, pb),
+                    Color.argb(((scrimA * 0.88f) * 255f).toInt(), pr, pg, pb),
+                    Color.argb((scrimA * 255f).toInt(), pr, pg, pb)
                 )
             ).apply {
                 cornerRadius = radiusPx
@@ -655,8 +672,29 @@ class NativeCenterCardView(
                 topFill = Color.TRANSPARENT
                 botFill = Color.TRANSPARENT
             }
+            featuredMode && cardGlassMode -> {
+                // Featured Mode (SaudiTV Adaptive Panel + subtle glass sheen)
+                val baseDark = palette.panel
+                val topTint = NativeResourcePool.mixColor(baseDark, activeAccent, 0.08f)
+                val lit = if (cardLight > 0.01f) {
+                    NativeResourcePool.mixColor(topTint, Color.WHITE, (cardLight * 0.14f).coerceIn(0f, 0.24f))
+                } else topTint
+                val fillA = (cardAlpha * 255f).toInt().coerceIn(0, 255)
+                topFill = Color.argb(fillA, Color.red(lit), Color.green(lit), Color.blue(lit))
+                botFill = Color.argb(fillA, Color.red(baseDark), Color.green(baseDark), Color.blue(baseDark))
+            }
+            featuredMode && !cardGlassMode -> {
+                // Featured Mode Dark / Solid Adaptive Panel
+                val baseDark = palette.panel
+                val lit = if (cardLight > 0.01f) {
+                    NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.10f).coerceIn(0f, 0.18f))
+                } else baseDark
+                val fillA = (cardAlpha * 255f).toInt().coerceIn(0, 255)
+                topFill = Color.argb(fillA, Color.red(lit), Color.green(lit), Color.blue(lit))
+                botFill = Color.argb(fillA, Color.red(baseDark), Color.green(baseDark), Color.blue(baseDark))
+            }
             cardGlassMode -> {
-                // Frosted Glass Mode: crystalline glass gradient with subtle accent infusion
+                // Classic Frosted Glass Mode: crystalline glass gradient with subtle accent infusion
                 val baseDark = NativeResourcePool.mixColor(Color.rgb(15, 21, 35), accentColor, 0.12f)
                 val lit = if (cardLight > 0.01f) {
                     NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.24f).coerceIn(0f, 0.36f))
@@ -666,7 +704,7 @@ class NativeCenterCardView(
                 botFill = Color.argb(fillA, Color.red(baseDark), Color.green(baseDark), Color.blue(baseDark))
             }
             else -> {
-                // Normal / Dark Mode: sleek deep slate translucent appearance
+                // Classic Normal / Dark Mode: sleek deep slate translucent appearance
                 val baseDark = Color.rgb(10, 14, 22)
                 val lit = if (cardLight > 0.01f) {
                     NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.18f).coerceIn(0f, 0.30f))
@@ -691,16 +729,19 @@ class NativeCenterCardView(
             cardFocused && cardFocusGlow -> (cardFrameDp + 0.6f).coerceAtLeast(1.6f)
             else -> cardFrameDp
         }
-        // Adaptive glowing focus border (NOT plain white!)
+        // Adaptive glowing focus border (calmer harmony in Featured Mode)
         val strokeAlpha = when {
             pausedForBrowse -> 0.96f
             cardFocused && cardFocusGlow -> 0.86f
+            featuredMode && isZeroAlpha -> 0.54f
+            featuredMode && cardGlassMode -> if (isScreensaver) 0.46f else 0.36f
+            featuredMode -> if (isScreensaver) 0.38f else 0.30f
             isZeroAlpha -> 0.65f
             cardGlassMode -> if (isScreensaver) 0.62f else 0.48f
             else -> if (isScreensaver) 0.52f else 0.40f
         }
         val strokeColor = if (strokeDp > 0.01f) {
-            NativeResourcePool.withAlpha(accentColor, strokeAlpha)
+            NativeResourcePool.withAlpha(activeAccent, strokeAlpha)
         } else {
             Color.TRANSPARENT
         }
@@ -802,24 +843,46 @@ class NativeCenterCardView(
     }
 
     private fun applyDividerGradient() {
+        val activeAccent = if (featuredMode) palette.accent else accentColor
+        val targetH = if (featuredMode) dp(1).coerceAtLeast(1) else dp(2)
+        (headerDivider.layoutParams as? MarginLayoutParams)?.let { lp ->
+            val targetTop = if (featuredMode) dp(4) else dp(6)
+            val targetBot = dp(4)
+            if (lp.height != targetH || lp.topMargin != targetTop || lp.bottomMargin != targetBot) {
+                lp.height = targetH
+                lp.topMargin = targetTop
+                lp.bottomMargin = targetBot
+                headerDivider.layoutParams = lp
+            }
+        }
         val strongA = when {
             pausedForBrowse -> 255
             cardFocused -> 255
+            featuredMode -> 205
             else -> 217
         }
         val midA = when {
             pausedForBrowse || cardFocused -> 158
+            featuredMode -> 92
             else -> 97
         }
-        val whiteA = if (pausedForBrowse || cardFocused) 72 else 46
         val gd = (lastDividerDrawable ?: GradientDrawable()).apply {
             orientation = GradientDrawable.Orientation.RIGHT_LEFT
-            colors = intArrayOf(
-                Color.argb(strongA, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
-                Color.argb(midA, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
-                Color.argb(whiteA, 255, 255, 255),
-                Color.TRANSPARENT
-            )
+            colors = if (featuredMode) {
+                intArrayOf(
+                    Color.argb(strongA, Color.red(activeAccent), Color.green(activeAccent), Color.blue(activeAccent)),
+                    Color.argb(midA, Color.red(activeAccent), Color.green(activeAccent), Color.blue(activeAccent)),
+                    Color.TRANSPARENT
+                )
+            } else {
+                val whiteA = if (pausedForBrowse || cardFocused) 72 else 46
+                intArrayOf(
+                    Color.argb(strongA, Color.red(activeAccent), Color.green(activeAccent), Color.blue(activeAccent)),
+                    Color.argb(midA, Color.red(activeAccent), Color.green(activeAccent), Color.blue(activeAccent)),
+                    Color.argb(whiteA, 255, 255, 255),
+                    Color.TRANSPARENT
+                )
+            }
             cornerRadius = dpF(999f)
         }
         lastDividerDrawable = gd
@@ -827,11 +890,12 @@ class NativeCenterCardView(
     }
 
     private fun applyProgressGradient() {
+        val activeAccent = if (featuredMode) palette.accent else accentColor
         val gd = (lastProgressDrawable ?: GradientDrawable()).apply {
             orientation = GradientDrawable.Orientation.RIGHT_LEFT
             colors = intArrayOf(
-                NativeResourcePool.withAlpha(accentColor, 0.55f),
-                accentColor
+                NativeResourcePool.withAlpha(activeAccent, 0.55f),
+                activeAccent
             )
             cornerRadius = dpF(999f)
         }
@@ -1074,12 +1138,14 @@ class NativeCenterCardView(
         tabDotsRow.visibility = if (count > 1) View.VISIBLE else View.GONE
         progressTrack.visibility = View.VISIBLE
         if (count <= 1) return
+        val activeCol = if (featuredMode) palette.accent else accentColor
+        val inactiveCol = if (featuredMode) NativeResourcePool.withAlpha(palette.sub, 0.55f) else Color.argb(95, 255, 255, 255)
         for (i in 0 until count) {
             val active = i == activeTabIdx
             val dot = View(context).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(if (active) accentColor else Color.argb(95, 255, 255, 255))
+                    setColor(if (active) activeCol else inactiveCol)
                 }
             }
             tabDotsRow.addView(dot, LinearLayout.LayoutParams(dp(if (active) 7 else 5), dp(if (active) 7 else 5)).apply {
@@ -1094,7 +1160,8 @@ class NativeCenterCardView(
         subtitleView.alpha = 1.0f
         subtitleView.background = null
         subtitleView.setPadding(0, 0, 0, 0)
-        subtitleView.setTextColor(if (pausedForBrowse) vividAccent else Color.rgb(226, 232, 240))
+        val idleSub = if (featuredMode) palette.sub else Color.rgb(226, 232, 240)
+        subtitleView.setTextColor(if (pausedForBrowse) vividAccent else idleSub)
     }
 
     private fun currentSubtitleText(tab: String): String {
@@ -1199,7 +1266,8 @@ class NativeCenterCardView(
         footerBox.measure(wExact, hUnsp)
 
         val divLp = headerDivider.layoutParams as? MarginLayoutParams
-        val divH = dp(2) + (divLp?.topMargin ?: dp(7)) + (divLp?.bottomMargin ?: dp(5))
+        val rawDivH = divLp?.height?.takeIf { it > 0 } ?: if (featuredMode) dp(1).coerceAtLeast(1) else dp(2)
+        val divH = rawDivH + (divLp?.topMargin ?: dp(6)) + (divLp?.bottomMargin ?: dp(4))
         val nonBodyH = normalContainer.paddingTop + normalContainer.paddingBottom +
             headerBox.measuredHeight + divH + footerBox.measuredHeight
         val naturalH = nonBodyH + rowsContainer.measuredHeight
@@ -1342,21 +1410,24 @@ class NativeCenterCardView(
         val snap = snapshot ?: NativeDataEngine.getCachedSnapshotOrNull()
         val sp = SettingsStore.prefs(context)
         val uiFont = SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal")
+        val effectiveUiFont = if (featuredMode && uiFont.equals("tajawal", ignoreCase = true)) "thmanyah" else uiFont
         val sacredFont = SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTSACRED, "amiri")
         val tfTitleAmiri = NativeResourcePool.getFont(context, "amiri", bold = true)
-        val tfBold = NativeResourcePool.getFont(context, uiFont, bold = true)
-        val tfNorm = NativeResourcePool.getFont(context, uiFont, bold = false)
+        val tfFeaturedHeader = NativeResourcePool.getThmanyahFont(context, "bold")
+        val tfBold = NativeResourcePool.getFont(context, effectiveUiFont, bold = true)
+        val tfNorm = NativeResourcePool.getFont(context, effectiveUiFont, bold = false)
+        val tfNumeral = if (featuredMode) NativeResourcePool.getThmanyahFont(context, "bold") else tfBold
         val tfSacred = NativeResourcePool.getFont(context, sacredFont, bold = false)
         val eastern = SettingsStore.isEasternNumerals(sp)
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
 
         // Deep, rich, high-saturation adaptive colors with crisp legibility across all 15 tabs
-        val vividAccent = highContrastAccent(accentColor)
-        val crispTitleColor = crispHeaderTitleColor(accentColor)
+        val vividAccent = if (featuredMode) featuredHeaderAccent() else highContrastAccent(accentColor)
+        val crispTitleColor = if (featuredMode) vividAccent else crispHeaderTitleColor(accentColor)
 
-        // Header title in distinctive Amiri Bold display font (far right), hint opposite (far left)
-        titleView.typeface = tfTitleAmiri
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f * fontScale)
+        // Header title: Featured Mode -> Inline Micro Header (ThmanyahDisplay-Bold ~14.5sp); Classic -> Amiri Bold 20sp
+        titleView.typeface = if (featuredMode) tfFeaturedHeader else tfTitleAmiri
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (featuredMode) 14.5f else 20f) * fontScale)
         titleView.setTextColor(crispTitleColor)
         titleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         titleView.paint.isAntiAlias = true
@@ -1365,8 +1436,8 @@ class NativeCenterCardView(
         titleView.alpha = 1.0f
         titleView.text = tabTitle(tab)
 
-        subtitleView.typeface = tfNorm
-        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * fontScale)
+        subtitleView.typeface = if (featuredMode) NativeResourcePool.getThmanyahFont(context, "regular") else tfNorm
+        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (featuredMode) 10.5f else 11f) * fontScale)
         subtitleView.text = currentSubtitleText(tab)
         applySubtitleStyling(vividAccent)
 
@@ -1533,16 +1604,33 @@ class NativeCenterCardView(
                 row.addView(wView, LinearLayout.LayoutParams(iconSz, iconSz).apply { marginEnd = dp(9) })
                 animateWeatherGlyph(wView, item.weatherIconKey, item.weatherCond)
             }
-            val textColor = when {
-                item.memorial -> Color.rgb(218, 226, 236)
-                item.sacredExp -> Color.rgb(214, 224, 240)
-                item.highlight || item.sacredRef -> vividAccent
-                else -> Color.rgb(248, 250, 252)
+            val textColor = if (featuredMode) {
+                when {
+                    item.memorial -> palette.sub
+                    item.sacredExp -> NativeResourcePool.mixColor(palette.text, palette.sub, 0.32f)
+                    item.highlight || item.sacredRef -> vividAccent
+                    else -> palette.text
+                }
+            } else {
+                when {
+                    item.memorial -> Color.rgb(218, 226, 236)
+                    item.sacredExp -> Color.rgb(214, 224, 240)
+                    item.highlight || item.sacredRef -> vividAccent
+                    else -> Color.rgb(248, 250, 252)
+                }
             }
-            val valueColor = when {
-                item.memorial -> Color.rgb(218, 226, 236)
-                item.highlight -> vividAccent
-                else -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.24f)
+            val valueColor = if (featuredMode) {
+                when {
+                    item.memorial -> palette.sub
+                    item.highlight -> vividAccent
+                    else -> palette.highlightPh
+                }
+            } else {
+                when {
+                    item.memorial -> Color.rgb(218, 226, 236)
+                    item.highlight -> vividAccent
+                    else -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.24f)
+                }
             }
             val lTv = TextView(context).apply {
                 val localized = NativeResourcePool.localizeDigits(item.left, eastern)
@@ -1578,7 +1666,7 @@ class NativeCenterCardView(
             if (item.right.isNotBlank()) {
                 val rTv = TextView(context).apply {
                     text = NativeResourcePool.localizeDigits(item.right, eastern)
-                    typeface = tfBold
+                    typeface = tfNumeral
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f * fontScale * cardScale.coerceIn(0.85f, 1.15f))
                     setTextColor(valueColor)
                     setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
@@ -1594,15 +1682,20 @@ class NativeCenterCardView(
             }
             rowsContainer.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            // Soft horizontal gradient glass hairline (transparent -> 28% luminous white -> transparent)
+            // Soft horizontal gradient glass hairline (adaptive accent tint in Featured Mode, luminous white in Classic)
             if (idx < entries.lastIndex) {
+                val hairlineMid = if (featuredMode) {
+                    NativeResourcePool.withAlpha(palette.accent, 0.22f)
+                } else {
+                    Color.argb(72, 255, 255, 255)
+                }
                 rowsContainer.addView(
                     View(context).apply {
                         background = GradientDrawable(
                             GradientDrawable.Orientation.LEFT_RIGHT,
                             intArrayOf(
                                 Color.TRANSPARENT,
-                                Color.argb(72, 255, 255, 255),
+                                hairlineMid,
                                 Color.TRANSPARENT
                             )
                         )

@@ -1,6 +1,12 @@
 {
   "FONT_FAMILIES_UI": [
     {
+      "id": "thmanyah",
+      "label": "خط ثمانية (عصري)",
+      "css": "'Thmanyah', 'Tajawal', system-ui, sans-serif",
+      "sample": "مِحور TV · قراءة عصرية فائقة الوضوح"
+    },
+    {
       "id": "tajawal",
       "label": "تجوال (الافتراضي)",
       "css": "'Tajawal', system-ui, -apple-system, sans-serif",

@@ -290,6 +290,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         SettingsStore.KEY_CARDFRAME,
         SettingsStore.KEY_CARDNOBLUR,
         SettingsStore.KEY_CARDFOCUSGLOW,
+        SettingsStore.KEY_CARDFEATUREDMODE,
         SettingsStore.KEY_CARDGLASSMODE,
         SettingsStore.KEY_SSCARDGLASSMODE,
         SettingsStore.KEY_WEATHERICONMOTION,
@@ -721,6 +722,22 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             } catch (_: Throwable) { }
         }
 
+        // Subtle 5% cinematic veil gradient above wallpaper (protects typography on bright skies/snow while staying vivid)
+        val veilOverlay = View(this).apply {
+            isFocusable = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.argb(28, 0, 0, 0),
+                    Color.argb(13, 0, 0, 0),
+                    Color.argb(44, 0, 0, 0)
+                )
+            )
+        }
+        rootLayout.addView(veilOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
         // Native dimming overlay honoring KEY_SCREENDIM
         val dim = View(this).apply {
             isFocusable = false
@@ -781,24 +798,24 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             isSoundEffectsEnabled = false
             setPadding(dp(26), dp(6), dp(26), dp(4))
         }
-        btnApps = glassPill("التطبيقات", "\uD83D\uDCF1") {
+        btnApps = glassPill("التطبيقات", R.drawable.ic_pill_apps) {
             collapseToolsIfUnpinned()
             startActivity(Intent(this@MainActivity, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
         }
-        btnSettings = glassPill("الإعدادات", "\u2699\uFE0F") {
+        btnSettings = glassPill("الإعدادات", R.drawable.ic_pill_settings) {
             collapseToolsIfUnpinned()
             startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra("accentColor", accentColor))
         }
-        btnDeviceSettings = glassPill("إعدادات الجهاز", "\uD83D\uDCFA") {
+        btnDeviceSettings = glassPill("إعدادات الجهاز", R.drawable.ic_pill_device) {
             collapseToolsIfUnpinned()
             openDeviceSettingsSafe()
         }
-        toolsBtn = glassPill("الأدوات", "\uD83E\uDDF0") { toggleTools() }
-        btnHomeSetup = glassPill("الشاشة الرئيسية", "\uD83C\uDFE0") {
+        toolsBtn = glassPill("الأدوات", R.drawable.ic_pill_tools) { toggleTools() }
+        btnHomeSetup = glassPill("الشاشة الرئيسية", R.drawable.ic_pill_home) {
             collapseToolsIfUnpinned()
             startActivity(Intent(this@MainActivity, SetupActivity::class.java).putExtra("undo", false))
         }
-        btnUpdate = glassPill("تحديث جديد", "\u2B06\uFE0F") {
+        btnUpdate = glassPill("تحديث جديد", R.drawable.ic_pill_update) {
             collapseToolsIfUnpinned()
             val info = AppUpdater.getAvailableUpdate(this@MainActivity)
             if (info != null) {
@@ -835,18 +852,18 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             visibility = if (SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_TOOLSPINNEDOPEN, false)) View.VISIBLE else View.GONE
             setPadding(dp(4), 0, dp(4), 0)
         }
-        toolsInline.addView(glassPill("المصحف", "\uD83D\uDCD6") {
+        toolsInline.addView(glassPill("المصحف", R.drawable.ic_pill_quran) {
             collapseToolsIfUnpinned()
             startActivity(Intent(this@MainActivity, QuranActivity::class.java).putExtra("accentColor", accentColor))
         }.apply { tag = "mushaf" })
-        toolsInline.addView(glassPill("الحديث", "\uD83D\uDCDC") {
+        toolsInline.addView(glassPill("الحديث", R.drawable.ic_pill_hadith) {
             collapseToolsIfUnpinned()
             startActivity(Intent(this@MainActivity, HadithActivity::class.java).putExtra("accentColor", accentColor))
         }.apply { tag = "hadith" })
-        val rp = glassPill("الإذاعة", "\uD83D\uDCFB") { toggleRadioQuick() }.apply { tag = "radio" }
+        val rp = glassPill("الإذاعة", R.drawable.ic_pill_radio) { toggleRadioQuick() }.apply { tag = "radio" }
         radioPill = rp
         toolsInline.addView(rp)
-        toolsInline.addView(glassPill("الواي فاي", "\uD83D\uDCF6") {
+        toolsInline.addView(glassPill("الواي فاي", R.drawable.ic_pill_wifi) {
             collapseToolsIfUnpinned()
             openWifiSettingsSafe()
         }.apply { tag = "wifi" })
@@ -1521,10 +1538,10 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         return last
     }
 
-    private fun glassPill(label: String, icon: String, onClick: () -> Unit): Button {
+    private fun glassPill(label: String, iconRes: Int, onClick: () -> Unit): Button {
         val b = Button(this)
         b.id = View.generateViewId()
-        ColorEngine.registerPill(b, icon, label)
+        ColorEngine.registerPill(b, iconRes, label)
         val sp = SettingsStore.prefs(this)
         val circular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
         val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
@@ -1536,7 +1553,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         b.setOnClickListener { onClick() }
         b.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
-            dp(28)
+            dp(26)
         ).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) }
         ColorEngine.applyPillState(b, resources.displayMetrics.density, alpha, scale, accentColor, circular, focused = false)
         b.setOnFocusChangeListener { v, hasFocus ->
@@ -1564,9 +1581,9 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private fun updateRadioButton() {
         val b = radioPill ?: return
         val playing = RadioService.isPlaying
-        val icon = if (playing) "\u23F9" else "\uD83D\uDCFB"
+        val iconRes = if (playing) R.drawable.ic_pill_radio_stop else R.drawable.ic_pill_radio
         val label = if (playing) "إيقاف الإذاعة" else "الإذاعة"
-        ColorEngine.registerPill(b, icon, label)
+        ColorEngine.registerPill(b, iconRes, label)
         val sp = SettingsStore.prefs(this)
         val curAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
         val curScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
@@ -1695,12 +1712,13 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             val sp = SettingsStore.prefs(this)
             val circular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
             if (!circular) {
+                val pal = SettingsStore.resolveAdaptivePalette(this)
                 btn.background = GradientDrawable().apply {
-                    cornerRadius = dpF(999f)
-                    setColor(Color.argb(66, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
-                    setStroke(dp(1), Color.argb(190, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                    cornerRadius = dpF(13f)
+                    setColor(com.wael.tvlauncher.shared.NativeResourcePool.withAlpha(pal.panel, 0.85f))
+                    setStroke(dp(1), com.wael.tvlauncher.shared.NativeResourcePool.withAlpha(pal.accent, 0.72f))
                 }
-                btn.setTextColor(Color.WHITE)
+                btn.setTextColor(pal.text)
             }
         }
         if (changed) {
@@ -1713,7 +1731,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         }
     }
 
-    /** Shows the prominent «تحديث جديد ⬆️» pill automatically when a newer GitHub Release APK exists. */
+    /** Shows the prominent «تحديث جديد» pill automatically when a newer GitHub Release APK exists. */
     private fun updateUpdateButtonVisibility() {
         val btn = btnUpdate ?: return
         val info = AppUpdater.getAvailableUpdate(this)
@@ -1722,7 +1740,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val hadFocus = btn.hasFocus()
         btn.visibility = want
         if (info != null) {
-            ColorEngine.registerPill(btn, "\u2B06\uFE0F", "تحديث جديد")
+            ColorEngine.registerPill(btn, R.drawable.ic_pill_update, "تحديث جديد")
             btn.contentDescription = "تحديث جديد ${info.versionName}"
             val sp = SettingsStore.prefs(this)
             val curScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
@@ -1730,11 +1748,12 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             ColorEngine.applyPillState(btn, resources.displayMetrics.density, 0.92f, curScale, accentColor, curCircular, focused = hadFocus)
             if (!hadFocus && !curCircular) {
                 btn.background = GradientDrawable().apply {
-                    cornerRadius = dpF(999f)
+                    cornerRadius = dpF(13f)
                     setColor(Color.argb(215, 16, 185, 129))
                     setStroke(dp(1), Color.argb(235, 167, 243, 208))
                 }
                 btn.setTextColor(Color.WHITE)
+                btn.compoundDrawablesRelative.firstOrNull()?.setTint(Color.WHITE)
             }
         }
         if (changed) {

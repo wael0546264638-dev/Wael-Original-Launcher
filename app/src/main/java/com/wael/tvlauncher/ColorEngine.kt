@@ -7,15 +7,26 @@ import android.util.LruCache
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
+import com.wael.tvlauncher.shared.NativeResourcePool
 import com.wael.tvlauncher.shared.SettingsStore
 import java.util.WeakHashMap
 
 object ColorEngine {
+    data class PillMeta(
+        val iconRes: Int,
+        val iconFallback: String,
+        val label: String
+    )
+
     private val pillCache = LruCache<String, GradientDrawable>(64)
-    private val pillMeta = WeakHashMap<Button, Pair<String, String>>()
+    private val pillMeta = WeakHashMap<Button, PillMeta>()
+
+    fun registerPill(button: Button, iconRes: Int, label: String) {
+        pillMeta[button] = PillMeta(iconRes = iconRes, iconFallback = "", label = label)
+    }
 
     fun registerPill(button: Button, icon: String, label: String) {
-        pillMeta[button] = icon to label
+        pillMeta[button] = PillMeta(iconRes = 0, iconFallback = icon, label = label)
     }
 
     fun pillBackground(
@@ -23,11 +34,14 @@ object ColorEngine {
         alpha: Float,
         accentColor: Int,
         focused: Boolean,
-        circular: Boolean = false
+        circular: Boolean = false,
+        palette: SettingsStore.AdaptivePalette? = null
     ): GradientDrawable {
-        val a = (alpha.coerceIn(0.25f, 1f) * 255f).toInt().coerceIn(0, 255)
-        val radiusDp = if (circular) 999f else 12f
-        val key = "${(density * 10f).toInt()}_${a}_${accentColor}_${focused}_${circular}"
+        val pal = palette ?: SettingsStore.computeAdaptivePaletteForColor(accentColor)
+        val effPanelA = (alpha.coerceIn(0.25f, 1f) * 0.72f).coerceIn(0.42f, 0.88f)
+        val a = (effPanelA * 255f).toInt().coerceIn(0, 255)
+        val radiusDp = if (circular) 999f else 13f
+        val key = "${(density * 10f).toInt()}_${a}_${pal.panel}_${pal.pill}_${pal.accent}_${focused}_${circular}"
         val cached = pillCache.get(key)
         if (cached != null) {
             val mutated = cached.constantState?.newDrawable()?.mutate() as? GradientDrawable
@@ -37,18 +51,18 @@ object ColorEngine {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = density * radiusDp
             if (focused) {
-                val r = Color.red(accentColor)
-                val g = Color.green(accentColor)
-                val b = Color.blue(accentColor)
-                setColor(Color.argb(148, r, g, b))
-                setStroke((density * (if (circular) 1.6f else 1.2f)).toInt().coerceAtLeast(1), Color.argb(235, r, g, b))
+                setColor(NativeResourcePool.withAlpha(pal.pill, 0.96f))
+                setStroke(
+                    (density * (if (circular) 1.5f else 1.2f)).toInt().coerceAtLeast(1),
+                    NativeResourcePool.withAlpha(pal.pill, 1.0f)
+                )
             } else {
-                setColor(Color.argb(a, 16, 22, 36))
-                if (circular) {
-                    setStroke((density * 1f).toInt().coerceAtLeast(1), Color.argb(78, 255, 255, 255))
-                } else {
-                    setStroke(0, Color.TRANSPARENT)
-                }
+                setColor(Color.argb(a, Color.red(pal.panel), Color.green(pal.panel), Color.blue(pal.panel)))
+                val strokeAlpha = if (circular) 0.34f else 0.22f
+                setStroke(
+                    (density * 1f).toInt().coerceAtLeast(1),
+                    NativeResourcePool.withAlpha(pal.accent, strokeAlpha)
+                )
             }
         }
         pillCache.put(key, created)
@@ -65,26 +79,52 @@ object ColorEngine {
         circular: Boolean,
         focused: Boolean
     ) {
-        val pillH = (density * (if (circular) 32f else 28f) * scale).toInt().coerceAtLeast(24)
-        val hPad = (density * (if (circular) 13f else 9f)).toInt()
+        val pal = SettingsStore.resolveAdaptivePalette(button.context)
+        val pillH = (density * (if (circular) 30f else 26f) * scale).toInt().coerceAtLeast(24)
+        val hPad = (density * (if (circular) 12f else 9.5f)).toInt()
         val meta = pillMeta[button]
         val iconOnly = circular && !focused
 
-        button.background = pillBackground(density, alpha, accentColor, focused, circular)
+        button.background = pillBackground(density, alpha, accentColor, focused, circular, pal)
         button.elevation = 0f
         button.gravity = Gravity.CENTER
         button.isSingleLine = true
         button.maxLines = 1
         button.ellipsize = null
         button.setIncludeFontPadding(false)
-        button.textSize = if (iconOnly) (13f * scale) else (10.5f * scale)
-        button.setTextColor(Color.WHITE)
+        button.typeface = NativeResourcePool.getThmanyahFont(button.context, if (focused) "bold" else "medium")
+        button.textSize = if (iconOnly) (12.5f * scale) else (10.5f * scale)
+
+        val textTint = if (focused) pal.onPill else NativeResourcePool.withAlpha(pal.text, 0.92f)
+        val iconTint = if (focused) pal.onPill else pal.accent
+        button.setTextColor(textTint)
 
         if (meta != null) {
-            val (icon, label) = meta
-            val nextText = if (iconOnly) icon else "$icon  $label"
-            if (button.text.toString() != nextText) button.text = nextText
-            button.contentDescription = label
+            if (meta.iconRes != 0) {
+                val iconPx = (density * (if (iconOnly) 14f else 12.5f) * scale).toInt().coerceAtLeast(12)
+                val drawable = try {
+                    button.context.getDrawable(meta.iconRes)?.mutate()?.apply {
+                        setBounds(0, 0, iconPx, iconPx)
+                        setTint(iconTint)
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
+                if (iconOnly) {
+                    if (button.text.isNotEmpty()) button.text = ""
+                    button.compoundDrawablePadding = 0
+                    button.setCompoundDrawables(null, drawable, null, null)
+                } else {
+                    if (button.text.toString() != meta.label) button.text = meta.label
+                    button.compoundDrawablePadding = (density * 5.5f).toInt()
+                    button.setCompoundDrawablesRelative(drawable, null, null, null)
+                }
+            } else {
+                button.setCompoundDrawablesRelative(null, null, null, null)
+                val nextText = if (iconOnly) meta.iconFallback else "${meta.iconFallback}  ${meta.label}"
+                if (button.text.toString() != nextText) button.text = nextText
+            }
+            button.contentDescription = meta.label
         }
 
         if (iconOnly) {
@@ -126,7 +166,7 @@ object ColorEngine {
         val scale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
         val circular = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
 
-        // Keep the bar container transparent so only individual glass pills appear (SaudiTV style).
+        // Keep the bar container transparent so only individual adaptive pills appear (SaudiTV style).
         topBar.background = null
         topBar.alpha = 1f
 

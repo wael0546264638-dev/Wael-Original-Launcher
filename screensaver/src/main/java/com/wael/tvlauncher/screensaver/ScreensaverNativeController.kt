@@ -196,7 +196,23 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
             } catch (_: Throwable) { }
         }.start()
 
-        // 2) Subtle Screen Dim Overlay (honors KEY_SCREENDIM)
+        // 2a) Subtle 5% cinematic veil gradient above wallpaper (preserves vivid wallpaper while guarding typography)
+        val veilView = View(context).apply {
+            isFocusable = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.argb(28, 0, 0, 0),
+                    Color.argb(13, 0, 0, 0),
+                    Color.argb(44, 0, 0, 0)
+                )
+            )
+        }
+        root.addView(veilView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // 2b) Subtle Screen Dim Overlay (honors KEY_SCREENDIM)
         val dim = View(context).apply {
             isFocusable = false
             isClickable = false

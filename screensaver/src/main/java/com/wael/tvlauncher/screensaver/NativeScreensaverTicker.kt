@@ -19,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.wael.tvlauncher.shared.GlassBarDrawable
+import com.wael.tvlauncher.shared.NativeResourcePool
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
 import kotlin.math.abs
@@ -47,6 +48,7 @@ class NativeScreensaverTicker(private val context: Context) {
     private val sp: SharedPreferences get() = SettingsStore.prefs(context)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var accentColor: Int = SettingsStore.resolveAccentColor(context)
+    private var palette: SettingsStore.AdaptivePalette = SettingsStore.resolveAdaptivePalette(context)
 
     private var animator: ObjectAnimator? = null
     private var speedPx: Float = 45f
@@ -96,12 +98,14 @@ class NativeScreensaverTicker(private val context: Context) {
 
     fun setAccentColor(color: Int) {
         mainHandler.post {
-            if (accentColor != color) {
+            val nextPal = SettingsStore.resolveAdaptivePalette(context)
+            if (accentColor != color || palette != nextPal) {
                 accentColor = color
+                palette = nextPal
                 applySettingsImpl()
                 if (allCells.isNotEmpty()) {
                     // Refresh adaptive tint in place without interrupting the smooth marquee loop.
-                    tintExistingTrack(color)
+                    tintExistingTrack(palette.accent)
                 }
             }
         }
@@ -169,13 +173,13 @@ class NativeScreensaverTicker(private val context: Context) {
 
     private fun applySettingsImpl() {
         accentColor = SettingsStore.resolveAccentColor(context)
+        palette = SettingsStore.resolveAdaptivePalette(context)
         val prevMode = currentMode
         currentMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERMODE, "all").ifBlank { "all" }
         val newScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSCALE, 1.0f).coerceIn(0.8f, 1.3f)
         val newSpeed = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERSPEED, 45).coerceIn(10, 180)
         val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERALPHA, 0.94f).coerceIn(0f, 1f)
         val noBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERNOBLUR, false)
-        // Screensaver Ticker default: opaque adaptive color pulled from the active wallpaper (72% pull, 94% opacity).
         val pull = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERTICKERCOLORPULL, 0.72f).coerceIn(0f, 1f)
 
         val scaleChanged = abs(newScale - currentScale) > 0.01f
@@ -183,7 +187,7 @@ class NativeScreensaverTicker(private val context: Context) {
         currentScale = newScale
         speedPx = newSpeed.toFloat()
 
-        val styleSig = "$alpha|$noBlur|$pull|$accentColor"
+        val styleSig = "$alpha|$noBlur|$pull|$accentColor|${palette.panel}|${palette.accent}"
         if (styleSig != lastStyleSig || view.background == null) {
             lastStyleSig = styleSig
             val fullyTransparent = noBlur || alpha <= 0.004f
@@ -196,14 +200,12 @@ class NativeScreensaverTicker(private val context: Context) {
                     topBorderPx = dp(1)
                 )
             } else {
-                // Opaque/solid wallpaper-adaptive tint (clearly distinct from the black Home ticker).
                 val aBot = (alpha * 255f).roundToInt().coerceIn(0, 255)
                 val aMid = (alpha * 0.98f * 255f).roundToInt().coerceIn(0, 255)
                 val aTop = (alpha * 0.95f * 255f).roundToInt().coerceIn(0, 255)
-                val botRgb = mixRgb(Color.rgb(8, 10, 14), accentColor, 0.42f * pull)
-                val midRgb = mixRgb(Color.rgb(12, 16, 22), accentColor, 0.58f * pull)
-                val topRgb = mixRgb(Color.rgb(18, 22, 30), accentColor, 0.72f * pull)
-                val borderRgb = mixRgb(Color.WHITE, accentColor, 0.65f * pull)
+                val botRgb = mixRgb(palette.panel, palette.accent, 0.24f * pull)
+                val midRgb = mixRgb(palette.panel, palette.accent, 0.36f * pull)
+                val topRgb = mixRgb(palette.tile, palette.accent, 0.48f * pull)
                 GlassBarDrawable(
                     orientation = GradientDrawable.Orientation.BOTTOM_TOP,
                     fillColors = intArrayOf(
@@ -212,7 +214,7 @@ class NativeScreensaverTicker(private val context: Context) {
                         Color.argb(aTop, Color.red(topRgb), Color.green(topRgb), Color.blue(topRgb))
                     ),
                     positions = floatArrayOf(0f, 0.65f, 1f),
-                    topBorderColor = Color.argb((68f + 78f * pull).roundToInt().coerceIn(48, 160), Color.red(borderRgb), Color.green(borderRgb), Color.blue(borderRgb)),
+                    topBorderColor = NativeResourcePool.withAlpha(palette.accent, (0.20f + 0.32f * pull).coerceIn(0.18f, 0.56f)),
                     topBorderPx = dp(1)
                 )
             }
@@ -235,7 +237,7 @@ class NativeScreensaverTicker(private val context: Context) {
         } else if (speedChanged && track.childCount > 0 && lastGroupWidth > 0) {
             rescaleRunningAnimation(lastGroupWidth)
         } else if (track.childCount > 0) {
-            tintExistingTrack(accentColor)
+            tintExistingTrack(palette.accent)
         }
         if (currentMode == "hidden") {
             try { animator?.cancel() } catch (_: Throwable) { }
@@ -343,9 +345,9 @@ class NativeScreensaverTicker(private val context: Context) {
         val dotMargin = dp((20f * currentScale).roundToInt().coerceAtLeast(12))
         val itemGap = dp((9f * currentScale).roundToInt().coerceAtLeast(5))
 
-        val badgeColor = resolveAdaptiveBadgeColor(accentColor)
-        val marketLabelColor = resolveAdaptiveLabelColor(accentColor)
-        val dotColor = resolveAdaptiveDotColor(accentColor)
+        val badgeColor = palette.highlightPh
+        val marketLabelColor = palette.highlightPh
+        val dotColor = NativeResourcePool.withAlpha(palette.accent, 0.85f)
 
         for (cell in cells) {
             val item = LinearLayout(context).apply {
@@ -360,7 +362,7 @@ class NativeScreensaverTicker(private val context: Context) {
                     item.addView(tickerText(cell.label, textSize, marketLabelColor, bold = true).apply { tag = "adapt_label" })
                     if (cell.value.isNotEmpty()) {
                         item.addView(
-                            tickerText(cell.value, valSize, Color.WHITE, bold = true),
+                            tickerText(cell.value, valSize, palette.text, bold = true),
                             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                 marginStart = itemGap
                                 gravity = Gravity.CENTER_VERTICAL
@@ -370,8 +372,10 @@ class NativeScreensaverTicker(private val context: Context) {
                     if (cell.delta.isNotEmpty()) {
                         val isDown = cell.trend == "down" || cell.delta.contains("▼") || cell.delta.contains("↓")
                         val deltaColor = if (isDown) Color.parseColor("#FF3B30") else Color.parseColor("#4ADE80")
+                        val arrow = if (isDown) "▼" else "▲"
+                        val deltaText = if (cell.delta.contains("▲") || cell.delta.contains("▼")) cell.delta else "${cell.delta} $arrow"
                         item.addView(
-                            tickerText(cell.delta, deltaSize, deltaColor, bold = true),
+                            tickerText(deltaText, deltaSize, deltaColor, bold = true),
                             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                 marginStart = itemGap
                                 gravity = Gravity.CENTER_VERTICAL
@@ -385,14 +389,14 @@ class NativeScreensaverTicker(private val context: Context) {
                         item.addView(tickerText(badge, textSize, badgeColor, bold = true).apply { tag = "adapt_badge" })
                     }
                     item.addView(
-                        tickerText(cell.text, textSize, Color.parseColor("#F8FAFC"), bold = true),
+                        tickerText(cell.text, textSize, palette.text, bold = true),
                         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                             marginStart = if (cell.badge.isNotEmpty()) itemGap else 0
                             gravity = Gravity.CENTER_VERTICAL
                         }
                     )
                 }
-                else -> item.addView(tickerText(cell.text, textSize, Color.parseColor("#F8FAFC"), bold = true))
+                else -> item.addView(tickerText(cell.text, textSize, palette.text, bold = true))
             }
             group.addView(
                 item,
@@ -438,27 +442,24 @@ class NativeScreensaverTicker(private val context: Context) {
         walk(track)
     }
 
-    private fun resolveAdaptiveBadgeColor(accent: Int): Int {
-        // High-contrast vivid tint derived from ColorEngine so badges pop cleanly on the tinted screensaver ticker.
-        val lum = (0.299f * Color.red(accent) + 0.587f * Color.green(accent) + 0.114f * Color.blue(accent)) / 255f
-        val lift = if (lum < 0.45f) 0.58f else if (lum < 0.65f) 0.46f else 0.34f
-        return mixRgb(accent, Color.WHITE, lift)
-    }
+    private fun resolveAdaptiveBadgeColor(accent: Int): Int =
+        if (palette.accent == accent) palette.highlightPh else {
+            val lum = (0.299f * Color.red(accent) + 0.587f * Color.green(accent) + 0.114f * Color.blue(accent)) / 255f
+            val lift = if (lum < 0.45f) 0.58f else if (lum < 0.65f) 0.46f else 0.34f
+            mixRgb(accent, Color.WHITE, lift)
+        }
 
-    private fun resolveAdaptiveLabelColor(accent: Int): Int {
-        return mixRgb(accent, Color.WHITE, 0.62f)
-    }
+    private fun resolveAdaptiveLabelColor(accent: Int): Int =
+        if (palette.accent == accent) palette.highlightPh else mixRgb(accent, Color.WHITE, 0.62f)
 
-    private fun resolveAdaptiveDotColor(accent: Int): Int {
-        val c = mixRgb(accent, Color.WHITE, 0.44f)
-        return Color.argb(190, Color.red(c), Color.green(c), Color.blue(c))
-    }
+    private fun resolveAdaptiveDotColor(accent: Int): Int =
+        NativeResourcePool.withAlpha(if (palette.accent == accent) palette.accent else accent, 0.85f)
 
     private fun tickerText(str: String, sizeSp: Float, color: Int, bold: Boolean): TextView =
         TextView(context).apply {
             text = str
             textSize = sizeSp
-            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            typeface = NativeResourcePool.getThmanyahFont(context, if (bold) "bold" else "regular")
             includeFontPadding = true
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)

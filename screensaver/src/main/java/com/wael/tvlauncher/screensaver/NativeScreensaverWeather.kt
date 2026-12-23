@@ -23,6 +23,7 @@ import android.view.animation.LinearInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.wael.tvlauncher.shared.NativeResourcePool
 import com.wael.tvlauncher.shared.SettingsStore
 import kotlin.math.roundToInt
 
@@ -80,7 +81,7 @@ class NativeScreensaverWeather(private val context: Context) {
         temp = TextView(context).apply {
             text = "—"
             textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = NativeResourcePool.getThmanyahFont(context, "bold")
             includeFontPadding = false
             setTextColor(Color.WHITE)
             setShadowLayer(dpF(6f), 0f, dpF(1.5f), Color.argb(150, 0, 0, 0))
@@ -89,7 +90,7 @@ class NativeScreensaverWeather(private val context: Context) {
         cond = TextView(context).apply {
             text = ""
             textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = NativeResourcePool.getThmanyahFont(context, "medium")
             includeFontPadding = false
             setTextColor(Color.argb(242, 248, 250, 252))
             setShadowLayer(dpF(5f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
@@ -113,6 +114,7 @@ class NativeScreensaverWeather(private val context: Context) {
         sub = TextView(context).apply {
             text = ""
             textSize = 11.5f
+            typeface = NativeResourcePool.getThmanyahFont(context, "regular")
             includeFontPadding = false
             setTextColor(Color.argb(204, 241, 245, 249))
             setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(135, 0, 0, 0))
@@ -177,33 +179,38 @@ class NativeScreensaverWeather(private val context: Context) {
     private fun applySettingsImpl() {
         val s = sp
         accentColor = SettingsStore.resolveAccentColor(context)
+        val pal = SettingsStore.resolveAdaptivePalette(context)
         val alpha = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SSWEATHERBGALPHA, 0.62f).coerceIn(0f, 1f)
         val borderDp = SettingsStore.getFloatSafely(s, SettingsStore.KEY_SSWEATHERBORDERWIDTH, 1.5f).coerceIn(0f, 3f)
-        // Screensaver is fully isolated from home settings: adaptive accent border/glow is always on when width > 0.
         val adaptiveBorder = true
 
-        val ar = Color.red(accentColor)
-        val ag = Color.green(accentColor)
-        val ab = Color.blue(accentColor)
+        val ar = Color.red(pal.accent)
+        val ag = Color.green(pal.accent)
+        val ab = Color.blue(pal.accent)
 
         val isTransparent = alpha <= 0.005f
         val showBorder = adaptiveBorder && borderDp > 0.01f && !isTransparent
 
+        temp.setTextColor(pal.text)
+        cond.setTextColor(pal.text)
+        sub.setTextColor(pal.sub)
+
         view.background = if (isTransparent) {
             null
         } else {
+            val topTint = NativeResourcePool.mixColor(pal.panel, pal.accent, 0.10f)
             GradientDrawable().apply {
                 cornerRadius = dpF(16f)
                 gradientType = GradientDrawable.LINEAR_GRADIENT
                 orientation = GradientDrawable.Orientation.TL_BR
                 colors = intArrayOf(
-                    Color.argb(((alpha * 0.14f) * 255f).roundToInt().coerceIn(0, 255), 255, 255, 255),
-                    Color.argb((alpha * 255f).roundToInt().coerceIn(0, 255), 16, 22, 36)
+                    NativeResourcePool.withAlpha(topTint, (alpha * 0.86f).coerceIn(0f, 1f)),
+                    NativeResourcePool.withAlpha(pal.panel, alpha)
                 )
                 if (showBorder) {
                     setStroke(
                         dpF(borderDp).roundToInt().coerceAtLeast(1),
-                        Color.argb(((alpha * 0.72f) * 255f).roundToInt().coerceIn(0, 255), ar, ag, ab)
+                        NativeResourcePool.withAlpha(pal.accent, (alpha * 0.62f).coerceIn(0.15f, 0.85f))
                     )
                 }
             }
@@ -218,7 +225,7 @@ class NativeScreensaverWeather(private val context: Context) {
             )
             cornerRadius = dpF(2f)
         }
-        // Adaptive accent glow (CSS box-shadow 0 0 14px rgba(accent, alpha*0.28)).
+        // Adaptive accent glow
         try {
             if (showBorder) {
                 view.elevation = dpF(10f)
