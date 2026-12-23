@@ -2,7 +2,7 @@ package com.wael.tvlauncher
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -49,6 +49,7 @@ import com.wael.tvlauncher.athan.AthanScheduler
 import com.wael.tvlauncher.athan.AthanService
 import com.wael.tvlauncher.athan.OverlayDesignBuilder
 import com.wael.tvlauncher.setup.SetupActivity
+import com.wael.tvlauncher.shared.NativeResourcePool
 import com.wael.tvlauncher.shared.PrayerTimeCalculator
 import com.wael.tvlauncher.shared.R as SharedR
 import com.wael.tvlauncher.shared.SettingsStore
@@ -3841,20 +3842,13 @@ class SettingsActivity : Activity() {
                         val curLeague = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LEAGUEID, "laliga")
                         val names = lPairs.map { it.second }.toTypedArray()
                         val checked = BooleanArray(lPairs.size) { i -> lPairs[i].first == curLeague }
-                        AlertDialog.Builder(this)
-                            .setTitle("اختيار الدوريات المتابعة")
-                            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
-                                checked[which] = isChecked
+                        showGlassMultiChoice("اختيار الدوريات المتابعة", names, checked) {
+                            val picked = lPairs.indices.filter { checked[it] }.map { lPairs[it].first }
+                            if (picked.isNotEmpty()) {
+                                savePref(SettingsStore.KEY_LEAGUEID, picked.first())
+                                rerenderKeepFocus("sports:multileagues")
                             }
-                            .setPositiveButton("تم / حفظ") { _, _ ->
-                                val picked = lPairs.indices.filter { checked[it] }.map { lPairs[it].first }
-                                if (picked.isNotEmpty()) {
-                                    savePref(SettingsStore.KEY_LEAGUEID, picked.first())
-                                    rerenderKeepFocus("sports:multileagues")
-                                }
-                            }
-                            .setNegativeButton("إلغاء", null)
-                            .show()
+                        }
                     })
                     detailContainer.addView(leagueRow)
                 }
@@ -3944,22 +3938,15 @@ class SettingsActivity : Activity() {
                     newsBtnRow.addView(makeActionBtn("☑ اختيار متعدد لمصادر $gLabel", focusTag = "nsbtn:$gKey") {
                         val labels = opts.map { it.second }.toTypedArray()
                         val checked = BooleanArray(opts.size) { i -> activeSet.contains(opts[i].first) }
-                        AlertDialog.Builder(this)
-                            .setTitle("اختيار مصادر $gLabel")
-                            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                                checked[which] = isChecked
+                        showGlassMultiChoice("اختيار مصادر $gLabel", labels, checked) {
+                            val nextIds = opts.indices.filter { checked[it] }.map { opts[it].first }
+                            if (nextIds.isNotEmpty()) {
+                                val ja = JSONArray(); nextIds.forEach { ja.put(it) }
+                                selSrc.put(gKey, ja)
+                                savePref(SettingsStore.KEY_SELECTEDNEWSSOURCES, selSrc)
+                                rerenderKeepFocus("nsbtn:$gKey")
                             }
-                            .setPositiveButton("تم / حفظ") { _, _ ->
-                                val nextIds = opts.indices.filter { checked[it] }.map { opts[it].first }
-                                if (nextIds.isNotEmpty()) {
-                                    val ja = JSONArray(); nextIds.forEach { ja.put(it) }
-                                    selSrc.put(gKey, ja)
-                                    savePref(SettingsStore.KEY_SELECTEDNEWSSOURCES, selSrc)
-                                    rerenderKeepFocus("nsbtn:$gKey")
-                                }
-                            }
-                            .setNegativeButton("إلغاء", null)
-                            .show()
+                        }
                     })
                     detailContainer.addView(newsBtnRow)
                     addMultiToggleChips(opts, activeSet, "ns:$gKey") { next ->
@@ -4211,29 +4198,22 @@ class SettingsActivity : Activity() {
                 val entries = candidates.entries.sortedBy { it.value }
                 val labels = entries.map { it.value }.toTypedArray()
                 val checked = BooleanArray(entries.size) { false }
-                AlertDialog.Builder(this)
-                    .setTitle("إضافة تطبيقات إلى شريط Dock")
-                    .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                        checked[which] = isChecked
-                    }
-                    .setPositiveButton("تم / حفظ") { _, _ ->
-                        var added = false
-                        entries.indices.forEach { i ->
-                            if (checked[i]) {
-                                val pkgToAdd = entries[i].key
-                                if (!curSet.contains(pkgToAdd)) {
-                                    curSet.add(pkgToAdd)
-                                    added = true
-                                }
+                showGlassMultiChoice("إضافة تطبيقات إلى شريط Dock", labels, checked) {
+                    var added = false
+                    entries.indices.forEach { i ->
+                        if (checked[i]) {
+                            val pkgToAdd = entries[i].key
+                            if (!curSet.contains(pkgToAdd)) {
+                                curSet.add(pkgToAdd)
+                                added = true
                             }
                         }
-                        if (added) {
-                            savePref(SettingsStore.KEY_DOCKORDER, curSet.joinToString(","))
-                            rerenderKeepFocus("dock:addapp")
-                        }
                     }
-                    .setNegativeButton("إلغاء", null)
-                    .show()
+                    if (added) {
+                        savePref(SettingsStore.KEY_DOCKORDER, curSet.joinToString(","))
+                        rerenderKeepFocus("dock:addapp")
+                    }
+                }
             }
         })
         dockActs.addView(makeActionBtn("🧹 تصفير عداد الاستخدام", focusTag = "dock:clearstats") {
@@ -4407,7 +4387,7 @@ class SettingsActivity : Activity() {
             }
             if (cLabels.isNotEmpty()) {
                 val names = cLabels.map { it.first }.toTypedArray()
-                AlertDialog.Builder(this).setTitle("اختر العملة الأولى (Base)").setItems(names) { _, bIdx ->
+                showGlassSingleChoice("اختر العملة الأولى (Base)", names) { bIdx ->
                     val base = cLabels[bIdx].second
                     val bName = currencies.optJSONObject(bIdx)?.optString("shortName", base) ?: base
                     val existingIds = HashSet<String>()
@@ -4417,44 +4397,37 @@ class SettingsActivity : Activity() {
                     val quoteChecked = BooleanArray(cLabels.size) { qIdx ->
                         existingIds.contains("fx-$base-${cLabels[qIdx].second}")
                     }
-                    AlertDialog.Builder(this)
-                        .setTitle("اختر العملات المقابلة لـ $bName (متعدد)")
-                        .setMultiChoiceItems(names, quoteChecked) { _, qIdx, isChecked ->
-                            quoteChecked[qIdx] = isChecked
+                    showGlassMultiChoice("اختر العملات المقابلة لـ $bName (متعدد)", names, quoteChecked) {
+                        val nextArr = cloneJsonArray(curForex)
+                        var changed = false
+                        for (qIdx in cLabels.indices) {
+                            if (!quoteChecked[qIdx]) continue
+                            val quote = cLabels[qIdx].second
+                            val id = "fx-$base-$quote"
+                            if (base == quote || existingIds.contains(id)) continue
+                            val qObj = currencies.optJSONObject(qIdx)
+                            val qName = qObj?.optString("shortName", quote) ?: quote
+                            val qSym = qObj?.optString("symbol", quote) ?: quote
+                            nextArr.put(JSONObject().apply {
+                                put("id", id)
+                                put("kind", "forex")
+                                put("base", base)
+                                put("quote", quote)
+                                put("label", "$bName / $qName")
+                                put("symbol", qSym)
+                                put("value", "تحديث...")
+                                put("delta", "مباشر")
+                                put("trend", "up")
+                            })
+                            existingIds.add(id)
+                            changed = true
                         }
-                        .setPositiveButton("تم / حفظ") { _, _ ->
-                            val nextArr = cloneJsonArray(curForex)
-                            var changed = false
-                            for (qIdx in cLabels.indices) {
-                                if (!quoteChecked[qIdx]) continue
-                                val quote = cLabels[qIdx].second
-                                val id = "fx-$base-$quote"
-                                if (base == quote || existingIds.contains(id)) continue
-                                val qObj = currencies.optJSONObject(qIdx)
-                                val qName = qObj?.optString("shortName", quote) ?: quote
-                                val qSym = qObj?.optString("symbol", quote) ?: quote
-                                nextArr.put(JSONObject().apply {
-                                    put("id", id)
-                                    put("kind", "forex")
-                                    put("base", base)
-                                    put("quote", quote)
-                                    put("label", "$bName / $qName")
-                                    put("symbol", qSym)
-                                    put("value", "تحديث...")
-                                    put("delta", "مباشر")
-                                    put("trend", "up")
-                                })
-                                existingIds.add(id)
-                                changed = true
-                            }
-                            if (changed) {
-                                savePref(SettingsStore.KEY_FOREXITEMS, nextArr)
-                                rerenderKeepFocus("fx:addpair")
-                            }
+                        if (changed) {
+                            savePref(SettingsStore.KEY_FOREXITEMS, nextArr)
+                            rerenderKeepFocus("fx:addpair")
                         }
-                        .setNegativeButton("إلغاء", null)
-                        .show()
-                }.show()
+                    }
+                }
             }
         })
         addRow.addView(makeActionBtn("🪙 إضافة سلعة/مؤشر", focusTag = "fx:addcmd") {
@@ -4467,30 +4440,23 @@ class SettingsActivity : Activity() {
                     curForex.optJSONObject(j)?.optString("id")?.let { existingIds.add(it) }
                 }
                 val checked = BooleanArray(cmdList.size) { i -> existingIds.contains(cmdList[i].optString("id")) }
-                AlertDialog.Builder(this)
-                    .setTitle("اختيار السلع والمعادن والمؤشرات")
-                    .setMultiChoiceItems(cmdNames, checked) { _, idx, isChecked ->
-                        checked[idx] = isChecked
-                    }
-                    .setPositiveButton("تم / حفظ") { _, _ ->
-                        val nextArr = cloneJsonArray(curForex)
-                        var changed = false
-                        cmdList.indices.forEach { i ->
-                            val c = cmdList[i]
-                            val id = c.optString("id")
-                            if (checked[i] && !existingIds.contains(id)) {
-                                nextArr.put(c)
-                                existingIds.add(id)
-                                changed = true
-                            }
-                        }
-                        if (changed) {
-                            savePref(SettingsStore.KEY_FOREXITEMS, nextArr)
-                            rerenderKeepFocus("fx:addcmd")
+                showGlassMultiChoice("اختيار السلع والمعادن والمؤشرات", cmdNames, checked) {
+                    val nextArr = cloneJsonArray(curForex)
+                    var changed = false
+                    cmdList.indices.forEach { i ->
+                        val c = cmdList[i]
+                        val id = c.optString("id")
+                        if (checked[i] && !existingIds.contains(id)) {
+                            nextArr.put(c)
+                            existingIds.add(id)
+                            changed = true
                         }
                     }
-                    .setNegativeButton("إلغاء", null)
-                    .show()
+                    if (changed) {
+                        savePref(SettingsStore.KEY_FOREXITEMS, nextArr)
+                        rerenderKeepFocus("fx:addcmd")
+                    }
+                }
             }
         })
         addRow.addView(makeActionBtn("↺ أزواج البلد والافتراضي", focusTag = "fx:reset") {
@@ -4927,13 +4893,14 @@ class SettingsActivity : Activity() {
             val latest = extDir.listFiles { _, name -> name.startsWith("mihwar_backup_") && name.endsWith(".json") }
                 ?.maxByOrNull { it.lastModified() }
             if (latest != null && latest.exists()) {
-                AlertDialog.Builder(this)
-                    .setTitle("استيراد نسخة احتياطية")
-                    .setMessage("تم العثور على:\n${latest.name}\nهل تريد استعادتها أو لصق نص JSON؟")
-                    .setPositiveButton("استعادة الملف") { _, _ -> importStateJson(latest.readText(StandardCharsets.UTF_8)) }
-                    .setNeutralButton("لصق JSON") { _, _ -> promptImportJsonDialog() }
-                    .setNegativeButton("إلغاء", null)
-                    .show()
+                showGlassMessageDialog(
+                    title = "استيراد نسخة احتياطية",
+                    message = "تم العثور على:\n${latest.name}\nهل تريد استعادتها أو لصق نص JSON؟",
+                    positiveLabel = "استعادة الملف",
+                    onPositive = { importStateJson(latest.readText(StandardCharsets.UTF_8)) },
+                    neutralLabel = "لصق JSON",
+                    onNeutral = { promptImportJsonDialog() }
+                )
             } else {
                 promptImportJsonDialog()
             }
@@ -4975,22 +4942,15 @@ class SettingsActivity : Activity() {
         btnRow.addView(makeActionBtn("☑ اختيار التبويبات (قائمة متعددة)", focusTag = "tabsdlg:$prefKey") {
             val labels = ALL_TABS.map { it.second }.toTypedArray()
             val checked = BooleanArray(ALL_TABS.size) { i -> curTabs.contains(ALL_TABS[i].first) }
-            AlertDialog.Builder(this)
-                .setTitle("اختيار التبويبات المعروضة")
-                .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                    checked[which] = isChecked
+            showGlassMultiChoice("اختيار التبويبات المعروضة", labels, checked) {
+                val picked = ALL_TABS.indices.filter { checked[it] }.map { ALL_TABS[it].first }
+                if (picked.isNotEmpty()) {
+                    val arr = JSONArray()
+                    picked.forEach { arr.put(it) }
+                    savePref(prefKey, arr)
+                    rerenderKeepFocus("tabsdlg:$prefKey")
                 }
-                .setPositiveButton("تم / حفظ") { _, _ ->
-                    val picked = ALL_TABS.indices.filter { checked[it] }.map { ALL_TABS[it].first }
-                    if (picked.isNotEmpty()) {
-                        val arr = JSONArray()
-                        picked.forEach { arr.put(it) }
-                        savePref(prefKey, arr)
-                        rerenderKeepFocus("tabsdlg:$prefKey")
-                    }
-                }
-                .setNegativeButton("إلغاء", null)
-                .show()
+            }
         })
         detailContainer.addView(btnRow)
         addMultiToggleChips(ALL_TABS, curTabs, "tabs:$prefKey") { nextSet ->
@@ -5055,11 +5015,11 @@ class SettingsActivity : Activity() {
             }
             row.addView(makeActionBtn("خانة ${i + 1}: $typeLabel", focusTag = "$tagPrefix:type:$i") {
                 val labels = SLOT_TYPE_OPTIONS.map { it.second }.toTypedArray()
-                AlertDialog.Builder(this).setTitle("نوع محتوى الخانة ${i + 1}").setItems(labels) { _, idx ->
+                showGlassSingleChoice("نوع محتوى الخانة ${i + 1}", labels) { idx ->
                     slot.put("type", SLOT_TYPE_OPTIONS[idx].first)
                     saveSlots()
                     rerenderKeepFocus("$tagPrefix:type:$i")
-                }.show()
+                }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
             row.addView(makeActionBtn(if (vis) "ظاهر ✓" else "مخفي", focusTag = "$tagPrefix:vis:$i") {
                 slot.put("visible", !vis)
@@ -5696,13 +5656,14 @@ class SettingsActivity : Activity() {
     }
 
     private fun promptImportJsonDialog() {
-        val et = EditText(this).apply { hint = "الصق محتوى النسخة الاحتياطية JSON هنا..." }
-        AlertDialog.Builder(this)
-            .setTitle("استيراد نسخة JSON")
-            .setView(et)
-            .setPositiveButton("استيراد") { _, _ -> importStateJson(et.text?.toString() ?: "") }
-            .setNegativeButton("إلغاء", null)
-            .show()
+        showGlassInputDialog(
+            title = "استيراد نسخة JSON",
+            hints = listOf("الصق محتوى النسخة الاحتياطية JSON هنا..." to ""),
+            positiveLabel = "استيراد",
+            singleLine = false
+        ) { values ->
+            importStateJson(values.firstOrNull().orEmpty())
+        }
     }
 
     private fun importStateJson(raw: String) {
@@ -6618,32 +6579,255 @@ class SettingsActivity : Activity() {
     // Helpers & Dialogs
     // ---------------------------------------------------------------------------------------------
 
-    private fun promptOneInput(title: String, hint: String, initial: String, onDone: (String) -> Unit) {
-        val et = EditText(this).apply {
-            this.hint = hint
-            setText(initial)
-            isSingleLine = true
+    private fun buildGlassDialogShell(title: String): Pair<Dialog, LinearLayout> {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val ar = Color.red(accentColor)
+        val ag = Color.green(accentColor)
+        val ab = Color.blue(accentColor)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(22), dp(18), dp(22), dp(18))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.argb(242, (ar * 0.14f + 22).toInt().coerceAtMost(255), (ag * 0.14f + 30).toInt().coerceAtMost(255), (ab * 0.14f + 48).toInt().coerceAtMost(255)),
+                    Color.argb(246, 12, 17, 29)
+                )
+            ).apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1) + 1, Color.argb(175, ar, ag, ab))
+            }
         }
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(et)
-            .setPositiveButton("حفظ") { _, _ -> onDone(et.text?.toString() ?: "") }
-            .setNegativeButton("إلغاء", null)
-            .show()
+        val titleTv = TextView(this).apply {
+            text = title
+            textSize = 17f
+            typeface = NativeResourcePool.getFont(this@SettingsActivity, "amiri", bold = true)
+            setTextColor(accentColor)
+            setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), 0xCC000000.toInt())
+            setPadding(0, 0, 0, dp(10))
+        }
+        card.addView(titleTv)
+        card.addView(View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.RIGHT_LEFT,
+                intArrayOf(accentColor, Color.argb(60, 255, 255, 255), Color.TRANSPARENT)
+            )
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)).apply { bottomMargin = dp(10) })
+        dialog.setContentView(card)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setDimAmount(0.58f)
+            val w = (resources.displayMetrics.widthPixels * 0.56f).toInt().coerceIn(dp(360), dp(640))
+            setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        return dialog to card
+    }
+
+    private fun styleGlassDialogBtn(btn: TextView, primary: Boolean) {
+        val ar = Color.red(accentColor)
+        val ag = Color.green(accentColor)
+        val ab = Color.blue(accentColor)
+        btn.isFocusable = true
+        btn.isFocusableInTouchMode = true
+        btn.isClickable = true
+        btn.isSoundEffectsEnabled = false
+        btn.gravity = Gravity.CENTER
+        btn.textSize = 13.5f
+        btn.typeface = Typeface.DEFAULT_BOLD
+        btn.setPadding(dp(18), dp(9), dp(18), dp(9))
+        fun apply(focused: Boolean) {
+            btn.background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(
+                    when {
+                        focused -> accentColor
+                        primary -> Color.argb(120, ar, ag, ab)
+                        else -> Color.argb(90, 30, 41, 59)
+                    }
+                )
+                setStroke(dp(1), if (focused) Color.WHITE else if (primary) accentColor else Color.argb(95, 255, 255, 255))
+            }
+            btn.setTextColor(if (focused) Color.rgb(10, 14, 24) else Color.WHITE)
+        }
+        apply(false)
+        btn.setOnFocusChangeListener { _, f -> apply(f) }
+    }
+
+    private fun showGlassSingleChoice(title: String, items: Array<String>, onPick: (Int) -> Unit) {
+        val (dialog, card) = buildGlassDialogShell(title)
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+        items.forEachIndexed { idx, label ->
+            val row = TextView(this).apply {
+                text = label
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isSoundEffectsEnabled = false
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                fun apply(f: Boolean) {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(if (f) Color.argb(165, ar, ag, ab) else Color.argb(55, 255, 255, 255))
+                        setStroke(dp(1), if (f) Color.WHITE else Color.argb(40, 255, 255, 255))
+                    }
+                    setTextColor(Color.WHITE)
+                }
+                apply(false)
+                setOnFocusChangeListener { _, f -> apply(f) }
+                setOnClickListener { dialog.dismiss(); onPick(idx) }
+            }
+            list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
+        }
+        sv.addView(list)
+        card.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300).coerceAtMost((resources.displayMetrics.heightPixels * 0.52f).toInt())))
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(10), 0, 0) }
+        val cancelBtn = TextView(this).apply { text = "إلغاء"; setOnClickListener { dialog.dismiss() } }
+        styleGlassDialogBtn(cancelBtn, primary = false)
+        btnRow.addView(cancelBtn)
+        card.addView(btnRow)
+        dialog.show()
+        list.getChildAt(0)?.post { list.getChildAt(0)?.requestFocus() }
+    }
+
+    private fun showGlassMultiChoice(title: String, items: Array<String>, checked: BooleanArray, onSave: () -> Unit) {
+        val (dialog, card) = buildGlassDialogShell(title)
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+        items.forEachIndexed { idx, label ->
+            val row = TextView(this).apply {
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isSoundEffectsEnabled = false
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                fun apply(f: Boolean) {
+                    val on = checked[idx]
+                    text = "${if (on) "☑" else "☐"}  $label"
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(when {
+                            f -> Color.argb(175, ar, ag, ab)
+                            on -> Color.argb(80, ar, ag, ab)
+                            else -> Color.argb(45, 255, 255, 255)
+                        })
+                        setStroke(dp(1), if (f) Color.WHITE else if (on) accentColor else Color.argb(38, 255, 255, 255))
+                    }
+                    setTextColor(Color.WHITE)
+                }
+                apply(false)
+                setOnFocusChangeListener { _, f -> apply(f) }
+                setOnClickListener {
+                    checked[idx] = !checked[idx]
+                    apply(hasFocus())
+                }
+            }
+            list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
+        }
+        sv.addView(list)
+        card.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300).coerceAtMost((resources.displayMetrics.heightPixels * 0.50f).toInt())))
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(10), 0, 0) }
+        val saveBtn = TextView(this).apply { text = "تم / حفظ"; setOnClickListener { dialog.dismiss(); onSave() } }
+        val cancelBtn = TextView(this).apply { text = "إلغاء"; setOnClickListener { dialog.dismiss() } }
+        styleGlassDialogBtn(saveBtn, primary = true)
+        styleGlassDialogBtn(cancelBtn, primary = false)
+        btnRow.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        btnRow.addView(saveBtn)
+        card.addView(btnRow)
+        dialog.show()
+        list.getChildAt(0)?.post { list.getChildAt(0)?.requestFocus() }
+    }
+
+    private fun showGlassMessageDialog(
+        title: String,
+        message: String,
+        positiveLabel: String,
+        onPositive: () -> Unit,
+        neutralLabel: String? = null,
+        onNeutral: (() -> Unit)? = null
+    ) {
+        val (dialog, card) = buildGlassDialogShell(title)
+        card.addView(TextView(this).apply {
+            text = message
+            textSize = 14f
+            setTextColor(Color.argb(235, 241, 245, 249))
+            setPadding(0, 0, 0, dp(14))
+        })
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+        val cancelBtn = TextView(this).apply { text = "إلغاء"; setOnClickListener { dialog.dismiss() } }
+        styleGlassDialogBtn(cancelBtn, primary = false)
+        btnRow.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        if (!neutralLabel.isNullOrBlank() && onNeutral != null) {
+            val nBtn = TextView(this).apply { text = neutralLabel; setOnClickListener { dialog.dismiss(); onNeutral() } }
+            styleGlassDialogBtn(nBtn, primary = false)
+            btnRow.addView(nBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        }
+        val posBtn = TextView(this).apply { text = positiveLabel; setOnClickListener { dialog.dismiss(); onPositive() } }
+        styleGlassDialogBtn(posBtn, primary = true)
+        btnRow.addView(posBtn)
+        card.addView(btnRow)
+        dialog.show()
+        posBtn.post { posBtn.requestFocus() }
+    }
+
+    private fun showGlassInputDialog(
+        title: String,
+        hints: List<Pair<String, String>>,
+        positiveLabel: String = "حفظ",
+        singleLine: Boolean = true,
+        onSubmit: (List<String>) -> Unit
+    ) {
+        val (dialog, card) = buildGlassDialogShell(title)
+        val fields = ArrayList<EditText>()
+        for ((h, initVal) in hints) {
+            val et = EditText(this).apply {
+                hint = h
+                setText(initVal)
+                isSingleLine = singleLine
+                if (!singleLine) { minLines = 3; maxLines = 6; gravity = Gravity.TOP or Gravity.START }
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.argb(145, 203, 213, 225))
+                textSize = 14f
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(Color.argb(95, 10, 15, 28))
+                    setStroke(dp(1), Color.argb(115, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                }
+            }
+            fields.add(et)
+            card.addView(et, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        }
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(4), 0, 0) }
+        val cancelBtn = TextView(this).apply { text = "إلغاء"; setOnClickListener { dialog.dismiss() } }
+        val saveBtn = TextView(this).apply { text = positiveLabel; setOnClickListener { dialog.dismiss(); onSubmit(fields.map { it.text?.toString() ?: "" }) } }
+        styleGlassDialogBtn(cancelBtn, primary = false)
+        styleGlassDialogBtn(saveBtn, primary = true)
+        btnRow.addView(cancelBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        btnRow.addView(saveBtn)
+        card.addView(btnRow)
+        dialog.show()
+        fields.firstOrNull()?.post { fields.firstOrNull()?.requestFocus() }
+    }
+
+    private fun promptOneInput(title: String, hint: String, initial: String, onDone: (String) -> Unit) {
+        showGlassInputDialog(title, listOf(hint to initial), positiveLabel = "حفظ") { values ->
+            onDone(values.firstOrNull().orEmpty())
+        }
     }
 
     private fun promptTwoInputs(title: String, hint1: String, init1: String, hint2: String, init2: String, onDone: (String, String) -> Unit) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(6), dp(18), dp(2)) }
-        val e1 = EditText(this).apply { hint = hint1; setText(init1); isSingleLine = true }
-        val e2 = EditText(this).apply { hint = hint2; setText(init2); isSingleLine = true }
-        box.addView(e1)
-        box.addView(e2)
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(box)
-            .setPositiveButton("حفظ") { _, _ -> onDone(e1.text?.toString() ?: "", e2.text?.toString() ?: "") }
-            .setNegativeButton("إلغاء", null)
-            .show()
+        showGlassInputDialog(title, listOf(hint1 to init1, hint2 to init2), positiveLabel = "حفظ") { values ->
+            onDone(values.getOrNull(0).orEmpty(), values.getOrNull(1).orEmpty())
+        }
     }
 
     private fun markSessionDirty(vararg keys: String) {

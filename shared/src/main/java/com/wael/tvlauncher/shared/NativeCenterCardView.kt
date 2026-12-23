@@ -2,6 +2,8 @@ package com.wael.tvlauncher.shared
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
@@ -9,18 +11,18 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
-import android.transition.ChangeBounds
-import android.transition.TransitionManager
 import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
@@ -30,8 +32,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -62,10 +66,13 @@ class NativeCenterCardView(
 
     // Soft outer glow halo container wrapping the actual card shell
     private val cardShell = FrameLayout(context)
+    private val glassSpecularView = View(context)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val insetGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glowRect = RectF()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var heightAnimator: ValueAnimator? = null
+    private val weatherIconAnimators = ArrayList<Animator>()
 
     // --- Normal Info Card views ---
     private val normalContainer = LinearLayout(context)
@@ -149,8 +156,14 @@ class NativeCenterCardView(
         buildNormalCardViews()
         buildPhotoCardViews()
 
+        // True inner frosted glass specular sheen overlay (responds immediately to KEY_CARDLIGHT & focus glow)
+        glassSpecularView.isFocusable = false
+        glassSpecularView.isClickable = false
+        glassSpecularView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+
         cardShell.addView(normalContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         cardShell.addView(photoContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        cardShell.addView(glassSpecularView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(cardShell, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // Defer asset JSON parsing off frame 0 by reading already-cached snapshot only.
@@ -301,7 +314,11 @@ class NativeCenterCardView(
                 maxHeightPx > 0 -> maxHeightPx
                 else -> hSize
             }
-            MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(160)), MeasureSpec.AT_MOST)
+            if (heightAnimator?.isRunning == true && hMode == MeasureSpec.EXACTLY) {
+                MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(150)), MeasureSpec.EXACTLY)
+            } else {
+                MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(160)), MeasureSpec.AT_MOST)
+            }
         }
         super.onMeasure(widthMeasureSpec, effHeightSpec)
     }
@@ -517,43 +534,50 @@ class NativeCenterCardView(
                 botFill = Color.rgb(10, 14, 24)
             }
             isZeroAlpha -> {
-                // LITERAL 0% opacity: hide ONLY background, keep text/titles/border/dividers 100% legible!
+                // LITERAL 0% opacity: hide ONLY background fill; ALL text, titles, borders, dividers stay 100% opaque!
                 topFill = Color.TRANSPARENT
                 botFill = Color.TRANSPARENT
             }
             isFullAlpha -> {
                 // LITERAL 100% opacity: solid opaque frosted fill, zero wallpaper bleed!
-                val baseDark = NativeResourcePool.mixColor(Color.rgb(15, 20, 32), accentColor, 0.08f)
+                val baseDark = NativeResourcePool.mixColor(Color.rgb(14, 19, 31), accentColor, 0.09f)
                 val lit = if (cardLight > 0.01f) {
-                    NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.19f).coerceIn(0f, 0.30f))
+                    NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.20f).coerceIn(0f, 0.34f))
                 } else baseDark
                 topFill = Color.argb(255, Color.red(lit), Color.green(lit), Color.blue(lit))
                 botFill = Color.argb(255, Color.red(baseDark), Color.green(baseDark), Color.blue(baseDark))
             }
             else -> {
-                val baseDark = NativeResourcePool.mixColor(Color.rgb(15, 20, 32), accentColor, 0.08f)
+                val baseDark = NativeResourcePool.mixColor(Color.rgb(14, 19, 31), accentColor, 0.09f)
                 val lit = if (cardLight > 0.01f) {
-                    NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.22f).coerceIn(0f, 0.32f))
+                    NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.24f).coerceIn(0f, 0.36f))
                 } else baseDark
-                val topAlpha = (cardAlpha * 255f).toInt().coerceIn(0, 255)
-                val botAlpha = (cardAlpha * 255f).toInt().coerceIn(0, 255)
-                topFill = Color.argb(topAlpha, Color.red(lit), Color.green(lit), Color.blue(lit))
-                botFill = Color.argb(botAlpha, Color.red(baseDark), Color.green(baseDark), Color.blue(baseDark))
+                val fillA = (cardAlpha * 255f).toInt().coerceIn(0, 255)
+                topFill = Color.argb(fillA, Color.red(lit), Color.green(lit), Color.blue(lit))
+                botFill = Color.argb(fillA, Color.red(baseDark), Color.green(baseDark), Color.blue(baseDark))
             }
         }
+        // Strictly lock view & content hierarchy alpha at 1.0f so 0% bg NEVER fades text or dividers!
         alpha = 1.0f
+        cardShell.alpha = 1.0f
+        normalContainer.alpha = 1.0f
+        headerBox.alpha = 1.0f
+        titleView.alpha = 1.0f
+        subtitleView.alpha = 1.0f
+        headerDivider.alpha = 1.0f
+        rowsContainer.alpha = 1.0f
 
         val strokeDp = when {
-            pausedForBrowse -> (cardFrameDp + 0.8f).coerceAtLeast(1.8f)
-            cardFocused && cardFocusGlow -> (cardFrameDp + 0.5f).coerceAtLeast(1.5f)
+            pausedForBrowse -> (cardFrameDp + 0.9f).coerceAtLeast(1.8f)
+            cardFocused && cardFocusGlow -> (cardFrameDp + 0.6f).coerceAtLeast(1.6f)
             else -> cardFrameDp
         }
         // Adaptive glowing focus border (NOT plain white!)
         val strokeAlpha = when {
             pausedForBrowse -> 0.96f
-            cardFocused && cardFocusGlow -> 0.82f
-            isZeroAlpha -> 0.58f
-            else -> if (isScreensaver) 0.58f else 0.42f
+            cardFocused && cardFocusGlow -> 0.86f
+            isZeroAlpha -> 0.65f
+            else -> if (isScreensaver) 0.62f else 0.46f
         }
         val strokeColor = if (strokeDp > 0.01f) {
             NativeResourcePool.withAlpha(accentColor, strokeAlpha)
@@ -572,6 +596,37 @@ class NativeCenterCardView(
         )
         lastBgDrawable = gd
         cardShell.background = gd
+
+        // Frosted Glass Specular Inner Layer driven by KEY_CARDLIGHT + KEY_CARDGLOW + focus state
+        if (photoModeActive || isZeroAlpha || cardLight <= 0.02f) {
+            glassSpecularView.visibility = View.GONE
+        } else {
+            glassSpecularView.visibility = View.VISIBLE
+            val focusBoost = when {
+                pausedForBrowse && cardFocusGlow -> 1.45f
+                cardFocused && cardFocusGlow -> 1.28f
+                else -> 1.0f
+            }
+            val topSheenA = (cardLight * 34f * focusBoost).toInt().coerceIn(0, 92)
+            val midSheenA = (cardLight * 11f * focusBoost).toInt().coerceIn(0, 32)
+            val innerRimA = ((cardLight * 38f + cardGlow * 20f) * focusBoost).toInt().coerceIn(0, 125)
+            val rimColor = if (cardFocused && cardFocusGlow || pausedForBrowse) {
+                Color.argb(innerRimA, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            } else {
+                Color.argb(innerRimA, 255, 255, 255)
+            }
+            glassSpecularView.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.argb(topSheenA, 255, 255, 255),
+                    Color.argb(midSheenA, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
+                    Color.TRANSPARENT
+                )
+            ).apply {
+                cornerRadius = radiusPx
+                setStroke(dp(1).coerceAtLeast(1), rimColor)
+            }
+        }
     }
 
     private fun applyDividerGradient() {
@@ -887,30 +942,139 @@ class NativeCenterCardView(
         else -> "أحدث العناوين"
     }
 
+    private fun stopWeatherIconAnimations() {
+        for (a in weatherIconAnimators) {
+            try { a.cancel() } catch (_: Throwable) { }
+        }
+        weatherIconAnimators.clear()
+    }
+
+    private fun animateWeatherGlyph(iconView: View, iconKey: String, condText: String) {
+        val sp = SettingsStore.prefs(context)
+        val customMode = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMODE, false)
+        val customMotionOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CUSTOMMOTION, true)
+        val screenMotionOn = if (isScreensaver) {
+            SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONSS, true)
+        } else {
+            SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONCARD, true)
+        }
+        val mode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
+        if (!screenMotionOn || (customMode && !customMotionOn) || mode == "static" || mode == "off") return
+
+        val anim: Animator = when (mode) {
+            "pulse" -> AnimatorSet().apply {
+                playTogether(
+                    ObjectAnimator.ofFloat(iconView, "scaleX", 0.94f, 1.12f).apply {
+                        duration = 980L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; interpolator = AccelerateDecelerateInterpolator()
+                    },
+                    ObjectAnimator.ofFloat(iconView, "scaleY", 0.94f, 1.12f).apply {
+                        duration = 980L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; interpolator = AccelerateDecelerateInterpolator()
+                    }
+                )
+            }
+            "float" -> ObjectAnimator.ofFloat(iconView, "translationY", dpF(1.5f), -dpF(2.5f)).apply {
+                duration = 1750L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; interpolator = AccelerateDecelerateInterpolator()
+            }
+            else -> {
+                val ik = iconKey.lowercase(Locale.US)
+                val ct = condText.lowercase(Locale.US)
+                when {
+                    (ik.contains("sun") && !ik.contains("partly")) || ct.contains("صافي") || ct.contains("صاف") ->
+                        ObjectAnimator.ofFloat(iconView, "rotation", 0f, 360f).apply {
+                            duration = 9500L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.RESTART; interpolator = LinearInterpolator()
+                        }
+                    ik.contains("rain") || ik.contains("storm") || ct.contains("مطر") || ct.contains("عاصف") ->
+                        ObjectAnimator.ofFloat(iconView, "translationY", -dpF(1.2f), dpF(2.2f)).apply {
+                            duration = 920L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; interpolator = AccelerateDecelerateInterpolator()
+                        }
+                    else -> ObjectAnimator.ofFloat(iconView, "translationY", 0f, -dpF(2.2f)).apply {
+                        duration = 2100L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; interpolator = AccelerateDecelerateInterpolator()
+                    }
+                }
+            }
+        }
+        weatherIconAnimators.add(anim)
+        anim.start()
+    }
+
+    private fun animateCardHeightToTarget() {
+        if (photoModeActive || !isAttachedToWindow) return
+        val w = width
+        if (w <= 0) {
+            requestLayout()
+            return
+        }
+        val startH = height.takeIf { it > 0 } ?: return
+        val cap = if (maxHeightPx > 0) maxHeightPx else dp(520)
+        // Measure the exact natural height of normalContainer inside cardShell
+        val widthSpec = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+        val heightSpec = MeasureSpec.makeMeasureSpec(cap.coerceAtLeast(dp(160)), MeasureSpec.AT_MOST)
+        normalContainer.measure(widthSpec, heightSpec)
+        val targetH = normalContainer.measuredHeight.coerceIn(dp(150), cap.coerceAtLeast(dp(150)))
+        if (kotlin.math.abs(targetH - startH) <= 2) return
+
+        heightAnimator?.cancel()
+        val va = ValueAnimator.ofInt(startH, targetH).apply {
+            duration = 300L
+            interpolator = android.view.animation.PathInterpolator(0.4f, 0.0f, 0.2f, 1.0f) // FastOutSlowInInterpolator (API 21+)
+            addUpdateListener { anim ->
+                val h = anim.animatedValue as Int
+                val lp = layoutParams
+                if (lp != null && lp.height != h) {
+                    lp.height = h
+                    layoutParams = lp
+                }
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) {
+                    heightAnimator = null
+                    if (!cancelled) {
+                        val lp = layoutParams
+                        if (lp != null && !photoModeActive) {
+                            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                            layoutParams = lp
+                        }
+                    }
+                }
+            })
+        }
+        heightAnimator = va
+        va.start()
+    }
+
     private fun renderNormalTab(animate: Boolean) {
+        stopWeatherIconAnimations()
         val tab = getCurrentTabKey()
         val snap = snapshot ?: NativeDataEngine.getCachedSnapshotOrNull()
         val sp = SettingsStore.prefs(context)
         val uiFont = SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTUI, "tajawal")
         val sacredFont = SettingsStore.getStringSafely(sp, SettingsStore.KEY_FONTSACRED, "amiri")
-        val tfDisplay = NativeResourcePool.getFont(context, uiFont, bold = true)
+        val tfTitleAmiri = NativeResourcePool.getFont(context, "amiri", bold = true)
         val tfBold = NativeResourcePool.getFont(context, uiFont, bold = true)
         val tfNorm = NativeResourcePool.getFont(context, uiFont, bold = false)
         val tfSacred = NativeResourcePool.getFont(context, sacredFont, bold = false)
         val eastern = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CLOCKNUMERALS, "western") == "eastern"
         val use24 = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_USE24HOURCLOCK, false)
 
-        // Header styled identically to .card-title / .card-subtitle in src/styles.css
-        titleView.typeface = tfDisplay
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * fontScale)
+        // Crisp dark shadow keeps text 100% readable even when card background opacity is literally 0%
+        val crispShadowColor = 0xCC000000.toInt()
+        val adaptiveValueTint = NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.24f)
+
+        // Header title in distinctive Amiri Bold display font (both Home & Screensaver)
+        titleView.typeface = tfTitleAmiri
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f * fontScale)
         titleView.setTextColor(accentColor)
-        titleView.setShadowLayer(dpF(8f), 0f, dpF(2f), Color.argb(190, 0, 0, 0))
+        titleView.setShadowLayer(dpF(4f), 0f, dpF(1.5f), crispShadowColor)
+        titleView.alpha = 1.0f
         titleView.text = tabTitle(tab)
 
         subtitleView.typeface = tfNorm
         subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f * fontScale)
-        subtitleView.setTextColor(if (pausedForBrowse) accentColor else Color.argb(175, 241, 245, 249))
-        subtitleView.setShadowLayer(dpF(6f), 0f, dpF(1f), Color.argb(175, 0, 0, 0))
+        subtitleView.setTextColor(if (pausedForBrowse) accentColor else Color.argb(225, 241, 245, 249))
+        subtitleView.setShadowLayer(dpF(4f), 0f, dpF(1.5f), crispShadowColor)
+        subtitleView.alpha = 1.0f
         subtitleView.text = currentSubtitleText(tab)
 
         val locRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LOCATION, "")
@@ -922,17 +1086,13 @@ class NativeCenterCardView(
         val offsets = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYEROFFSETS, "{}")
         val hijriOffset = SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0)
 
-        if (animate && isAttachedToWindow) {
-            try {
-                TransitionManager.beginDelayedTransition(
-                    this,
-                    ChangeBounds().setDuration(250L).setInterpolator(DecelerateInterpolator())
-                )
-            } catch (_: Throwable) { }
-        }
         rowsContainer.removeAllViews()
-        val rowTextShadowAlpha = if (cardNoBlur || cardAlpha <= 0.12f) 245 else 170
-        val dividerColor = Color.argb(48, 255, 255, 255) // sharper 1dp horizontal row divider
+        rowsContainer.alpha = 1.0f
+        val dividerColor = if (cardNoBlur || cardAlpha <= 0.12f) {
+            Color.argb(128, 255, 255, 255)
+        } else {
+            Color.argb(54, 255, 255, 255)
+        }
 
         val entries = ArrayList<RowEntry>()
         when (tab) {
@@ -954,20 +1114,22 @@ class NativeCenterCardView(
                 }
             }
             "weather" -> {
-                val w = snap?.weather
-                if (w != null) {
-                    entries.add(RowEntry("${w.cityName} — ${w.condition}", w.tempText, highlight = true))
-                    entries.add(RowEntry(w.highLowText, "رطوبة ${w.humidity}% · رياح ${w.windKmh} كم/س"))
-                    if (w.forecastDays.isNotEmpty()) {
-                        for (fd in w.forecastDays.take(4)) {
-                            entries.add(RowEntry("${fd.dayLabel} · ${fd.condition}", "${fd.highC}° / ${fd.lowC}°"))
-                        }
-                    } else {
-                        entries.add(RowEntry("الرطوبة النسبية", "${w.humidity}%"))
-                        entries.add(RowEntry("سرعة الرياح", "${w.windKmh} كم/س"))
-                    }
+                // Show ONLY upcoming days forecast (no duplicated current temp/humidity/wind from weather capsule)
+                val forecast = snap?.weather?.forecastDays ?: emptyList()
+                if (forecast.isEmpty()) {
+                    entries.add(RowEntry("جاري تحديث توقعات الأيام القادمة…", ""))
                 } else {
-                    entries.add(RowEntry("جاري تحديث الطقس…", ""))
+                    for ((idx, fd) in forecast.take(5).withIndex()) {
+                        entries.add(
+                            RowEntry(
+                                left = "${fd.dayLabel} · ${fd.condition}",
+                                right = "${fd.highC}° / ${fd.lowC}°",
+                                highlight = idx == 0,
+                                weatherIconKey = fd.iconKey,
+                                weatherCond = fd.condition
+                            )
+                        )
+                    }
                 }
             }
             "news", "worldNews", "localNews", "techNews" -> {
@@ -1001,7 +1163,7 @@ class NativeCenterCardView(
                 }
                 if (item != null) {
                     entries.add(RowEntry(item.text, "", sacred = true))
-                    if (item.reference.isNotBlank()) entries.add(RowEntry("— ${item.reference}", ""))
+                    if (item.reference.isNotBlank()) entries.add(RowEntry("— ${item.reference}", "", highlight = true))
                 } else {
                     entries.add(RowEntry("﴿أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ﴾", "", sacred = true))
                 }
@@ -1016,7 +1178,7 @@ class NativeCenterCardView(
                         val o = arr.optJSONObject(i) ?: continue
                         val txt = o.optString("text", o.optString("title", ""))
                         val kind = if (o.optBoolean("done", false)) "منجز" else "مهمة"
-                        if (txt.isNotBlank()) entries.add(RowEntry(txt, kind))
+                        if (txt.isNotBlank()) entries.add(RowEntry(txt, kind, highlight = !o.optBoolean("done", false) && i == 0))
                     }
                 }
             }
@@ -1048,67 +1210,91 @@ class NativeCenterCardView(
             else -> entries.add(RowEntry("جاري عرض البيانات", ""))
         }
 
-        // Render rows with thin 1dp bottom dividers and NO colored box around accented rows (exact web parity)
+        // Render rows with crisp 1dp dividers, adaptive value coloring & dark shadows (100% legible at 0% bg alpha)
         for ((idx, item) in entries.withIndex()) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
-                setPadding(dp(2), (dp(6) * cardScale).toInt().coerceAtLeast(dp(4)), dp(2), (dp(6) * cardScale).toInt().coerceAtLeast(dp(4)))
+                alpha = 1.0f
+                setPadding(dp(2), (dp(7) * cardScale).toInt().coerceAtLeast(dp(5)), dp(2), (dp(7) * cardScale).toInt().coerceAtLeast(dp(5)))
+            }
+            if (item.weatherIconKey.isNotBlank()) {
+                val wView = WeatherGlyphView(context, item.weatherIconKey, item.weatherCond)
+                val iconSz = (dp(22) * cardScale.coerceIn(0.85f, 1.15f)).toInt()
+                row.addView(wView, LinearLayout.LayoutParams(iconSz, iconSz).apply { marginEnd = dp(9) })
+                animateWeatherGlyph(wView, item.weatherIconKey, item.weatherCond)
             }
             val textColor = when {
                 item.memorial -> Color.rgb(203, 213, 225) // #cbd5e1 calm slate silver
                 item.highlight -> accentColor
-                else -> Color.argb(242, 248, 250, 252)
+                else -> Color.argb(248, 248, 250, 252)
             }
             val valueColor = when {
                 item.memorial -> Color.rgb(203, 213, 225)
                 item.highlight -> accentColor
-                else -> Color.argb(228, 248, 250, 252)
+                else -> adaptiveValueTint
             }
             val lTv = TextView(context).apply {
                 text = NativeResourcePool.localizeDigits(item.left, eastern)
                 typeface = if (item.sacred) tfSacred else if (item.highlight || item.memorial) tfBold else tfNorm
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (item.sacred) 15.5f else if (item.isNews) 13.5f else 14f) * fontScale * cardScale.coerceIn(0.85f, 1.15f))
                 setTextColor(textColor)
-                setShadowLayer(dpF(8f), 0f, dpF(2f), Color.argb(rowTextShadowAlpha, 0, 0, 0))
+                setShadowLayer(dpF(4f), 0f, dpF(1.5f), crispShadowColor)
                 maxLines = if (item.sacred) 4 else if (item.isNews) 2 else 1
                 ellipsize = TextUtils.TruncateAt.END
                 includeFontPadding = false
+                alpha = 1.0f
                 setLineSpacing(dpF(2f), 1.0f)
             }
             row.addView(lTv, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             if (item.right.isNotBlank()) {
                 val rTv = TextView(context).apply {
                     text = NativeResourcePool.localizeDigits(item.right, eastern)
-                    typeface = if (item.highlight || item.memorial) tfBold else tfNorm
+                    typeface = tfBold
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * fontScale * cardScale.coerceIn(0.85f, 1.15f))
                     setTextColor(valueColor)
-                    setShadowLayer(dpF(8f), 0f, dpF(2f), Color.argb(rowTextShadowAlpha, 0, 0, 0))
+                    setShadowLayer(dpF(4f), 0f, dpF(1.5f), crispShadowColor)
                     maxLines = 1
                     includeFontPadding = false
+                    alpha = 1.0f
                     setPadding(dp(10), 0, 0, 0)
                 }
                 row.addView(rTv, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             }
             rowsContainer.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            // Thin 1dp divider between rows (none after last row)
+            // Crisp 1dp divider between rows with subtle dark backing when bg is transparent
             if (idx < entries.lastIndex) {
-                val div = View(context).apply { setBackgroundColor(dividerColor) }
-                rowsContainer.addView(div, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)))
+                val divWrap = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    alpha = 1.0f
+                }
+                divWrap.addView(View(context).apply { setBackgroundColor(dividerColor) }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)))
+                if (cardNoBlur || cardAlpha <= 0.12f) {
+                    divWrap.addView(View(context).apply { setBackgroundColor(0x99000000.toInt()) }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)))
+                }
+                rowsContainer.addView(divWrap, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             }
         }
 
         renderDots()
         if (animate) {
-            rowsContainer.alpha = 0f
-            rowsContainer.translationY = dpF(12f)
+            animateCardHeightToTarget()
+            rowsContainer.translationY = dpF(10f)
             NativeResourcePool.runWithTemporaryLayer(rowsContainer) {
-                alpha(1f).translationY(0f).setDuration(260L).setInterpolator(DecelerateInterpolator())
+                translationY(0f).setDuration(240L).setInterpolator(DecelerateInterpolator())
             }
+        } else {
+            heightAnimator?.cancel()
+            heightAnimator = null
+            val lp = layoutParams
+            if (lp != null && !photoModeActive && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                layoutParams = lp
+            }
+            requestLayout()
         }
-        requestLayout()
     }
 
     private data class RowEntry(
@@ -1117,8 +1303,104 @@ class NativeCenterCardView(
         val highlight: Boolean = false,
         val memorial: Boolean = false,
         val sacred: Boolean = false,
-        val isNews: Boolean = false
+        val isNews: Boolean = false,
+        val weatherIconKey: String = "",
+        val weatherCond: String = ""
     )
+
+    private class WeatherGlyphView(
+        context: Context,
+        private val iconKey: String,
+        private val condText: String
+    ) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val path = Path()
+        private val rect = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 2f || h <= 2f) return
+            val s = minOf(w, h) / 24f
+            canvas.save()
+            canvas.scale(s, s)
+            val ik = iconKey.lowercase(Locale.US)
+            val ct = condText.lowercase(Locale.US)
+            when {
+                ik.contains("storm") || ct.contains("عاصف") || ct.contains("رعد") -> {
+                    paint.color = Color.parseColor("#CBD5E1")
+                    canvas.drawCircle(9.5f, 10f, 4.5f, paint)
+                    canvas.drawCircle(14.5f, 9.5f, 4.2f, paint)
+                    rect.set(5f, 10f, 19f, 14.5f)
+                    canvas.drawRoundRect(rect, 2.2f, 2.2f, paint)
+                    paint.color = Color.parseColor("#FBBF24")
+                    path.reset()
+                    path.moveTo(13f, 14.5f); path.lineTo(9.8f, 19f); path.lineTo(12.2f, 19f); path.lineTo(10.8f, 22.8f)
+                    path.lineTo(14.8f, 17.6f); path.lineTo(12.3f, 17.6f); path.close()
+                    canvas.drawPath(path, paint)
+                }
+                ik.contains("rain") || ct.contains("مطر") -> {
+                    paint.color = Color.parseColor("#CBD5E1")
+                    canvas.drawCircle(9.5f, 10f, 4.5f, paint)
+                    canvas.drawCircle(14.5f, 9.5f, 4.2f, paint)
+                    rect.set(5f, 10f, 19f, 14.5f)
+                    canvas.drawRoundRect(rect, 2.2f, 2.2f, paint)
+                    strokePaint.color = Color.parseColor("#60A5FA")
+                    strokePaint.strokeWidth = 2f
+                    canvas.drawLine(8.5f, 17f, 7.5f, 20.5f, strokePaint)
+                    canvas.drawLine(12.5f, 17f, 11.5f, 21f, strokePaint)
+                    canvas.drawLine(16.5f, 17f, 15.5f, 20.5f, strokePaint)
+                }
+                ik.contains("partly") || ct.contains("جزئ") -> {
+                    paint.color = Color.parseColor("#FBBF24")
+                    canvas.drawCircle(16f, 8.2f, 4f, paint)
+                    paint.color = Color.parseColor("#E2E8F0")
+                    canvas.drawCircle(8.8f, 13.5f, 4.2f, paint)
+                    canvas.drawCircle(13.6f, 13.0f, 3.8f, paint)
+                    rect.set(4.6f, 13.5f, 17.6f, 17.8f)
+                    canvas.drawRoundRect(rect, 2.1f, 2.1f, paint)
+                }
+                ik.contains("sun") || ct.contains("صافي") || ct.contains("صاف") -> {
+                    paint.color = Color.parseColor("#FBBF24")
+                    canvas.drawCircle(12f, 12f, 5f, paint)
+                    strokePaint.color = Color.parseColor("#FBBF24")
+                    strokePaint.strokeWidth = 2f
+                    canvas.drawLine(12f, 2f, 12f, 4.5f, strokePaint)
+                    canvas.drawLine(12f, 19.5f, 12f, 22f, strokePaint)
+                    canvas.drawLine(2f, 12f, 4.5f, 12f, strokePaint)
+                    canvas.drawLine(19.5f, 12f, 22f, 12f, strokePaint)
+                    canvas.drawLine(4.9f, 4.9f, 6.8f, 6.8f, strokePaint)
+                    canvas.drawLine(17.2f, 17.2f, 19.1f, 19.1f, strokePaint)
+                    canvas.drawLine(4.9f, 19.1f, 6.8f, 17.2f, strokePaint)
+                    canvas.drawLine(17.2f, 6.8f, 19.1f, 4.9f, strokePaint)
+                }
+                ik.contains("fog") || ct.contains("ضباب") -> {
+                    strokePaint.color = Color.parseColor("#CBD5E1")
+                    strokePaint.strokeWidth = 2.1f
+                    canvas.drawLine(4f, 9f, 20f, 9f, strokePaint)
+                    canvas.drawLine(6f, 13f, 18f, 13f, strokePaint)
+                    canvas.drawLine(4.5f, 17f, 19.5f, 17f, strokePaint)
+                }
+                else -> {
+                    paint.color = Color.parseColor("#E2E8F0")
+                    canvas.drawCircle(9.5f, 12f, 4.6f, paint)
+                    canvas.drawCircle(14.8f, 11.4f, 4.3f, paint)
+                    rect.set(4.8f, 12f, 19.2f, 16.8f)
+                    canvas.drawRoundRect(rect, 2.4f, 2.4f, paint)
+                }
+            }
+            canvas.restore()
+        }
+    }
 
     private fun tabTitle(key: String): String = when (key) {
         "prayer" -> "مواقيت اليوم"
@@ -1158,7 +1440,47 @@ class NativeCenterCardView(
         }
     }
 
+    private fun photoDiskCacheFile(urlStr: String): File {
+        val dir = File(context.applicationContext.cacheDir, "photo_card")
+        if (!dir.exists()) try { dir.mkdirs() } catch (_: Throwable) { }
+        val hash = try {
+            MessageDigest.getInstance("SHA-256")
+                .digest(urlStr.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(32)
+        } catch (_: Throwable) {
+            urlStr.hashCode().toUInt().toString(16)
+        }
+        return File(dir, "$hash.img")
+    }
+
+    private fun decodeDownsampled(bytes: ByteArray): Bitmap? {
+        if (bytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val maxDim = 960
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= maxDim || bounds.outHeight / (sample * 2) >= maxDim) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
     private fun fetchRemoteBitmap(urlStr: String): Bitmap? {
+        // 1) Instant persistent Disk Cache check (cacheDir/photo_card) — survives TV reboots!
+        val diskFile = photoDiskCacheFile(urlStr)
+        if (diskFile.exists() && diskFile.length() > 128L) {
+            try {
+                val cachedBytes = diskFile.readBytes()
+                val bmp = decodeDownsampled(cachedBytes)
+                if (bmp != null) return bmp
+            } catch (_: Throwable) { }
+        }
+        // 2) Fallback to network fetch and persist bytes to disk cache
         var conn: HttpURLConnection? = null
         return try {
             val url = URL(urlStr)
@@ -1171,18 +1493,11 @@ class NativeCenterCardView(
             if (conn.responseCode !in 200..299) return null
             val bytes = conn.inputStream.use { it.readBytes() }
             if (bytes.isEmpty()) return null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            val maxDim = 960
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= maxDim || bounds.outHeight / (sample * 2) >= maxDim) {
-                sample *= 2
+            val bmp = decodeDownsampled(bytes)
+            if (bmp != null) {
+                try { diskFile.writeBytes(bytes) } catch (_: Throwable) { }
             }
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.RGB_565
-            }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            bmp
         } catch (_: Throwable) {
             null
         } finally {
@@ -1191,8 +1506,11 @@ class NativeCenterCardView(
     }
 
     fun destroy() {
+        stopWeatherIconAnimations()
+        try { heightAnimator?.cancel() } catch (_: Throwable) { }
         try { progressAnim?.cancel() } catch (_: Throwable) { }
         try { photoAnim?.cancel() } catch (_: Throwable) { }
+        heightAnimator = null
         progressAnim = null
         photoAnim = null
     }
@@ -1203,6 +1521,8 @@ class NativeCenterCardView(
     }
 
     override fun onDetachedFromWindow() {
+        stopWeatherIconAnimations()
+        try { heightAnimator?.cancel() } catch (_: Throwable) { }
         try { progressAnim?.cancel() } catch (_: Throwable) { }
         try { photoAnim?.cancel() } catch (_: Throwable) { }
         super.onDetachedFromWindow()

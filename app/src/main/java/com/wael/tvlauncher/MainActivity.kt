@@ -223,6 +223,9 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         SettingsStore.KEY_CARDFRAME,
         SettingsStore.KEY_CARDNOBLUR,
         SettingsStore.KEY_CARDFOCUSGLOW,
+        SettingsStore.KEY_WEATHERICONMOTION,
+        SettingsStore.KEY_ICONMOTIONCARD,
+        SettingsStore.KEY_CUSTOMMOTION,
         SettingsStore.KEY_TOPBARALPHA,
         SettingsStore.KEY_TOPBARSCALE,
         SettingsStore.KEY_COMPACTBARALPHA,
@@ -794,8 +797,9 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             setPadding(dp(10), 0, dp(10), 0)
             addView(dock, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
+        dockScroller.id = View.generateViewId()
         dockScroll = dockScroller
-        dockBottomMarginPx = dp(112)
+        dockBottomMarginPx = dp(116)
         rootLayout.addView(
             dockScroller,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -980,6 +984,12 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             val initTickerH = nh.getTickerBarHeightPx()
             val initCompactH = nh.getCompactBarHeightPx()
             val initCompactBottom = if (initTickerH > 0) initTickerH else 0
+            // Reserve full cold-start height BEFORE first frame so Dock app names never slide under info bar!
+            dockBottomMarginPx = initTickerH + initCompactH + dp(4)
+            (dockScroll?.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                lp.bottomMargin = dockBottomMarginPx
+                dockScroll?.layoutParams = lp
+            }
 
             rootLayout.addView(nh.weatherView, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -988,14 +998,17 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 leftMargin = dp(14)
                 topMargin = dp(10)
             })
-            // Adhkar capsule mounts cleanly right inside clockColumn below the native clock.
+            // Adhkar capsule mounts cleanly right inside clockColumn below the native clock with a hard height cap.
             (nh.adhkarView.parent as? ViewGroup)?.removeView(nh.adhkarView)
+            nh.adhkarView.maximumHeightGuard(dp(64))
             clockColumn?.addView(nh.adhkarView, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 topMargin = dp(16)
             })
+            nh.compactBar.id = View.generateViewId()
+            nh.tickerBar.id = View.generateViewId()
             rootLayout.addView(nh.compactBar, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1010,6 +1023,19 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 bottomMargin = 0
             })
+            // Live layout listeners re-anchor Dock immediately whenever compactBar/tickerBar finish measuring
+            val reanchorListener = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                if ((bottom - top) != (oldBottom - oldTop)) {
+                    rootLayout.post {
+                        if (!isFinishing && !isDestroyed) {
+                            updateNativeBottomLayout()
+                        }
+                    }
+                }
+            }
+            nh.compactBar.addOnLayoutChangeListener(reanchorListener)
+            nh.tickerBar.addOnLayoutChangeListener(reanchorListener)
+            dockScroll?.addOnLayoutChangeListener(reanchorListener)
 
             val nativeZ = dpF(24f)
             val ghostZ = dpF(26f)
@@ -3376,14 +3402,27 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         return super.dispatchKeyEvent(event)
     }
 
+    private fun View.maximumHeightGuard(maxPx: Int) {
+        addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+            if (bottom - top > maxPx && v.layoutParams != null && v.layoutParams.height != maxPx) {
+                v.layoutParams.height = maxPx
+                v.requestLayout()
+            }
+        }
+    }
+
     private fun updateNativeBottomLayout() {
         val nh = nativeHome ?: return
         val tickerH = nh.getTickerBarHeightPx()
-        val compactH = nh.getCompactBarHeightPx()
+        val showCompact = SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_SHOWCOMPACTBAR, true)
+        val measuredCompactH = if (showCompact) {
+            nh.compactBar.height.takeIf { it > dp(32) } ?: nh.compactBar.measuredHeight.takeIf { it > dp(32) }
+        } else 0
+        val compactH = if (!showCompact) 0 else (measuredCompactH ?: nh.getCompactBarHeightPx())
         // Info bar sits flush (0dp gap) directly above the ticker.
         val barsTotalH = tickerH + compactH
-        // Dock sits directly above the info bar (0dp gap) so app names sit cleanly right above it.
-        val dockGap = if (barsTotalH > 0) 0 else dp(2)
+        // Strict safety gap (4dp) keeps Dock app labels completely clear above Info Bar from frame 0.
+        val dockGap = if (barsTotalH > 0) dp(4) else dp(4)
 
         (nh.tickerBar.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
             val desiredH = if (tickerH > 0) tickerH else dp(42)

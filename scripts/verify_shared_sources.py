@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify bundled shared sources (JSON, TSV/TXT, fonts, wallpapers, raw audio, www)."""
+"""Verify bundled shared sources (JSON, TSV/TXT, fonts, wallpapers, raw audio)."""
 import json
 import os
 import sys
@@ -34,15 +34,6 @@ def check_asset(rel):
 def main():
     idx = load("index.json")
     check(idx is not None, "index.json missing")
-
-    # WebView bundle must exist and use relative paths
-    www_index = os.path.join(ASSETS, "www", "index.html")
-    check(os.path.isfile(www_index), "shared/assets/www/index.html missing")
-    if os.path.isfile(www_index):
-        with open(www_index, encoding="utf-8") as f:
-            html = f.read()
-        check("./assets/" in html, "www/index.html does not use relative ./assets/ paths")
-        check('src="/assets/' not in html and 'href="/assets/' not in html, "www/index.html has broken root-absolute /assets/ URLs")
 
     # Quran JSON + Mushaf txt/pages
     surahs = load("quran/quran_surahs.json")

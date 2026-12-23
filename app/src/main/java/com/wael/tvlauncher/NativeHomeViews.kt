@@ -234,6 +234,8 @@ class NativeHomeViews(
             setTextColor(Color.parseColor("#F8FAFC"))
             setShadowLayer(dpF(5f), 0f, dpF(1f), Color.argb(140, 0, 0, 0))
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(260)
         }
         adhkarMeta = TextView(ctx).apply {
             text = "اضغط موافق"
@@ -243,6 +245,8 @@ class NativeHomeViews(
             setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(130, 0, 0, 0))
             setPadding(0, dp(2), 0, 0)
             maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(260)
         }
         adhkarCol.addView(adhkarTitle)
         adhkarCol.addView(adhkarMeta)
@@ -492,7 +496,7 @@ class NativeHomeViews(
         val showCompact = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTBAR, true)
         if (!showCompact) return 0
         val measured = compactBar.height.takeIf { it > dp(32) } ?: compactBar.measuredHeight.takeIf { it > dp(32) }
-        return (measured ?: dp(56)).coerceAtLeast(dp(52))
+        return (measured ?: dp(64)).coerceAtLeast(dp(56))
     }
 
     private fun applySettingsImpl() {
