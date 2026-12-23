@@ -204,7 +204,7 @@ class NativeCenterCardView(
     private fun buildNormalCardViews() {
         normalContainer.orientation = LinearLayout.VERTICAL
         normalContainer.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        normalContainer.setPadding(dp(18), dp(12), dp(18), dp(8))
+        normalContainer.setPadding(dp(18), dp(10), dp(18), 0)
 
         // Header: Single horizontal RTL row -> Title on far right (START), small hint on far left (END)
         headerBox.orientation = LinearLayout.HORIZONTAL
@@ -230,8 +230,8 @@ class NativeCenterCardView(
 
         // 2dp adaptive gradient divider bar under header
         normalContainer.addView(headerDivider, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(2)).apply {
-            topMargin = dp(7)
-            bottomMargin = dp(5)
+            topMargin = dp(6)
+            bottomMargin = dp(4)
         })
 
         // Scrollable content viewport sized dynamically to exact content height (no stretch weight)
@@ -241,24 +241,24 @@ class NativeCenterCardView(
         bodyScroll.isFocusable = false
         rowsContainer.orientation = LinearLayout.VERTICAL
         rowsContainer.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        rowsContainer.setPadding(0, 0, 0, dp(4))
+        rowsContainer.setPadding(0, 0, 0, dp(2))
         bodyScroll.addView(rowsContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         normalContainer.addView(bodyScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        // Persistent footer: Dots + RTL Progress Bar
+        // Persistent footer: Dots + RTL Progress Bar flush at the very bottom (paddingBottom = 0dp)
         footerBox.orientation = LinearLayout.VERTICAL
         footerBox.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        footerBox.setPadding(0, dp(6), 0, 0)
+        footerBox.setPadding(0, dp(4), 0, 0)
 
         tabDotsRow.orientation = LinearLayout.HORIZONTAL
         tabDotsRow.gravity = Gravity.CENTER
         tabDotsRow.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        tabDotsRow.setPadding(0, 0, 0, dp(5))
+        tabDotsRow.setPadding(0, 0, 0, dp(4))
         footerBox.addView(tabDotsRow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         progressTrack.layoutDirection = View.LAYOUT_DIRECTION_RTL
         progressTrack.background = GradientDrawable().apply {
-            setColor(Color.argb(32, 255, 255, 255))
+            setColor(Color.argb(48, 255, 255, 255))
             cornerRadius = dpF(999f)
         }
         progressTrack.clipToOutline = true
@@ -270,7 +270,7 @@ class NativeCenterCardView(
             if (w > 0f) v.pivotX = w
         }
         progressTrack.addView(progressFill, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        footerBox.addView(progressTrack, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(2)))
+        footerBox.addView(progressTrack, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(2.5f).coerceAtLeast(3)))
         normalContainer.addView(footerBox, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
@@ -515,11 +515,10 @@ class NativeCenterCardView(
         val show = if (isScreensaver) true else SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)
         visibility = if (show) View.VISIBLE else View.GONE
 
-        // Scale inner card padding proportionally while keeping a compact 8dp bottom anchor
-        val pv = (dp(12) * cardScale).toInt().coerceIn(dp(8), dp(16))
+        // Scale inner card padding proportionally while keeping 0dp bottom padding so the progress bar hugs the bottom edge
+        val pv = (dp(10) * cardScale).toInt().coerceIn(dp(7), dp(14))
         val ph = (dp(18) * cardScale).toInt().coerceIn(dp(12), dp(24))
-        val pb = dp(8)
-        normalContainer.setPadding(ph, pv, ph, pb)
+        normalContainer.setPadding(ph, pv, ph, 0)
 
         photoImageView.scaleType = if (photoFit == "contain") {
             ImageView.ScaleType.FIT_CENTER
@@ -603,12 +602,12 @@ class NativeCenterCardView(
         if (scrimStrength > 0.01f && !photoModeActive) {
             readabilityScrimView.visibility = View.VISIBLE
             readabilityScrimView.alpha = 1.0f
-            val scrimA = (scrimStrength * 0.46f).coerceIn(0.10f, 0.48f)
+            val scrimA = (scrimStrength * 0.28f).coerceIn(0.06f, 0.29f)
             readabilityScrimView.background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
                     Color.argb((scrimA * 255f).toInt(), 6, 10, 18),
-                    Color.argb(((scrimA * 0.92f) * 255f).toInt(), 8, 13, 24),
+                    Color.argb(((scrimA * 0.88f) * 255f).toInt(), 8, 13, 24),
                     Color.argb((scrimA * 255f).toInt(), 6, 10, 18)
                 )
             ).apply {
@@ -1045,6 +1044,8 @@ class NativeCenterCardView(
     private fun renderDots() {
         tabDotsRow.removeAllViews()
         val count = activeTabs.size.coerceAtMost(15)
+        tabDotsRow.visibility = if (count > 1) View.VISIBLE else View.GONE
+        progressTrack.visibility = View.VISIBLE
         if (count <= 1) return
         for (i in 0 until count) {
             val active = i == activeTabIdx
@@ -1064,23 +1065,9 @@ class NativeCenterCardView(
     private fun applySubtitleStyling(vividAccent: Int) {
         subtitleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         subtitleView.alpha = 1.0f
-        if (pausedForBrowse) {
-            subtitleView.setTextColor(vividAccent)
-            subtitleView.setPadding(dp(8), dp(2), dp(8), dp(2))
-            subtitleView.background = GradientDrawable().apply {
-                cornerRadius = dpF(8f)
-                setColor(Color.argb(135, 8, 13, 24))
-                setStroke(dp(1), NativeResourcePool.withAlpha(vividAccent, 0.72f))
-            }
-        } else {
-            subtitleView.setTextColor(Color.rgb(226, 232, 240))
-            subtitleView.setPadding(dp(8), dp(2), dp(8), dp(2))
-            subtitleView.background = GradientDrawable().apply {
-                cornerRadius = dpF(8f)
-                setColor(Color.argb(95, 8, 13, 24))
-                setStroke(dp(1).coerceAtLeast(1), Color.argb(52, 255, 255, 255))
-            }
-        }
+        subtitleView.background = null
+        subtitleView.setPadding(0, 0, 0, 0)
+        subtitleView.setTextColor(if (pausedForBrowse) vividAccent else Color.rgb(226, 232, 240))
     }
 
     private fun currentSubtitleText(tab: String): String {
@@ -1180,11 +1167,10 @@ class NativeCenterCardView(
         val nonBodyH = normalContainer.paddingTop + normalContainer.paddingBottom +
             headerBox.measuredHeight + divH + footerBox.measuredHeight
         val naturalH = nonBodyH + rowsContainer.measuredHeight
-        val targetNaturalH = naturalH + dp(26)
 
-        // If content exceeds screen cap, bound bodyScroll so it scrolls internally; otherwise hug content + 26dp safety margin
+        // If content exceeds screen cap, bound bodyScroll so it scrolls internally; otherwise hug exact content tightly
         val bLp = bodyScroll.layoutParams
-        val wantBodyH = if (targetNaturalH > cap) {
+        val wantBodyH = if (naturalH > cap) {
             (cap - nonBodyH).coerceAtLeast(dp(40))
         } else {
             LayoutParams.WRAP_CONTENT
@@ -1193,7 +1179,7 @@ class NativeCenterCardView(
             bLp.height = wantBodyH
             bodyScroll.layoutParams = bLp
         }
-        return targetNaturalH.coerceAtMost(cap).coerceAtLeast(nonBodyH + dp(38))
+        return naturalH.coerceAtMost(cap).coerceAtLeast(nonBodyH + dp(12))
     }
 
     private fun pinExactNormalHeight(widthPx: Int) {
@@ -1475,39 +1461,31 @@ class NativeCenterCardView(
             else -> entries.add(RowEntry("جاري عرض البيانات", ""))
         }
 
-        // Render rows cleanly with unified card scrim, subtle 1dp dividers, and high-contrast highlighted strip
-        val rowPadV = (dp(7) * cardScale).toInt().coerceAtLeast(dp(5))
+        // Compact row padding and clean frameless highlighting (no boxes around highlighted items/references)
+        val rowPadV = (dp(5.5f) * cardScale).toInt().coerceAtLeast(dp(4))
         for ((idx, item) in entries.withIndex()) {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
                 alpha = 1.0f
-                if (item.highlight) {
-                    setPadding(dp(10), rowPadV, dp(10), rowPadV)
-                    background = GradientDrawable().apply {
-                        cornerRadius = dpF(8f)
-                        setColor(NativeResourcePool.withAlpha(vividAccent, 0.14f))
-                        setStroke(dp(1).coerceAtLeast(1), NativeResourcePool.withAlpha(vividAccent, 0.58f))
-                    }
-                } else {
-                    setPadding(dp(2), rowPadV, dp(2), rowPadV)
-                }
+                background = null
+                setPadding(dp(2), rowPadV, dp(2), rowPadV)
             }
             if (item.weatherIconKey.isNotBlank()) {
                 val wView = WeatherGlyphView(context, item.weatherIconKey, item.weatherCond)
-                val iconSz = (dp(22) * cardScale.coerceIn(0.85f, 1.15f)).toInt()
+                val iconSz = (dp(21) * cardScale.coerceIn(0.85f, 1.15f)).toInt()
                 row.addView(wView, LinearLayout.LayoutParams(iconSz, iconSz).apply { marginEnd = dp(9) })
                 animateWeatherGlyph(wView, item.weatherIconKey, item.weatherCond)
             }
             val textColor = when {
                 item.memorial -> Color.rgb(218, 226, 236)
-                item.highlight -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.20f)
+                item.highlight || item.sacredRef -> vividAccent
                 else -> Color.rgb(248, 250, 252)
             }
             val valueColor = when {
                 item.memorial -> Color.rgb(218, 226, 236)
-                item.highlight -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.30f)
+                item.highlight -> vividAccent
                 else -> NativeResourcePool.mixColor(vividAccent, Color.WHITE, 0.24f)
             }
             val lTv = TextView(context).apply {
@@ -1517,22 +1495,22 @@ class NativeCenterCardView(
                     item.sacredRef -> formatSacredSpannable(localized, vividAccent)
                     else -> localized
                 }
-                typeface = if (item.sacred) tfSacred else if (item.highlight || item.memorial) tfBold else tfNorm
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (item.sacred) 15.8f else if (item.sacredRef) 13.5f else if (item.isNews) 13.5f else 14f) * fontScale * cardScale.coerceIn(0.85f, 1.15f))
-                setTextColor(if (item.sacredRef) vividAccent else textColor)
+                typeface = if (item.sacred) tfSacred else if (item.highlight || item.memorial || item.sacredRef) tfBold else tfNorm
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (item.sacred) 15.0f else if (item.sacredRef) 12.8f else if (item.isNews) 12.8f else 13.2f) * fontScale * cardScale.coerceIn(0.85f, 1.15f))
+                setTextColor(textColor)
                 setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                 maxLines = if (item.sacred) 4 else if (item.isNews) 2 else 1
                 ellipsize = TextUtils.TruncateAt.END
                 includeFontPadding = false
                 alpha = 1.0f
-                setLineSpacing(dpF(3f), 1.0f)
+                setLineSpacing(dpF(2.5f), 1.0f)
             }
             row.addView(lTv, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             if (item.right.isNotBlank()) {
                 val rTv = TextView(context).apply {
                     text = NativeResourcePool.localizeDigits(item.right, eastern)
                     typeface = tfBold
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.2f * fontScale * cardScale.coerceIn(0.85f, 1.15f))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f * fontScale * cardScale.coerceIn(0.85f, 1.15f))
                     setTextColor(valueColor)
                     setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                     maxLines = 1
