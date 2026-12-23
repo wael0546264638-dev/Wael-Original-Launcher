@@ -2241,7 +2241,7 @@ class SettingsActivity : Activity() {
                     strip.addView(flow)
                 }
                 previewSmartBox.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • سحب ${(effPull * 100).roundToInt()}% • حجم ${(scale * 100).roundToInt()}% • سرعة $speed")
+                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • سحب ${(pull * 100).roundToInt()}% • حجم ${(scale * 100).roundToInt()}% • سرعة $speed")
             }
 
             "radioWorship" -> {
