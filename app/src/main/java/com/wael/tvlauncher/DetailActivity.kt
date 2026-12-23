@@ -1,5 +1,8 @@
 package com.wael.tvlauncher
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
@@ -10,9 +13,12 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.LinearInterpolator
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -48,7 +54,7 @@ class DetailActivity : Activity() {
             TabDef("matches", "المباريات"),
             TabDef("sacred", "قرآن وحديث"),
             TabDef("notes", "ملاحظات ومهام"),
-            TabDef("birthdays", "أعياد ومناسبات"),
+            TabDef("birthdays", "أعياد ميلاد ووفاة"),
             TabDef("islamicEvents", "مناسبات إسلامية"),
             TabDef("nationalEvents", "مناسبات وطنية"),
             TabDef("globalEvents", "مناسبات عالمية")
@@ -60,11 +66,22 @@ class DetailActivity : Activity() {
     private var pageBgColor: Int = Color.rgb(12, 17, 27)
     private var activeTabId: String = "prayer"
 
+    private var visibleTabs: List<TabDef> = TABS
     private lateinit var tabScroll: HorizontalScrollView
     private lateinit var tabRow: LinearLayout
+    private lateinit var tabDotsRow: LinearLayout
+    private lateinit var detailProgressTrack: FrameLayout
+    private lateinit var detailProgressFill: View
     private lateinit var contentScroll: ScrollView
     private lateinit var contentContainer: LinearLayout
     private val tabButtons = HashMap<String, TextView>()
+
+    private var autoSwitchEnabled: Boolean = false
+    private var autoSwitchMs: Long = 10_000L
+    private var autoSwitchPausedByUser: Boolean = false
+    private var autoSwitchAnim: ValueAnimator? = null
+    private var autoSwitchFraction: Float = 0f
+    private var resumeAutoRunnable: Runnable? = null
 
     private lateinit var chipIdleBg: GradientDrawable
     private lateinit var chipSelectedBg: GradientDrawable
@@ -137,6 +154,12 @@ class DetailActivity : Activity() {
 
         val sp = SettingsStore.prefs(this)
         selectedLeagueId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LEAGUEID, "laliga").ifBlank { "laliga" }
+        visibleTabs = resolveVisibleTabs(sp, rawParam)
+        if (visibleTabs.none { it.id == activeTabId }) {
+            activeTabId = visibleTabs.firstOrNull()?.id ?: "prayer"
+        }
+        autoSwitchEnabled = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DETAILAUTOSWITCH, false)
+        autoSwitchMs = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DETAILROTATESECONDS, 10).coerceIn(4, 120) * 1000L
 
         chipIdleBg = GradientDrawable().apply {
             cornerRadius = dp(12).toFloat()
@@ -186,9 +209,9 @@ class DetailActivity : Activity() {
         }
         tabRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, 0, 0, dp(8))
         }
-        for (tab in TABS) {
+        for (tab in visibleTabs) {
             val btn = TextView(this).apply {
                 text = tab.label
                 textSize = 13.5f
@@ -205,13 +228,58 @@ class DetailActivity : Activity() {
                     styleChip(this, f, tab.id == activeTabId)
                     if (f) tabScroll.smoothScrollTo((left - dp(120)).coerceAtLeast(0), 0)
                 }
-                setOnClickListener { switchTab(tab.id) }
+                setOnClickListener {
+                    pauseAutoSwitchForInteraction()
+                    switchTab(tab.id)
+                }
             }
             tabButtons[tab.id] = btn
             tabRow.addView(btn)
         }
         tabScroll.addView(tabRow)
         root.addView(tabScroll)
+
+        // Navigation dots + thin RTL progress bar underneath the tab strip
+        val navMetaRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, 0, 0, dp(8))
+        }
+        tabDotsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, 0, 0, dp(5))
+        }
+        detailProgressTrack = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable().apply {
+                setColor(Color.argb(38, 255, 255, 255))
+                cornerRadius = dp(999).toFloat()
+            }
+            clipToOutline = true
+        }
+        detailProgressFill = View(this).apply {
+            scaleX = 0f
+            background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.RIGHT_LEFT
+                colors = intArrayOf(
+                    Color.argb(140, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
+                    accentColor
+                )
+                cornerRadius = dp(999).toFloat()
+            }
+            addOnLayoutChangeListener { v, left, _, right, _, _, _, _, _ ->
+                val w = (right - left).toFloat()
+                if (w > 0f) v.pivotX = w
+            }
+        }
+        detailProgressTrack.addView(detailProgressFill, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        navMetaRow.addView(tabDotsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        navMetaRow.addView(detailProgressTrack, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
+        navMetaRow.visibility = if (visibleTabs.size > 1) View.VISIBLE else View.GONE
+        detailProgressTrack.visibility = if (autoSwitchEnabled && visibleTabs.size > 1) View.VISIBLE else View.GONE
+        root.addView(navMetaRow)
 
         // Scrollable detail content surface
         contentScroll = ScrollView(this).apply {
@@ -235,6 +303,9 @@ class DetailActivity : Activity() {
         root.addView(contentScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val listener = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+            if (newFocus is EditText) {
+                pauseAutoSwitchForInteraction(keepPaused = true)
+            }
             if (newFocus != null && isInsideContent(newFocus)) {
                 ensureContentChildVisible(newFocus)
             }
@@ -246,10 +317,112 @@ class DetailActivity : Activity() {
         switchTab(activeTabId, focusTab = true)
     }
 
+    private fun resolveVisibleTabs(sp: android.content.SharedPreferences, requestedId: String): List<TabDef> {
+        val byId = TABS.associateBy { it.id }
+        val orderRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DETAILTABSORDER, "")
+        val enabledRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DETAILTABSENABLED, "")
+        val orderIds = parseStringListPref(orderRaw).filter { byId.containsKey(it) }
+        val enabledIds = parseStringListPref(enabledRaw).filter { byId.containsKey(it) }.toSet()
+        val ordered = ArrayList<TabDef>()
+        for (id in orderIds) byId[id]?.let { if (!ordered.contains(it)) ordered.add(it) }
+        for (t in TABS) if (!ordered.contains(t)) ordered.add(t)
+        val filtered = if (enabledIds.isNotEmpty()) {
+            ordered.filter { it.id in enabledIds }.ifEmpty { ordered }
+        } else {
+            ordered
+        }
+        return if (requestedId.isNotBlank() && byId.containsKey(requestedId) && filtered.none { it.id == requestedId }) {
+            listOfNotNull(byId[requestedId]) + filtered
+        } else {
+            filtered
+        }
+    }
+
+    private fun parseStringListPref(raw: String): List<String> {
+        val t = raw.trim()
+        if (!t.startsWith("[")) return emptyList()
+        return try {
+            val arr = JSONArray(t)
+            (0 until arr.length()).mapNotNull { arr.optString(it).trim().takeIf { s -> s.isNotEmpty() } }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun renderTabDots() {
+        if (!::tabDotsRow.isInitialized) return
+        tabDotsRow.removeAllViews()
+        if (visibleTabs.size <= 1) return
+        for (tab in visibleTabs) {
+            val active = tab.id == activeTabId
+            val dot = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (active) accentColor else Color.argb(95, 255, 255, 255))
+                }
+            }
+            tabDotsRow.addView(dot, LinearLayout.LayoutParams(dp(if (active) 7 else 5), dp(if (active) 7 else 5)).apply {
+                marginStart = dp(3)
+                marginEnd = dp(3)
+            })
+        }
+    }
+
+    private fun restartAutoSwitchProgress() {
+        autoSwitchAnim?.cancel()
+        autoSwitchFraction = 0f
+        if (::detailProgressFill.isInitialized) detailProgressFill.scaleX = 0f
+        if (!autoSwitchEnabled || visibleTabs.size <= 1 || autoSwitchPausedByUser) return
+        val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = autoSwitchMs
+            interpolator = LinearInterpolator()
+            addUpdateListener { va ->
+                val f = va.animatedValue as Float
+                autoSwitchFraction = f
+                if (::detailProgressFill.isInitialized) {
+                    if (detailProgressFill.width > 0) detailProgressFill.pivotX = detailProgressFill.width.toFloat()
+                    detailProgressFill.scaleX = f
+                }
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationStart(animation: Animator) { cancelled = false }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled && autoSwitchEnabled && !autoSwitchPausedByUser && !isFinishing) {
+                        val idx = visibleTabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
+                        val next = (idx + 1) % visibleTabs.size
+                        switchTab(visibleTabs[next].id, focusTab = false)
+                    }
+                }
+            })
+        }
+        autoSwitchAnim = anim
+        anim.start()
+    }
+
+    private fun pauseAutoSwitchForInteraction(keepPaused: Boolean = false) {
+        if (!autoSwitchEnabled) return
+        autoSwitchPausedByUser = true
+        autoSwitchAnim?.cancel()
+        resumeAutoRunnable?.let { handler.removeCallbacks(it) }
+        resumeAutoRunnable = null
+        if (!keepPaused && currentFocus !is EditText) {
+            val r = Runnable {
+                if (!isFinishing && currentFocus !is EditText && autoSwitchEnabled) {
+                    autoSwitchPausedByUser = false
+                    restartAutoSwitchProgress()
+                }
+            }
+            resumeAutoRunnable = r
+            handler.postDelayed(r, 15_000L)
+        }
+    }
+
     private fun switchTab(tabId: String, focusTab: Boolean = false) {
         activeTabId = tabId
         stopPrayerTicker()
-        for (tab in TABS) {
+        for (tab in visibleTabs) {
             tabButtons[tab.id]?.let { btn ->
                 styleChip(btn, btn.hasFocus(), tab.id == activeTabId)
                 if (focusTab && tab.id == activeTabId) {
@@ -260,8 +433,10 @@ class DetailActivity : Activity() {
                 }
             }
         }
+        renderTabDots()
         contentContainer.removeAllViews()
         contentScroll.scrollTo(0, 0)
+        restartAutoSwitchProgress()
         when (tabId) {
             "prayer" -> renderPrayerPanel()
             "imsakiyyah" -> renderImsakiyyahPanel()
@@ -1575,19 +1750,27 @@ class DetailActivity : Activity() {
 
     private val dpadGuard = FocusEngine.DpadGuard()
 
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev?.action == MotionEvent.ACTION_DOWN || ev?.action == MotionEvent.ACTION_MOVE) {
+            pauseAutoSwitchForInteraction()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (dpadGuard.shouldConsume(event, currentFocus)) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
+            pauseAutoSwitchForInteraction(keepPaused = currentFocus is EditText)
             if (event.keyCode == KeyEvent.KEYCODE_PAGE_DOWN || event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) {
-                val idx = TABS.indexOfFirst { it.id == activeTabId }
-                val next = (idx + 1) % TABS.size
-                switchTab(TABS[next].id, focusTab = true)
+                val idx = visibleTabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
+                val next = (idx + 1) % visibleTabs.size
+                switchTab(visibleTabs[next].id, focusTab = true)
                 return true
             }
             if (event.keyCode == KeyEvent.KEYCODE_PAGE_UP || event.keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
-                val idx = TABS.indexOfFirst { it.id == activeTabId }
-                val prev = (idx - 1 + TABS.size) % TABS.size
-                switchTab(TABS[prev].id, focusTab = true)
+                val idx = visibleTabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
+                val prev = (idx - 1 + visibleTabs.size) % visibleTabs.size
+                switchTab(visibleTabs[prev].id, focusTab = true)
                 return true
             }
             val cur = currentFocus
@@ -1627,8 +1810,32 @@ class DetailActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onPause() {
+        autoSwitchAnim?.cancel()
+        resumeAutoRunnable?.let { handler.removeCallbacks(it) }
+        resumeAutoRunnable = null
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val sp = SettingsStore.prefs(this)
+        autoSwitchEnabled = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DETAILAUTOSWITCH, false)
+        autoSwitchMs = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DETAILROTATESECONDS, 10).coerceIn(4, 120) * 1000L
+        if (::detailProgressTrack.isInitialized) {
+            detailProgressTrack.visibility = if (autoSwitchEnabled && visibleTabs.size > 1) View.VISIBLE else View.GONE
+        }
+        if (autoSwitchEnabled && !autoSwitchPausedByUser && currentFocus !is EditText) {
+            restartAutoSwitchProgress()
+        }
+    }
+
     override fun onDestroy() {
         stopPrayerTicker()
+        autoSwitchAnim?.cancel()
+        autoSwitchAnim = null
+        resumeAutoRunnable?.let { handler.removeCallbacks(it) }
+        resumeAutoRunnable = null
         focusScrollListener?.let { l ->
             try { contentScroll.viewTreeObserver.removeOnGlobalFocusChangeListener(l) } catch (_: Throwable) { }
         }

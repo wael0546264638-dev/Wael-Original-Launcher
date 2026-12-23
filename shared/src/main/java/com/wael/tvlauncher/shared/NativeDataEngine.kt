@@ -34,6 +34,14 @@ object NativeDataEngine {
         fun onDataUpdated(snapshot: LiveSnapshot)
     }
 
+    data class WeatherForecastDay(
+        val dayLabel: String,
+        val condition: String,
+        val iconKey: String,
+        val highC: Int,
+        val lowC: Int
+    )
+
     data class WeatherData(
         val tempC: Int,
         val tempText: String,
@@ -42,7 +50,8 @@ object NativeDataEngine {
         val highLowText: String,
         val humidity: Int,
         val windKmh: Int,
-        val cityName: String
+        val cityName: String,
+        val forecastDays: List<WeatherForecastDay> = emptyList()
     )
 
     data class NewsItem(
@@ -215,7 +224,7 @@ object NativeDataEngine {
         val tzParam = if (tz.isNotBlank() && tz != "auto") URLEncoder.encode(tz, "UTF-8") else "auto"
         val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
             "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m" +
-            "&daily=temperature_2m_max,temperature_2m_min&timezone=$tzParam&forecast_days=1"
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=$tzParam&forecast_days=5"
         val body = httpGet(url, 9000) ?: return false
         val lp = livePrefs(context)
         val prev = lp.getString("weather_json", "")
@@ -368,6 +377,8 @@ object NativeDataEngine {
                     val wind = Math.round(cur.optDouble("wind_speed_10m", 10.0)).toInt()
                     val maxArr = daily?.optJSONArray("temperature_2m_max")
                     val minArr = daily?.optJSONArray("temperature_2m_min")
+                    val codeArr = daily?.optJSONArray("weather_code")
+                    val timeArr = daily?.optJSONArray("time")
                     val hl = if (maxArr != null && minArr != null && maxArr.length() > 0 && minArr.length() > 0) {
                         val hi = Math.round(maxArr.optDouble(0, temp + 3.0)).toInt()
                         val lo = Math.round(minArr.optDouble(0, temp - 4.0)).toInt()
@@ -375,12 +386,38 @@ object NativeDataEngine {
                     } else {
                         "رطوبة $hum% · رياح $wind كم/س"
                     }
+                    val forecast = ArrayList<WeatherForecastDay>()
+                    if (maxArr != null && minArr != null) {
+                        val dayNames = arrayOf("", "الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
+                        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                        val cal = java.util.Calendar.getInstance()
+                        val count = minOf(maxArr.length(), minArr.length(), 5)
+                        for (i in 1 until count) {
+                            val dHi = Math.round(maxArr.optDouble(i, temp + 1.0)).toInt()
+                            val dLo = Math.round(minArr.optDouble(i, temp - 4.0)).toInt()
+                            val dCode = codeArr?.optInt(i, code) ?: code
+                            val (dCond, dIcon) = mapWmoCode(dCode)
+                            val label = if (i == 1) {
+                                "غداً"
+                            } else {
+                                val rawDate = timeArr?.optString(i, "") ?: ""
+                                try {
+                                    val dt = sdf.parse(rawDate)
+                                    if (dt != null) {
+                                        cal.time = dt
+                                        dayNames.getOrElse(cal.get(java.util.Calendar.DAY_OF_WEEK)) { rawDate }
+                                    } else "بعد $i أيام"
+                                } catch (_: Throwable) { "بعد $i أيام" }
+                            }
+                            forecast.add(WeatherForecastDay(label, dCond, dIcon, dHi, dLo))
+                        }
+                    }
                     val (cond, icon) = mapWmoCode(code)
-                    return WeatherData(temp, "$temp°", cond, icon, hl, hum, wind, city)
+                    return WeatherData(temp, "$temp°", cond, icon, hl, hum, wind, city, forecast)
                 }
             } catch (_: Throwable) { }
         }
-        return WeatherData(22, "22°", "صافي ومعتدل", "sun", city, 42, 10, city)
+        return WeatherData(22, "22°", "صافي ومعتدل", "sun", city, 42, 10, city, emptyList())
     }
 
     private fun mapWmoCode(code: Int): Pair<String, String> = when (code) {
@@ -680,15 +717,22 @@ object NativeDataEngine {
             }
         } catch (_: Throwable) { }
         val slots = if (parsedSlots.isNotEmpty()) parsedSlots else defaults.map { it to true }
+        val hasExplicitSlots = parsedSlots.isNotEmpty()
 
         val allowPrayer = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTPRAYER, true)
         val allowOcc = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTOCCASION, true)
         val allowMatch = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWCOMPACTMATCH, true)
 
         val out = JSONArray()
-        for ((slotType, visible) in slots) {
+        for ((rawType, visible) in slots) {
             if (!visible) continue
-            if (!useCustomSs) {
+            val slotType = when (rawType) {
+                "occasion", "countdown" -> "islamicEvents"
+                "note" -> "notes"
+                else -> rawType
+            }
+            // Only apply legacy positional flags when NO explicit slot array exists
+            if (!useCustomSs && !hasExplicitSlots) {
                 if (slotType == "prayer" && !allowPrayer) continue
                 if (slotType == "islamicEvents" && !allowOcc) continue
                 if (slotType == "match" && !allowMatch) continue
@@ -739,13 +783,45 @@ object NativeDataEngine {
                         })
                     }
                 }
+                "notes" -> {
+                    val rawNotes = SettingsStore.getStringSafely(sp, SettingsStore.KEY_NOTESTASKS, "[]")
+                    val arr = try { JSONArray(rawNotes) } catch (_: Throwable) { JSONArray() }
+                    var picked: JSONObject? = null
+                    var pendingCount = 0
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val txt = o.optString("text", o.optString("title", "")).trim()
+                        if (txt.isEmpty()) continue
+                        val done = o.optBoolean("done", false)
+                        if (!done) {
+                            if (picked == null) picked = o
+                            pendingCount++
+                        }
+                    }
+                    if (picked == null && arr.length() > 0) picked = arr.optJSONObject(0)
+                    val title = picked?.optString("text", picked.optString("title", ""))?.trim().orEmpty()
+                    out.put(JSONObject().apply {
+                        put("t", "notes")
+                        put("l", "المذكرة والمهام")
+                        put("v", if (title.isNotBlank()) title else "لا توجد مهام حالياً")
+                        put("s", if (pendingCount > 1) "$pendingCount مهام متبقية" else if (pendingCount == 1) "مهمة واحدة" else "")
+                    })
+                }
                 "birthdays" -> {
-                    NativeEventsHelper.getBirthdaysAndMemorials(context, tz).firstOrNull()?.let { ev ->
+                    val ev = NativeEventsHelper.getBirthdaysAndMemorials(context, tz).firstOrNull()
+                    if (ev != null) {
                         out.put(JSONObject().apply {
                             put("t", if (ev.isMemorial) "memorial" else "birthdays")
-                            put("l", if (ev.isMemorial) "ذكرى وفاة" else "مناسبة شخصية")
+                            put("l", "أعياد الميلاد والوفاة")
                             put("v", ev.title)
                             put("s", ev.subtitle)
+                        })
+                    } else {
+                        out.put(JSONObject().apply {
+                            put("t", "birthdays")
+                            put("l", "أعياد الميلاد والوفاة")
+                            put("v", "لا توجد تواريخ مسجلة")
+                            put("s", "أضف من الإعدادات")
                         })
                     }
                 }

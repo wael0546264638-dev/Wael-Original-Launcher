@@ -217,6 +217,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         SettingsStore.KEY_SCREENDIM,
         SettingsStore.KEY_CARDALPHA,
         SettingsStore.KEY_CARDSCALE,
+        SettingsStore.KEY_PHOTOCARDSIZE,
         SettingsStore.KEY_CARDGLOW,
         SettingsStore.KEY_CARDLIGHT,
         SettingsStore.KEY_CARDFRAME,
@@ -249,6 +250,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 SettingsStore.KEY_SCREENDIM -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.0f).toDouble())
                 SettingsStore.KEY_CARDALPHA -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.78f).toDouble())
                 SettingsStore.KEY_CARDSCALE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
+                SettingsStore.KEY_PHOTOCARDSIZE -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
                 SettingsStore.KEY_CARDGLOW -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 0.6f).toDouble())
                 SettingsStore.KEY_CARDLIGHT -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.0f).toDouble())
                 SettingsStore.KEY_CARDFRAME -> obj.put(k, SettingsStore.getFloatSafely(sp, k, 1.3f).toDouble())
@@ -453,6 +455,22 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             rebuildNativeStageOrder()
             nativeHome?.setAccentColor(accentColor)
             nativeHome?.applySettings()
+            val needsSlotsData = effectiveFull || filteredKeys.any {
+                it == SettingsStore.KEY_COMPACTBARSLOTS ||
+                    it == SettingsStore.KEY_SHOWCOMPACTPRAYER ||
+                    it == SettingsStore.KEY_SHOWCOMPACTOCCASION ||
+                    it == SettingsStore.KEY_SHOWCOMPACTMATCH ||
+                    it == SettingsStore.KEY_BIRTHDAYS ||
+                    it == SettingsStore.KEY_NOTESTASKS ||
+                    it == SettingsStore.KEY_HIJRIOFFSETDAYS ||
+                    it.startsWith("ticker") ||
+                    it == SettingsStore.KEY_FOREXITEMS
+            }
+            if (needsSlotsData) {
+                val snap = NativeDataEngine.getSnapshot(this)
+                nativeHome?.updateCompactRich(NativeDataEngine.buildInfoBarSlotsJson(this, snap, isScreensaver = false))
+                nativeHome?.updateTickerRich(NativeDataEngine.buildTickerItemsJson(this, snap))
+            }
             updateNativeBottomLayout()
             layoutNativeStageAndGhosts()
         } catch (_: Throwable) { }
@@ -1099,7 +1117,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             marginEnd = dp(10)
         }
         val cardLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f).apply {
-            gravity = Gravity.TOP
+            gravity = Gravity.CENTER_VERTICAL
             marginStart = dp(10)
             marginEnd = dp(10)
         }

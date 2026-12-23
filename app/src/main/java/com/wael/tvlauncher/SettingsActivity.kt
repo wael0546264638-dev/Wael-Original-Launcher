@@ -82,6 +82,7 @@ class SettingsActivity : Activity() {
             SectionDef("radioWorship", "🕌", "الإذاعة والأذان", "كتالوج 1286 محطة، المفضلة، المؤذن، التعديلات والاختبار"),
             SectionDef("screensaver", "📺", "شاشة التوقف", "المعاينة الحية، ساعة التوقف، الحماية، الشريط والتبويبات"),
             SectionDef("card", "🃏", "البطاقة والتبويبات", "الإضاءة، التبويبات، الرياضة، إمساكية رمضان والأخبار"),
+            SectionDef("detailWindows", "🪟", "نوافذ التوسعة والتفاصيل", "تبويبات نافذة التفاصيل، الترتيب، التقليب التلقائي وشريط التقدم"),
             SectionDef("dock", "📱", "شريط التطبيقات", "التكبير، الشكل (8 أشكال)، التوهج، المفضلة وترتيب التطبيقات"),
             SectionDef("topbar", "🧭", "الشريط العلوي", "الشفافية، الحجم، الإخفاء والترتيب والشريط الدائري"),
             SectionDef("infobar", "📊", "شريط المعلومات", "تخصيص الخانات الثلاث والشفافية والتصميم الزجاجي"),
@@ -135,7 +136,7 @@ class SettingsActivity : Activity() {
             "matches" to "المباريات",
             "sacred" to "قرآن وحديث",
             "notes" to "المذكرة والمهام",
-            "birthdays" to "أعياد الميلاد",
+            "birthdays" to "أعياد الميلاد والوفاة",
             "islamicEvents" to "المناسبات الإسلامية",
             "nationalEvents" to "المناسبات الوطنية",
             "globalEvents" to "المناسبات العالمية",
@@ -149,7 +150,7 @@ class SettingsActivity : Activity() {
             "islamicEvents" to "المناسبات الدينية",
             "match" to "المباراة القادمة",
             "notes" to "المذكرة والمهام",
-            "birthdays" to "أعياد الميلاد",
+            "birthdays" to "أعياد الميلاد والوفاة",
             "nationalEvents" to "المناسبات الوطنية",
             "globalEvents" to "المناسبات العالمية",
             "weather" to "الطقس"
@@ -1162,6 +1163,7 @@ class SettingsActivity : Activity() {
                 "radioWorship" -> "معاينة الإذاعة والأذان"
                 "screensaver" -> "معاينة شاشة التوقف"
                 "card" -> "معاينة البطاقة والتبويبات"
+                "detailWindows" -> "معاينة نافذة التفاصيل"
                 "dock" -> "معاينة شريط التطبيقات"
                 "topbar" -> "معاينة الشريط العلوي"
                 "infobar" -> "معاينة شريط المعلومات"
@@ -1192,6 +1194,14 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_AUTOROTATE, true)}|" +
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_CARDROTATESECONDS, 10)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_ENABLEDTABS, "")}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZE, 1.0f)}|" +
+            "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZESS, 1.0f)}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_DETAILTABSENABLED, "")}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_DETAILTABSORDER, "")}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DETAILAUTOSWITCH, false)}|" +
+            "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_DETAILROTATESECONDS, 10)}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_BIRTHDAYS, "")}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_NOTESTASKS, "")}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_DOCKBGALPHA, 0.0f)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded")}|" +
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25)}|" +
@@ -1511,7 +1521,7 @@ class SettingsActivity : Activity() {
         when (secId) {
             "card" -> {
                 val showCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWMAINCARD, true)
-                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f).coerceIn(0.15f, 1f)
+                val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f).coerceIn(0.0f, 1f)
                 val frame = readCompatFloat(sp, SettingsStore.KEY_CARDFRAME, 1.3f).coerceIn(0.5f, 3.0f)
                 val glow = readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f).coerceIn(0f, 1.5f)
                 val light = readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f).coerceIn(0.5f, 1.5f)
@@ -1535,8 +1545,8 @@ class SettingsActivity : Activity() {
                     background = GradientDrawable().apply {
                         cornerRadius = dp(15).toFloat()
                         orientation = GradientDrawable.Orientation.TOP_BOTTOM
-                        val baseA = (alpha * (if (noBlur) 250f else 225f)).roundToInt().coerceIn(28, 250)
-                        val hi = (light * 36f).roundToInt().coerceIn(14, 62)
+                        val baseA = (alpha * 255f).roundToInt().coerceIn(0, 255)
+                        val hi = (light * 36f).roundToInt().coerceIn(0, 70)
                         colors = intArrayOf(
                             Color.argb(baseA, minOf(255, hi + (ar * 0.22f).toInt()), minOf(255, hi + (ag * 0.22f).toInt()), minOf(255, hi + 16 + (ab * 0.22f).toInt())),
                             Color.argb(baseA, 14, 20, 34)
@@ -1581,9 +1591,97 @@ class SettingsActivity : Activity() {
                 val focusGlowOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFOCUSGLOW, true)
                 val autoRot = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_AUTOROTATE, true)
                 val rotSec = SettingsStore.getIntSafely(sp, SettingsStore.KEY_CARDROTATESECONDS, 10)
+                val pcHome = (SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZE, 1.0f) * 100f).roundToInt()
+                val pcSs = (SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZESS, 1.0f) * 100f).roundToInt()
                 outerHalo.addView(glassCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 previewSmartBox.addView(outerHalo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • إطار ${String.format(Locale.US, "%.1f", frame)} • ${if (noBlur) "صلب" else "زجاجي"} • ${if (swapStage) "معكوسة" else "عادية"} • ${if (autoRot) "${rotSec}ث" else "ثابت"} • ${if (focusGlowOn) "توهج✓" else "بلا توهج"}")
+                addMetricRow("شفافية ${(alpha * 100).roundToInt()}% • إطار ${String.format(Locale.US, "%.1f", frame)} • ${if (noBlur) "شفاف صريح" else "زجاجي"} • صور رئيسية ${pcHome}% / توقف ${pcSs}% • ${if (autoRot) "${rotSec}ث" else "ثابت"}")
+            }
+
+            "detailWindows" -> {
+                val allIds = ALL_TABS.map { it.first }
+                val labelMap = ALL_TABS.toMap()
+                val orderList = parseStringListPref(sp, SettingsStore.KEY_DETAILTABSORDER, allIds)
+                val enabledSet = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_DETAILTABSENABLED, ""))
+                val ordered = ArrayList<String>()
+                for (id in orderList) if (labelMap.containsKey(id) && !ordered.contains(id)) ordered.add(id)
+                for (id in allIds) if (!ordered.contains(id)) ordered.add(id)
+                val shown = if (enabledSet.isNotEmpty()) ordered.filter { it in enabledSet }.ifEmpty { ordered } else ordered
+                val autoOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_DETAILAUTOSWITCH, false)
+                val rotSec = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DETAILROTATESECONDS, 10).coerceIn(4, 120)
+
+                val mockWin = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    setPadding(dp(11), dp(9), dp(11), dp(10))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(15).toFloat()
+                        setColor(Color.argb(232, 18, 25, 40))
+                        setStroke(dp(1), Color.argb(145, ar, ag, ab))
+                    }
+                }
+                mockWin.addView(TextView(this).apply {
+                    text = "🪟 التفاصيل والمعلومات المباشرة"
+                    textSize = 11.2f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(accentColor)
+                    setPadding(0, 0, 0, dp(6))
+                })
+                val chipFlow = newFlowRow(hGapDp = 3, vGapDp = 3)
+                shown.take(6).forEachIndexed { idx, id ->
+                    chipFlow.addView(makeGlassPill(labelMap[id] ?: id, active = (idx == 0), textSp = 8.4f))
+                }
+                mockWin.addView(chipFlow)
+
+                // Navigation dots preview
+                val dotsRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(7), 0, dp(4))
+                }
+                val dotCount = shown.size.coerceAtMost(10)
+                for (i in 0 until dotCount) {
+                    val active = i == 0
+                    dotsRow.addView(View(this).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(if (active) accentColor else Color.argb(95, 255, 255, 255))
+                        }
+                    }, LinearLayout.LayoutParams(dp(if (active) 7 else 5), dp(if (active) 7 else 5)).apply {
+                        marginStart = dp(2)
+                        marginEnd = dp(2)
+                    })
+                }
+                mockWin.addView(dotsRow)
+
+                // RTL progress bar preview
+                val pTrack = LinearLayout(this).apply {
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(999).toFloat()
+                        setColor(Color.argb(42, 255, 255, 255))
+                    }
+                }
+                pTrack.addView(View(this).apply {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(999).toFloat()
+                        setColor(if (autoOn) accentColor else Color.argb(90, 148, 163, 184))
+                    }
+                }, LinearLayout.LayoutParams(0, dp(3), if (autoOn) 0.58f else 0.12f))
+                pTrack.addView(View(this), LinearLayout.LayoutParams(0, dp(3), if (autoOn) 0.42f else 0.88f))
+                mockWin.addView(pTrack, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)).apply { bottomMargin = dp(8) })
+
+                // Mini content lines
+                for (wf in listOf(0.9f, 0.7f, 0.5f)) {
+                    mockWin.addView(View(this).apply {
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(999).toFloat()
+                            setColor(Color.argb(62, 226, 232, 240))
+                        }
+                    }, LinearLayout.LayoutParams((dp(190) * wf).toInt(), dp(4)).apply { topMargin = dp(5) })
+                }
+                previewSmartBox.addView(mockWin, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addMetricRow("التبويبات الظاهرة: ${shown.size} • التقليب التلقائي: ${if (autoOn) "مفعّل (${rotSec}ث)" else "متوقف"} • يتوقف فوراً عند تفاعل المستخدم")
             }
 
             "dock" -> {
@@ -2751,6 +2849,7 @@ class SettingsActivity : Activity() {
             "radioWorship" -> renderRadioWorshipSection(sp)
             "screensaver" -> renderScreensaverSection(sp)
             "card" -> renderCardSection(sp)
+            "detailWindows" -> renderDetailWindowsSection(sp)
             "dock" -> renderDockSection(sp)
             "topbar" -> renderTopbarSection(sp)
             "infobar" -> renderInfobarSection(sp)
@@ -3878,7 +3977,7 @@ class SettingsActivity : Activity() {
                 addToggleRow("إظهار البطاقة الرئيسية", SettingsStore.KEY_SHOWMAINCARD, true)
                 addToggleRow("عكس موضع البطاقة والساعة", SettingsStore.KEY_SWAPCENTERSTAGE, false)
                 addFloatSliderRow("حجم البطاقة", SettingsStore.KEY_CARDSCALE, 1.0f, 0.75f, 1.25f)
-                addFloatSliderRow("شفافية البطاقة", SettingsStore.KEY_CARDALPHA, 0.78f, 0.20f, 1.0f)
+                addFloatSliderRow("شفافية البطاقة", SettingsStore.KEY_CARDALPHA, 0.78f, 0.0f, 1.0f)
                 addToggleRow("إضاءة وتوهج البطاقة عند التمرير", SettingsStore.KEY_CARDFOCUSGLOW, true)
                 addFloatSliderRow("توهج إطار البطاقة", SettingsStore.KEY_CARDGLOW, readCompatFloat(sp, SettingsStore.KEY_CARDGLOW, 0.6f), 0.0f, 1.5f)
                 addFloatSliderRow("إضاءة زجاج البطاقة", SettingsStore.KEY_CARDLIGHT, readCompatFloat(sp, SettingsStore.KEY_CARDLIGHT, 1.0f), 0.5f, 1.5f)
@@ -3912,6 +4011,8 @@ class SettingsActivity : Activity() {
                     listOf("off" to "مغلق", "replace" to "استبدال البطاقة بالصور"),
                     SettingsStore.getStringSafely(sp, SettingsStore.KEY_PHOTOCARDMODESS, "off")
                 ) { savePref(SettingsStore.KEY_PHOTOCARDMODESS, it) }
+                addFloatSliderRow("حجم بطاقة الصور في الشاشة الرئيسية", SettingsStore.KEY_PHOTOCARDSIZE, 1.0f, 0.60f, 1.40f)
+                addFloatSliderRow("حجم بطاقة الصور في شاشة التوقف", SettingsStore.KEY_PHOTOCARDSIZESS, 1.0f, 0.60f, 1.40f)
                 addChoiceChips(
                     "مدة عرض كل صورة (ثوانٍ)",
                     listOf("3" to "3 ث", "5" to "5 ث", "10" to "10 ث", "15" to "15 ث", "30" to "30 ث"),
@@ -4554,6 +4655,34 @@ class SettingsActivity : Activity() {
     }
 
     // ---------------------------------------------------------------------------------------------
+    // 11b. DETAIL WINDOWS (التفاصيل والمعلومات المباشرة)
+    // ---------------------------------------------------------------------------------------------
+    private fun renderDetailWindowsSection(sp: SharedPreferences) {
+        addSectionTitle("إعدادات نافذة التفاصيل والمعلومات المباشرة")
+        addToggleRow("تفعيل التقليب التلقائي بين تبويبات التفاصيل", SettingsStore.KEY_DETAILAUTOSWITCH, false)
+        addIntSliderRow(
+            "مدة التقليب التلقائي (ثوانٍ)",
+            SettingsStore.KEY_DETAILROTATESECONDS,
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_DETAILROTATESECONDS, 10).coerceIn(4, 60),
+            4,
+            60
+        )
+        addSectionTitle("التبويبات الظاهرة داخل نافذة التفاصيل")
+        renderTabToggleChips(sp, SettingsStore.KEY_DETAILTABSENABLED)
+        renderOrderListEditor(
+            title = "إعادة ترتيب تبويبات نافذة التفاصيل",
+            items = ALL_TABS,
+            currentOrder = parseStringListPref(sp, SettingsStore.KEY_DETAILTABSORDER, ALL_TABS.map { it.first }),
+            prefKey = SettingsStore.KEY_DETAILTABSORDER,
+            tagPrefix = "detord"
+        )
+        addSectionTitle("اختبار مباشر")
+        detailContainer.addView(makeRowAction("🪟 فتح نافذة التفاصيل والمعلومات الآن", "فتح", focusTag = "det:open") {
+            startActivity(Intent(this, DetailActivity::class.java).putExtra("accentColor", accentColor))
+        })
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // 12. QUICK NATIVE SCREENS
     // ---------------------------------------------------------------------------------------------
     private fun renderModalsSection(sp: SharedPreferences) {
@@ -4890,29 +5019,33 @@ class SettingsActivity : Activity() {
                 }
             )
         }
+        fun normSlotType(rawType: String): String = when (rawType) {
+            "occasion", "countdown" -> "islamicEvents"
+            "note" -> "notes"
+            else -> rawType
+        }
         fun saveSlots() {
             val out = JSONArray()
             slots.forEach { out.put(it) }
             val map = linkedMapOf<String, Any?>(prefKey to out)
             if (alsoSyncLegacyFlags) {
-                map[SettingsStore.KEY_SHOWCOMPACTPRAYER] = slots[0].optBoolean("visible", true)
-                map[SettingsStore.KEY_SHOWCOMPACTOCCASION] = slots[1].optBoolean("visible", true)
-                map[SettingsStore.KEY_SHOWCOMPACTMATCH] = slots[2].optBoolean("visible", true)
+                map[SettingsStore.KEY_SHOWCOMPACTPRAYER] = slots.any { normSlotType(it.optString("type", "")) == "prayer" && it.optBoolean("visible", true) }
+                map[SettingsStore.KEY_SHOWCOMPACTOCCASION] = slots.any { normSlotType(it.optString("type", "")) == "islamicEvents" && it.optBoolean("visible", true) }
+                map[SettingsStore.KEY_SHOWCOMPACTMATCH] = slots.any { normSlotType(it.optString("type", "")) == "match" && it.optBoolean("visible", true) }
             }
             SettingsStore.updatePrefs(this, map, broadcast = false)
             markSessionDirty(map.keys)
             updateLivePreview()
         }
 
+        var hasVisibleBirthdays = false
+        var hasVisibleNotes = false
         for (i in 0 until 3) {
             val slot = slots[i]
-            val rawType = slot.optString("type", defaults[i])
-            val curType = when (rawType) {
-                "occasion", "countdown" -> "islamicEvents"
-                "note" -> "notes"
-                else -> rawType
-            }
+            val curType = normSlotType(slot.optString("type", defaults[i]))
             val vis = slot.optBoolean("visible", true)
+            if (vis && curType == "birthdays") hasVisibleBirthdays = true
+            if (vis && curType == "notes") hasVisibleNotes = true
             val typeLabel = SLOT_TYPE_OPTIONS.firstOrNull { it.first == curType }?.second ?: curType
 
             val row = LinearLayout(this).apply {
@@ -4943,6 +5076,74 @@ class SettingsActivity : Activity() {
                 })
             }
             detailContainer.addView(row)
+        }
+
+        if (hasVisibleBirthdays || hasVisibleNotes) {
+            val inlineAddRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+            if (hasVisibleBirthdays) {
+                inlineAddRow.addView(makeActionBtn("🎂 + إضافة عيد ميلاد", focusTag = "$tagPrefix:addbd") {
+                    promptTwoInputs("إضافة تاريخ ميلاد", "الاسم", "أحمد", "اليوم/الشهر (مثال: 15/4)", "15/4") { name, dm ->
+                        val p = dm.split("/", "-", " ").mapNotNull { it.trim().toIntOrNull() }
+                        if (name.isNotBlank() && p.size >= 2) {
+                            val bdArr = parseJsonArrayPref(sp, SettingsStore.KEY_BIRTHDAYS)
+                            bdArr.put(JSONObject().apply {
+                                put("id", "bd-${System.currentTimeMillis()}")
+                                put("name", name.trim())
+                                put("day", p[0].coerceIn(1, 31))
+                                put("month", p[1].coerceIn(1, 12))
+                                put("type", "birthday")
+                            })
+                            savePref(SettingsStore.KEY_BIRTHDAYS, bdArr)
+                            updateLivePreview()
+                            rerenderKeepFocus("$tagPrefix:addbd")
+                        }
+                    }
+                })
+                inlineAddRow.addView(makeActionBtn("🕯 + إضافة تاريخ وفاة", focusTag = "$tagPrefix:addmem") {
+                    promptTwoInputs(
+                        "إضافة تاريخ وفاة (ذكرى رحيل)",
+                        "اسم الفقيد رحمه الله",
+                        "",
+                        "اليوم/الشهر أو اليوم/الشهر/السنة (مثال: 15/4/2018)",
+                        ""
+                    ) { name, dmy ->
+                        val p = dmy.split("/", "-", " ", ".").mapNotNull { it.trim().toIntOrNull() }
+                        if (name.isNotBlank() && p.size >= 2) {
+                            val bdArr = parseJsonArrayPref(sp, SettingsStore.KEY_BIRTHDAYS)
+                            bdArr.put(JSONObject().apply {
+                                put("id", "mem-${System.currentTimeMillis()}")
+                                put("name", name.trim())
+                                put("day", p[0].coerceIn(1, 31))
+                                put("month", p[1].coerceIn(1, 12))
+                                if (p.size >= 3 && p[2] in 1800..2100) put("year", p[2])
+                                put("type", "memorial")
+                            })
+                            savePref(SettingsStore.KEY_BIRTHDAYS, bdArr)
+                            updateLivePreview()
+                            rerenderKeepFocus("$tagPrefix:addmem")
+                        }
+                    }
+                })
+            }
+            if (hasVisibleNotes) {
+                inlineAddRow.addView(makeActionBtn("📝 + إضافة مهمة/ملاحظة", focusTag = "$tagPrefix:addnote") {
+                    promptOneInput("إضافة مهمة أو ملاحظة سريعة", "اكتب النص...", "") { text ->
+                        if (text.isNotBlank()) {
+                            val nArr = parseJsonArrayPref(sp, SettingsStore.KEY_NOTESTASKS)
+                            nArr.put(JSONObject().apply {
+                                put("id", "n-${System.currentTimeMillis()}")
+                                put("text", text.trim())
+                                put("kind", "task")
+                                put("done", false)
+                            })
+                            savePref(SettingsStore.KEY_NOTESTASKS, nArr)
+                            updateLivePreview()
+                            rerenderKeepFocus("$tagPrefix:addnote")
+                        }
+                    }
+                })
+            }
+            detailContainer.addView(inlineAddRow)
         }
     }
 

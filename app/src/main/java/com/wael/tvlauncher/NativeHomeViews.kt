@@ -930,7 +930,7 @@ class NativeHomeViews(
         "islamicEvents" -> "المناسبات الدينية"
         "match" -> "المباريات"
         "notes" -> "المهام"
-        "birthdays" -> "أعياد الميلاد"
+        "birthdays" -> "أعياد الميلاد والوفاة"
         "memorial" -> "ذكرى رحيل"
         "nationalEvents" -> "مناسبات وطنية"
         "globalEvents" -> "مناسبات عالمية"

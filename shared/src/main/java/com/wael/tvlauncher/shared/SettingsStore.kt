@@ -114,6 +114,12 @@ object SettingsStore {
     const val KEY_PHOTOCARDTRANSITION = "photoCardTransition"
     const val KEY_PHOTOCARDIMAGES = "photoCardImages"
     const val KEY_PHOTOCARDINDEX = "photoCardIndex"
+    const val KEY_PHOTOCARDSIZE = "photoCardSize"
+    const val KEY_PHOTOCARDSIZESS = "photoCardSizeSs"
+    const val KEY_DETAILTABSENABLED = "detailTabsEnabled"
+    const val KEY_DETAILTABSORDER = "detailTabsOrder"
+    const val KEY_DETAILAUTOSWITCH = "detailAutoSwitch"
+    const val KEY_DETAILROTATESECONDS = "detailRotateSeconds"
     const val KEY_UISOUNDSENABLED = "uiSoundsEnabled"
     const val KEY_UISOUNDSMENU = "uiSoundsMenu"
     const val KEY_UISOUNDSTOPBAR = "uiSoundsTopbar"
@@ -1020,7 +1026,9 @@ object SettingsStore {
             key.startsWith("boot") ||
             key.startsWith("ss") ||
             key.startsWith("screensaver") ||
-            key == KEY_PHOTOCARDMODESS
+            key == KEY_PHOTOCARDMODESS ||
+            key == KEY_PHOTOCARDSIZESS ||
+            key.startsWith("detail")
     }
 
     /**

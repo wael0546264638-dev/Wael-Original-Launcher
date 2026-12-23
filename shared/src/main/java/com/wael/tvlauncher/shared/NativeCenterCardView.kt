@@ -14,6 +14,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.transition.ChangeBounds
+import android.transition.TransitionManager
 import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
@@ -117,6 +119,7 @@ class NativeCenterCardView(
     // --- Visual settings ---
     private var cardAlpha: Float = 0.78f
     private var cardScale: Float = 1.0f
+    private var photoCardSize: Float = 1.0f
     private var cardGlow: Float = 0.6f
     private var cardLight: Float = 0.0f
     private var cardFrameDp: Float = 1.0f
@@ -286,7 +289,9 @@ class NativeCenterCardView(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val targetMax = if (maxHeightPx > 0) maxHeightPx else MeasureSpec.getSize(heightMeasureSpec)
         val effHeightSpec = if (photoModeActive) {
-            val photoH = (targetMax * 0.86f).toInt().coerceIn(dp(220), targetMax.coerceAtLeast(dp(220)))
+            val baseFill = targetMax.coerceAtLeast(dp(180))
+            val desiredH = (baseFill * photoCardSize).toInt()
+            val photoH = desiredH.coerceIn(dp(180), baseFill)
             MeasureSpec.makeMeasureSpec(photoH, MeasureSpec.EXACTLY)
         } else {
             val hMode = MeasureSpec.getMode(heightMeasureSpec)
@@ -375,7 +380,7 @@ class NativeCenterCardView(
 
         // Shared card styling knobs (matches src/styles.css variables)
         cardGlow = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDGLOW, 0.6f).coerceIn(0f, 1.5f)
-        cardLight = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDLIGHT, 0.0f).coerceIn(0f, 1.0f)
+        cardLight = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDLIGHT, 0.0f).coerceIn(0f, 1.5f)
         cardFrameDp = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDFRAME, 1.0f).coerceIn(0f, 4f)
         cardNoBlur = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDNOBLUR, false)
         cardFocusGlow = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFOCUSGLOW, true)
@@ -384,6 +389,7 @@ class NativeCenterCardView(
         if (isScreensaver) {
             cardAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERCARDALPHA, 0.80f).coerceIn(0f, 1f)
             cardScale = 1.0f
+            photoCardSize = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZESS, 1.0f).coerceIn(0.60f, 1.40f)
             fontScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENSAVERFONTSIZE, 1.0f).coerceIn(0.75f, 1.35f)
             rotateDurationMs = (SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERROTATESECONDS, 10).coerceIn(4, 120)) * 1000L
             autoRotateEnabled = true
@@ -393,6 +399,7 @@ class NativeCenterCardView(
         } else {
             cardAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.78f).coerceIn(0f, 1f)
             cardScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDSCALE, 1.0f).coerceIn(0.75f, 1.30f)
+            photoCardSize = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_PHOTOCARDSIZE, 1.0f).coerceIn(0.60f, 1.40f)
             fontScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_FONTSCALE, 1.0f).coerceIn(0.75f, 1.35f)
             rotateDurationMs = (SettingsStore.getIntSafely(sp, SettingsStore.KEY_CARDROTATESECONDS, 10).coerceIn(4, 120)) * 1000L
             autoRotateEnabled = true
@@ -510,26 +517,31 @@ class NativeCenterCardView(
                 botFill = Color.rgb(10, 14, 24)
             }
             isZeroAlpha -> {
-                // LITERAL 0% opacity: hide ONLY background, keep border/text/dividers crisp!
+                // LITERAL 0% opacity: hide ONLY background, keep text/titles/border/dividers 100% legible!
                 topFill = Color.TRANSPARENT
                 botFill = Color.TRANSPARENT
             }
             isFullAlpha -> {
-                // LITERAL 100% opacity: solid opaque card fill, zero wallpaper bleed!
-                val baseDark = NativeResourcePool.mixColor(Color.rgb(16, 20, 30), accentColor, 0.06f)
-                val lit = if (cardLight > 0.01f) NativeResourcePool.mixColor(baseDark, Color.WHITE, cardLight * 0.22f) else baseDark
+                // LITERAL 100% opacity: solid opaque frosted fill, zero wallpaper bleed!
+                val baseDark = NativeResourcePool.mixColor(Color.rgb(15, 20, 32), accentColor, 0.08f)
+                val lit = if (cardLight > 0.01f) {
+                    NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.19f).coerceIn(0f, 0.30f))
+                } else baseDark
                 topFill = Color.argb(255, Color.red(lit), Color.green(lit), Color.blue(lit))
                 botFill = Color.argb(255, Color.red(baseDark), Color.green(baseDark), Color.blue(baseDark))
             }
             else -> {
-                val baseDark = NativeResourcePool.mixColor(Color.rgb(16, 20, 30), accentColor, 0.06f)
-                val lit = if (cardLight > 0.01f) NativeResourcePool.mixColor(baseDark, Color.WHITE, cardLight * 0.24f) else baseDark
+                val baseDark = NativeResourcePool.mixColor(Color.rgb(15, 20, 32), accentColor, 0.08f)
+                val lit = if (cardLight > 0.01f) {
+                    NativeResourcePool.mixColor(baseDark, Color.WHITE, (cardLight * 0.22f).coerceIn(0f, 0.32f))
+                } else baseDark
                 val topAlpha = (cardAlpha * 255f).toInt().coerceIn(0, 255)
                 val botAlpha = (cardAlpha * 255f).toInt().coerceIn(0, 255)
                 topFill = Color.argb(topAlpha, Color.red(lit), Color.green(lit), Color.blue(lit))
                 botFill = Color.argb(botAlpha, Color.red(baseDark), Color.green(baseDark), Color.blue(baseDark))
             }
         }
+        alpha = 1.0f
 
         val strokeDp = when {
             pausedForBrowse -> (cardFrameDp + 0.8f).coerceAtLeast(1.8f)
@@ -539,9 +551,9 @@ class NativeCenterCardView(
         // Adaptive glowing focus border (NOT plain white!)
         val strokeAlpha = when {
             pausedForBrowse -> 0.96f
-            cardFocused && cardFocusGlow -> 0.78f
-            isZeroAlpha -> 0.55f
-            else -> if (isScreensaver) 0.55f else 0.37f
+            cardFocused && cardFocusGlow -> 0.82f
+            isZeroAlpha -> 0.58f
+            else -> if (isScreensaver) 0.58f else 0.42f
         }
         val strokeColor = if (strokeDp > 0.01f) {
             NativeResourcePool.withAlpha(accentColor, strokeAlpha)
@@ -868,7 +880,7 @@ class NativeCenterCardView(
         "matches" -> "نتائج ومواعيد"
         "sacred" -> "تذكير يومي"
         "notes" -> "المهام الشخصية"
-        "birthdays" -> "أعياد وذكريات"
+        "birthdays" -> "أعياد الميلاد والوفاة"
         "islamicEvents" -> "التقويم الهجري"
         "nationalEvents" -> "المناسبات الوطنية"
         "globalEvents" -> "المناسبات العالمية"
@@ -910,9 +922,17 @@ class NativeCenterCardView(
         val offsets = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYEROFFSETS, "{}")
         val hijriOffset = SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0)
 
+        if (animate && isAttachedToWindow) {
+            try {
+                TransitionManager.beginDelayedTransition(
+                    this,
+                    ChangeBounds().setDuration(250L).setInterpolator(DecelerateInterpolator())
+                )
+            } catch (_: Throwable) { }
+        }
         rowsContainer.removeAllViews()
-        val rowTextShadowAlpha = if (cardNoBlur || cardAlpha <= 0.1f) 240 else 155
-        val dividerColor = Color.argb(26, 255, 255, 255) // var(--row-divider)
+        val rowTextShadowAlpha = if (cardNoBlur || cardAlpha <= 0.12f) 245 else 170
+        val dividerColor = Color.argb(48, 255, 255, 255) // sharper 1dp horizontal row divider
 
         val entries = ArrayList<RowEntry>()
         when (tab) {
@@ -937,9 +957,15 @@ class NativeCenterCardView(
                 val w = snap?.weather
                 if (w != null) {
                     entries.add(RowEntry("${w.cityName} — ${w.condition}", w.tempText, highlight = true))
-                    entries.add(RowEntry(w.highLowText, ""))
-                    entries.add(RowEntry("الرطوبة النسبية", "${w.humidity}%"))
-                    entries.add(RowEntry("سرعة الرياح", "${w.windKmh} كم/س"))
+                    entries.add(RowEntry(w.highLowText, "رطوبة ${w.humidity}% · رياح ${w.windKmh} كم/س"))
+                    if (w.forecastDays.isNotEmpty()) {
+                        for (fd in w.forecastDays.take(4)) {
+                            entries.add(RowEntry("${fd.dayLabel} · ${fd.condition}", "${fd.highC}° / ${fd.lowC}°"))
+                        }
+                    } else {
+                        entries.add(RowEntry("الرطوبة النسبية", "${w.humidity}%"))
+                        entries.add(RowEntry("سرعة الرياح", "${w.windKmh} كم/س"))
+                    }
                 } else {
                     entries.add(RowEntry("جاري تحديث الطقس…", ""))
                 }
@@ -1106,7 +1132,7 @@ class NativeCenterCardView(
         "matches" -> "المباريات"
         "sacred" -> "آية وحديث"
         "notes" -> "الملاحظات والمهام"
-        "birthdays" -> "أعياد الميلاد والذكريات"
+        "birthdays" -> "أعياد الميلاد والوفاة"
         "islamicEvents" -> "المناسبات الإسلامية"
         "nationalEvents" -> "المناسبات الوطنية"
         "globalEvents" -> "المناسبات العالمية"

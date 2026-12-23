@@ -83,7 +83,7 @@ class OnboardingActivity : Activity() {
             "matches" to "مباريات فرقك",
             "sacred" to "آية اليوم / حديث اليوم",
             "notes" to "المذكرة والمهام",
-            "birthdays" to "أعياد الميلاد",
+            "birthdays" to "أعياد الميلاد والوفاة",
             "islamicEvents" to "المناسبات الدينية",
             "nationalEvents" to "المناسبات الوطنية",
             "globalEvents" to "المناسبات العالمية",
