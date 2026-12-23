@@ -185,6 +185,9 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private var pendingBatchFullSync = false
     private val rescueHandler = Handler(Looper.getMainLooper())
     private val dpadGuard = FocusEngine.DpadGuard()
+    private var lastAppliedWallpaperKey: String = ""
+    private var wallpaperRotateIntervalMs: Long = 0L
+    private var wallpaperNextRotateAtMs: Long = 0L
     private val adhkarRotateRunnable = object : Runnable {
         override fun run() {
             if (isFinishing || isDestroyed || !isActivityResumed) return
@@ -196,6 +199,70 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             }
             rescueHandler.postDelayed(this, 22_000L)
         }
+    }
+    private val wallpaperRotateRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed || !isActivityResumed) return
+            val sp = SettingsStore.prefs(this@MainActivity)
+            val mins = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERROTATEMINUTES, 5).coerceIn(0, 60)
+            val autoOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_AUTOROTATEWALLPAPERS, mins > 0)
+            val intervalMs = if (autoOn && mins > 0) mins * 60_000L else 0L
+            if (intervalMs <= 0L) return
+
+            ioExecutor.execute {
+                if (SettingsStore.getWallpaperCount(applicationContext) > 1) {
+                    SettingsStore.advanceWallpaperIndex(applicationContext)
+                }
+                val newKey = SettingsStore.getActiveWallpaperCacheKey(applicationContext)
+                val bmp = try { SettingsStore.loadWallpaperUnderlayBitmap(applicationContext) } catch (_: Throwable) { null }
+                val freshAccent = SettingsStore.resolveAccentColor(applicationContext)
+                val mode = SettingsStore.getStringSafely(SettingsStore.prefs(applicationContext), SettingsStore.KEY_WALLPAPERTRANSITION, "fade")
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val iv = wallpaperUnderlay
+                    if (iv != null && bmp != null) {
+                        lastAppliedWallpaperKey = newKey
+                        NativeResourcePool.applyWallpaperTransition(iv, bmp, mode)
+                    }
+                    if (freshAccent != accentColor) {
+                        accentColor = freshAccent
+                        if (::topBar.isInitialized) {
+                            try { ColorEngine.applyTopBar(topBar, SettingsStore.prefs(this@MainActivity), freshAccent) } catch (_: Throwable) { }
+                        }
+                        try { clockWidget?.setAccentColor(freshAccent) } catch (_: Throwable) { }
+                        try { centerCard?.setAccentColor(freshAccent) } catch (_: Throwable) { }
+                        try { nativeHome?.setAccentColor(freshAccent) } catch (_: Throwable) { }
+                        try { nativeHome?.applySettings() } catch (_: Throwable) { }
+                        try { refreshDockLiveStyles() } catch (_: Throwable) { }
+                    }
+                }
+            }
+
+            wallpaperRotateIntervalMs = intervalMs
+            wallpaperNextRotateAtMs = System.currentTimeMillis() + intervalMs
+            rescueHandler.postDelayed(this, intervalMs)
+        }
+    }
+
+    private fun syncWallpaperRotateTimer(forceReset: Boolean = false) {
+        rescueHandler.removeCallbacks(wallpaperRotateRunnable)
+        if (!isActivityResumed || isFinishing || isDestroyed) return
+        val sp = SettingsStore.prefs(this)
+        val mins = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERROTATEMINUTES, 5).coerceIn(0, 60)
+        val autoOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_AUTOROTATEWALLPAPERS, mins > 0)
+        val intervalMs = if (autoOn && mins > 0) mins * 60_000L else 0L
+        if (intervalMs <= 0L) {
+            wallpaperRotateIntervalMs = 0L
+            wallpaperNextRotateAtMs = 0L
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (forceReset || intervalMs != wallpaperRotateIntervalMs || wallpaperNextRotateAtMs <= 0L) {
+            wallpaperRotateIntervalMs = intervalMs
+            wallpaperNextRotateAtMs = now + intervalMs
+        }
+        val delay = (wallpaperNextRotateAtMs - now).coerceAtLeast(350L).coerceAtMost(intervalMs)
+        rescueHandler.postDelayed(wallpaperRotateRunnable, delay)
     }
 
     private val updateReceiver = object : BroadcastReceiver() {
@@ -482,8 +549,13 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
         try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
         try { updateRadioButton() } catch (_: Throwable) { }
-        if (effectiveFull || heavyKeys.contains(SettingsStore.KEY_WALLPAPERIDX) || heavyKeys.contains(SettingsStore.KEY_CUSTOMWALLPAPERS)) {
+        if (effectiveFull || heavyKeys.contains(SettingsStore.KEY_WALLPAPERIDX) || heavyKeys.contains(SettingsStore.KEY_CUSTOMWALLPAPERS) || heavyKeys.contains(SettingsStore.KEY_WALLPAPERTRANSITION)) {
             refreshWallpaperUnderlay()
+        }
+        if (effectiveFull || filteredKeys.contains(SettingsStore.KEY_WALLPAPERROTATEMINUTES) ||
+            filteredKeys.contains(SettingsStore.KEY_AUTOROTATEWALLPAPERS) || filteredKeys.contains(SettingsStore.KEY_WALLPAPERIDX)
+        ) {
+            syncWallpaperRotateTimer(forceReset = true)
         }
         if (needsAthan || needsWeather) {
             ioExecutor.execute {
@@ -590,6 +662,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         root = rootLayout
 
         // Native wallpaper underlay sits immediately behind content; paint cached/default at 0ms then verify active wallpaper off Main Thread!
+        lastAppliedWallpaperKey = SettingsStore.getActiveWallpaperCacheKey(this)
         val wpView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = View.VISIBLE
@@ -1266,6 +1339,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         try { centerCard?.setHostPaused(false) } catch (_: Throwable) { }
         rescueHandler.removeCallbacks(adhkarRotateRunnable)
         rescueHandler.postDelayed(adhkarRotateRunnable, 22_000L)
+        syncWallpaperRotateTimer()
         try { nativeHome?.resumeAnimations() } catch (_: Throwable) { }
         if (homeInitialized) {
             val replayLightKeys: Set<String>
@@ -1320,6 +1394,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     override fun onPause() {
         isActivityResumed = false
         rescueHandler.removeCallbacks(adhkarRotateRunnable)
+        rescueHandler.removeCallbacks(wallpaperRotateRunnable)
         com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = false
         CompactAppMenu.dismiss(this, invokeDismissCallback = false)
         stopReusableDockAnimators()
@@ -3297,15 +3372,17 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
     private fun refreshWallpaperUnderlay() {
         val iv = wallpaperUnderlay ?: return
+        val targetKey = SettingsStore.getActiveWallpaperCacheKey(applicationContext)
+        if (targetKey == lastAppliedWallpaperKey && iv.drawable != null) return
         ioExecutor.execute {
             val bmp = try { SettingsStore.loadWallpaperUnderlayBitmap(applicationContext) } catch (_: Throwable) { null }
+            val mode = SettingsStore.getStringSafely(SettingsStore.prefs(applicationContext), SettingsStore.KEY_WALLPAPERTRANSITION, "fade")
             if (bmp != null) {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         try {
-                            iv.setImageBitmap(bmp)
-                            iv.visibility = View.VISIBLE
-                            iv.alpha = 1.0f
+                            lastAppliedWallpaperKey = targetKey
+                            NativeResourcePool.applyWallpaperTransition(iv, bmp, mode)
                         } catch (_: Throwable) { }
                     }
                 }
@@ -3579,6 +3656,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         pendingDockIconLoads.clear()
         NativeDataEngine.removeListener(this)
         rescueHandler.removeCallbacks(adhkarRotateRunnable)
+        rescueHandler.removeCallbacks(wallpaperRotateRunnable)
         rescueHandler.removeCallbacksAndMessages(null)
         try { dockArtExecutor.shutdownNow() } catch (_: Throwable) { }
         try { ioExecutor.shutdownNow() } catch (_: Throwable) { }

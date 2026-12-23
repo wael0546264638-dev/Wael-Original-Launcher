@@ -23,6 +23,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.wael.tvlauncher.shared.NativeDataEngine
 import com.wael.tvlauncher.shared.PrayerTimeCalculator
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
@@ -98,6 +99,7 @@ class DetailActivity : Activity() {
     private var selectedLeagueId: String = "laliga"
     private var selectedMatchFilter: Int = 0 // 0=الكل, 1=مباشر/اليوم, 2=فريقي
     private var selectedNewsIdx: Int = 0
+    private var sacredPairIdx: Int = 0
     private var draftBdDay: Int = 15
     private var draftBdMonth: Int = 1
 
@@ -1068,20 +1070,32 @@ class DetailActivity : Activity() {
     }
 
     private fun renderSacredPanel() {
+        val allSacred = NativeDataEngine.getSnapshot(this).sacred
+        val verses = allSacred.filter { it.kind.equals("quran", ignoreCase = true) }
+        val hadiths = allSacred.filter { !it.kind.equals("quran", ignoreCase = true) }
+        val activeVerse = if (verses.isNotEmpty()) verses[sacredPairIdx % verses.size] else null
+        val activeHadith = if (hadiths.isNotEmpty()) hadiths[sacredPairIdx % hadiths.size] else null
+
         val card = makeGlassCard()
+        val verseTextRaw = activeVerse?.text?.trim()?.takeIf { it.isNotBlank() }
+            ?: "وَمَن يَتَّقِ اللَّهَ يَجْعَل لَّهُ مَخْرَجًا ۝ وَيَرْزُقْهُ مِنْ حَيْثُ لَا يَحْتَسِبُ"
+        val verseDisplay = if (verseTextRaw.contains("﴿")) verseTextRaw else "﴿ $verseTextRaw ﴾"
         val verseTv = TextView(this).apply {
-            text = "﴿ وَمَن يَتَّقِ اللَّهَ يَجْعَل لَّهُ مَخْرَجًا ۝ وَيَرْزُقْهُ مِنْ حَيْثُ لَا يَحْتَسِبُ ﴾"
+            text = verseDisplay
             setTextColor(Color.WHITE)
-            textSize = 23f
+            textSize = 22f
             typeface = Typeface.SERIF
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(14), dp(12), dp(10))
+            setPadding(dp(12), dp(12), dp(12), dp(8))
         }
+        val tafsirBody = activeVerse?.explanation?.trim()?.takeIf { it.isNotBlank() }
+            ?: "من يتق الله فيأخذ بأوامره ويجتنب نواهيه يجعل له مخرجاً من كل ضيق ويرزقه من حيث لا يحتسب."
+        val verseRef = activeVerse?.reference?.trim()?.takeIf { it.isNotBlank() } ?: "سورة الطلاق · الآية ٢-٣"
         val tafsirTv = TextView(this).apply {
-            text = "التفسير الميسّر: ومن يخش الله فيأخذ بأوامره ويجتنب نواهيه يجعل له مخرجاً من كل ضيق ويسرّ له رزقه من حيث لا يحتسب ولا يخطر بباله. [سورة الطلاق: ٢-٣]"
+            text = "التفسير الميسّر: $tafsirBody  [$verseRef]"
             setTextColor(Color.rgb(184, 198, 220))
-            textSize = 15.5f
-            setLineSpacing(0f, 1.4f)
+            textSize = 15f
+            setLineSpacing(0f, 1.38f)
             gravity = Gravity.CENTER
         }
         card.addView(verseTv)
@@ -1091,27 +1105,50 @@ class DetailActivity : Activity() {
 
         val hadithCard = makeGlassCard(marginTopDp = 12)
         val hadithTitle = TextView(this).apply {
-            text = "الحديث المختار"
+            text = "الحديث المختار" + (activeHadith?.reference?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
             setTextColor(accentColor)
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
         }
+        val hadithTextRaw = activeHadith?.text?.trim()?.takeIf { it.isNotBlank() }
+            ?: "«كَلِمَتانِ خَفِيفَتانِ على اللِّسانِ، ثَقِيلَتانِ في المِيزانِ، حَبِيبَتانِ إلى الرَّحْمَنِ: سُبْحانَ اللَّهِ وبِحَمْدِهِ، سُبْحانَ اللَّهِ العَظِيمِ»."
+        val hadithDisplay = if (hadithTextRaw.contains("«")) hadithTextRaw else "«$hadithTextRaw»"
         val hadithBody = TextView(this).apply {
-            text = "عن أبي هريرة رضي الله عنه قال: قال رسول الله ﷺ: «كَلِمَتانِ خَفِيفَتانِ على اللِّسانِ، ثَقِيلَتانِ في المِيزانِ، حَبِيبَتانِ إلى الرَّحْمَنِ: سُبْحانَ اللَّهِ وبِحَمْدِهِ، سُبْحانَ اللَّهِ العَظِيمِ». [متفق عليه]"
+            text = hadithDisplay
             setTextColor(Color.WHITE)
-            textSize = 18f
-            setLineSpacing(0f, 1.45f)
+            textSize = 17.5f
+            setLineSpacing(0f, 1.42f)
             setPadding(0, dp(6), 0, dp(6))
         }
+        val sharhText = activeHadith?.explanation?.trim().orEmpty()
+        val sharhTv = if (sharhText.isNotBlank()) {
+            TextView(this).apply {
+                text = "الشرح: $sharhText"
+                setTextColor(Color.rgb(184, 198, 220))
+                textSize = 14.5f
+                setLineSpacing(0f, 1.35f)
+            }
+        } else null
         hadithCard.addView(hadithTitle)
         hadithCard.addView(hadithBody)
-        makeCardFocusable(hadithCard, titleViews = listOf(hadithBody), accentViews = listOf(hadithTitle))
+        if (sharhTv != null) hadithCard.addView(sharhTv)
+        makeCardFocusable(
+            hadithCard,
+            titleViews = listOf(hadithBody),
+            subViews = if (sharhTv != null) listOf(sharhTv) else emptyList(),
+            accentViews = listOf(hadithTitle)
+        )
         contentContainer.addView(hadithCard)
 
         val quick = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(16), 0, 0)
         }
+        quick.addView(makeActionBtn("🔄 آية وحديث آخر") {
+            sacredPairIdx++
+            contentContainer.removeAllViews()
+            renderSacredPanel()
+        })
         quick.addView(makeActionBtn("📖 فتح المصحف الشريف") {
             startActivity(Intent(this, QuranActivity::class.java).putExtra("accentColor", accentColor))
         })

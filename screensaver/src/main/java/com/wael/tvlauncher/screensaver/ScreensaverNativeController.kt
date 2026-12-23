@@ -43,6 +43,9 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
     private var wallpaperUnderlay: ImageView? = null
     private var dimOverlay: View? = null
     private var lastWallpaperKey: String = ""
+    private var isControllerDestroyed: Boolean = false
+    private var wallpaperRotateIntervalMs: Long = 0L
+    private var wallpaperNextRotateAtMs: Long = 0L
 
     private val centerStage = LinearLayout(context)
     private val clockColumn = LinearLayout(context)
@@ -60,6 +63,7 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
     private var adhkarIdx = 0
     private val adhkarRotateRunnable = object : Runnable {
         override fun run() {
+            if (isControllerDestroyed) return
             val snap = NativeDataEngine.getSnapshot(context)
             if (snap.adhkar.isNotEmpty()) {
                 val item = snap.adhkar[adhkarIdx % snap.adhkar.size]
@@ -68,6 +72,66 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
             }
             handler.postDelayed(this, 22_000L)
         }
+    }
+
+    private val wallpaperRotateRunnable = object : Runnable {
+        override fun run() {
+            if (isControllerDestroyed) return
+            val mins = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_WALLPAPERROTATEMINUTES, 5).coerceIn(0, 60)
+            val autoOn = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_AUTOROTATEWALLPAPERS, mins > 0)
+            val intervalMs = if (autoOn && mins > 0) mins * 60_000L else 0L
+            if (intervalMs <= 0L) return
+
+            Thread {
+                try {
+                    if (SettingsStore.getWallpaperCount(context) > 1) {
+                        SettingsStore.advanceWallpaperIndex(context)
+                    }
+                    val wpKey = SettingsStore.getActiveWallpaperCacheKey(context)
+                    val bmp = SettingsStore.loadWallpaperUnderlayBitmap(context)
+                    val freshAccent = SettingsStore.resolveAccentColor(context)
+                    val mode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_WALLPAPERTRANSITION, "fade")
+                    handler.post {
+                        if (isControllerDestroyed) return@post
+                        lastWallpaperKey = wpKey
+                        val iv = wallpaperUnderlay
+                        if (iv != null && bmp != null) {
+                            NativeResourcePool.applyWallpaperTransition(iv, bmp, mode)
+                        }
+                        weather.setAccentColor(freshAccent)
+                        adhkar.setAccentColor(freshAccent)
+                        infoBar.setAccentColor(freshAccent)
+                        ticker.setAccentColor(freshAccent)
+                        clockWidget.setAccentColor(freshAccent)
+                        centerCard.setAccentColor(freshAccent)
+                    }
+                } catch (_: Throwable) { }
+            }.start()
+
+            wallpaperRotateIntervalMs = intervalMs
+            wallpaperNextRotateAtMs = System.currentTimeMillis() + intervalMs
+            handler.postDelayed(this, intervalMs)
+        }
+    }
+
+    private fun syncWallpaperRotateTimer(forceReset: Boolean = false) {
+        handler.removeCallbacks(wallpaperRotateRunnable)
+        if (isControllerDestroyed) return
+        val mins = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_WALLPAPERROTATEMINUTES, 5).coerceIn(0, 60)
+        val autoOn = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_AUTOROTATEWALLPAPERS, mins > 0)
+        val intervalMs = if (autoOn && mins > 0) mins * 60_000L else 0L
+        if (intervalMs <= 0L) {
+            wallpaperRotateIntervalMs = 0L
+            wallpaperNextRotateAtMs = 0L
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (forceReset || intervalMs != wallpaperRotateIntervalMs || wallpaperNextRotateAtMs <= 0L) {
+            wallpaperRotateIntervalMs = intervalMs
+            wallpaperNextRotateAtMs = now + intervalMs
+        }
+        val delay = (wallpaperNextRotateAtMs - now).coerceAtLeast(350L).coerceAtMost(intervalMs)
+        handler.postDelayed(wallpaperRotateRunnable, delay)
     }
 
     private var oledStep = 0
@@ -95,6 +159,7 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
     fun createNativeRoot(): FrameLayout {
         root.removeAllViews()
 
+        isControllerDestroyed = false
         // 1) Native Wallpaper Underlay (display-sized RGB_565 decoded in SettingsStore)
         lastWallpaperKey = SettingsStore.getActiveWallpaperCacheKey(context)
         val wpView = ImageView(context).apply {
@@ -112,6 +177,24 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
         }
         wallpaperUnderlay = wpView
         root.addView(wpView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        Thread {
+            try {
+                val bmp = SettingsStore.loadWallpaperUnderlayBitmap(context)
+                val freshAccent = SettingsStore.resolveAccentColor(context)
+                handler.post {
+                    if (isControllerDestroyed) return@post
+                    if (bmp != null && wpView.drawable == null) {
+                        wpView.setImageBitmap(bmp)
+                    }
+                    weather.setAccentColor(freshAccent)
+                    adhkar.setAccentColor(freshAccent)
+                    infoBar.setAccentColor(freshAccent)
+                    ticker.setAccentColor(freshAccent)
+                    clockWidget.setAccentColor(freshAccent)
+                    centerCard.setAccentColor(freshAccent)
+                }
+            } catch (_: Throwable) { }
+        }.start()
 
         // 2) Subtle Screen Dim Overlay (honors KEY_SCREENDIM)
         val dim = View(context).apply {
@@ -263,13 +346,12 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
                 try {
                     val bmp = SettingsStore.loadWallpaperUnderlayBitmap(context)
                     val freshAccent = SettingsStore.resolveAccentColor(context)
+                    val mode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_WALLPAPERTRANSITION, "fade")
                     handler.post {
-                        if (bmp != null) {
-                            wallpaperUnderlay?.apply {
-                                setImageBitmap(bmp)
-                                visibility = View.VISIBLE
-                                alpha = 1.0f
-                            }
+                        if (isControllerDestroyed) return@post
+                        val iv = wallpaperUnderlay
+                        if (iv != null && bmp != null) {
+                            NativeResourcePool.applyWallpaperTransition(iv, bmp, mode)
                         }
                         weather.setAccentColor(freshAccent)
                         adhkar.setAccentColor(freshAccent)
@@ -281,6 +363,7 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
                 } catch (_: Throwable) { }
             }.start()
         }
+        syncWallpaperRotateTimer()
 
         val accent = SettingsStore.resolveAccentColor(context)
         val dimAlpha = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_SCREENDIM, 0.0f).coerceIn(0f, 0.78f)
@@ -359,9 +442,11 @@ class ScreensaverNativeController(private val context: Context) : NativeDataEngi
     }
 
     fun destroy() {
+        isControllerDestroyed = true
         NativeDataEngine.removeListener(this)
         handler.removeCallbacks(driftRunnable)
         handler.removeCallbacks(adhkarRotateRunnable)
+        handler.removeCallbacks(wallpaperRotateRunnable)
         handler.removeCallbacksAndMessages(null)
         try { clockWidget.stopTicking() } catch (_: Throwable) { }
         try { centerCard.destroy() } catch (_: Throwable) { }

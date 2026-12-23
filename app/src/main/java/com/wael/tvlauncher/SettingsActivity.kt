@@ -36,6 +36,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -265,6 +266,11 @@ class SettingsActivity : Activity() {
     private var cardSubTab: String = "card" // "card", "sports", "imsakiyyah", "news"
     private var appearanceSubTab: String = "bg" // "bg" or "clock"
     private var wpFetchStatus: String = ""
+    private var photoFetchStatus: String = ""
+    private var wpTransitionPreviewToken: Int = 0
+    private var lastRenderedWpTransitionToken: Int = 0
+    private var lastRenderedWpIdx: Int = -1
+    private var appearancePreviewWpView: ImageView? = null
     private var locSearchStatus: String = ""
     private var onlineCities: List<JSONObject> = emptyList()
     private var resetArmed: Boolean = false
@@ -1178,8 +1184,12 @@ class SettingsActivity : Activity() {
         }
 
         val wpIdx = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERIDX, 0)
+        val wpTransitionMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WALLPAPERTRANSITION, "fade")
+        val wpRotateMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERROTATEMINUTES, 5)
+        val wpAutoRotate = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_AUTOROTATEWALLPAPERS, true)
         val dimPct = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENDIM, 0f)
-        val sig = "$secId|$focusedElementPreview|$focusedScreensaverGroup|$accentColor|$pageBgColor|$wpIdx|$dimPct|" +
+        val sig = "$secId|$focusedElementPreview|$focusedScreensaverGroup|$accentColor|$pageBgColor|$wpIdx|$wpTransitionMode|$wpRotateMin|$wpAutoRotate|$wpTransitionPreviewToken|$dimPct|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_CUSTOMWALLPAPERS, "")}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COLORPULLDEGREE, 1.0f)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")}|" +
@@ -1296,6 +1306,12 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_REMINDEROVERLAYSTYLE, "top-capsule")}"
         if (sig == lastSmartPreviewSig && previewSmartBox.childCount > 0) return
         lastSmartPreviewSig = sig
+        val prevAppearanceWpDrawable = if (secId == "appearance") appearancePreviewWpView?.drawable else null
+        val triggerWpTransitionFromChip = secId == "appearance" && wpTransitionPreviewToken != lastRenderedWpTransitionToken
+        val triggerWpTransitionFromIdx = secId == "appearance" && lastRenderedWpIdx >= 0 && lastRenderedWpIdx != wpIdx
+        lastRenderedWpTransitionToken = wpTransitionPreviewToken
+        lastRenderedWpIdx = wpIdx
+        if (secId != "appearance") appearancePreviewWpView = null
         previewSmartBox.removeAllViews()
         previewSmartBox.clipChildren = false
         previewSmartBox.clipToPadding = false
@@ -2532,34 +2548,101 @@ class SettingsActivity : Activity() {
                     "custom" -> "لون مخصص"
                     else -> "تكيفي مع الخلفية"
                 }
-                val swatch = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                val transLabel = when (wpTransitionMode) {
+                    "zoom" -> "تكبير"
+                    "slide" -> "انزلاق"
+                    "flash" -> "توهّج ضوئي"
+                    "none" -> "فوري"
+                    else -> "تلاشي"
+                }
+                val rotLabel = if (!wpAutoRotate || wpRotateMin <= 0) "متوقف" else "كل $wpRotateMin د"
+
+                // Live rounded wallpaper stage inside Column 3 with live transition playback
+                val wpStage = FrameLayout(this).apply {
+                    clipToOutline = true
+                    outlineProvider = ViewOutlineProvider.BACKGROUND
                     background = GradientDrawable().apply {
                         cornerRadius = dp(14).toFloat()
                         orientation = GradientDrawable.Orientation.TL_BR
                         colors = intArrayOf(
-                            Color.argb(235, (ar * 0.48f + 18).toInt().coerceAtMost(255), (ag * 0.48f + 26).toInt().coerceAtMost(255), (ab * 0.48f + 44).toInt().coerceAtMost(255)),
+                            Color.argb(235, (ar * 0.42f + 16).toInt().coerceAtMost(255), (ag * 0.42f + 22).toInt().coerceAtMost(255), (ab * 0.42f + 38).toInt().coerceAtMost(255)),
                             pageBgColor
                         )
-                        setStroke(dp(1), accentColor)
+                        setStroke(dp(1), Color.argb(170, ar, ag, ab))
                     }
                 }
-                swatch.addView(TextView(this).apply {
-                    text = "🎨 المظهر النشط • خلفية #${wpIdx + 1}"
-                    textSize = 11.5f
+                val wpImgView = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    if (prevAppearanceWpDrawable != null) setImageDrawable(prevAppearanceWpDrawable)
+                }
+                appearancePreviewWpView = wpImgView
+                wpStage.addView(wpImgView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+                val bottomScrim = View(this).apply {
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(Color.TRANSPARENT, Color.argb(195, 8, 12, 22))
+                    )
+                }
+                wpStage.addView(bottomScrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52), Gravity.BOTTOM))
+
+                val badgeBox = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(8), dp(4), dp(8), dp(6))
+                }
+                badgeBox.addView(TextView(this).apply {
+                    text = "🖼️ خلفية #${wpIdx + 1} • انتقال: $transLabel"
+                    textSize = 10.6f
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
                 })
-                val chipRow = newFlowRow(hGapDp = 4, vGapDp = 4).apply {
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) }
+                wpStage.addView(badgeBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+                previewSmartBox.addView(wpStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)).apply {
+                    bottomMargin = dp(8)
+                })
+
+                val reqToken = "$wpIdx|$wpTransitionMode|$wpTransitionPreviewToken|${wpStage.hashCode()}"
+                wpStage.tag = reqToken
+                val appCtx = applicationContext
+                ioExecutor.execute {
+                    val targetBmp = SettingsStore.loadWallpaperUnderlayBitmap(appCtx)
+                    var demoPrevBmp: Bitmap? = null
+                    if (triggerWpTransitionFromChip) {
+                        try {
+                            val totalWp = SettingsStore.getWallpaperCount(appCtx).coerceAtLeast(1)
+                            val altAssetIdx = if (totalWp > 1) (wpIdx + 1) % DEFAULT_WALLPAPER_THUMBS.size else 1
+                            assets.open(DEFAULT_WALLPAPER_THUMBS[altAssetIdx % DEFAULT_WALLPAPER_THUMBS.size]).use { ins ->
+                                demoPrevBmp = decodeSampledBitmap(ins.readBytes(), 420, 240)
+                            }
+                        } catch (_: Throwable) { }
+                    }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || wpStage.tag != reqToken || wpImgView.parent == null) return@runOnUiThread
+                        val bmp = targetBmp ?: return@runOnUiThread
+                        wpStage.post {
+                            if (isFinishing || isDestroyed || wpStage.tag != reqToken || wpImgView.parent == null) return@post
+                            if (triggerWpTransitionFromChip && demoPrevBmp != null) {
+                                wpImgView.setImageBitmap(demoPrevBmp)
+                            }
+                            if ((triggerWpTransitionFromChip || triggerWpTransitionFromIdx) && wpImgView.drawable != null) {
+                                NativeResourcePool.applyWallpaperTransition(wpImgView, bmp, wpTransitionMode)
+                            } else {
+                                NativeResourcePool.applyWallpaperTransition(wpImgView, bmp, "none")
+                            }
+                        }
+                    }
                 }
-                chipRow.addView(makeGlassPill(if (colorMode == "adaptive") "لون تكيفي" else "لون مخصص", active = true, textSp = 8.6f))
-                chipRow.addView(makeGlassPill(bgThemeName, textSp = 8.6f))
-                swatch.addView(chipRow)
-                previewSmartBox.addView(swatch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+                val chipRow = newFlowRow(hGapDp = 4, vGapDp = 4).apply {
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                }
+                chipRow.addView(makeGlassPill(if (colorMode == "adaptive") "لون تكيفي" else "لون مخصص", active = true, textSp = 8.4f))
+                chipRow.addView(makeGlassPill(bgThemeName, textSp = 8.4f))
+                chipRow.addView(makeGlassPill("⏱️ $rotLabel", textSp = 8.4f))
+                previewSmartBox.addView(chipRow)
                 addGlassMeter("🎨 درجة سحب اللون من الخلفية", pullDeg)
                 addGlassMeter("🌙 تعتيم الشاشة", dimPct.coerceIn(0f, 0.7f))
             }
@@ -3089,6 +3172,23 @@ class SettingsActivity : Activity() {
             markSessionDirty(SettingsStore.KEY_WALLPAPERROTATEMINUTES, SettingsStore.KEY_AUTOROTATEWALLPAPERS)
             updateLivePreview()
             rerenderKeepFocus("chip:تبديل الخلفية تلقائياً:$it")
+        }
+
+        val wpTransition = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WALLPAPERTRANSITION, "fade")
+        addChoiceChips(
+            "حركة انتقال الخلفية",
+            listOf(
+                "fade" to "تلاشي",
+                "zoom" to "تكبير (Ken Burns)",
+                "slide" to "انزلاق",
+                "flash" to "توهّج ضوئي",
+                "none" to "فوري"
+            ),
+            wpTransition
+        ) { mode ->
+            wpTransitionPreviewToken++
+            savePref(SettingsStore.KEY_WALLPAPERTRANSITION, mode)
+            rerenderKeepFocus("chip:حركة انتقال الخلفية:$mode")
         }
 
         addSectionTitle("لون السمة التكيفي")
@@ -4040,7 +4140,8 @@ class SettingsActivity : Activity() {
                 addToggleRow("نقاط التقدم أسفل الصورة", SettingsStore.KEY_PHOTOCARDSHOWDOTS, true)
                 addToggleRow("شريط التقدم المتحرك للصور", SettingsStore.KEY_PHOTOCARDSHOWPROGRESS, true)
                 val photoImgs = parseJsonArrayPref(sp, SettingsStore.KEY_PHOTOCARDIMAGES)
-                detailContainer.addView(makeRowAction("➕ إضافة رابط صورة لبطاقة الصور (الحالية: ${photoImgs.length()})", "إضافة", focusTag = "pc:add") {
+                val photoActRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+                photoActRow.addView(makeActionBtn("➕ إضافة رابط صورة (${photoImgs.length()})", focusTag = "pc:add") {
                     promptOneInput("رابط صورة لبطاقة الصور", "https://...", "https://") { url ->
                         if (url.startsWith("http", ignoreCase = true)) {
                             photoImgs.put(url.trim())
@@ -4049,6 +4150,11 @@ class SettingsActivity : Activity() {
                         }
                     }
                 })
+                photoActRow.addView(makeActionBtn("🌐 جلب صور عشوائية للبطاقة", focusTag = "pc:fetch") {
+                    fetchOnlinePhotoCardImages()
+                })
+                detailContainer.addView(photoActRow)
+                if (photoFetchStatus.isNotBlank()) addInfoCard("حالة صور البطاقة", photoFetchStatus)
                 if (photoImgs.length() > 0) {
                     val imgRow = newFlowRow(hGapDp = 6, vGapDp = 4)
                     for (i in 0 until photoImgs.length()) {
@@ -5493,8 +5599,172 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private data class OnlineImageCandidate(
+        val name: String,
+        val url: String,
+        val thumbUrl: String
+    )
+
+    private fun fetchRandomOnlineImages(
+        seenUrls: Set<String>,
+        desiredCount: Int,
+        fallbackSeedsCount: Int = 6
+    ): List<OnlineImageCandidate> {
+        val rng = java.util.Random(System.nanoTime() xor System.currentTimeMillis())
+        val cb = System.currentTimeMillis()
+        val seen = HashSet<String>(seenUrls)
+        val candidates = ArrayList<OnlineImageCandidate>()
+
+        fun addCandidate(name: String, url: String, thumbUrl: String = makeThumbUrl(url)) {
+            val u = url.trim()
+            if (!u.startsWith("http", ignoreCase = true)) return
+            if (!seen.add(u)) return
+            candidates.add(OnlineImageCandidate(name.trim().ifBlank { "منظر طبيعي" }.take(30), u, thumbUrl.trim().ifBlank { u }))
+        }
+
+        val randHexSeed = buildString {
+            val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+            repeat(6) { append(chars[rng.nextInt(chars.length)]) }
+        }
+
+        // 1) Wallhaven public search API (true random seed + randomized page + random query)
+        val whQueries = listOf(
+            "mountain landscape", "ocean sunset", "forest sunlight", "desert dunes",
+            "waterfall nature", "aurora night", "alpine lake", "islamic architecture"
+        ).shuffled(rng).take(2)
+        for (q in whQueries) {
+            try {
+                val page = 1 + rng.nextInt(8)
+                val encQ = URLEncoder.encode(q, "UTF-8")
+                val endpoint = "https://wallhaven.cc/api/v1/search?q=$encQ&categories=100&purity=100&atleast=1920x1080&ratios=16x9,16x10&sorting=random&seed=$randHexSeed&page=$page&cb=$cb"
+                val conn = URL(endpoint).openConnection() as HttpURLConnection
+                conn.setRequestProperty("User-Agent", "MihwarTVLauncher/1.0")
+                conn.connectTimeout = 4500
+                conn.readTimeout = 4500
+                val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                conn.disconnect()
+                val arr = root.optJSONArray("data")
+                if (arr != null) {
+                    val picks = (0 until arr.length()).shuffled(rng)
+                    for (idx in picks) {
+                        val item = arr.optJSONObject(idx) ?: continue
+                        val fullUrl = item.optString("path", "")
+                        val smallThumb = item.optJSONObject("thumbs")?.optString("small", "") ?: ""
+                        if (fullUrl.startsWith("http")) {
+                            addCandidate("خلفيات HD • ${q.substringBefore(' ')}", fullUrl, smallThumb.ifBlank { makeThumbUrl(fullUrl) })
+                        }
+                    }
+                }
+            } catch (_: Throwable) { }
+        }
+
+        // 2) Bing UHD Wallpaper Feed (randomized index + randomized regional market)
+        val bingMarkets = listOf("en-US", "ar-EG", "de-DE", "ja-JP", "en-GB", "fr-FR").shuffled(rng)
+        val bingIndices = (0..7).shuffled(rng).take(4)
+        for (i in bingIndices.indices) {
+            try {
+                val idx = bingIndices[i]
+                val mkt = bingMarkets[i % bingMarkets.size]
+                val conn = URL("https://bing.biturl.top/?resolution=UHD&format=json&index=$idx&mkt=$mkt&cb=$cb").openConnection() as HttpURLConnection
+                conn.setRequestProperty("User-Agent", "MihwarTVLauncher/1.0")
+                conn.connectTimeout = 4000
+                conn.readTimeout = 4000
+                val obj = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                conn.disconnect()
+                val fullUrl = obj.optString("url", "")
+                val title = obj.optString("copyright", "Bing UHD").substringBefore("(").trim()
+                if (fullUrl.startsWith("http")) {
+                    addCandidate(title.ifBlank { "صورة عالمية" }, fullUrl, makeThumbUrl(fullUrl))
+                }
+            } catch (_: Throwable) { }
+        }
+
+        // 3) Wikimedia Commons (randomized scenic topics + randomized offset + cache buster)
+        val wmTopics = listOf(
+            "mountain valley sunrise panorama",
+            "ocean cliff sunset landscape",
+            "islamic mosque courtyard architecture",
+            "alpine lake pine forest",
+            "sahara desert dunes twilight",
+            "waterfall tropical canyon"
+        ).shuffled(rng).take(2)
+        for (topic in wmTopics) {
+            try {
+                val offset = rng.nextInt(40)
+                val q = URLEncoder.encode(topic, "UTF-8")
+                val wmUrl = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrnamespace=6&gsrlimit=8&gsroffset=$offset&prop=imageinfo&iiprop=url&iiurlwidth=1280&format=json&cb=$cb"
+                val wmConn = URL(wmUrl).openConnection() as HttpURLConnection
+                wmConn.setRequestProperty("User-Agent", "MihwarTVLauncher/1.0")
+                wmConn.connectTimeout = 4500
+                wmConn.readTimeout = 4500
+                val pages = JSONObject(wmConn.inputStream.bufferedReader().use { it.readText() })
+                    .optJSONObject("query")?.optJSONObject("pages")
+                wmConn.disconnect()
+                if (pages != null) {
+                    val keys = ArrayList<String>().apply { pages.keys().forEach { add(it) } }.shuffled(rng)
+                    for (k in keys) {
+                        val pageObj = pages.optJSONObject(k) ?: continue
+                        val ii = pageObj.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                        val rawThumb = ii.optString("thumburl", "")
+                        val u = if (rawThumb.isNotBlank()) rawThumb else ii.optString("url", "")
+                        val lower = u.lowercase(Locale.ROOT)
+                        if (u.startsWith("http") && (lower.contains(".jpg") || lower.contains(".jpeg") || lower.contains(".png") || lower.contains(".webp"))) {
+                            val title = pageObj.optString("title", "معلم")
+                                .replace("File:", "").substringBeforeLast('.').replace('_', ' ').take(24)
+                            addCandidate(title, u, makeThumbUrl(u))
+                        }
+                    }
+                }
+            } catch (_: Throwable) { }
+        }
+
+        // 4) NASA Image & Video Library (randomized cosmic topic + random page)
+        try {
+            val nasaTopic = listOf("nebula", "aurora", "earth from space", "galaxy", "cosmos").shuffled(rng).first()
+            val page = 1 + rng.nextInt(4)
+            val nasaUrl = "https://images-api.nasa.gov/search?q=${URLEncoder.encode(nasaTopic, "UTF-8")}&media_type=image&page=$page&page_size=10&cb=$cb"
+            val conn = URL(nasaUrl).openConnection() as HttpURLConnection
+            conn.setRequestProperty("User-Agent", "MihwarTVLauncher/1.0")
+            conn.connectTimeout = 4500
+            conn.readTimeout = 4500
+            val items = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                .optJSONObject("collection")?.optJSONArray("items")
+            conn.disconnect()
+            if (items != null) {
+                val picks = (0 until items.length()).shuffled(rng).take(4)
+                for (idx in picks) {
+                    val item = items.optJSONObject(idx) ?: continue
+                    val href = item.optJSONArray("links")?.optJSONObject(0)?.optString("href", "") ?: ""
+                    val title = item.optJSONArray("data")?.optJSONObject(0)?.optString("title", "فضاء") ?: "فضاء"
+                    if (href.startsWith("http") && !href.endsWith(".srt")) {
+                        addCandidate("NASA • ${title.take(18)}", href, href)
+                    }
+                }
+            }
+        } catch (_: Throwable) { }
+
+        // Shuffle online candidates so each fetch produces a distinct order & mix
+        val shuffledOnline = candidates.shuffled(rng).take(desiredCount).toMutableList()
+
+        // 5) Fallback dynamic random Picsum seeds (always unique via timestamp + random nonce, never miwhar0..N)
+        if (shuffledOnline.size < desiredCount && fallbackSeedsCount > 0) {
+            val needed = minOf(fallbackSeedsCount, desiredCount - shuffledOnline.size)
+            for (i in 0 until needed) {
+                val randNum = 100000 + rng.nextInt(899999)
+                val seed = "w${cb % 1000000}-$randNum-$i"
+                val full = "https://picsum.photos/seed/$seed/1280/720"
+                val thumb = "https://picsum.photos/seed/$seed/320/180"
+                if (seen.add(full)) {
+                    shuffledOnline.add(OnlineImageCandidate("لقطة متجددة #${1 + rng.nextInt(999)}", full, thumb))
+                }
+            }
+        }
+
+        return shuffledOnline.take(desiredCount)
+    }
+
     private fun fetchOnlineWallpapers() {
-        wpFetchStatus = "جاري جلب خلفيات سريعة عالية الدقة..."
+        wpFetchStatus = "جاري جلب خلفيات جديدة ومتنوعة عالية الدقة..."
         rerenderKeepFocus("wp:fetch")
         val prefsNow = SettingsStore.prefs(this)
         val existing = parseJsonArrayPref(prefsNow, SettingsStore.KEY_CUSTOMWALLPAPERS)
@@ -5502,66 +5772,17 @@ class SettingsActivity : Activity() {
         for (i in 0 until existing.length()) {
             existing.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() }?.let { seenUrls.add(it) }
         }
-        val seedOffset = existing.length()
         ioExecutor.execute {
-            val found = ArrayList<JSONObject>()
-            fun add(name: String, url: String, thumbUrl: String = makeThumbUrl(url)) {
-                if (!url.startsWith("http")) return
-                if (!seenUrls.add(url)) return
-                found.add(JSONObject().apply {
-                    put("id", "wp-${System.currentTimeMillis()}-${found.size}")
-                    put("name", name.take(30))
-                    put("url", url)
-                    put("thumbUrl", thumbUrl)
-                })
-            }
-            // Fast direct Unsplash CDN photos (lightweight 320x180 thumbnails + crisp 1280px wallpaper)
-            val unsplashIds = listOf(
-                "photo-1506744038136-46273834b3fb" to "جبال وبحيرة",
-                "photo-1469474968028-56623f02e42e" to "وادي الشمس",
-                "photo-1470071459604-3b5ec3a7fe05" to "ضباب القمم",
-                "photo-1441974231531-c6227db76b6e" to "غابة مضيئة",
-                "photo-1501785888041-af3ef285b470" to "ساحل هادئ",
-                "photo-1519681393784-d120267933ba" to "ليل النجوم",
-                "photo-1507525428034-b723cf961d3e" to "شاطئ ذهبي",
-                "photo-1472214103451-9374bd1c798e" to "مروج خضراء",
-                "photo-1464822759023-fed622ff2c3b" to "قمم ثلجية",
-                "photo-1433086966358-54859d0ed716" to "شلال طبيعي"
-            )
-            unsplashIds.forEach { (id, title) ->
-                add(
-                    title,
-                    "https://images.unsplash.com/$id?w=1280&q=80&auto=format&fit=crop",
-                    "https://images.unsplash.com/$id?w=320&h=180&q=70&auto=format&fit=crop"
-                )
-            }
-            // Picsum Photos CDN (320x180 fast thumbnail + 1280x720 full wallpaper)
-            for (i in 0 until 12) {
-                val seed = "mihwar${seedOffset + i}"
-                add(
-                    "منظر ${seedOffset + i + 1}",
-                    "https://picsum.photos/seed/$seed/1280/720",
-                    "https://picsum.photos/seed/$seed/320/180"
-                )
-            }
-            // Wikimedia Commons scaled thumbnails (5s fast timeout)
-            try {
-                val q = URLEncoder.encode("islamic mosque architecture sunset", "UTF-8")
-                val wmConn = URL("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrnamespace=6&gsrlimit=4&prop=imageinfo&iiprop=url&iiurlwidth=1280&format=json").openConnection() as HttpURLConnection
-                wmConn.setRequestProperty("User-Agent", "MihwarTVLauncher/1.0")
-                wmConn.connectTimeout = 5000; wmConn.readTimeout = 5000
-                val pages = JSONObject(wmConn.inputStream.bufferedReader().use { it.readText() }).optJSONObject("query")?.optJSONObject("pages")
-                pages?.keys()?.forEach { k ->
-                    val ii = pages.optJSONObject(k)?.optJSONArray("imageinfo")?.optJSONObject(0)
-                    val rawThumb = ii?.optString("thumburl", "") ?: ""
-                    val u = if (rawThumb.isNotBlank()) rawThumb else (ii?.optString("url", "") ?: "")
-                    if (u.startsWith("http")) {
-                        val title = pages.optJSONObject(k)?.optString("title", "معلم")?.replace("File:", "")?.substringBeforeLast('.')?.take(22) ?: "معلم"
-                        add(title, u, makeThumbUrl(u))
-                    }
+            val picked = fetchRandomOnlineImages(seenUrls, desiredCount = 12, fallbackSeedsCount = 5)
+            val stamp = System.currentTimeMillis()
+            val found = picked.mapIndexed { idx, item ->
+                JSONObject().apply {
+                    put("id", "wp-$stamp-$idx")
+                    put("name", item.name)
+                    put("url", item.url)
+                    put("thumbUrl", item.thumbUrl)
                 }
-            } catch (_: Throwable) { }
-
+            }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 var added = 0
@@ -5580,12 +5801,50 @@ class SettingsActivity : Activity() {
                         }
                     }
                     if (added > 0) savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, cur)
-                    wpFetchStatus = if (added > 0) "✓ تمت إضافة $added خلفية جديدة بنجاح!"
-                    else "كل الخلفيات المتاحة مضافة مسبقاً"
+                    wpFetchStatus = if (added > 0) "✓ تمت إضافة $added خلفية عشوائية جديدة بنجاح!"
+                    else "حاول مجدداً للحصول على دفعة جديدة"
                 } else {
                     wpFetchStatus = "تعذر الاتصال بخوادم الخلفيات حالياً — تحقق من الإنترنت"
                 }
                 if (activeSectionId == "appearance" && openedSectionId == "appearance") rerenderKeepFocus("wp:fetch")
+            }
+        }
+    }
+
+    private fun fetchOnlinePhotoCardImages() {
+        photoFetchStatus = "جاري جلب صور عشوائية جديدة لبطاقة الصور..."
+        rerenderKeepFocus("pc:fetch")
+        val spNow = SettingsStore.prefs(this)
+        val existing = parseJsonArrayPref(spNow, SettingsStore.KEY_PHOTOCARDIMAGES)
+        val seenUrls = HashSet<String>()
+        for (i in 0 until existing.length()) {
+            existing.optString(i, "").trim().takeIf { it.isNotBlank() }?.let { seenUrls.add(it) }
+        }
+        ioExecutor.execute {
+            val picked = fetchRandomOnlineImages(seenUrls, desiredCount = 8, fallbackSeedsCount = 4)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                var added = 0
+                if (picked.isNotEmpty()) {
+                    val sp = SettingsStore.prefs(this)
+                    val cur = parseJsonArrayPref(sp, SettingsStore.KEY_PHOTOCARDIMAGES)
+                    val curUrls = HashSet<String>()
+                    for (i in 0 until cur.length()) {
+                        cur.optString(i, "").trim().takeIf { it.isNotBlank() }?.let { curUrls.add(it) }
+                    }
+                    picked.forEach { c ->
+                        if (curUrls.add(c.url)) {
+                            cur.put(c.url)
+                            added++
+                        }
+                    }
+                    if (added > 0) savePref(SettingsStore.KEY_PHOTOCARDIMAGES, cur)
+                    photoFetchStatus = if (added > 0) "✓ تمت إضافة $added صورة جديدة إلى بطاقة الصور!"
+                    else "لم يتم العثور على صور إضافية حالياً"
+                } else {
+                    photoFetchStatus = "تعذر الاتصال بخوادم الصور حالياً — تحقق من الإنترنت"
+                }
+                if (activeSectionId == "card" && openedSectionId == "card") rerenderKeepFocus("pc:fetch")
             }
         }
     }

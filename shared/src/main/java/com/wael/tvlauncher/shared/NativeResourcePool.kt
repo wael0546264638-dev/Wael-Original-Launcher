@@ -4,12 +4,17 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewPropertyAnimator
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.widget.ImageView
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -165,6 +170,147 @@ object NativeResourcePool {
                 try { view.setLayerType(View.LAYER_TYPE_NONE, null) } catch (_: Throwable) { }
             }
         })
+    }
+
+    /**
+     * Smoothly transitions a wallpaper ImageView to a new bitmap using one of:
+     * "fade", "zoom" (Ken Burns), "slide", "flash" (cross-light), or "none".
+     * Automatically cleans up transient overlay views to keep TV memory minimal.
+     */
+    fun applyWallpaperTransition(
+        wallpaperView: ImageView,
+        newBitmap: Bitmap,
+        transitionMode: String,
+        onReady: (() -> Unit)? = null
+    ) {
+        val mode = transitionMode.trim().lowercase().ifBlank { "fade" }
+        try { wallpaperView.animate().cancel() } catch (_: Throwable) { }
+        val parent = wallpaperView.parent as? ViewGroup
+
+        // Clean up any stale in-flight transition overlay views
+        if (parent != null) {
+            for (i in parent.childCount - 1 downTo 0) {
+                val child = parent.getChildAt(i)
+                val t = child?.tag as? String
+                if (t == "wp_transition_overlay" || t == "wp_flash_overlay") {
+                    try { child.animate().cancel() } catch (_: Throwable) { }
+                    try { parent.removeViewAt(i) } catch (_: Throwable) { }
+                }
+            }
+        }
+
+        val prevDrawable = wallpaperView.drawable
+        if (mode == "none" || prevDrawable == null || parent == null || wallpaperView.width <= 0) {
+            wallpaperView.alpha = 1f
+            wallpaperView.scaleX = 1f
+            wallpaperView.scaleY = 1f
+            wallpaperView.translationX = 0f
+            wallpaperView.setImageBitmap(newBitmap)
+            wallpaperView.visibility = View.VISIBLE
+            onReady?.invoke()
+            return
+        }
+
+        val ghostView = ImageView(wallpaperView.context).apply {
+            tag = "wp_transition_overlay"
+            scaleType = wallpaperView.scaleType
+            setImageDrawable(prevDrawable)
+            alpha = 1f
+            isFocusable = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val insertIdx = (parent.indexOfChild(wallpaperView) + 1).coerceIn(0, parent.childCount)
+        val cloneLp = wallpaperView.layoutParams ?: ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        parent.addView(ghostView, insertIdx, cloneLp)
+
+        // Swap new wallpaper bitmap immediately underneath the ghost layer
+        wallpaperView.scaleX = 1f
+        wallpaperView.scaleY = 1f
+        wallpaperView.translationX = 0f
+        wallpaperView.alpha = 1f
+        wallpaperView.setImageBitmap(newBitmap)
+        wallpaperView.visibility = View.VISIBLE
+
+        fun removeGhost() {
+            try { (ghostView.parent as? ViewGroup)?.removeView(ghostView) } catch (_: Throwable) { }
+            try { ghostView.setImageDrawable(null) } catch (_: Throwable) { }
+        }
+
+        when (mode) {
+            "zoom" -> {
+                wallpaperView.alpha = 0f
+                wallpaperView.scaleX = 1.09f
+                wallpaperView.scaleY = 1.09f
+                runWithTemporaryLayer(ghostView) {
+                    alpha(0f).scaleX(1.11f).scaleY(1.11f).setDuration(820L)
+                        .setInterpolator(AccelerateDecelerateInterpolator())
+                }
+                ghostView.postDelayed({ removeGhost() }, 850L)
+                runWithTemporaryLayer(wallpaperView) {
+                    alpha(1f).scaleX(1f).scaleY(1f).setDuration(920L)
+                        .setInterpolator(DecelerateInterpolator(1.5f))
+                }
+                onReady?.invoke()
+            }
+
+            "slide" -> {
+                val dist = (wallpaperView.width.toFloat().coerceAtLeast(320f)) * 0.44f
+                wallpaperView.alpha = 0f
+                wallpaperView.translationX = dist
+                runWithTemporaryLayer(ghostView) {
+                    translationX(-dist * 0.55f).alpha(0f).setDuration(600L)
+                        .setInterpolator(DecelerateInterpolator(1.6f))
+                }
+                ghostView.postDelayed({ removeGhost() }, 630L)
+                runWithTemporaryLayer(wallpaperView) {
+                    translationX(0f).alpha(1f).setDuration(620L)
+                        .setInterpolator(DecelerateInterpolator(1.7f))
+                }
+                onReady?.invoke()
+            }
+
+            "flash" -> {
+                wallpaperView.alpha = 0f
+                val flashView = View(wallpaperView.context).apply {
+                    tag = "wp_flash_overlay"
+                    setBackgroundColor(Color.WHITE)
+                    alpha = 0f
+                    isFocusable = false
+                    isClickable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+                parent.addView(flashView, (insertIdx + 1).coerceAtMost(parent.childCount), cloneLp)
+                flashView.animate().alpha(0.56f).setDuration(170L)
+                    .setInterpolator(AccelerateDecelerateInterpolator())
+                    .withEndAction {
+                        wallpaperView.alpha = 1f
+                        removeGhost()
+                        flashView.animate().alpha(0f).setDuration(520L)
+                            .setInterpolator(DecelerateInterpolator(1.4f))
+                            .withEndAction {
+                                try { (flashView.parent as? ViewGroup)?.removeView(flashView) } catch (_: Throwable) { }
+                            }.start()
+                    }.start()
+                onReady?.invoke()
+            }
+
+            else -> {
+                // Default "fade": silky smooth crossfade with zero black gap
+                wallpaperView.alpha = 0f
+                runWithTemporaryLayer(ghostView) {
+                    alpha(0f).setDuration(680L).setInterpolator(AccelerateDecelerateInterpolator())
+                }
+                ghostView.postDelayed({ removeGhost() }, 710L)
+                runWithTemporaryLayer(wallpaperView) {
+                    alpha(1f).setDuration(680L).setInterpolator(AccelerateDecelerateInterpolator())
+                }
+                onReady?.invoke()
+            }
+        }
     }
 
     /** Clear cached Paint objects under severe memory pressure. */

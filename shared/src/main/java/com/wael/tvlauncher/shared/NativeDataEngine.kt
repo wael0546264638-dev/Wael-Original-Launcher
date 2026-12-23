@@ -86,9 +86,10 @@ object NativeDataEngine {
     )
 
     data class SacredItem(
-        val kind: String,
+        val kind: String, // "quran" or "hadith"
         val text: String,
-        val reference: String
+        val reference: String,
+        val explanation: String = ""
     )
 
     data class AdhkarItem(
@@ -630,37 +631,109 @@ object NativeDataEngine {
     private fun parseSacredAndAdhkar(context: Context): Pair<List<SacredItem>, List<AdhkarItem>> {
         val sacred = ArrayList<SacredItem>()
         val adhkar = ArrayList<AdhkarItem>()
+        val verses = ArrayList<SacredItem>()
+        val hadiths = ArrayList<SacredItem>()
+        val seenVerses = HashSet<String>()
+        val seenHadiths = HashSet<String>()
         try {
             val raw = readAssetText(context, "data/main/quran_hadith_main.json")
             if (raw.isNotBlank()) {
                 val root = JSONObject(raw)
+
+                // 1) Paired daily Verses & Hadiths (highest curation priority)
                 val vh = root.optJSONArray("VERSES_AND_HADITHS")
                 if (vh != null) {
                     for (i in 0 until vh.length()) {
                         val o = vh.optJSONObject(i) ?: continue
                         val verseTxt = o.optString("verse", o.optString("text", "")).trim()
-                        val verseRef = o.optString("surah", o.optString("source", o.optString("ref", "")))
-                        if (verseTxt.isNotBlank()) {
-                            sacred.add(
+                        val verseRef = o.optString("surah", o.optString("source", o.optString("ref", ""))).trim()
+                        val tafsir = o.optString("tafsir", o.optString("explanation", "")).trim()
+                        if (verseTxt.isNotBlank() && seenVerses.add(verseTxt)) {
+                            verses.add(
                                 SacredItem(
-                                    kind = o.optString("kind", o.optString("type", "آية قرآنية")),
+                                    kind = "quran",
                                     text = verseTxt,
-                                    reference = verseRef
+                                    reference = verseRef,
+                                    explanation = tafsir
                                 )
                             )
                         }
                         val hadithTxt = o.optString("hadith", "").trim()
-                        if (hadithTxt.isNotBlank()) {
-                            sacred.add(
+                        val hadithRef = o.optString("hadithSource", "").trim()
+                        val hadithSharh = o.optString("hadithSharh", o.optString("sharh", "")).trim()
+                        if (hadithTxt.isNotBlank() && seenHadiths.add(hadithTxt)) {
+                            hadiths.add(
                                 SacredItem(
-                                    kind = "حديث شريف",
+                                    kind = "hadith",
                                     text = hadithTxt,
-                                    reference = o.optString("hadithSource", "")
+                                    reference = hadithRef,
+                                    explanation = hadithSharh
                                 )
                             )
                         }
                     }
                 }
+
+                // 2) Mushaf Surahs (Ayahs with concise Tafsir)
+                val surahs = root.optJSONArray("MUSHAF_SURAHS")
+                if (surahs != null) {
+                    for (sIdx in 0 until surahs.length()) {
+                        val sObj = surahs.optJSONObject(sIdx) ?: continue
+                        val surahName = sObj.optString("name", "").trim()
+                        val ayahs = sObj.optJSONArray("ayahs") ?: continue
+                        for (aIdx in 0 until ayahs.length()) {
+                            val aObj = ayahs.optJSONObject(aIdx) ?: continue
+                            val aNum = aObj.optInt("n", 0)
+                            val aText = aObj.optString("text", "").trim()
+                            val aTafsir = aObj.optString("tafsir", "").trim()
+                            // Skip standalone opening basmalah so every rotated verse has distinct reflection value
+                            if (aNum == 1 && surahName.contains("الفاتحة") && verses.isNotEmpty()) continue
+                            if (aText.isNotBlank() && seenVerses.add(aText)) {
+                                val ref = when {
+                                    surahName.isNotBlank() && aNum > 0 -> "$surahName · الآية $aNum"
+                                    surahName.isNotBlank() -> surahName
+                                    else -> ""
+                                }
+                                verses.add(
+                                    SacredItem(
+                                        kind = "quran",
+                                        text = aText,
+                                        reference = ref,
+                                        explanation = aTafsir
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 3) Hadith Collection (Narrated Hadiths with concise Sharh)
+                val hc = root.optJSONArray("HADITH_COLLECTION")
+                if (hc != null) {
+                    for (i in 0 until hc.length()) {
+                        val o = hc.optJSONObject(i) ?: continue
+                        val hTxt = o.optString("hadith", "").trim()
+                        val src = o.optString("source", "").trim()
+                        val narrator = o.optString("narrator", "").substringBefore(" · ").trim()
+                        val ref = when {
+                            src.isNotBlank() && narrator.isNotBlank() -> "$src · $narrator"
+                            src.isNotBlank() -> src
+                            else -> narrator
+                        }
+                        val sharh = o.optString("sharh", "").trim()
+                        if (hTxt.isNotBlank() && seenHadiths.add(hTxt)) {
+                            hadiths.add(
+                                SacredItem(
+                                    kind = "hadith",
+                                    text = hTxt,
+                                    reference = ref,
+                                    explanation = sharh
+                                )
+                            )
+                        }
+                    }
+                }
+
                 val ad = root.optJSONArray("ADHKAR_LIST")
                 if (ad != null) {
                     for (i in 0 until ad.length()) {
@@ -676,6 +749,14 @@ object NativeDataEngine {
                 }
             }
         } catch (_: Throwable) { }
+
+        // Strictly interleave Quran Ayah -> Hadith -> Quran Ayah -> Hadith across all cycles
+        val maxLen = maxOf(verses.size, hadiths.size)
+        for (i in 0 until maxLen) {
+            if (verses.isNotEmpty()) sacred.add(verses[i % verses.size])
+            if (hadiths.isNotEmpty()) sacred.add(hadiths[i % hadiths.size])
+        }
+
         if (adhkar.isEmpty()) {
             adhkar.add(AdhkarItem("سبحان الله وبحمده، سبحان الله العظيم", "ذكر اليوم"))
             adhkar.add(AdhkarItem("الحمد لله رب العالمين", "ذكر اليوم"))

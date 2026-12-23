@@ -43,6 +43,7 @@ object SettingsStore {
     const val KEY_WALLPAPERIDX = "wallpaperIdx"
     const val KEY_WALLPAPERROTATEMINUTES = "wallpaperRotateMinutes"
     const val KEY_AUTOROTATEWALLPAPERS = "autoRotateWallpapers"
+    const val KEY_WALLPAPERTRANSITION = "wallpaperTransition"
     const val KEY_CUSTOMWALLPAPERS = "customWallpapers"
     const val KEY_THEMECOLORMODE = "themeColorMode"
     const val KEY_TICKERADAPTIVECOLOR = "tickerAdaptiveColor"
@@ -766,6 +767,9 @@ object SettingsStore {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (sp.getBoolean("__defaults_seeded_v2", false)) return
         val e = sp.edit()
+        if (!sp.contains(KEY_WALLPAPERROTATEMINUTES)) e.putInt(KEY_WALLPAPERROTATEMINUTES, 5)
+        if (!sp.contains(KEY_AUTOROTATEWALLPAPERS)) e.putBoolean(KEY_AUTOROTATEWALLPAPERS, true)
+        if (!sp.contains(KEY_WALLPAPERTRANSITION)) e.putString(KEY_WALLPAPERTRANSITION, "fade")
         if (!sp.contains(KEY_CITYID)) e.putString(KEY_CITYID, "jericho")
         if (!sp.contains(KEY_LOCATION)) {
             e.putString(
@@ -1439,38 +1443,79 @@ object SettingsStore {
         return if (existing != null && !existing.isRecycled) existing else null
     }
 
+    private sealed class WallpaperSpec(val cacheKey: String) {
+        class Bundled(cacheKey: String, val assetPath: String) : WallpaperSpec(cacheKey)
+        class LocalFile(cacheKey: String, val file: java.io.File) : WallpaperSpec(cacheKey)
+        class RemoteUrl(cacheKey: String, val url: String) : WallpaperSpec(cacheKey)
+    }
+
+    private fun buildWallpaperSpecs(context: Context): List<WallpaperSpec> {
+        val sp = prefs(context)
+        val specs = ArrayList<WallpaperSpec>(BUNDLED_WALLPAPER_ASSETS.size + 16)
+        for (asset in BUNDLED_WALLPAPER_ASSETS) {
+            specs.add(WallpaperSpec.Bundled("asset:$asset", asset))
+        }
+        val customRaw = getStringSafely(sp, KEY_CUSTOMWALLPAPERS, "[]")
+        try {
+            if (customRaw.trim().startsWith("[")) {
+                val arr = org.json.JSONArray(customRaw)
+                for (i in 0 until arr.length()) {
+                    val u = arr.optJSONObject(i)?.optString("url", "")?.trim() ?: ""
+                    when {
+                        u.startsWith(LOCAL_WP_URL_PREFIX) -> {
+                            resolveLocalWallpaperFile(context, u.removePrefix(LOCAL_WP_URL_PREFIX))?.let { f ->
+                                specs.add(WallpaperSpec.LocalFile("file:${f.absolutePath}:${f.lastModified()}", f))
+                            }
+                        }
+                        u.startsWith("http://", ignoreCase = true) || u.startsWith("https://", ignoreCase = true) -> {
+                            specs.add(WallpaperSpec.RemoteUrl("http:$u", u))
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) { }
+        return specs
+    }
+
+    fun getWallpaperCount(context: Context): Int = buildWallpaperSpecs(context).size
+
+    /** Advance KEY_WALLPAPERIDX to the next wallpaper smoothly and persist without causing Settings broadcasts. */
+    fun advanceWallpaperIndex(context: Context): Int {
+        val sp = prefs(context)
+        val total = getWallpaperCount(context).coerceAtLeast(1)
+        val cur = getIntSafely(sp, KEY_WALLPAPERIDX, 0).coerceAtLeast(0) % total
+        val next = if (total > 1) (cur + 1) % total else 0
+        if (next != cur) {
+            updatePrefs(context, mapOf(KEY_WALLPAPERIDX to next), broadcast = false)
+        }
+        return next
+    }
+
+    private fun remoteWallpaperCacheFile(context: Context, urlStr: String): java.io.File {
+        val dir = java.io.File(context.filesDir, "wallpaper_cache")
+        if (!dir.exists()) try { dir.mkdirs() } catch (_: Throwable) { }
+        val hash = try {
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(urlStr.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(32)
+        } catch (_: Throwable) {
+            urlStr.hashCode().toUInt().toString(16)
+        }
+        return java.io.File(dir, "$hash.img")
+    }
+
     /**
-     * Decodes (and caches in memory) the active wallpaper bitmap so both
-     * Home and Screensaver display the real wallpaper behind all native views.
+     * Decodes (and caches in memory) the active wallpaper bitmap (bundled, local file, or online URL)
+     * so both Home and Screensaver display the real wallpaper behind all native views.
      */
     fun loadWallpaperUnderlayBitmap(context: Context): android.graphics.Bitmap? {
         return try {
             val sp = prefs(context)
             val idxRaw = getIntSafely(sp, KEY_WALLPAPERIDX, 0).coerceAtLeast(0)
-            val customRaw = getStringSafely(sp, KEY_CUSTOMWALLPAPERS, "[]")
-            val localFiles = ArrayList<java.io.File>()
-            try {
-                if (customRaw.trim().startsWith("[")) {
-                    val arr = org.json.JSONArray(customRaw)
-                    for (i in 0 until arr.length()) {
-                        val u = arr.optJSONObject(i)?.optString("url", "")?.trim() ?: ""
-                        if (u.startsWith(LOCAL_WP_URL_PREFIX)) {
-                            resolveLocalWallpaperFile(context, u.removePrefix(LOCAL_WP_URL_PREFIX))?.let {
-                                localFiles.add(it)
-                            }
-                        }
-                    }
-                }
-            } catch (_: Throwable) { }
-
-            val total = BUNDLED_WALLPAPER_ASSETS.size + localFiles.size
-            val idx = if (total > 0) idxRaw % total else 0
-            val sourceKey = if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
-                "asset:${BUNDLED_WALLPAPER_ASSETS[idx]}"
-            } else {
-                val f = localFiles[idx - BUNDLED_WALLPAPER_ASSETS.size]
-                "file:${f.absolutePath}:${f.lastModified()}"
-            }
+            val specs = buildWallpaperSpecs(context)
+            val activeSpec = specs[idxRaw % specs.size]
+            val sourceKey = activeSpec.cacheKey
 
             val existing = cachedWallpaperBitmap
             if (existing != null && !existing.isRecycled && cachedWallpaperKey == sourceKey) {
@@ -1501,14 +1546,7 @@ object SettingsStore {
                 }
             }
 
-            val rawDecoded: android.graphics.Bitmap? = if (idx < BUNDLED_WALLPAPER_ASSETS.size) {
-                try {
-                    decodeAsset(BUNDLED_WALLPAPER_ASSETS[idx])
-                } catch (_: Throwable) {
-                    try { decodeAsset(BUNDLED_WALLPAPER_ASSETS[0]) } catch (_: Throwable) { null }
-                }
-            } else {
-                val f = localFiles[idx - BUNDLED_WALLPAPER_ASSETS.size]
+            fun decodeLocalFile(f: java.io.File): android.graphics.Bitmap? {
                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 android.graphics.BitmapFactory.decodeFile(f.absolutePath, bounds)
                 var sample = 1
@@ -1527,8 +1565,50 @@ object SettingsStore {
                     inDither = isOpaque
                     inMutable = false
                 }
-                android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
-                    ?: try { decodeAsset(BUNDLED_WALLPAPER_ASSETS[0]) } catch (_: Throwable) { null }
+                return android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
+            }
+
+            var resolvedFromFallback = false
+            val rawDecoded: android.graphics.Bitmap? = when (activeSpec) {
+                is WallpaperSpec.Bundled -> {
+                    try { decodeAsset(activeSpec.assetPath) }
+                    catch (_: Throwable) { try { decodeAsset(BUNDLED_WALLPAPER_ASSETS[0]) } catch (_: Throwable) { null } }
+                }
+                is WallpaperSpec.LocalFile -> {
+                    decodeLocalFile(activeSpec.file)
+                        ?: try { decodeAsset(BUNDLED_WALLPAPER_ASSETS[0]) } catch (_: Throwable) { null }
+                }
+                is WallpaperSpec.RemoteUrl -> {
+                    val cacheFile = remoteWallpaperCacheFile(context, activeSpec.url)
+                    var bmp: android.graphics.Bitmap? = if (cacheFile.exists() && cacheFile.length() > 256L) {
+                        decodeLocalFile(cacheFile)
+                    } else null
+                    if (bmp == null && android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+                        var conn: java.net.HttpURLConnection? = null
+                        try {
+                            conn = (java.net.URL(activeSpec.url).openConnection() as java.net.HttpURLConnection).apply {
+                                connectTimeout = 7_500
+                                readTimeout = 9_500
+                                instanceFollowRedirects = true
+                                setRequestProperty("User-Agent", "WaelTVLauncher/1.0")
+                            }
+                            if (conn.responseCode in 200..299) {
+                                val bytes = conn.inputStream.use { it.readBytes() }
+                                if (bytes.size > 256) {
+                                    try { cacheFile.writeBytes(bytes) } catch (_: Throwable) { }
+                                    bmp = decodeLocalFile(cacheFile)
+                                        ?: android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                }
+                            }
+                        } catch (_: Throwable) { } finally {
+                            try { conn?.disconnect() } catch (_: Throwable) { }
+                        }
+                    }
+                    if (bmp == null) {
+                        resolvedFromFallback = true
+                        try { decodeAsset(BUNDLED_WALLPAPER_ASSETS[0]) } catch (_: Throwable) { null }
+                    } else bmp
+                }
             }
 
             // Exact screen-fit downscale if decoded bitmap still exceeds display bounds by >1.25x.
@@ -1542,7 +1622,7 @@ object SettingsStore {
             } else {
                 rawDecoded
             }
-            if (decoded != null) {
+            if (decoded != null && !resolvedFromFallback) {
                 cachedWallpaperKey = sourceKey
                 cachedWallpaperBitmap = decoded
                 if (getStringSafely(sp, KEY_THEMECOLORMODE, "adaptive") == "adaptive") {
@@ -1631,12 +1711,12 @@ object SettingsStore {
         }
     }
 
-    /** Lightweight key check so screensaver skips redundant bitmap lookups on unchanged broadcasts. */
+    /** Lightweight key check so screensaver and home skip redundant bitmap lookups on unchanged broadcasts. */
     fun getActiveWallpaperCacheKey(context: Context): String {
         val sp = prefs(context)
         val idxRaw = getIntSafely(sp, KEY_WALLPAPERIDX, 0).coerceAtLeast(0)
-        val customRaw = getStringSafely(sp, KEY_CUSTOMWALLPAPERS, "[]")
-        return "$idxRaw|${customRaw.hashCode()}"
+        val specs = buildWallpaperSpecs(context)
+        return specs[idxRaw % specs.size].cacheKey
     }
 
     // ---- Instant 0ms Local Snapshot Cache for Native Home & Screensaver overlays ----

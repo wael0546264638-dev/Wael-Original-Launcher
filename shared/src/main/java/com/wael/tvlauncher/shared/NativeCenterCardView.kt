@@ -124,6 +124,7 @@ class NativeCenterCardView(
 
     private var activeTabs: List<String> = DEFAULT_TAB_ORDER
     private var activeTabIdx: Int = 0
+    private var sacredCycleIdx: Int = if (isScreensaver) 1 else 0
     private var snapshot: NativeDataEngine.LiveSnapshot? = null
 
     private var progressAnim: ValueAnimator? = null
@@ -451,7 +452,12 @@ class NativeCenterCardView(
         }
         if (activeTabs.isEmpty()) return
         val size = activeTabs.size
+        val prevTab = activeTabs[activeTabIdx.coerceIn(0, activeTabs.lastIndex)]
         activeTabIdx = ((activeTabIdx + delta) % size + size) % size
+        val nextTab = activeTabs[activeTabIdx]
+        if (nextTab == "sacred" || (prevTab == "sacred" && size == 1)) {
+            sacredCycleIdx += if (delta < 0) -1 else 1
+        }
         progressCurrentFraction = 0f
         progressFill.scaleX = 0f
         renderNormalTab(animate = true)
@@ -932,7 +938,8 @@ class NativeCenterCardView(
     }
 
     private fun canAutoRotateNormal(): Boolean =
-        visibility == View.VISIBLE && !photoModeActive && !isHostPaused && !pausedForBrowse && autoRotateEnabled && activeTabs.size > 1
+        visibility == View.VISIBLE && !photoModeActive && !isHostPaused && !pausedForBrowse && autoRotateEnabled &&
+            (activeTabs.size > 1 || activeTabs.firstOrNull() == "sacred")
 
     private fun canAutoRotatePhoto(): Boolean =
         visibility == View.VISIBLE && photoModeActive && !isHostPaused && !pausedForBrowse && photoImages.size > 1
@@ -1088,7 +1095,16 @@ class NativeCenterCardView(
         "weather" -> "توقعات الطقس"
         "standings" -> "جدول الترتيب"
         "matches" -> "نتائج ومواعيد"
-        "sacred" -> "تذكير يومي"
+        "sacred" -> {
+            val list = snapshot?.sacred
+            if (!list.isNullOrEmpty()) {
+                val n = list.size
+                val cur = list[((sacredCycleIdx % n) + n) % n]
+                if (cur.kind.equals("quran", ignoreCase = true)) "آية قرآنية والتفسير" else "حديث شريف والشرح"
+            } else {
+                "آية وحديث"
+            }
+        }
         "notes" -> "المهام الشخصية"
         "birthdays" -> "أعياد الميلاد والوفاة"
         "islamicEvents" -> "التقويم الهجري"
@@ -1271,9 +1287,16 @@ class NativeCenterCardView(
     private fun formatSacredSpannable(rawText: String, accent: Int): CharSequence {
         val sb = SpannableStringBuilder(rawText)
         val ornamentLight = NativeResourcePool.mixColor(accent, Color.WHITE, 0.14f)
+        for (prefix in listOf("التفسير الميسّر:", "التفسير:", "الشرح:")) {
+            if (rawText.startsWith(prefix)) {
+                sb.setSpan(ForegroundColorSpan(accent), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                break
+            }
+        }
         for (i in rawText.indices) {
             val ch = rawText[i]
-            if (ch == '﴿' || ch == '﴾' || ch == '«' || ch == '»' || ch == '۞' || ch == '﴾' || ch == '“' || ch == '”') {
+            if (ch == '﴿' || ch == '﴾' || ch == '«' || ch == '»' || ch == '۞' || ch == '“' || ch == '”') {
                 sb.setSpan(ForegroundColorSpan(accent), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 sb.setSpan(StyleSpan(android.graphics.Typeface.BOLD), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             } else if (ch == '—' || ch == '·') {
@@ -1400,23 +1423,31 @@ class NativeCenterCardView(
                 }
             }
             "sacred" -> {
-                val item = snap?.sacred?.takeIf { it.isNotEmpty() }?.let { list ->
-                    list[Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % list.size]
-                }
+                val list = snap?.sacred?.takeIf { it.isNotEmpty() }
+                val item = if (list != null) {
+                    val n = list.size
+                    list[((sacredCycleIdx % n) + n) % n]
+                } else null
                 if (item != null) {
                     val raw = item.text.trim()
+                    val isQuran = item.kind.equals("quran", ignoreCase = true) || raw.contains("قال تعالى")
                     val decorated = when {
                         raw.contains("﴿") || raw.contains("«") -> raw
-                        item.kind.equals("quran", ignoreCase = true) || raw.contains("قال تعالى") -> "﴿$raw﴾"
+                        isQuran -> "﴿$raw﴾"
                         else -> "«$raw»"
                     }
                     entries.add(RowEntry(decorated, "", sacred = true))
                     if (item.reference.isNotBlank()) {
                         entries.add(RowEntry("۞ ${item.reference}", "", highlight = true, sacredRef = true))
                     }
+                    if (item.explanation.isNotBlank()) {
+                        val expLabel = if (isQuran) "التفسير الميسّر:" else "الشرح:"
+                        entries.add(RowEntry("$expLabel ${item.explanation.trim()}", "", sacredExp = true))
+                    }
                 } else {
                     entries.add(RowEntry("﴿أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ﴾", "", sacred = true))
-                    entries.add(RowEntry("۞ سورة الرعد · آية ٢٨", "", highlight = true, sacredRef = true))
+                    entries.add(RowEntry("۞ سورة الرعد · الآية ٢٨", "", highlight = true, sacredRef = true))
+                    entries.add(RowEntry("التفسير الميسّر: تطمئن قلوب المؤمنين وتستقر بذكر الله وطاعته.", "", sacredExp = true))
                 }
             }
             "notes" -> {
@@ -1480,6 +1511,7 @@ class NativeCenterCardView(
             }
             val textColor = when {
                 item.memorial -> Color.rgb(218, 226, 236)
+                item.sacredExp -> Color.rgb(214, 224, 240)
                 item.highlight || item.sacredRef -> vividAccent
                 else -> Color.rgb(248, 250, 252)
             }
@@ -1491,19 +1523,32 @@ class NativeCenterCardView(
             val lTv = TextView(context).apply {
                 val localized = NativeResourcePool.localizeDigits(item.left, eastern)
                 text = when {
-                    item.sacred -> formatSacredSpannable(localized, vividAccent)
-                    item.sacredRef -> formatSacredSpannable(localized, vividAccent)
+                    item.sacred || item.sacredRef || item.sacredExp -> formatSacredSpannable(localized, vividAccent)
                     else -> localized
                 }
                 typeface = if (item.sacred) tfSacred else if (item.highlight || item.memorial || item.sacredRef) tfBold else tfNorm
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (item.sacred) 15.0f else if (item.sacredRef) 12.8f else if (item.isNews) 12.8f else 13.2f) * fontScale * cardScale.coerceIn(0.85f, 1.15f))
+                setTextSize(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    (when {
+                        item.sacred -> 14.6f
+                        item.sacredRef -> 12.4f
+                        item.sacredExp -> 11.8f
+                        item.isNews -> 12.8f
+                        else -> 13.2f
+                    }) * fontScale * cardScale.coerceIn(0.85f, 1.15f)
+                )
                 setTextColor(textColor)
                 setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
-                maxLines = if (item.sacred) 4 else if (item.isNews) 2 else 1
+                maxLines = when {
+                    item.sacred -> 4
+                    item.sacredExp -> 3
+                    item.isNews -> 2
+                    else -> 1
+                }
                 ellipsize = TextUtils.TruncateAt.END
                 includeFontPadding = false
                 alpha = 1.0f
-                setLineSpacing(dpF(2.5f), 1.0f)
+                setLineSpacing(dpF(2.2f), 1.0f)
             }
             row.addView(lTv, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             if (item.right.isNotBlank()) {
@@ -1582,6 +1627,7 @@ class NativeCenterCardView(
         val memorial: Boolean = false,
         val sacred: Boolean = false,
         val sacredRef: Boolean = false,
+        val sacredExp: Boolean = false,
         val isNews: Boolean = false,
         val weatherIconKey: String = "",
         val weatherCond: String = ""
