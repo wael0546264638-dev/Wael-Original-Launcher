@@ -1222,14 +1222,14 @@ class NativeCenterCardView(
         titleView.typeface = tfTitleAmiri
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f * fontScale)
         titleView.setTextColor(brightAccent)
-        titleView.clearShadowLayer()
+        titleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         titleView.alpha = 1.0f
         titleView.text = tabTitle(tab)
 
         subtitleView.typeface = tfNorm
         subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f * fontScale)
         subtitleView.setTextColor(if (pausedForBrowse) brightAccent else Color.rgb(241, 245, 249))
-        subtitleView.clearShadowLayer()
+        subtitleView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         subtitleView.alpha = 1.0f
         subtitleView.text = currentSubtitleText(tab)
 
@@ -1417,7 +1417,7 @@ class NativeCenterCardView(
                 typeface = if (item.sacred) tfSacred else if (item.highlight || item.memorial) tfBold else tfNorm
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, (if (item.sacred) 15.8f else if (item.sacredRef) 13.5f else if (item.isNews) 13.5f else 14f) * fontScale * cardScale.coerceIn(0.85f, 1.15f))
                 setTextColor(if (item.sacredRef) NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.22f) else textColor)
-                clearShadowLayer()
+                setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                 maxLines = if (item.sacred) 4 else if (item.isNews) 2 else 1
                 ellipsize = TextUtils.TruncateAt.END
                 includeFontPadding = false
@@ -1431,7 +1431,7 @@ class NativeCenterCardView(
                     typeface = tfBold
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * fontScale * cardScale.coerceIn(0.85f, 1.15f))
                     setTextColor(valueColor)
-                    clearShadowLayer()
+                    setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                     maxLines = 1
                     includeFontPadding = false
                     alpha = 1.0f
