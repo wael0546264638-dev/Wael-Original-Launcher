@@ -2156,7 +2156,7 @@ class NativeCenterCardView(
         val weatherCond: String = ""
     )
 
-    private class WeatherGlyphView(
+    class WeatherGlyphView(
         context: Context,
         private val iconKey: String,
         private val condText: String

@@ -1,6 +1,7 @@
 package com.wael.tvlauncher
 
 import android.Manifest
+import android.animation.Animator
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
@@ -40,6 +41,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -56,6 +59,7 @@ import com.wael.tvlauncher.athan.AthanScheduler
 import com.wael.tvlauncher.athan.AthanService
 import com.wael.tvlauncher.athan.OverlayDesignBuilder
 import com.wael.tvlauncher.setup.SetupActivity
+import com.wael.tvlauncher.shared.NativeCenterCardView
 import com.wael.tvlauncher.shared.NativeResourcePool
 import com.wael.tvlauncher.shared.PrayerTimeCalculator
 import com.wael.tvlauncher.shared.R as SharedR
@@ -246,6 +250,15 @@ class SettingsActivity : Activity() {
     private var activeSpotlightWeatherMeta: TextView? = null
     private var activeSpotlightAdhkarCard: LinearLayout? = null
     private var activeSpotlightAdhkarMeta: TextView? = null
+    private var previewWeatherGlyphContainer: FrameLayout? = null
+    private var previewWeatherGlyph: NativeCenterCardView.WeatherGlyphView? = null
+    private var previewWeatherGlyphKey: String = ""
+    private var previewWeatherMotionAnimator: Animator? = null
+    private var spotlightWeatherMotionAnimator: Animator? = null
+    private val smartPreviewOverlayAnimators = ArrayList<ObjectAnimator>()
+    private var hoveredAdhanStyleId: String? = null
+    private var hoveredReminderStyleId: String? = null
+    private var hoveredWeatherMotion: String? = null
 
     private lateinit var chipIdleBg: GradientDrawable
     private lateinit var chipSelectedBg: GradientDrawable
@@ -455,10 +468,35 @@ class SettingsActivity : Activity() {
                         needRefresh = true
                     }
                 }
+                val fTag = newFocus.tag as? String ?: ""
+                val nextAdhanHover = if (fTag.startsWith("chip:تصميم الإشعار العائم")) {
+                    fTag.substringAfterLast(":").takeIf { id -> OverlayDesignBuilder.ADHAN_STYLES.any { it.first == id } }
+                } else null
+                if (nextAdhanHover != hoveredAdhanStyleId) {
+                    hoveredAdhanStyleId = nextAdhanHover
+                    needRefresh = true
+                }
+                val nextReminderHover = if (fTag.startsWith("chip:تصميم إشعارات التذكير")) {
+                    fTag.substringAfterLast(":").takeIf { id -> OverlayDesignBuilder.REMINDER_STYLES.any { it.first == id } }
+                } else null
+                if (nextReminderHover != hoveredReminderStyleId) {
+                    hoveredReminderStyleId = nextReminderHover
+                    needRefresh = true
+                }
+                val nextWeatherHover = if (fTag.startsWith("chip:حركة أيقونة الطقس:")) {
+                    fTag.substringAfterLast(":").takeIf { it in setOf("default", "static", "pulse", "float") }
+                } else null
+                if (nextWeatherHover != hoveredWeatherMotion) {
+                    hoveredWeatherMotion = nextWeatherHover
+                    needRefresh = true
+                }
                 if (needRefresh) {
                     scheduleLivePreviewRefresh(0L)
                 }
             } else if (!isNavLocked) {
+                hoveredAdhanStyleId = null
+                hoveredReminderStyleId = null
+                hoveredWeatherMotion = null
                 val focusedNavEntry = navButtons.entries.firstOrNull { it.value === newFocus }
                 if (focusedNavEntry != null) {
                     refreshNavStyles(focusedNavId = focusedNavEntry.key, showOpenedIdle = false)
@@ -618,6 +656,9 @@ class SettingsActivity : Activity() {
         activeSpotlightWeatherMeta = null
         activeSpotlightAdhkarCard = null
         activeSpotlightAdhkarMeta = null
+        hoveredAdhanStyleId = null
+        hoveredReminderStyleId = null
+        hoveredWeatherMotion = null
         isNavLocked = false
         if (::navRecycler.isInitialized) {
             navRecycler.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -812,15 +853,31 @@ class SettingsActivity : Activity() {
                 colors = intArrayOf(Color.argb(170, 30, 42, 66), Color.argb(140, 18, 26, 42))
             }
         }
+        val weatherTitleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val glyphBox = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+        previewWeatherGlyphContainer = glyphBox
+        val initialGlyph = NativeCenterCardView.WeatherGlyphView(this, "sun", "صافٍ")
+        previewWeatherGlyph = initialGlyph
+        previewWeatherGlyphKey = "sun|صافٍ"
+        glyphBox.addView(initialGlyph, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
         previewWeatherTitle = TextView(this).apply {
-            text = "☀️  أريحا"
+            text = "24°"
             setTextColor(Color.WHITE)
-            textSize = 14.5f
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
+        weatherTitleRow.addView(glyphBox, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(6) })
+        weatherTitleRow.addView(previewWeatherTitle)
         previewWeatherSub = TextView(this).apply {
-            text = "معتدل"
+            text = "أريحا · صافٍ"
             setTextColor(Color.rgb(203, 213, 225))
             textSize = 11f
             gravity = Gravity.CENTER
@@ -829,7 +886,7 @@ class SettingsActivity : Activity() {
         previewWeatherDivider = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { topMargin = dp(5) }
         }
-        previewWeatherCapsule.addView(previewWeatherTitle)
+        previewWeatherCapsule.addView(weatherTitleRow)
         previewWeatherCapsule.addView(previewWeatherSub)
         previewWeatherCapsule.addView(previewWeatherDivider)
         previewAmbientGroup.addView(previewWeatherCapsule, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -1087,26 +1144,35 @@ class SettingsActivity : Activity() {
         previewLocationView.text = cachedNextPrayerLine
         previewLocationView.setTextColor(accentColor)
 
-        val weatherText = readLiveWeatherSnippet(sp)
+        val (wTemp, wCond, wIconKey) = readLiveWeatherDetails(sp)
         val hiddenTopSet = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_HIDDENTOPIDS, "[]"))
         val showTopWeather = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTOPWEATHER, true) && !hiddenTopSet.contains("weather")
-        val wMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
-        val wMotionIcon = when (wMotion) { "pulse" -> "💫"; "float" -> "🌬️"; "static" -> "📌"; else -> "" }
-        previewWeatherTitle.text = if (showTopWeather) "${weatherText.first}${if (wMotionIcon.isNotEmpty()) " $wMotionIcon" else ""}" else "🙈 الطقس مخفي"
-        previewWeatherSub.text = if (showTopWeather) "$city · ${weatherText.second}" else "مخفي من الشريط العلوي"
+        val wMotion = hoveredWeatherMotion ?: SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
+        val glyphEnabled = showTopWeather && SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONHOME, true)
+        val wGlyphBox = previewWeatherGlyphContainer
+        val nextGlyphKey = "$wIconKey|$wCond"
+        if (wGlyphBox != null) {
+            wGlyphBox.visibility = if (showTopWeather) View.VISIBLE else View.GONE
+            if (previewWeatherGlyph == null || previewWeatherGlyphKey != nextGlyphKey) {
+                previewWeatherMotionAnimator?.cancel()
+                previewWeatherMotionAnimator = null
+                wGlyphBox.removeAllViews()
+                val g = NativeCenterCardView.WeatherGlyphView(this, wIconKey, wCond)
+                previewWeatherGlyph = g
+                previewWeatherGlyphKey = nextGlyphKey
+                wGlyphBox.addView(g, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            }
+        }
+        previewWeatherTitle.text = if (showTopWeather) wTemp else "🙈 الطقس مخفي"
+        previewWeatherSub.text = if (showTopWeather) "$city · $wCond" else "مخفي من الشريط العلوي"
         previewWeatherCapsule.alpha = if (showTopWeather) 1f else 0.42f
         val topScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
         previewWeatherCapsule.scaleX = topScale
         previewWeatherCapsule.scaleY = topScale
-        previewWeatherCapsule.animate().cancel()
-        if (wMotion == "pulse") {
-            val sx = ObjectAnimator.ofFloat(previewWeatherCapsule, "scaleX", topScale, topScale * 1.05f).apply { duration = 900L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE }
-            val sy = ObjectAnimator.ofFloat(previewWeatherCapsule, "scaleY", topScale, topScale * 1.05f).apply { duration = 900L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE }
-            AnimatorSet().apply { playTogether(sx, sy); start() }
-        } else if (wMotion == "float") {
-            ObjectAnimator.ofFloat(previewWeatherCapsule, "translationY", 0f, -dpF(3f)).apply { duration = 1600L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; start() }
-        } else {
-            previewWeatherCapsule.translationY = 0f
+        previewWeatherCapsule.translationY = 0f
+        previewWeatherMotionAnimator?.cancel()
+        previewWeatherMotionAnimator = previewWeatherGlyph?.let { glyph ->
+            applyWeatherGlyphMotion(glyph, wMotion, glyphEnabled, wIconKey, isSpotlight = false)
         }
         val wAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBGALPHA, 0.62f).coerceIn(0f, 1f)
         val wBorder = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f).coerceIn(0f, 3f)
@@ -1301,7 +1367,9 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFICATIONSENABLED, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFQUIETENABLED, false)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFSOUND, true)}|" +
-            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_REMINDEROVERLAYSTYLE, "top-capsule")}"
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHANOVERLAYSTYLE, "islamic-glass")}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_REMINDEROVERLAYSTYLE, "top-capsule")}|" +
+            "${hoveredAdhanStyleId ?: ""}|${hoveredReminderStyleId ?: ""}|${hoveredWeatherMotion ?: ""}"
         if (sig == lastSmartPreviewSig && previewSmartBox.childCount > 0) return
         lastSmartPreviewSig = sig
         val prevAppearanceWpDrawable = if (secId == "appearance") appearancePreviewWpView?.drawable else null
@@ -1310,6 +1378,10 @@ class SettingsActivity : Activity() {
         lastRenderedWpTransitionToken = wpTransitionPreviewToken
         lastRenderedWpIdx = wpIdx
         if (secId != "appearance") appearancePreviewWpView = null
+        smartPreviewOverlayAnimators.forEach { try { it.cancel() } catch (_: Throwable) { } }
+        smartPreviewOverlayAnimators.clear()
+        spotlightWeatherMotionAnimator?.cancel()
+        spotlightWeatherMotionAnimator = null
         previewSmartBox.removeAllViews()
         previewSmartBox.clipChildren = false
         previewSmartBox.clipToPadding = false
@@ -1396,6 +1468,50 @@ class SettingsActivity : Activity() {
             previewSmartBox.addView(row)
         }
 
+        fun addScaledOverlayPreview(card: View, maxHeightDp: Int) {
+            val host = FrameLayout(this).apply {
+                clipChildren = false
+                clipToPadding = false
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            val wSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            card.measure(wSpec, hSpec)
+            val naturalW = card.measuredWidth.coerceAtLeast(dp(180))
+            val naturalH = card.measuredHeight.coerceAtLeast(dp(44))
+            val maxH = dp(maxHeightDp)
+            val fallbackAvailW = (resources.displayMetrics.widthPixels * 0.27f).toInt().coerceAtLeast(dp(220))
+            fun applyScaleForWidth(availW: Int) {
+                val safeW = (availW - dp(8)).coerceAtLeast(dp(160))
+                val sx = safeW.toFloat() / naturalW.toFloat()
+                val sy = maxH.toFloat() / naturalH.toFloat()
+                val s = minOf(sx, sy, 1f).coerceIn(0.28f, 1f)
+                card.pivotX = naturalW / 2f
+                card.pivotY = 0f
+                card.scaleX = s
+                card.scaleY = s
+                val lp = host.layoutParams as? LinearLayout.LayoutParams
+                if (lp != null) {
+                    val targetH = (naturalH * s).roundToInt().coerceAtLeast(dp(36))
+                    if (lp.height != targetH) {
+                        lp.height = targetH
+                        host.layoutParams = lp
+                    }
+                }
+            }
+            host.addView(card, FrameLayout.LayoutParams(naturalW, naturalH, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+            val initialW = if (previewSmartBox.width > dp(40)) previewSmartBox.width - previewSmartBox.paddingLeft - previewSmartBox.paddingRight else fallbackAvailW
+            previewSmartBox.addView(host, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, naturalH).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(6)
+            })
+            applyScaleForWidth(initialW)
+            host.post {
+                val actualW = host.width
+                if (actualW > dp(40)) applyScaleForWidth(actualW)
+            }
+        }
+
         activeSpotlightWeatherCard = null
         activeSpotlightWeatherDivider = null
         activeSpotlightWeatherMeta = null
@@ -1410,9 +1526,14 @@ class SettingsActivity : Activity() {
             val wBorder = SettingsStore.getFloatSafely(sp, wBorderKey, 1.5f).coerceIn(0f, 3f)
             val topScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
             val showTopWeather = isSsMode || SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOWTOPWEATHER, true)
-            val wMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
+            val wMotion = hoveredWeatherMotion ?: SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
+            val wMotionEnabled = if (isSsMode) {
+                SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONSS, true)
+            } else {
+                SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONHOME, true)
+            }
             val wMotionLabel = when (wMotion) { "pulse" -> "نبض هادئ"; "float" -> "طفو عائم"; "static" -> "ثابت"; else -> "افتراضي" }
-            val weatherText = readLiveWeatherSnippet(sp)
+            val (wTemp, wCond, wIconKey) = readLiveWeatherDetails(sp)
             val locObj = readLocationJson()
             val cityName = locObj.optString("cityName", "أريحا")
 
@@ -1420,6 +1541,8 @@ class SettingsActivity : Activity() {
             val stage = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
+                clipChildren = false
+                clipToPadding = false
                 setPadding(dp(12), dp(18), dp(12), dp(18))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(16).toFloat()
@@ -1435,25 +1558,40 @@ class SettingsActivity : Activity() {
             val wCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
+                clipChildren = false
+                clipToPadding = false
                 minimumWidth = dp(200)
                 setPadding(dp(20), dp(14), dp(20), dp(12))
                 alpha = if (showTopWeather) 1f else 0.4f
                 scaleX = if (isSsMode) 1.04f else (topScale * 1.04f).coerceIn(0.86f, 1.12f)
                 scaleY = if (isSsMode) 1.04f else (topScale * 1.04f).coerceIn(0.86f, 1.12f)
             }
-            wCard.addView(TextView(this).apply {
-                text = if (showTopWeather) weatherText.first else "🙈 الطقس مخفي"
-                textSize = 20f
+            val wTopRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                clipChildren = false
+                clipToPadding = false
+            }
+            if (showTopWeather) {
+                val spotGlyph = NativeCenterCardView.WeatherGlyphView(this, wIconKey, wCond)
+                wTopRow.addView(spotGlyph, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(10) })
+                spotlightWeatherMotionAnimator = applyWeatherGlyphMotion(spotGlyph, wMotion, wMotionEnabled, wIconKey, isSpotlight = true)
+            }
+            wTopRow.addView(TextView(this).apply {
+                text = if (showTopWeather) wTemp else "🙈 الطقس مخفي"
+                textSize = 24f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
             })
+            wCard.addView(wTopRow)
             wCard.addView(TextView(this).apply {
-                text = if (showTopWeather) "$cityName  •  ${weatherText.second}" else "مخفي حالياً من الشريط العلوي"
+                text = if (showTopWeather) "$cityName  •  $wCond" else "مخفي حالياً من الشريط العلوي"
                 textSize = 12f
                 setTextColor(Color.rgb(218, 229, 244))
                 gravity = Gravity.CENTER
-                setPadding(0, dp(3), 0, 0)
+                setPadding(0, dp(4), 0, 0)
             })
             val wDiv = View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { topMargin = dp(8) }
@@ -2241,9 +2379,13 @@ class SettingsActivity : Activity() {
                 val radioVol = if (radioVolRaw > 1f) (radioVolRaw / 100f) else radioVolRaw
                 val duckLevel = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHANDUCKLEVEL, 0.1f).coerceIn(0f, 0.5f)
                 val adhanOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ADHANENABLED, true)
-                previewSmartBox.addView(makeGlassPill(if (adhanOn) "🕌 الأذان التلقائي مفعّل" else "🔕 الأذان التلقائي متوقف", active = adhanOn, textSp = 10f))
+                val styleId = hoveredAdhanStyleId ?: OverlayDesignBuilder.getSelectedAdhanStyle(this)
+                val styleLabel = OverlayDesignBuilder.ADHAN_STYLES.firstOrNull { it.first == styleId }?.second ?: styleId
+                val statusRow = newFlowRow(hGapDp = 4, vGapDp = 4)
+                statusRow.addView(makeGlassPill(if (adhanOn) "🕌 الأذان التلقائي مفعّل" else "🔕 الأذان التلقائي متوقف", active = adhanOn, textSp = 9.5f))
+                statusRow.addView(makeGlassPill("معاينة: $styleLabel", active = hoveredAdhanStyleId != null, textSp = 8.6f))
+                previewSmartBox.addView(statusRow)
                 try {
-                    val styleId = OverlayDesignBuilder.getSelectedAdhanStyle(this)
                     val city = readLocationJson().optString("cityName", "أريحا")
                     val adhanCard = OverlayDesignBuilder.buildAdhanCard(
                         context = this,
@@ -2252,12 +2394,9 @@ class SettingsActivity : Activity() {
                         time = "12:15 م · معاينة",
                         city = city,
                         accentColor = accentColor,
-                        animOut = null
+                        animOut = smartPreviewOverlayAnimators
                     )
-                    previewSmartBox.addView(adhanCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        topMargin = dp(6)
-                        bottomMargin = dp(6)
-                    })
+                    addScaledOverlayPreview(adhanCard, 175)
                 } catch (_: Throwable) { }
                 addGlassMeter("🔊 مستوى صوت الأذان", adhanVol)
                 addGlassMeter("📻 مستوى صوت الإذاعة", radioVol)
@@ -2644,13 +2783,26 @@ class SettingsActivity : Activity() {
                 val on = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFICATIONSENABLED, true)
                 val quiet = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFQUIETENABLED, false)
                 val snd = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFSOUND, true)
-                val remStyle = OverlayDesignBuilder.getSelectedReminderStyle(this)
+                val remStyle = hoveredReminderStyleId ?: OverlayDesignBuilder.getSelectedReminderStyle(this)
+                val remLabel = OverlayDesignBuilder.REMINDER_STYLES.firstOrNull { it.first == remStyle }?.second ?: remStyle
+                val city = readLocationJson().optString("cityName", "أريحا")
                 val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
                 flow.addView(makeGlassPill(if (on) "🔔 مفعّلة" else "🔕 متوقفة", active = on, textSp = 9.5f))
                 flow.addView(makeGlassPill(if (quiet) "🌙 هدوء مفعّل" else "الهدوء متوقف", active = quiet, textSp = 9.5f))
                 flow.addView(makeGlassPill(if (snd) "🔊 بصوت" else "🔇 صامت", active = snd, textSp = 9.5f))
                 previewSmartBox.addView(flow)
-                addMetricRow("نمط التذكير: $remStyle")
+                try {
+                    val remCard = OverlayDesignBuilder.buildReminderCard(
+                        context = this,
+                        styleId = remStyle,
+                        title = "تذكير ذكي",
+                        body = "تبقى 10 دقائق على صلاة العصر",
+                        meta = city,
+                        accentColor = accentColor
+                    )
+                    addScaledOverlayPreview(remCard, 120)
+                } catch (_: Throwable) { }
+                addMetricRow("نمط التذكير: $remLabel")
             }
 
             "location" -> {
@@ -2692,7 +2844,7 @@ class SettingsActivity : Activity() {
                 if (appearanceSubTab == "perf") {
                     val colorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")
                     val pullDeg = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COLORPULLDEGREE, 1.0f).coerceIn(0f, 1f)
-                    val wMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
+                    val wMotion = hoveredWeatherMotion ?: SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
                     val mHome = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONHOME, true)
                     val mCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONCARD, true)
                     val mSs = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONSS, true)
@@ -2943,18 +3095,89 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun readLiveWeatherSnippet(sp: SharedPreferences): Pair<String, String> {
+    private fun readLiveWeatherDetails(sp: SharedPreferences): Triple<String, String, String> {
         val cached = sp.getString("live_weather_cache", null)
         if (!cached.isNullOrBlank()) {
             try {
                 val cur = JSONObject(cached).optJSONObject("current")
                 val t = cur?.optDouble("temperature_2m", Double.NaN)
+                val code = cur?.optInt("weather_code", 0) ?: 0
+                val (cond, iconKey) = when (code) {
+                    0 -> "صافٍ" to "sun"
+                    1, 2 -> "غائم جزئياً" to "partly"
+                    3 -> "غائم" to "cloud"
+                    45, 48 -> "ضباب" to "fog"
+                    in 51..67, in 80..82 -> "ممطر" to "rain"
+                    in 71..77, 85, 86 -> "ثلج" to "cloud"
+                    95, 96, 99 -> "عاصف" to "storm"
+                    else -> "معتدل" to "sun"
+                }
                 if (t != null && !t.isNaN()) {
-                    return "☀️  ${t.toInt()}°" to "طقس مباشر"
+                    return Triple("${t.toInt()}°", cond, iconKey)
                 }
             } catch (_: Throwable) { }
         }
-        return "☀️  24°" to "معتدل"
+        return Triple("24°", "صافٍ", "sun")
+    }
+
+    private fun readLiveWeatherSnippet(sp: SharedPreferences): Pair<String, String> {
+        val (temp, cond, _) = readLiveWeatherDetails(sp)
+        return "☀️  $temp" to cond
+    }
+
+    private fun applyWeatherGlyphMotion(
+        target: View,
+        mode: String,
+        enabled: Boolean,
+        iconKey: String,
+        isSpotlight: Boolean
+    ): Animator? {
+        target.animate().cancel()
+        target.scaleX = 1f
+        target.scaleY = 1f
+        target.rotation = 0f
+        target.translationY = 0f
+        if (!enabled || mode == "static") return null
+        return when (mode) {
+            "pulse" -> {
+                val peak = if (isSpotlight) 1.20f else 1.15f
+                val sx = ObjectAnimator.ofFloat(target, View.SCALE_X, 1f, peak).apply {
+                    duration = 900L
+                    repeatCount = ValueAnimator.INFINITE
+                    repeatMode = ValueAnimator.REVERSE
+                    interpolator = AccelerateDecelerateInterpolator()
+                }
+                val sy = ObjectAnimator.ofFloat(target, View.SCALE_Y, 1f, peak).apply {
+                    duration = 900L
+                    repeatCount = ValueAnimator.INFINITE
+                    repeatMode = ValueAnimator.REVERSE
+                    interpolator = AccelerateDecelerateInterpolator()
+                }
+                AnimatorSet().apply { playTogether(sx, sy); start() }
+            }
+            "float" -> {
+                val dy = -dpF(if (isSpotlight) 5f else 3.5f)
+                ObjectAnimator.ofFloat(target, View.TRANSLATION_Y, 0f, dy).apply {
+                    duration = 1400L
+                    repeatCount = ValueAnimator.INFINITE
+                    repeatMode = ValueAnimator.REVERSE
+                    interpolator = AccelerateDecelerateInterpolator()
+                    start()
+                }
+            }
+            else -> {
+                if (iconKey.contains("sun", ignoreCase = true)) {
+                    ObjectAnimator.ofFloat(target, View.ROTATION, 0f, 360f).apply {
+                        duration = 9000L
+                        repeatCount = ValueAnimator.INFINITE
+                        interpolator = LinearInterpolator()
+                        start()
+                    }
+                } else {
+                    null
+                }
+            }
+        }
     }
 
     private var pendingRestoreIndex: Int = -1
@@ -4068,7 +4291,127 @@ class SettingsActivity : Activity() {
             return
         }
 
-        // Adhan & Prayer Tab
+        // Adhan & Prayer Tab (short sections first, long controls/lists at the bottom)
+        val adhanRoot = adhansCache ?: try { JSONObject(readAssetText("data/adhan/adhans.json")).also { adhansCache = it } } catch (_: Throwable) { null }
+        val famous = adhanRoot?.optJSONArray("famous") ?: JSONArray()
+        val fajrArr = adhanRoot?.optJSONArray("fajr") ?: JSONArray()
+        val curAdhanId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram")
+        var curMuadhdhinName = "الحرم المكي"
+        for (i in 0 until famous.length()) {
+            val o = famous.optJSONObject(i) ?: continue
+            if (o.optString("id") == curAdhanId) {
+                curMuadhdhinName = o.optString("name", "الحرم المكي")
+                break
+            }
+        }
+        val curFajrId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDFAJRADHANID, "fajr-same")
+        var curFajrName = "نفس صوت المؤذن"
+        for (i in 0 until fajrArr.length()) {
+            val o = fajrArr.optJSONObject(i) ?: continue
+            if (o.optString("id") == curFajrId) {
+                curFajrName = o.optString("name", "نفس صوت المؤذن")
+                break
+            }
+        }
+        val methodsArr = adhanRoot?.optJSONArray("prayerCalculationMethods") ?: JSONArray()
+        val methodPairs = if (methodsArr.length() > 0) {
+            (0 until methodsArr.length()).mapNotNull { i -> methodsArr.optJSONObject(i)?.let { it.optString("id") to it.optString("label") } }
+        } else {
+            listOf("auto" to "تلقائي حسب البلد", "4" to "أم القرى", "3" to "رابطة العالم الإسلامي", "5" to "الهيئة المصرية")
+        }
+        val curMethodId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYERMETHOD, "auto")
+        val curMethodLabel = methodPairs.firstOrNull { it.first == curMethodId }?.second ?: "تلقائي حسب البلد"
+
+        // 1) صوت المؤذن وطريقة الحساب
+        addSectionTitle("صوت المؤذن وطريقة الحساب")
+        val selectRow = newFlowRow(hGapDp = 8, vGapDp = 6)
+        selectRow.addView(makeActionBtn("🕌 اختر صوت المؤذن: $curMuadhdhinName", focusTag = "adh:muadhdhin_btn") {
+            showMuadhdhinSelectorDialog()
+        })
+        selectRow.addView(makeActionBtn("🌅 اختر مؤذن الفجر: $curFajrName", focusTag = "adh:fajr_btn") {
+            showFajrMuadhdhinSelectorDialog()
+        })
+        selectRow.addView(makeActionBtn("🧮 اختر طريقة الحساب: $curMethodLabel", focusTag = "adh:method_btn") {
+            showCalculationMethodDialog()
+        })
+        detailContainer.addView(selectRow)
+
+        // 2) تصميم الإشعار العائم للأذان (4 أشكال)
+        addSectionTitle("تصميم الإشعار العائم للأذان (4 أشكال)")
+        val curAdhanOverlayStyle = OverlayDesignBuilder.getSelectedAdhanStyle(this)
+        addChoiceChips(
+            "تصميم الإشعار العائم للأذان (4 أشكال)",
+            OverlayDesignBuilder.ADHAN_STYLES,
+            curAdhanOverlayStyle
+        ) {
+            savePref(SettingsStore.KEY_ADHANOVERLAYSTYLE, it)
+        }
+        val overlayPreviewRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        overlayPreviewRow.addView(makeActionBtn("🔔 تجربة الإشعار العائم للأذان", focusTag = "adh:preview") {
+            showLiveOverlayPreview(isReminder = false)
+        })
+        detailContainer.addView(overlayPreviewRow)
+
+        // 3) التنبيه قبل الصلاة والاختبار والسجل
+        addSectionTitle("التنبيه قبل الصلاة والاختبار والسجل")
+        addToggleRow("تنبيه قبل دخول وقت الصلاة", SettingsStore.KEY_ADHANREMINDERENABLED, true)
+        addChoiceChips(
+            "التنبيه قبل الصلاة بـ",
+            listOf("5" to "5 د", "10" to "10 د", "15" to "15 د", "20" to "20 د", "30" to "30 د"),
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_ADHANREMINDERMINUTES, 10).toString()
+        ) { savePref(SettingsStore.KEY_ADHANREMINDERMINUTES, it.toIntOrNull() ?: 10); AthanScheduler.scheduleAll(this) }
+        addToggleRow("صوت تنبيه ما قبل الأذان", SettingsStore.KEY_ADHANREMINDERSOUND, false)
+
+        val testRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        testRow.addView(makeActionBtn("🔊 اختبار الأذان الكامل", focusTag = "adh:test") {
+            val city = readLocationJson().optString("cityName", "أريحا")
+            val selectedId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram")
+            startAdhanAudioPreview(selectedId, shortMode = false, isTest = true)
+            val svc = Intent(this, AthanService::class.java).apply {
+                action = AthanService.ACTION_START
+                putExtra(AthanService.EXTRA_PRAYER, "dhuhr")
+                putExtra(AthanService.EXTRA_TIME, "تجربة الأذان")
+                putExtra(AthanService.EXTRA_CITY, city)
+                putExtra(AthanService.EXTRA_SHORT, false)
+                putExtra(AthanService.EXTRA_TEST, true)
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+            } catch (_: Throwable) { }
+            try {
+                startActivity(Intent(this, AthanActivity::class.java).apply {
+                    putExtra(AthanService.EXTRA_PRAYER, "dhuhr")
+                    putExtra(AthanService.EXTRA_TIME, "تجربة الأذان")
+                    putExtra(AthanService.EXTRA_CITY, city)
+                    putExtra("accentColor", accentColor)
+                })
+            } catch (_: Throwable) { }
+        })
+        testRow.addView(makeActionBtn("⏹ إيقاف الأذان", focusTag = "adh:stop") {
+            try { startService(Intent(this, AthanService::class.java).setAction(AthanService.ACTION_STOP)) } catch (_: Throwable) { }
+            try { startService(Intent(this, AdhanAudioService::class.java).setAction("STOP")) } catch (_: Throwable) { }
+        })
+        testRow.addView(makeActionBtn("↻ جدولة المواعيد", focusTag = "adh:resched") {
+            AthanScheduler.scheduleAll(this)
+            Toast.makeText(this, "تم تحديث جدول الأذان", Toast.LENGTH_SHORT).show()
+        })
+        detailContainer.addView(testRow)
+
+        val histArr = parseJsonArrayPref(sp, SettingsStore.KEY_ADHANHISTORYLOG)
+        if (histArr.length() > 0) {
+            val sb = StringBuilder()
+            for (i in 0 until minOf(histArr.length(), 5)) {
+                val h = histArr.optJSONObject(i) ?: continue
+                sb.append("• ").append(h.optString("prayer", "")).append(" — ").append(h.optString("time", "")).append("\n")
+            }
+            addInfoCard("سجل الأذان الأخير", sb.toString().trim())
+            detailContainer.addView(makeRowAction("مسح سجل الأذان", "مسح", focusTag = "adh:clearlog") {
+                savePref(SettingsStore.KEY_ADHANHISTORYLOG, JSONArray())
+                rerenderKeepFocus("adh:test")
+            })
+        }
+
+        // 4) إعدادات الأذان العامة (نُقلت للأسفل)
         addSectionTitle("إعدادات الأذان العامة")
         addToggleRow("تفعيل تنبيه الأذان", SettingsStore.KEY_ADHANENABLED, true)
         addChoiceChips(
@@ -4102,39 +4445,7 @@ class SettingsActivity : Activity() {
         addFloatSliderRow("خفض الإذاعة أثناء الأذان (Ducking)", SettingsStore.KEY_ADHANDUCKLEVEL, SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHANDUCKLEVEL, 0.1f).coerceIn(0f, 0.5f), 0.0f, 0.5f)
         addToggleRow("تشغيل الدعاء بعد الأذان", SettingsStore.KEY_ADHANDUAENABLED, false)
 
-        addSectionTitle("صوت المؤذن وطريقة الحساب")
-        val adhanRoot = adhansCache ?: try { JSONObject(readAssetText("data/adhan/adhans.json")).also { adhansCache = it } } catch (_: Throwable) { null }
-        val famous = adhanRoot?.optJSONArray("famous") ?: JSONArray()
-        val curAdhanId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram")
-        var curMuadhdhinName = "الحرم المكي"
-        for (i in 0 until famous.length()) {
-            val o = famous.optJSONObject(i) ?: continue
-            if (o.optString("id") == curAdhanId) {
-                curMuadhdhinName = o.optString("name", "الحرم المكي")
-                break
-            }
-        }
-
-        val methodsArr = adhanRoot?.optJSONArray("prayerCalculationMethods") ?: JSONArray()
-        val methodPairs = if (methodsArr.length() > 0) {
-            (0 until methodsArr.length()).mapNotNull { i -> methodsArr.optJSONObject(i)?.let { it.optString("id") to it.optString("label") } }
-        } else {
-            listOf("auto" to "تلقائي حسب البلد", "4" to "أم القرى", "3" to "رابطة العالم الإسلامي", "5" to "الهيئة المصرية")
-        }
-        val curMethodId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYERMETHOD, "auto")
-        val curMethodLabel = methodPairs.firstOrNull { it.first == curMethodId }?.second ?: "تلقائي حسب البلد"
-
-        val muadhdhinBtn = makeActionBtn("🕌 اختر صوت المؤذن: $curMuadhdhinName", focusTag = "adh:muadhdhin_btn") {
-            showMuadhdhinSelectorDialog()
-        }
-        val methodBtn = makeActionBtn("🧮 اختر طريقة الحساب: $curMethodLabel", focusTag = "adh:method_btn") {
-            showCalculationMethodDialog()
-        }
-        val selectRow = newFlowRow(hGapDp = 8, vGapDp = 6)
-        selectRow.addView(muadhdhinBtn)
-        selectRow.addView(methodBtn)
-        detailContainer.addView(selectRow)
-
+        // 5) نمط كل صلاة وفروقات الدقائق (في أسفل الصفحة)
         addSectionTitle("نمط كل صلاة وفروقات الدقائق")
         val pModesObj = parseJsonObjectPref(sp, SettingsStore.KEY_ADHANPRAYERMODES)
         val pBoolObj = parseJsonObjectPref(sp, SettingsStore.KEY_ADHANPRAYERS)
@@ -4158,69 +4469,6 @@ class SettingsActivity : Activity() {
                 savePref(SettingsStore.KEY_PRAYEROFFSETS, offsetsObj)
                 AthanScheduler.scheduleAll(this)
             }
-        }
-
-        addSectionTitle("التنبيه قبل الصلاة والاختبار والسجل")
-        addToggleRow("تنبيه قبل دخول وقت الصلاة", SettingsStore.KEY_ADHANREMINDERENABLED, true)
-        addChoiceChips(
-            "التنبيه قبل الصلاة بـ",
-            listOf("5" to "5 د", "10" to "10 د", "15" to "15 د", "20" to "20 د", "30" to "30 د"),
-            SettingsStore.getIntSafely(sp, SettingsStore.KEY_ADHANREMINDERMINUTES, 10).toString()
-        ) { savePref(SettingsStore.KEY_ADHANREMINDERMINUTES, it.toIntOrNull() ?: 10); AthanScheduler.scheduleAll(this) }
-        addToggleRow("صوت تنبيه ما قبل الأذان", SettingsStore.KEY_ADHANREMINDERSOUND, false)
-
-        val curAdhanOverlayStyle = OverlayDesignBuilder.getSelectedAdhanStyle(this)
-        addChoiceChips(
-            "تصميم الإشعار العائم للأذان (4 أشكال)",
-            OverlayDesignBuilder.ADHAN_STYLES,
-            curAdhanOverlayStyle
-        ) {
-            savePref(SettingsStore.KEY_ADHANOVERLAYSTYLE, it)
-        }
-
-        val testRow = newFlowRow(hGapDp = 6, vGapDp = 5)
-        testRow.addView(makeActionBtn("🔔 تجربة الإشعار العائم للأذان", focusTag = "adh:preview") {
-            showLiveOverlayPreview(isReminder = false)
-        })
-        testRow.addView(makeActionBtn("🔊 اختبار الأذان الكامل", focusTag = "adh:test") {
-            val svc = Intent(this, AthanService::class.java).apply {
-                action = AthanService.ACTION_START
-                putExtra(AthanService.EXTRA_PRAYER, "dhuhr")
-                putExtra(AthanService.EXTRA_TIME, "تجربة الأذان")
-                putExtra(AthanService.EXTRA_CITY, readLocationJson().optString("cityName", ""))
-                putExtra(AthanService.EXTRA_SHORT, true)
-                putExtra(AthanService.EXTRA_TEST, true)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
-            startActivity(Intent(this, AthanActivity::class.java).apply {
-                putExtra(AthanService.EXTRA_PRAYER, "dhuhr")
-                putExtra(AthanService.EXTRA_TIME, "تجربة الأذان")
-                putExtra(AthanService.EXTRA_CITY, readLocationJson().optString("cityName", ""))
-                putExtra("accentColor", accentColor)
-            })
-        })
-        testRow.addView(makeActionBtn("⏹ إيقاف الأذان", focusTag = "adh:stop") {
-            startService(Intent(this, AthanService::class.java).setAction(AthanService.ACTION_STOP))
-            startService(Intent(this, AdhanAudioService::class.java).setAction("STOP"))
-        })
-        testRow.addView(makeActionBtn("↻ جدولة المواعيد", focusTag = "adh:resched") {
-            AthanScheduler.scheduleAll(this)
-            Toast.makeText(this, "تم تحديث جدول الأذان", Toast.LENGTH_SHORT).show()
-        })
-        detailContainer.addView(testRow)
-
-        val histArr = parseJsonArrayPref(sp, SettingsStore.KEY_ADHANHISTORYLOG)
-        if (histArr.length() > 0) {
-            val sb = StringBuilder()
-            for (i in 0 until minOf(histArr.length(), 5)) {
-                val h = histArr.optJSONObject(i) ?: continue
-                sb.append("• ").append(h.optString("prayer", "")).append(" — ").append(h.optString("time", "")).append("\n")
-            }
-            addInfoCard("سجل الأذان الأخير", sb.toString().trim())
-            detailContainer.addView(makeRowAction("مسح سجل الأذان", "مسح", focusTag = "adh:clearlog") {
-                savePref(SettingsStore.KEY_ADHANHISTORYLOG, JSONArray())
-                rerenderKeepFocus("adh:test")
-            })
         }
     }
 
@@ -7405,6 +7653,61 @@ class SettingsActivity : Activity() {
         list.getChildAt(0)?.post { list.getChildAt(0)?.requestFocus() }
     }
 
+    private fun resolveAdhanPlaybackExtras(adhanId: String): Intent {
+        val sp = SettingsStore.prefs(this)
+        val effectiveId = if (adhanId.isBlank() || adhanId == "fajr-same") {
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram")
+        } else {
+            adhanId
+        }
+        val root = adhansCache ?: try {
+            JSONObject(readAssetText("data/adhan/adhans.json")).also { adhansCache = it }
+        } catch (_: Throwable) { null }
+        var matched: JSONObject? = null
+        val groups = listOf(root?.optJSONArray("famous"), root?.optJSONArray("fajr"))
+        for (arr in groups) {
+            if (arr == null || matched != null) continue
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (o.optString("id") == effectiveId) {
+                    matched = o
+                    break
+                }
+            }
+        }
+        fun rawUriForFile(fileName: String?): String {
+            if (fileName.isNullOrBlank()) return ""
+            val base = fileName.substringBeforeLast(".").trim().lowercase(Locale.US)
+            if (base.isEmpty()) return ""
+            val resId = resources.getIdentifier(base, "raw", packageName)
+            return if (resId != 0) "android.resource://$packageName/$resId" else ""
+        }
+        val makkahFallbackUri = rawUriForFile("athan_makkah.ogg")
+        val primaryLocal = rawUriForFile(matched?.optString("localRaw"))
+        val secondaryLocal = rawUriForFile(matched?.optString("localFallbackRaw")).ifBlank { makkahFallbackUri }
+        val remotePrimary = matched?.optString("audioUrl")?.trim().orEmpty()
+        val remoteSecondary = matched?.optString("fallbackAudioUrl")?.trim().orEmpty()
+
+        return Intent(this, AdhanAudioService::class.java).apply {
+            putExtra("url", primaryLocal.ifBlank { secondaryLocal }.ifBlank { remotePrimary })
+            putExtra("fallbackUrl", secondaryLocal)
+            putExtra("remoteUrl", remotePrimary)
+            putExtra("remoteFallbackUrl", remoteSecondary)
+        }
+    }
+
+    private fun startAdhanAudioPreview(adhanId: String, shortMode: Boolean, isTest: Boolean) {
+        val intent = resolveAdhanPlaybackExtras(adhanId).apply {
+            putExtra("shortMode", shortMode)
+            putExtra("isTest", isTest)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+        } catch (_: Throwable) {
+            try { startService(intent) } catch (_: Throwable) { }
+        }
+    }
+
     private fun showMuadhdhinSelectorDialog() {
         val (dialog, card) = buildGlassDialogShell("اختر صوت المؤذن")
         val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
@@ -7446,9 +7749,71 @@ class SettingsActivity : Activity() {
                 setOnClickListener {
                     savePref(SettingsStore.KEY_SELECTEDADHANID, id)
                     AthanScheduler.scheduleAll(this@SettingsActivity)
+                    startAdhanAudioPreview(id, shortMode = true, isTest = true)
+                    Toast.makeText(this@SettingsActivity, "جاري تشغيل معاينة: $name", Toast.LENGTH_SHORT).show()
                     updateLivePreview()
                     dialog.dismiss()
                     rerenderKeepFocus("adh:muadhdhin_btn")
+                }
+            }
+            listLayout.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+        }
+
+        val btnRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(10), 0, 0) }
+        val cancelBtn2 = TextView(this).apply { text = "إغلاق"; setOnClickListener { dialog.dismiss() } }
+        styleGlassDialogBtn(cancelBtn2, primary = false)
+        btnRow2.addView(cancelBtn2)
+        card.addView(btnRow2)
+        dialog.show()
+        listLayout.getChildAt(0)?.post { listLayout.getChildAt(0)?.requestFocus() }
+    }
+
+    private fun showFajrMuadhdhinSelectorDialog() {
+        val (dialog, card) = buildGlassDialogShell("اختر مؤذن الفجر")
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+        val sp = SettingsStore.prefs(this)
+        val curFajrId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDFAJRADHANID, "fajr-same")
+
+        val adhanRoot = adhansCache ?: try { JSONObject(readAssetText("data/adhan/adhans.json")).also { adhansCache = it } } catch (_: Throwable) { null }
+        val fajrArr = adhanRoot?.optJSONArray("fajr") ?: JSONArray()
+
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val listLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        sv.addView(listLayout)
+        card.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280).coerceAtMost((resources.displayMetrics.heightPixels * 0.48f).toInt())))
+
+        for (i in 0 until fajrArr.length()) {
+            val o = fajrArr.optJSONObject(i) ?: continue
+            val id = o.optString("id")
+            val name = o.optString("name")
+            val isCur = id == curFajrId
+            val row = TextView(this).apply {
+                text = "$name${if (isCur) "  ✓ محدد" else ""}"
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isSoundEffectsEnabled = false
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                fun applyStyle(f: Boolean) {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(if (f) Color.argb(185, ar, ag, ab) else if (isCur) Color.argb(85, ar, ag, ab) else Color.argb(45, 255, 255, 255))
+                        setStroke(dp(1), if (f) Color.WHITE else if (isCur) accentColor else Color.argb(38, 255, 255, 255))
+                    }
+                    setTextColor(Color.WHITE)
+                }
+                applyStyle(false)
+                setOnFocusChangeListener { _, f -> applyStyle(f) }
+                setOnClickListener {
+                    savePref(SettingsStore.KEY_SELECTEDFAJRADHANID, id)
+                    AthanScheduler.scheduleAll(this@SettingsActivity)
+                    startAdhanAudioPreview(id, shortMode = true, isTest = true)
+                    Toast.makeText(this@SettingsActivity, "جاري تشغيل معاينة: $name", Toast.LENGTH_SHORT).show()
+                    updateLivePreview()
+                    dialog.dismiss()
+                    rerenderKeepFocus("adh:fajr_btn")
                 }
             }
             listLayout.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
@@ -8407,6 +8772,12 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
+        previewWeatherMotionAnimator?.cancel()
+        previewWeatherMotionAnimator = null
+        spotlightWeatherMotionAnimator?.cancel()
+        spotlightWeatherMotionAnimator = null
+        smartPreviewOverlayAnimators.forEach { try { it.cancel() } catch (_: Throwable) { } }
+        smartPreviewOverlayAnimators.clear()
         dismissLiveOverlayPreview()
         previewUpdateRunnable?.let { handler.removeCallbacks(it) }
         previewUpdateRunnable = null

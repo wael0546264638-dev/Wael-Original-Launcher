@@ -24,13 +24,15 @@ class AdhanAudioService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var fadeRunnable: Runnable? = null
     private var stopRunnable: Runnable? = null
-    private var triedFallback = false
+    private var sourceQueue: List<String> = emptyList()
+    private var sourceIndex: Int = 0
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private var mediaSession: MediaSession? = null
     private var targetVolume = 0.85f
     private var maxDurationMs = 540_000L
     private var duaPlayed = false
+    private var isTestPlayback = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -54,27 +56,48 @@ class AdhanAudioService : Service() {
         }
 
         val prefs = SettingsStore.prefs(this)
-        val rawUrl = intent?.getStringExtra("url")?.takeIf { it.isNotBlank() }
-            ?: "android.resource://$packageName/raw/athan_makkah"
-        val fallbackUrl = intent?.getStringExtra("fallbackUrl") ?: ""
+        val requestedUrl = intent?.getStringExtra("url")?.trim().orEmpty()
+        val fallbackUrl = intent?.getStringExtra("fallbackUrl")?.trim().orEmpty()
+        val remoteUrl = intent?.getStringExtra("remoteUrl")?.trim().orEmpty()
+        val remoteFallbackUrl = intent?.getStringExtra("remoteFallbackUrl")?.trim().orEmpty()
         val shortMode = intent?.getBooleanExtra("shortMode", false) == true
-        val playMode = prefs.getString(SettingsStore.KEY_ADHANPLAYMODE, "full") ?: "full"
-        val snippetSec = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_ADHANSNIPPETSECONDS, 18).coerceIn(8, 120)
-        targetVolume = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_ADHANVOLUME, 0.85f).coerceIn(0.1f, 1.0f)
-        maxDurationMs = if (shortMode || playMode == "snippet") snippetSec * 1000L else 540_000L
+        isTestPlayback = intent?.getBooleanExtra("isTest", false) == true
+        val playMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANPLAYMODE, "full")
+        val snippetSec = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_ADHANSNIPPETSECONDS, 25).coerceIn(8, 120)
+        val rawVol = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_ADHANVOLUME, 0.85f)
+        targetVolume = (if (rawVol > 1f) rawVol / 100f else rawVol).coerceIn(0.25f, 1.0f)
+        maxDurationMs = when {
+            shortMode -> snippetSec.coerceAtLeast(25) * 1000L
+            !isTestPlayback && playMode == "snippet" -> snippetSec * 1000L
+            else -> 540_000L
+        }
 
-        triedFallback = false
+        val makkahResId = resources.getIdentifier("athan_makkah", "raw", packageName)
+        val makkahResUri = if (makkahResId != 0) "android.resource://$packageName/$makkahResId" else ""
+        val queue = LinkedHashSet<String>()
+        if (requestedUrl.isNotBlank()) queue.add(requestedUrl)
+        if (fallbackUrl.isNotBlank()) queue.add(fallbackUrl)
+        if (makkahResUri.isNotBlank()) queue.add(makkahResUri)
+        queue.add("asset://athan/athan-wikimedia.ogg")
+        if (remoteUrl.isNotBlank()) queue.add(remoteUrl)
+        if (remoteFallbackUrl.isNotBlank()) queue.add(remoteFallbackUrl)
+        queue.add(GUARANTEED_FALLBACK_URL_1)
+        queue.add(GUARANTEED_FALLBACK_URL_2)
+        sourceQueue = queue.toList()
+        sourceIndex = 0
         duaPlayed = false
+
         createChannel()
-        startForeground(2, buildNotification())
+        try {
+            startForeground(2, buildNotification())
+        } catch (_: Throwable) { }
+        ensureAudibleVolume(isTestPlayback)
         requestAudioFocus()
         mediaSession?.isActive = true
 
-        if (!startPlayer(rawUrl, fallbackUrl)) {
-            if (!playAssetFallback()) {
-                stopSelf()
-                return START_NOT_STICKY
-            }
+        if (!tryPlayNextSource()) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         stopRunnable?.let { handler.removeCallbacks(it) }
@@ -110,37 +133,71 @@ class AdhanAudioService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startPlayer(url: String, fallbackUrl: String): Boolean {
+    private fun ensureAudibleVolume(isTest: Boolean) {
+        val am = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+            }
+            val maxMusic = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val curMusic = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val minMusicRatio = if (isTest) 0.65f else 0.50f
+            val minMusic = (maxMusic * minMusicRatio).toInt().coerceAtLeast(1)
+            if (maxMusic > 0 && curMusic < minMusic) {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, minMusic, 0)
+            }
+        } catch (_: Throwable) { }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && am.isStreamMute(AudioManager.STREAM_ALARM)) {
+                am.adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_UNMUTE, 0)
+            }
+            val maxAlarm = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            val curAlarm = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            val minAlarm = (maxAlarm * 0.60f).toInt().coerceAtLeast(1)
+            if (maxAlarm > 0 && curAlarm < minAlarm) {
+                am.setStreamVolume(AudioManager.STREAM_ALARM, minAlarm, 0)
+            }
+        } catch (_: Throwable) { }
+    }
+
+    private fun tryPlayNextSource(): Boolean {
+        while (sourceIndex < sourceQueue.size) {
+            val candidate = sourceQueue[sourceIndex++]
+            if (startPlayer(candidate)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun startPlayer(url: String): Boolean {
         return try {
-            player?.release()
+            try { player?.stop() } catch (_: Throwable) { }
+            try { player?.release() } catch (_: Throwable) { }
+            player = null
+
             val mp = MediaPlayer()
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
             setSource(mp, url)
             mp.setVolume(targetVolume, targetVolume)
             mp.setOnPreparedListener { ready ->
-                ready.setVolume(targetVolume, targetVolume)
-                ready.start()
+                try {
+                    ready.setVolume(targetVolume, targetVolume)
+                    ready.start()
+                } catch (_: Throwable) {
+                    if (!tryPlayNextSource()) stopSelf()
+                }
             }
             mp.setOnCompletionListener { onAdhanFinished() }
-            mp.setOnErrorListener { failedMp, _, _ ->
-                if (!triedFallback) {
-                    triedFallback = true
-                    try {
-                        failedMp.reset()
-                        if (fallbackUrl.isNotBlank()) {
-                            setSource(failedMp, fallbackUrl)
-                            failedMp.prepareAsync()
-                            return@setOnErrorListener true
-                        }
-                        if (playAssetFallback()) return@setOnErrorListener true
-                    } catch (_: Throwable) { }
+            mp.setOnErrorListener { _, _, _ ->
+                if (!tryPlayNextSource()) {
+                    stopSelf()
                 }
-                stopSelf()
                 true
             }
             mp.prepareAsync()
@@ -152,40 +209,33 @@ class AdhanAudioService : Service() {
     }
 
     private fun setSource(mp: MediaPlayer, url: String) {
-        if (url.startsWith("android.resource://") || url.startsWith("content://") || url.startsWith("file://")) {
-            mp.setDataSource(this, Uri.parse(url))
-        } else if (url.startsWith("asset://")) {
-            val afd = assets.openFd(url.removePrefix("asset://"))
-            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-            afd.close()
-        } else {
-            mp.setDataSource(url)
-        }
-    }
-
-    private fun playAssetFallback(): Boolean {
-        return try {
-            player?.release()
-            val mp = MediaPlayer()
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            val afd = assets.openFd("athan/athan-wikimedia.ogg")
-            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-            afd.close()
-            mp.setOnPreparedListener { ready ->
-                ready.setVolume(targetVolume, targetVolume)
-                ready.start()
+        when {
+            url.startsWith("android.resource://") || url.startsWith("content://") || url.startsWith("file://") -> {
+                mp.setDataSource(this, Uri.parse(url))
             }
-            mp.setOnCompletionListener { onAdhanFinished() }
-            mp.prepareAsync()
-            player = mp
-            true
-        } catch (_: Throwable) {
-            false
+            url.startsWith("asset://") -> {
+                val assetPath = url.removePrefix("asset://")
+                try {
+                    val afd = assets.openFd(assetPath)
+                    try {
+                        mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    } finally {
+                        try { afd.close() } catch (_: Throwable) { }
+                    }
+                } catch (_: Throwable) {
+                    // Fallback if asset was compressed inside APK: copy to cache file first.
+                    val tmpFile = java.io.File(cacheDir, "athan_asset_fallback.ogg")
+                    if (!tmpFile.exists() || tmpFile.length() < 1024L) {
+                        assets.open(assetPath).use { input ->
+                            tmpFile.outputStream().use { output -> input.copyTo(output) }
+                        }
+                    }
+                    mp.setDataSource(tmpFile.absolutePath)
+                }
+            }
+            else -> {
+                mp.setDataSource(url)
+            }
         }
     }
 
@@ -195,7 +245,7 @@ class AdhanAudioService : Service() {
         } catch (_: Throwable) {
             false
         }
-        if (duaEnabled && !duaPlayed) {
+        if (duaEnabled && !duaPlayed && !isTestPlayback) {
             duaPlayed = true
             stopRunnable?.let { handler.removeCallbacks(it) }
             fadeRunnable?.let { handler.removeCallbacks(it) }
@@ -211,12 +261,12 @@ class AdhanAudioService : Service() {
 
     private fun playDuaAudio(): Boolean {
         return try {
-            player?.release()
+            try { player?.release() } catch (_: Throwable) { }
             val mp = MediaPlayer()
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
             setSource(mp, DUA_AFTER_ADHAN_URL)
@@ -240,6 +290,8 @@ class AdhanAudioService : Service() {
 
     companion object {
         private const val DUA_AFTER_ADHAN_URL = "https://archive.org/download/adhan.notifications/Dua_after_Adhan.mp3"
+        private const val GUARANTEED_FALLBACK_URL_1 = "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
+        private const val GUARANTEED_FALLBACK_URL_2 = "https://archive.org/download/azaan-of-world-mosques-english/1st%20Haram%20Makkah%20best.mp3"
     }
 
     override fun onDestroy() {

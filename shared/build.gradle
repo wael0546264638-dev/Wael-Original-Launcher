@@ -21,8 +21,8 @@ android {
     }
 
     androidResources {
-        // Keep font assets uncompressed so Typeface.createFromAsset loads both .ttf and .otf smoothly.
-        noCompress += ['ttf', 'otf']
+        // Keep font and audio assets uncompressed so Typeface.createFromAsset and assets.openFd load smoothly.
+        noCompress += ['ttf', 'otf', 'mp3', 'ogg']
     }
 
     compileOptions {
