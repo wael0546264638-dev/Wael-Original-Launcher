@@ -1095,6 +1095,16 @@ class SettingsActivity : Activity() {
         val topScale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
         previewWeatherCapsule.scaleX = topScale
         previewWeatherCapsule.scaleY = topScale
+        previewWeatherCapsule.animate().cancel()
+        if (wMotion == "pulse") {
+            val sx = ObjectAnimator.ofFloat(previewWeatherCapsule, "scaleX", topScale, topScale * 1.05f).apply { duration = 900L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE }
+            val sy = ObjectAnimator.ofFloat(previewWeatherCapsule, "scaleY", topScale, topScale * 1.05f).apply { duration = 900L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE }
+            AnimatorSet().apply { playTogether(sx, sy); start() }
+        } else if (wMotion == "float") {
+            ObjectAnimator.ofFloat(previewWeatherCapsule, "translationY", 0f, -dpF(3f)).apply { duration = 1600L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE; start() }
+        } else {
+            previewWeatherCapsule.translationY = 0f
+        }
         val wAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBGALPHA, 0.62f).coerceIn(0f, 1f)
         val wBorder = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_WEATHERBORDERTHICKNESS, 1.5f).coerceIn(0f, 3f)
         applyPreviewWeatherStyle(wAlpha, wBorder, ar, ag, ab)
@@ -2229,6 +2239,23 @@ class SettingsActivity : Activity() {
                 val duckLevel = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHANDUCKLEVEL, 0.1f).coerceIn(0f, 0.5f)
                 val adhanOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ADHANENABLED, true)
                 previewSmartBox.addView(makeGlassPill(if (adhanOn) "🕌 الأذان التلقائي مفعّل" else "🔕 الأذان التلقائي متوقف", active = adhanOn, textSp = 10f))
+                try {
+                    val styleId = OverlayDesignBuilder.getSelectedAdhanStyle(this)
+                    val city = readLocationJson().optString("cityName", "أريحا")
+                    val adhanCard = OverlayDesignBuilder.buildAdhanCard(
+                        context = this,
+                        styleId = styleId,
+                        prayer = "dhuhr",
+                        time = "12:15 م · معاينة",
+                        city = city,
+                        accentColor = accentColor,
+                        animOut = null
+                    )
+                    previewSmartBox.addView(adhanCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(6)
+                        bottomMargin = dp(6)
+                    })
+                } catch (_: Throwable) { }
                 addGlassMeter("🔊 مستوى صوت الأذان", adhanVol)
                 addGlassMeter("📻 مستوى صوت الإذاعة", radioVol)
                 addGlassMeter("🔉 خفض الإذاعة أثناء الأذان", duckLevel)
@@ -3166,13 +3193,23 @@ class SettingsActivity : Activity() {
         pendingRestoreIndex = -1
         // Restore focus synchronously right after rebuilding so zero-frame escape cannot occur.
         if (target != null && (focusWasInDetail || !restoreTag.isNullOrBlank())) {
-            try { target.requestFocus() } catch (_: Throwable) { }
+            try { 
+                target.requestFocus()
+                if (target is EditText) {
+                    target.setSelection(target.text?.length ?: 0)
+                }
+            } catch (_: Throwable) { }
         }
         detailScroll.post {
             detailScroll.scrollTo(0, savedScrollY)
             lockDetailRightFocus()
             if (target != null && target.isAttachedToWindow) {
-                try { target.requestFocus() } catch (_: Throwable) { }
+                try { 
+                    target.requestFocus()
+                    if (target is EditText) {
+                        target.setSelection(target.text?.length ?: 0)
+                    }
+                } catch (_: Throwable) { }
             } else if (focusWasInDetail || !restoreTag.isNullOrBlank()) {
                 val cur = currentFocus
                 if (cur == null || cur === closeHeaderBtn || cur === previewToggleBtn || cur.tag == "hdr:close" || cur.tag == "hdr:livepreview" || !isInsideDetail(cur)) {
@@ -3537,9 +3574,12 @@ class SettingsActivity : Activity() {
 
     private fun renderLocationSection(sp: SharedPreferences) {
         val loc = readLocationJson()
+        val curCountryName = loc.optString("countryName", "فلسطين").ifBlank { "فلسطين" }
+        val curCityName = loc.optString("cityName", "أريحا").ifBlank { "أريحا" }
+
         addInfoCard(
             "الموقع النشط حالياً",
-            "${loc.optString("cityName", "أريحا")} — ${loc.optString("countryName", "فلسطين")}\n" +
+            "$curCityName — $curCountryName\n" +
                 "الإحداثيات: ${String.format(Locale.US, "%.3f, %.3f", loc.optDouble("lat", 31.8667), loc.optDouble("lon", 35.45))}  •  المنطقة: ${loc.optString("timeZone", "Asia/Hebron")}"
         )
 
@@ -3567,138 +3607,278 @@ class SettingsActivity : Activity() {
             countriesCache = try { JSONObject(readAssetText("data/cities/countries.json")).optJSONArray("countries") } catch (_: Throwable) { JSONArray() }
         }
         if (citiesCache == null) {
-            addInfoCard("قائمة المدن", "جاري تحضير كتالوج المدن...")
             preloadCatalogsAsync()
-            return
         }
 
+        // Sleek Glass Buttons for Country and City Selection
+        val selCountryBtn = makeActionBtn("🌐 اختر الدولة: $curCountryName", focusTag = "loc:country_btn") {
+            showCountrySelectorDialog()
+        }
+        val selCityBtn = makeActionBtn("🏙️ اختر المدينة: $curCityName", focusTag = "loc:city_btn") {
+            showCitySelectorDialog()
+        }
+
+        val selectorRow = newFlowRow(hGapDp = 8, vGapDp = 6)
+        selectorRow.addView(selCountryBtn)
+        selectorRow.addView(selCityBtn)
+        detailContainer.addView(selectorRow)
+
+        if (onlineCities.isNotEmpty()) {
+            addSectionTitle("نتائج البحث أونلاين")
+            for (o in onlineCities) {
+                val cid = o.optString("cityId")
+                val name = o.optString("cityName")
+                val cc = o.optString("countryCode")
+                detailContainer.addView(makeRowAction("🌐 $name (${o.optString("countryName", cc)})", "اختيار") {
+                    val prevCc = readLocationJson().optString("countryCode", "PS")
+                    SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_CITYID to cid, SettingsStore.KEY_LOCATION to o), broadcast = false)
+                    markSessionDirty(SettingsStore.KEY_CITYID, SettingsStore.KEY_LOCATION)
+                    if (cc.isNotBlank() && !prevCc.equals(cc, ignoreCase = true)) {
+                        SettingsStore.syncLocalCurrenciesForCountry(this, cc, seedCommoditiesIfReset = false, broadcast = false)
+                        markSessionDirty(SettingsStore.KEY_FOREXITEMS)
+                    }
+                    AthanScheduler.scheduleAll(this)
+                    updateLivePreview()
+                    rerenderKeepFocus("loc:gps")
+                })
+            }
+        }
+    }
+
+    private fun showCountrySelectorDialog() {
+        val (dialog, card) = buildGlassDialogShell("اختر الدولة")
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+
+        val searchEt = EditText(this).apply {
+            hint = "ابحث عن الدولة..."
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.argb(145, 203, 213, 225))
+            textSize = 14f
+            isSingleLine = true
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.argb(105, 12, 18, 32))
+                setStroke(dp(1), Color.argb(125, ar, ag, ab))
+            }
+        }
+        card.addView(searchEt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val listLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        sv.addView(listLayout)
+        card.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280).coerceAtMost((resources.displayMetrics.heightPixels * 0.48f).toInt())))
+
         val countries = countriesCache ?: JSONArray()
-        val countryPairs = ArrayList<Pair<String, String>>()
+        fun populateList(query: String) {
+            listLayout.removeAllViews()
+            for (i in 0 until countries.length()) {
+                val o = countries.optJSONObject(i) ?: continue
+                val code = o.optString("code")
+                val name = o.optString("name")
+                if (query.isNotBlank() && !name.contains(query, true) && !code.contains(query, true)) continue
+                val isCur = code.equals(selectedCountryCode, true)
+                val row = TextView(this).apply {
+                    text = "$name ($code)${if (isCur) "  ✓" else ""}"
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    isSoundEffectsEnabled = false
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    fun applyStyle(f: Boolean) {
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(if (f) Color.argb(185, ar, ag, ab) else if (isCur) Color.argb(85, ar, ag, ab) else Color.argb(45, 255, 255, 255))
+                            setStroke(dp(1), if (f) Color.WHITE else if (isCur) accentColor else Color.argb(38, 255, 255, 255))
+                        }
+                        setTextColor(Color.WHITE)
+                    }
+                    applyStyle(false)
+                    setOnFocusChangeListener { _, f -> applyStyle(f) }
+                    setOnClickListener {
+                        selectedCountryCode = code
+                        onlineCities = emptyList()
+                        dialog.dismiss()
+                        val cities = citiesCache ?: JSONArray()
+                        for (j in 0 until cities.length()) {
+                            val c = cities.optJSONObject(j) ?: continue
+                            if (c.optString("countryCode").equals(code, true)) {
+                                val cid = c.optString("cityId")
+                                val cname = c.optString("name")
+                                val cMeta = o
+                                val obj = JSONObject().apply {
+                                    put("cityId", cid)
+                                    put("cityName", cname)
+                                    put("countryCode", code)
+                                    put("countryName", name)
+                                    put("lat", c.optDouble("lat", 31.8667))
+                                    put("lon", c.optDouble("lon", 35.45))
+                                    put("timeZone", c.optString("timezone", c.optString("timeZone", "Asia/Hebron")))
+                                    put("method", cMeta.optInt("method", 4))
+                                    put("gl", cMeta.optString("gl", code))
+                                    put("ceid", cMeta.optString("ceid", "$code:ar"))
+                                    put("source", "catalog")
+                                }
+                                SettingsStore.updatePrefs(this@SettingsActivity, mapOf(SettingsStore.KEY_CITYID to cid, SettingsStore.KEY_LOCATION to obj), broadcast = false)
+                                markSessionDirty(SettingsStore.KEY_CITYID, SettingsStore.KEY_LOCATION)
+                                SettingsStore.syncLocalCurrenciesForCountry(this@SettingsActivity, code, seedCommoditiesIfReset = false, broadcast = false)
+                                markSessionDirty(SettingsStore.KEY_FOREXITEMS)
+                                AthanScheduler.scheduleAll(this@SettingsActivity)
+                                break
+                            }
+                        }
+                        updateLivePreview()
+                        rerenderKeepFocus("loc:country_btn")
+                    }
+                }
+                listLayout.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+            }
+        }
+        populateList("")
+
+        searchEt.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                populateList(s?.toString()?.trim() ?: "")
+            }
+        })
+
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(10), 0, 0) }
+        val cancelBtn = TextView(this).apply { text = "إغلاق"; setOnClickListener { dialog.dismiss() } }
+        styleGlassDialogBtn(cancelBtn, primary = false)
+        btnRow.addView(cancelBtn)
+        card.addView(btnRow)
+        dialog.show()
+        listLayout.getChildAt(0)?.post { listLayout.getChildAt(0)?.requestFocus() }
+    }
+
+    private fun showCitySelectorDialog() {
+        val (dialog, card) = buildGlassDialogShell("اختر المدينة")
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+        val sp = SettingsStore.prefs(this)
+        val curCityId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_CITYID, "")
+
+        val searchEt = EditText(this).apply {
+            hint = "ابحث عن المدينة..."
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.argb(145, 203, 213, 225))
+            textSize = 14f
+            isSingleLine = true
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.argb(105, 12, 18, 32))
+                setStroke(dp(1), Color.argb(125, ar, ag, ab))
+            }
+        }
+        card.addView(searchEt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val listLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        sv.addView(listLayout)
+        card.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280).coerceAtMost((resources.displayMetrics.heightPixels * 0.48f).toInt())))
+
+        val cities = citiesCache ?: JSONArray()
+        val countries = countriesCache ?: JSONArray()
         val countryMetaMap = HashMap<String, JSONObject>()
+        val countryNameMap = HashMap<String, String>()
         for (i in 0 until countries.length()) {
             val o = countries.optJSONObject(i) ?: continue
             val code = o.optString("code")
-            countryPairs.add(code to o.optString("name"))
             countryMetaMap[code] = o
-        }
-        addChoiceChips("اختيار الدولة (${countryPairs.size} دولة)", countryPairs, selectedCountryCode) { cc ->
-            selectedCountryCode = cc
-            onlineCities = emptyList()
-            locationShownLimit = 24
-            rerenderKeepFocus("chip:اختيار الدولة (${countryPairs.size} دولة):$cc")
+            countryNameMap[code] = o.optString("name", code)
         }
 
-        val searchBox = EditText(this).apply {
-            tag = "loc:searchbox"
-            hint = "ابحث عن أي مدينة..."
-            setText(citySearchQuery)
-            setHintTextColor(Color.rgb(138, 152, 176))
-            setTextColor(Color.WHITE)
-            textSize = 14.5f
-            isSingleLine = true
-            isSoundEffectsEnabled = false
-            setPadding(dp(12), dp(5), dp(12), dp(5))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.argb(220, 22, 29, 44))
-                setStroke(dp(1), Color.rgb(52, 63, 84))
-            }
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    val q = s?.toString()?.trim() ?: ""
-                    if (q != citySearchQuery) {
-                        citySearchQuery = q
-                        locationShownLimit = 24
-                        rerenderKeepFocus("loc:searchbox")
+        fun populateCities(query: String) {
+            listLayout.removeAllViews()
+            var addedCount = 0
+            for (i in 0 until cities.length()) {
+                if (addedCount >= 100) break
+                val c = cities.optJSONObject(i) ?: continue
+                val cc = c.optString("countryCode")
+                val name = c.optString("name")
+                val nameEn = c.optString("nameEn")
+                val cid = c.optString("cityId")
+                val match = if (query.isNotBlank()) {
+                    name.contains(query, true) || nameEn.contains(query, true)
+                } else {
+                    cc.equals(selectedCountryCode, true)
+                }
+                if (!match) continue
+                addedCount++
+                val isCur = cid == curCityId
+                val cName = countryNameMap[cc] ?: cc
+                val row = TextView(this).apply {
+                    text = "$name ($cName)${if (isCur) "  ✓ محددة" else ""}"
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    isSoundEffectsEnabled = false
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    fun applyStyle(f: Boolean) {
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(if (f) Color.argb(185, ar, ag, ab) else if (isCur) Color.argb(85, ar, ag, ab) else Color.argb(45, 255, 255, 255))
+                            setStroke(dp(1), if (f) Color.WHITE else if (isCur) accentColor else Color.argb(38, 255, 255, 255))
+                        }
+                        setTextColor(Color.WHITE)
+                    }
+                    applyStyle(false)
+                    setOnFocusChangeListener { _, f -> applyStyle(f) }
+                    setOnClickListener {
+                        val prevCc = readLocationJson().optString("countryCode", "PS")
+                        val cMeta = countryMetaMap[cc]
+                        val obj = JSONObject().apply {
+                            put("cityId", cid)
+                            put("cityName", name)
+                            put("countryCode", cc)
+                            put("countryName", cName)
+                            put("lat", c.optDouble("lat", 31.8667))
+                            put("lon", c.optDouble("lon", 35.45))
+                            put("timeZone", c.optString("timezone", c.optString("timeZone", cMeta?.optString("timeZone", "Asia/Hebron") ?: "Asia/Hebron")))
+                            put("method", cMeta?.optInt("method", 4) ?: 4)
+                            put("gl", cMeta?.optString("gl", cc) ?: cc)
+                            put("ceid", cMeta?.optString("ceid", "$cc:ar") ?: "$cc:ar")
+                            put("source", "catalog")
+                        }
+                        SettingsStore.updatePrefs(this@SettingsActivity, mapOf(SettingsStore.KEY_CITYID to cid, SettingsStore.KEY_LOCATION to obj), broadcast = false)
+                        markSessionDirty(SettingsStore.KEY_CITYID, SettingsStore.KEY_LOCATION)
+                        if (!prevCc.equals(cc, ignoreCase = true)) {
+                            selectedCountryCode = cc
+                            SettingsStore.syncLocalCurrenciesForCountry(this@SettingsActivity, cc, seedCommoditiesIfReset = false, broadcast = false)
+                            markSessionDirty(SettingsStore.KEY_FOREXITEMS)
+                        }
+                        AthanScheduler.scheduleAll(this@SettingsActivity)
+                        updateLivePreview()
+                        dialog.dismiss()
+                        rerenderKeepFocus("loc:city_btn")
                     }
                 }
-            })
+                listLayout.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+            }
         }
-        detailContainer.addView(searchBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(4)
+        populateCities("")
+
+        searchEt.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                populateCities(s?.toString()?.trim() ?: "")
+            }
         })
 
-        for (o in onlineCities) {
-            val cid = o.optString("cityId")
-            val name = o.optString("cityName")
-            val cc = o.optString("countryCode")
-            detailContainer.addView(makeRowAction("🌐 $name (${o.optString("countryName", cc)})", "اختيار") {
-                val prevCc = readLocationJson().optString("countryCode", "PS")
-                SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_CITYID to cid, SettingsStore.KEY_LOCATION to o), broadcast = false)
-                markSessionDirty(SettingsStore.KEY_CITYID, SettingsStore.KEY_LOCATION)
-                if (cc.isNotBlank() && !prevCc.equals(cc, ignoreCase = true)) {
-                    SettingsStore.syncLocalCurrenciesForCountry(this, cc, seedCommoditiesIfReset = false, broadcast = false)
-                    markSessionDirty(SettingsStore.KEY_FOREXITEMS)
-                }
-                AthanScheduler.scheduleAll(this)
-                updateLivePreview()
-                rerenderKeepFocus("loc:gps")
-            })
-        }
-
-        val cities = citiesCache ?: JSONArray()
-        val matchedCities = ArrayList<JSONObject>()
-        for (i in 0 until cities.length()) {
-            val c = cities.optJSONObject(i) ?: continue
-            val cc = c.optString("countryCode")
-            val name = c.optString("name")
-            val nameEn = c.optString("nameEn")
-            val match = if (citySearchQuery.isNotBlank()) {
-                name.contains(citySearchQuery, true) || nameEn.contains(citySearchQuery, true)
-            } else {
-                cc == selectedCountryCode
-            }
-            if (match) matchedCities.add(c)
-        }
-        val totalCities = matchedCities.size
-        var builtCities = 0
-        for (c in matchedCities) {
-            if (builtCities >= locationShownLimit) break
-            builtCities++
-            val cc = c.optString("countryCode")
-            val name = c.optString("name")
-            val cid = c.optString("cityId")
-            val isCur = cid == SettingsStore.getStringSafely(sp, SettingsStore.KEY_CITYID, "")
-            val cMeta = countryMetaMap[cc]
-            val cName = cMeta?.optString("name", cc) ?: cc
-            detailContainer.addView(makeRowAction("$name ($cName)", if (isCur) "✓ محددة" else "اختيار", focusTag = "city:$cid") {
-                val prevCc = readLocationJson().optString("countryCode", "PS")
-                val obj = JSONObject().apply {
-                    put("cityId", cid)
-                    put("cityName", name)
-                    put("countryCode", cc)
-                    put("countryName", cName)
-                    put("lat", c.optDouble("lat", 31.8667))
-                    put("lon", c.optDouble("lon", 35.45))
-                    put("timeZone", c.optString("timezone", c.optString("timeZone", cMeta?.optString("timeZone", "Asia/Hebron") ?: "Asia/Hebron")))
-                    put("method", cMeta?.optInt("method", 4) ?: 4)
-                    put("gl", cMeta?.optString("gl", cc) ?: cc)
-                    put("ceid", cMeta?.optString("ceid", "$cc:ar") ?: "$cc:ar")
-                    put("source", "catalog")
-                }
-                SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_CITYID to cid, SettingsStore.KEY_LOCATION to obj), broadcast = false)
-                markSessionDirty(SettingsStore.KEY_CITYID, SettingsStore.KEY_LOCATION)
-                if (!prevCc.equals(cc, ignoreCase = true)) {
-                    SettingsStore.syncLocalCurrenciesForCountry(this, cc, seedCommoditiesIfReset = false, broadcast = false)
-                    markSessionDirty(SettingsStore.KEY_FOREXITEMS)
-                }
-                AthanScheduler.scheduleAll(this)
-                updateLivePreview()
-                rerenderKeepFocus("city:$cid")
-            })
-        }
-        if (totalCities > locationShownLimit) {
-            detailContainer.addView(makeRowAction(
-                "عرض المزيد (المتبقي ${totalCities - locationShownLimit} من $totalCities مدينة)",
-                "عرض",
-                focusTag = "loc:more"
-            ) {
-                locationShownLimit += 24
-                rerenderKeepFocus("loc:more")
-            })
-        }
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(10), 0, 0) }
+        val cancelBtn = TextView(this).apply { text = "إغلاق"; setOnClickListener { dialog.dismiss() } }
+        styleGlassDialogBtn(cancelBtn, primary = false)
+        btnRow.addView(cancelBtn)
+        card.addView(btnRow)
+        dialog.show()
+        listLayout.getChildAt(0)?.post { listLayout.getChildAt(0)?.requestFocus() }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -3919,22 +4099,16 @@ class SettingsActivity : Activity() {
         addFloatSliderRow("خفض الإذاعة أثناء الأذان (Ducking)", SettingsStore.KEY_ADHANDUCKLEVEL, SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHANDUCKLEVEL, 0.1f).coerceIn(0f, 0.5f), 0.0f, 0.5f)
         addToggleRow("تشغيل الدعاء بعد الأذان", SettingsStore.KEY_ADHANDUAENABLED, false)
 
-        addSectionTitle("الأصوات وطريقة الحساب")
+        addSectionTitle("صوت المؤذن وطريقة الحساب")
         val adhanRoot = adhansCache ?: try { JSONObject(readAssetText("data/adhan/adhans.json")).also { adhansCache = it } } catch (_: Throwable) { null }
         val famous = adhanRoot?.optJSONArray("famous") ?: JSONArray()
-        val adhanPairs = (0 until famous.length()).mapNotNull { i -> famous.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
-        if (adhanPairs.isNotEmpty()) {
-            addChoiceChips("صوت المؤذن العام", adhanPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram"), compact = true) {
-                savePref(SettingsStore.KEY_SELECTEDADHANID, it)
-                AthanScheduler.scheduleAll(this)
-            }
-        }
-        val fajrList = adhanRoot?.optJSONArray("fajr") ?: JSONArray()
-        val fajrPairs = (0 until fajrList.length()).mapNotNull { i -> fajrList.optJSONObject(i)?.let { it.optString("id") to it.optString("name") } }
-        if (fajrPairs.isNotEmpty()) {
-            addChoiceChips("صوت مؤذن الفجر", fajrPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDFAJRADHANID, "fajr-same"), compact = true) {
-                savePref(SettingsStore.KEY_SELECTEDFAJRADHANID, it)
-                AthanScheduler.scheduleAll(this)
+        val curAdhanId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram")
+        var curMuadhdhinName = "الحرم المكي"
+        for (i in 0 until famous.length()) {
+            val o = famous.optJSONObject(i) ?: continue
+            if (o.optString("id") == curAdhanId) {
+                curMuadhdhinName = o.optString("name", "الحرم المكي")
+                break
             }
         }
 
@@ -3944,10 +4118,19 @@ class SettingsActivity : Activity() {
         } else {
             listOf("auto" to "تلقائي حسب البلد", "4" to "أم القرى", "3" to "رابطة العالم الإسلامي", "5" to "الهيئة المصرية")
         }
-        addChoiceChips("طريقة حساب المواقيت", methodPairs, SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYERMETHOD, "auto")) {
-            savePref(SettingsStore.KEY_PRAYERMETHOD, it)
-            AthanScheduler.scheduleAll(this)
+        val curMethodId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYERMETHOD, "auto")
+        val curMethodLabel = methodPairs.firstOrNull { it.first == curMethodId }?.second ?: "تلقائي حسب البلد"
+
+        val muadhdhinBtn = makeActionBtn("🕌 اختر صوت المؤذن: $curMuadhdhinName", focusTag = "adh:muadhdhin_btn") {
+            showMuadhdhinSelectorDialog()
         }
+        val methodBtn = makeActionBtn("🧮 اختر طريقة الحساب: $curMethodLabel", focusTag = "adh:method_btn") {
+            showCalculationMethodDialog()
+        }
+        val selectRow = newFlowRow(hGapDp = 8, vGapDp = 6)
+        selectRow.addView(muadhdhinBtn)
+        selectRow.addView(methodBtn)
+        detailContainer.addView(selectRow)
 
         addSectionTitle("نمط كل صلاة وفروقات الدقائق")
         val pModesObj = parseJsonObjectPref(sp, SettingsStore.KEY_ADHANPRAYERMODES)
@@ -7219,6 +7402,124 @@ class SettingsActivity : Activity() {
         list.getChildAt(0)?.post { list.getChildAt(0)?.requestFocus() }
     }
 
+    private fun showMuadhdhinSelectorDialog() {
+        val (dialog, card) = buildGlassDialogShell("اختر صوت المؤذن")
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+        val sp = SettingsStore.prefs(this)
+        val curAdhanId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram")
+
+        val adhanRoot = adhansCache ?: try { JSONObject(readAssetText("data/adhan/adhans.json")).also { adhansCache = it } } catch (_: Throwable) { null }
+        val famous = adhanRoot?.optJSONArray("famous") ?: JSONArray()
+
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val listLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        sv.addView(listLayout)
+        card.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280).coerceAtMost((resources.displayMetrics.heightPixels * 0.48f).toInt())))
+
+        for (i in 0 until famous.length()) {
+            val o = famous.optJSONObject(i) ?: continue
+            val id = o.optString("id")
+            val name = o.optString("name")
+            val isCur = id == curAdhanId
+            val row = TextView(this).apply {
+                text = "$name${if (isCur) "  ✓ محدد" else ""}"
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isSoundEffectsEnabled = false
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                fun applyStyle(f: Boolean) {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(if (f) Color.argb(185, ar, ag, ab) else if (isCur) Color.argb(85, ar, ag, ab) else Color.argb(45, 255, 255, 255))
+                        setStroke(dp(1), if (f) Color.WHITE else if (isCur) accentColor else Color.argb(38, 255, 255, 255))
+                    }
+                    setTextColor(Color.WHITE)
+                }
+                applyStyle(false)
+                setOnFocusChangeListener { _, f -> applyStyle(f) }
+                setOnClickListener {
+                    savePref(SettingsStore.KEY_SELECTEDADHANID, id)
+                    AthanScheduler.scheduleAll(this@SettingsActivity)
+                    updateLivePreview()
+                    dialog.dismiss()
+                    rerenderKeepFocus("adh:muadhdhin_btn")
+                }
+            }
+            listLayout.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+        }
+
+        val btnRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(10), 0, 0) }
+        val cancelBtn2 = TextView(this).apply { text = "إغلاق"; setOnClickListener { dialog.dismiss() } }
+        styleGlassDialogBtn(cancelBtn2, primary = false)
+        btnRow2.addView(cancelBtn2)
+        card.addView(btnRow2)
+        dialog.show()
+        listLayout.getChildAt(0)?.post { listLayout.getChildAt(0)?.requestFocus() }
+    }
+
+    private fun showCalculationMethodDialog() {
+        val (dialog, card) = buildGlassDialogShell("طريقة حساب المواقيت")
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+        val sp = SettingsStore.prefs(this)
+        val curMethodId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYERMETHOD, "auto")
+
+        val adhanRoot = adhansCache ?: try { JSONObject(readAssetText("data/adhan/adhans.json")).also { adhansCache = it } } catch (_: Throwable) { null }
+        val methodsArr = adhanRoot?.optJSONArray("prayerCalculationMethods") ?: JSONArray()
+        val methodPairs = if (methodsArr.length() > 0) {
+            (0 until methodsArr.length()).mapNotNull { i -> methodsArr.optJSONObject(i)?.let { it.optString("id") to it.optString("label") } }
+        } else {
+            listOf("auto" to "تلقائي حسب البلد", "4" to "أم القرى", "3" to "رابطة العالم الإسلامي", "5" to "الهيئة المصرية")
+        }
+
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val listLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        sv.addView(listLayout)
+        card.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280).coerceAtMost((resources.displayMetrics.heightPixels * 0.48f).toInt())))
+
+        for ((id, label) in methodPairs) {
+            val isCur = id == curMethodId
+            val row = TextView(this).apply {
+                text = "$label${if (isCur) "  ✓ محددة" else ""}"
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isSoundEffectsEnabled = false
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                fun applyStyle(f: Boolean) {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(if (f) Color.argb(185, ar, ag, ab) else if (isCur) Color.argb(85, ar, ag, ab) else Color.argb(45, 255, 255, 255))
+                        setStroke(dp(1), if (f) Color.WHITE else if (isCur) accentColor else Color.argb(38, 255, 255, 255))
+                    }
+                    setTextColor(Color.WHITE)
+                }
+                applyStyle(false)
+                setOnFocusChangeListener { _, f -> applyStyle(f) }
+                setOnClickListener {
+                    savePref(SettingsStore.KEY_PRAYERMETHOD, id)
+                    AthanScheduler.scheduleAll(this@SettingsActivity)
+                    updateLivePreview()
+                    dialog.dismiss()
+                    rerenderKeepFocus("adh:method_btn")
+                }
+            }
+            listLayout.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+        }
+
+        val btnRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(10), 0, 0) }
+        val cancelBtn2 = TextView(this).apply { text = "إغلاق"; setOnClickListener { dialog.dismiss() } }
+        styleGlassDialogBtn(cancelBtn2, primary = false)
+        btnRow2.addView(cancelBtn2)
+        card.addView(btnRow2)
+        dialog.show()
+        listLayout.getChildAt(0)?.post { listLayout.getChildAt(0)?.requestFocus() }
+    }
+
     private fun showGlassMultiChoice(title: String, items: Array<String>, checked: BooleanArray, onSave: () -> Unit) {
         val (dialog, card) = buildGlassDialogShell(title)
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
@@ -7648,7 +7949,21 @@ class SettingsActivity : Activity() {
 
     private fun readLocationJson(): JSONObject {
         val raw = SettingsStore.getStringSafely(SettingsStore.prefs(this), SettingsStore.KEY_LOCATION, "")
-        return try { JSONObject(raw) } catch (_: Throwable) { JSONObject() }
+        val obj = try { JSONObject(raw) } catch (_: Throwable) { JSONObject() }
+        if (obj.optString("cityName").isBlank() || obj.optString("countryName").isBlank()) {
+            obj.put("cityId", "jericho")
+            obj.put("cityName", "أريحا")
+            obj.put("countryCode", "PS")
+            obj.put("countryName", "فلسطين")
+            obj.put("lat", 31.8667)
+            obj.put("lon", 35.45)
+            obj.put("timeZone", "Asia/Hebron")
+            obj.put("method", 4)
+            obj.put("gl", "PS")
+            obj.put("ceid", "PS:ar")
+            obj.put("source", "default")
+        }
+        return obj
     }
 
     private fun readAssetText(path: String): String {
