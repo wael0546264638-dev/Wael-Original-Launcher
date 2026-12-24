@@ -185,7 +185,6 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private var pendingBatchFullSync = false
     private val rescueHandler = Handler(Looper.getMainLooper())
     private val dpadGuard = FocusEngine.DpadGuard()
-    private val topBarDpadGuard = FocusEngine.DpadGuard(bounceWindowMs = 60L, initialRepeatDelayMs = 260L, repeatIntervalMs = 110L)
     private var isReorderingDock = false
     private var lastAppliedWallpaperKey: String = ""
     private var wallpaperRotateIntervalMs: Long = 0L
@@ -1226,7 +1225,6 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 }
             }
             nh.weatherView.addOnLayoutChangeListener(stageCeilingListener)
-            topBar.addOnLayoutChangeListener(stageCeilingListener)
             cCol.addOnLayoutChangeListener(stageCeilingListener)
 
             val nativeZ = dpF(24f)
@@ -3141,7 +3139,25 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                     suppressDockDismissRefocus = true
                     movingDockPkg = pkg
                     pendingDockFocusPkg = pkg
-                    buildDock()
+                    val holder = dockTileHolders[pkg]
+                    if (holder != null) {
+                        val sp = SettingsStore.prefs(this)
+                        styleDockTile(
+                            holder.cardBox,
+                            holder.haloView,
+                            holder.outerFrameView,
+                            holder.shineView,
+                            holder.nameView,
+                            holder.domColor,
+                            focused = true,
+                            isMoving = true,
+                            glowDp = readDockGlowDp(sp),
+                            dockShape = SettingsStore.getStringSafely(sp, SettingsStore.KEY_DOCKSHAPE, "rounded"),
+                            dockRoundness = SettingsStore.getIntSafely(sp, SettingsStore.KEY_DOCKROUNDNESS, 25),
+                            hasBanner = holder.hasBanner
+                        )
+                        holder.tileRoot.requestFocus()
+                    }
                     Toast.makeText(this, "استخدم ◄ ► لنقل التطبيق ثم اضغط موافق", Toast.LENGTH_SHORT).show()
                 }
                 1 -> {
@@ -3713,8 +3729,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val curFocusForGuard = currentFocus
         val isHorizOnTopBar = (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) &&
             isInsideTopBarView(curFocusForGuard)
-        val guard = if (isHorizOnTopBar) topBarDpadGuard else dpadGuard
-        if (guard.shouldConsume(event, curFocusForGuard)) return true
+        if (!isHorizOnTopBar && dpadGuard.shouldConsume(event, curFocusForGuard)) return true
         if (CompactAppMenu.handleKeyEvent(this, event)) return true
         if (!homeInitialized) return super.dispatchKeyEvent(event)
 

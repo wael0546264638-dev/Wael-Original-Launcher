@@ -78,28 +78,26 @@ import kotlin.math.roundToInt
 
 class SettingsActivity : Activity() {
 
-    private data class SectionDef(val id: String, val icon: String, val title: String, val subtitle: String)
+    private data class SectionDef(val id: String, val iconRes: Int, val title: String, val subtitle: String)
 
     companion object {
         private val SECTIONS = listOf(
-            SectionDef("appearance", "🎨", "المظهر والساعة", "الخلفيات، الإنترنت، السمة، الساعة والتاريخ والأذكار"),
-            SectionDef("location", "📍", "الموقع والمدينة", "الدولة والمدينة، GPS والبحث المباشر وحساب المواقيت"),
-            SectionDef("radioWorship", "🕌", "الإذاعة والأذان", "كتالوج 1286 محطة، المفضلة، المؤذن، التعديلات والاختبار"),
-            SectionDef("screensaver", "📺", "شاشة التوقف", "المعاينة الحية، ساعة التوقف، الحماية، الشريط والتبويبات"),
-            SectionDef("card", "🃏", "البطاقة والتبويبات", "الإضاءة، التبويبات، الرياضة، إمساكية رمضان والأخبار"),
-            SectionDef("detailWindows", "🪟", "نوافذ التوسعة والتفاصيل", "تبويبات نافذة التفاصيل، الترتيب، التقليب التلقائي وشريط التقدم"),
-            SectionDef("dock", "📱", "شريط التطبيقات", "التكبير، الشكل (8 أشكال)، التوهج، المفضلة وترتيب التطبيقات"),
-            SectionDef("topbar", "🧭", "الشريط العلوي", "الشفافية، الحجم، الإخفاء والترتيب والشريط الدائري"),
-            SectionDef("infobar", "📊", "شريط المعلومات", "تخصيص الخانات الثلاث والشفافية والتصميم الزجاجي"),
-            SectionDef("ticker", "📰", "شريط الأخبار والعملات", "السرعة، الأقسام، أزواج العملات والسلع والمعادن"),
-            SectionDef("fonts", "🔤", "الخطوط والأحجام", "خط الواجهة، القرآن، الساعة، الوزن ومقياس الخط"),
-            SectionDef("modes", "⚡", "الأداء والحركة", "المعاينة الحية، حركة الطقس والأيقونات"),
-            SectionDef("modals", "🪟", "الشاشات السريعة", "فتح مباشر للشاشات الفرعية الأصلية في التطبيق"),
-            SectionDef("notifications", "🔔", "الإشعارات", "المهام، الأعياد، المناسبات، التكرار وساعات الهدوء"),
-            SectionDef("device", "⚙️", "إعدادات الجهاز", "النظام، الواي فاي، العرض، الصوت، الشاشة وعنوان الشبكة"),
-            SectionDef("setup", "🛠️", "الإعداد المتقدم", "معالج التثبيت، اللانشر الافتراضي، شاشة التوقف والأذونات"),
-            SectionDef("backup", "💾", "النسخ والتهيئة", "حفظ، تصدير واستيراد JSON، الفحص الذاتي وإعادة الضبط"),
-            SectionDef("copyright", "©️", "الحقوق والملكية الفكرية", "بيان الملكية، الترخيص وبصمة التوقيع الرقمية SHA-256")
+            SectionDef("appearance", R.drawable.ic_sec_appearance, "المظهر والساعة", "الخلفيات، السمة التكيفية، الأداء، الساعة والتاريخ والأذكار"),
+            SectionDef("location", R.drawable.ic_sec_location, "الموقع والمدينة", "الدولة والمدينة، GPS والبحث المباشر وحساب المواقيت"),
+            SectionDef("radioWorship", R.drawable.ic_sec_radio_worship, "الإذاعة والأذان", "كتالوج 1286 محطة، المفضلة، المؤذن، التعديلات والاختبار"),
+            SectionDef("screensaver", R.drawable.ic_sec_screensaver, "شاشة التوقف", "المعاينة الحية، ساعة التوقف، الحماية، الشريط والتبويبات"),
+            SectionDef("card", R.drawable.ic_sec_card, "البطاقة والتبويبات", "الإضاءة، التبويبات، الرياضة، إمساكية رمضان والأخبار"),
+            SectionDef("detailWindows", R.drawable.ic_sec_detail, "نوافذ التوسعة والتفاصيل", "تبويبات نافذة التفاصيل، الترتيب، التقليب التلقائي وشريط التقدم"),
+            SectionDef("dock", R.drawable.ic_sec_dock, "شريط التطبيقات", "التكبير، الشكل (8 أشكال)، التوهج، المفضلة وترتيب التطبيقات"),
+            SectionDef("topbar", R.drawable.ic_sec_topbar, "الشريط العلوي", "الشفافية، الحجم، الإخفاء والترتيب والشريط الدائري"),
+            SectionDef("infobar", R.drawable.ic_sec_infobar, "شريط المعلومات", "تخصيص الخانات الثلاث والشفافية والتصميم الزجاجي"),
+            SectionDef("ticker", R.drawable.ic_sec_ticker, "شريط الأخبار والعملات", "السرعة، الأقسام، أزواج العملات والسلع والمعادن"),
+            SectionDef("fonts", R.drawable.ic_sec_fonts, "الخطوط والأحجام", "خط الواجهة، القرآن، الساعة، الوزن ومقياس الخط"),
+            SectionDef("notifications", R.drawable.ic_sec_notifications, "الإشعارات", "المهام، الأعياد، المناسبات، التكرار وساعات الهدوء"),
+            SectionDef("device", R.drawable.ic_pill_device, "إعدادات الجهاز", "النظام، الواي فاي، العرض، الصوت، الشاشة وعنوان الشبكة"),
+            SectionDef("setup", R.drawable.ic_sec_setup, "الإعداد المتقدم", "معالج التثبيت، اللانشر الافتراضي، شاشة التوقف والأذونات"),
+            SectionDef("backup", R.drawable.ic_sec_backup, "النسخ والتهيئة", "حفظ، تصدير واستيراد JSON، الفحص الذاتي وإعادة الضبط"),
+            SectionDef("copyright", R.drawable.ic_sec_copyright, "الحقوق والملكية الفكرية", "بيان الملكية، الترخيص وبصمة التوقيع الرقمية SHA-256")
         )
 
         private val DEFAULT_WALLPAPERS = listOf(
@@ -367,7 +365,7 @@ class SettingsActivity : Activity() {
         titleCol.addView(detailTitleView)
         titleCol.addView(detailSubView)
 
-        closeHeaderBtn = makeActionBtn("✕ إغلاق", focusTag = "hdr:close") { finish() }
+        closeHeaderBtn = makeActionBtn("إغلاق", focusTag = "hdr:close") { finish() }
         drawerHeader.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         drawerHeader.addView(closeHeaderBtn)
         drawerShell.addView(drawerHeader)
@@ -568,7 +566,16 @@ class SettingsActivity : Activity() {
 
     private fun updateSectionHeader(secId: String) {
         val def = SECTIONS.firstOrNull { it.id == secId } ?: SECTIONS.first()
-        detailTitleView.text = "${def.icon}  ${def.title}"
+        detailTitleView.text = def.title
+        val iconPx = dp(24)
+        val drawable = try {
+            getDrawable(def.iconRes)?.mutate()?.apply {
+                setBounds(0, 0, iconPx, iconPx)
+                setTint(accentColor)
+            }
+        } catch (_: Throwable) { null }
+        detailTitleView.compoundDrawablePadding = dp(10)
+        detailTitleView.setCompoundDrawablesRelative(drawable, null, null, null)
         detailSubView.text = def.subtitle
     }
 
@@ -917,7 +924,7 @@ class SettingsActivity : Activity() {
                 lastSmartPreviewSig = ""
                 updatePreviewToggleVisual()
                 updateLivePreview()
-                if (openedSectionId == "modes") {
+                if (openedSectionId == "appearance" && appearanceSubTab == "perf") {
                     rerenderKeepFocus("tog:$KEY_LIVE_PREVIEW_ENABLED")
                 }
             }
@@ -1157,7 +1164,6 @@ class SettingsActivity : Activity() {
                 "infobar" -> "معاينة شريط المعلومات"
                 "ticker" -> "معاينة شريط الأخبار"
                 "fonts" -> "معاينة الخطوط والأحجام"
-                "modes" -> "ملخص وضع الأداء"
                 "notifications" -> "ملخص الإشعارات"
                 "setup" -> "حالة التكامل والتحديث"
                 "copyright" -> "توثيق الأصالة والترخيص"
@@ -2604,18 +2610,6 @@ class SettingsActivity : Activity() {
                 addMetricRow("مقياس الخط ${(fScale * 100).roundToInt()}% • السُمك $fWeight")
             }
 
-            "modes" -> {
-                val wMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
-                val mHome = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONHOME, true)
-                val mCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONCARD, true)
-                val mSs = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONSS, true)
-                val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
-                flow.addView(makeGlassPill("🌤️ طقس: $wMotion", active = wMotion != "static", textSp = 9.2f))
-                flow.addView(makeGlassPill("🏠 الرئيسية", active = mHome, textSp = 9.2f))
-                flow.addView(makeGlassPill("🃏 البطاقة", active = mCard, textSp = 9.2f))
-                flow.addView(makeGlassPill("🌙 التوقف", active = mSs, textSp = 9.2f))
-                previewSmartBox.addView(flow)
-                addMetricRow("الواجهة نيتف 100% ومسرّعة بالعتاد تلقائياً (60fps)")
             }
 
             "notifications" -> {
@@ -2667,109 +2661,133 @@ class SettingsActivity : Activity() {
             }
 
             "appearance" -> {
-                val colorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")
-                val pullDeg = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COLORPULLDEGREE, 1.0f).coerceIn(0f, 1f)
-                val bgThemeName = when (SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")) {
-                    "dark" -> "داكن ثابت"
-                    "custom" -> "لون مخصص"
-                    else -> "تكيفي مع الخلفية"
-                }
-                val transLabel = when (wpTransitionMode) {
-                    "zoom" -> "تكبير"
-                    "slide" -> "انزلاق"
-                    "flash" -> "توهّج ضوئي"
-                    "none" -> "فوري"
-                    else -> "تلاشي"
-                }
-                val rotLabel = if (!wpAutoRotate || wpRotateMin <= 0) "متوقف" else "كل $wpRotateMin د"
+                if (appearanceSubTab == "perf") {
+                    val colorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")
+                    val pullDeg = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COLORPULLDEGREE, 1.0f).coerceIn(0f, 1f)
+                    val wMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
+                    val mHome = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONHOME, true)
+                    val mCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONCARD, true)
+                    val mSs = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONSS, true)
+                    val dimPct = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENDIM, 0) / 100f
+                    val aAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHKARALPHA, 0.78f).coerceIn(0f, 1f)
 
-                // Live rounded wallpaper stage inside Column 3 with live transition playback
-                val wpStage = FrameLayout(this).apply {
-                    clipToOutline = true
-                    outlineProvider = ViewOutlineProvider.BACKGROUND
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(14).toFloat()
-                        orientation = GradientDrawable.Orientation.TL_BR
-                        colors = intArrayOf(
-                            Color.argb(235, (ar * 0.42f + 16).toInt().coerceAtMost(255), (ag * 0.42f + 22).toInt().coerceAtMost(255), (ab * 0.42f + 38).toInt().coerceAtMost(255)),
-                            pageBgColor
+                    val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
+                    flow.addView(makeGlassPill("طقس: $wMotion", active = wMotion != "static", textSp = 9.2f))
+                    flow.addView(makeGlassPill("أيقونات الرئيسية", active = mHome, textSp = 9.2f))
+                    flow.addView(makeGlassPill("أيقونات البطاقة", active = mCard, textSp = 9.2f))
+                    flow.addView(makeGlassPill("أيقونات التوقف", active = mSs, textSp = 9.2f))
+                    flow.addView(makeGlassPill(if (colorMode == "adaptive") "لون تكيفي" else "لون مخصص", active = true, textSp = 9.2f))
+                    previewSmartBox.addView(flow)
+
+                    addGlassMeter("درجة سحب اللون من الخلفية", pullDeg)
+                    addGlassMeter("تعتيم الشاشة", dimPct.coerceIn(0f, 0.7f))
+                    addGlassMeter("شفافية كبسولة الأذكار", aAlpha)
+                    addMetricRow("الواجهة نيتف 100% ومسرّعة بالعتاد تلقائياً (60fps)")
+                } else {
+                    val colorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")
+                    val pullDeg = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COLORPULLDEGREE, 1.0f).coerceIn(0f, 1f)
+                    val bgThemeName = when (SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")) {
+                        "dark" -> "داكن ثابت"
+                        "custom" -> "لون مخصص"
+                        else -> "تكيفي مع الخلفية"
+                    }
+                    val transLabel = when (wpTransitionMode) {
+                        "zoom" -> "تكبير"
+                        "slide" -> "انزلاق"
+                        "flash" -> "توهّج ضوئي"
+                        "none" -> "فوري"
+                        else -> "تلاشي"
+                    }
+                    val rotLabel = if (!wpAutoRotate || wpRotateMin <= 0) "متوقف" else "كل $wpRotateMin د"
+
+                    // Live rounded wallpaper stage inside Column 3 with live transition playback
+                    val wpStage = FrameLayout(this).apply {
+                        clipToOutline = true
+                        outlineProvider = ViewOutlineProvider.BACKGROUND
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(14).toFloat()
+                            orientation = GradientDrawable.Orientation.TL_BR
+                            colors = intArrayOf(
+                                Color.argb(235, (ar * 0.42f + 16).toInt().coerceAtMost(255), (ag * 0.42f + 22).toInt().coerceAtMost(255), (ab * 0.42f + 38).toInt().coerceAtMost(255)),
+                                pageBgColor
+                            )
+                            setStroke(dp(1), Color.argb(170, ar, ag, ab))
+                        }
+                    }
+                    val wpImgView = ImageView(this).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        if (prevAppearanceWpDrawable != null) setImageDrawable(prevAppearanceWpDrawable)
+                    }
+                    appearancePreviewWpView = wpImgView
+                    wpStage.addView(wpImgView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+                    val bottomScrim = View(this).apply {
+                        background = GradientDrawable(
+                            GradientDrawable.Orientation.TOP_BOTTOM,
+                            intArrayOf(Color.TRANSPARENT, Color.argb(195, 8, 12, 22))
                         )
-                        setStroke(dp(1), Color.argb(170, ar, ag, ab))
                     }
-                }
-                val wpImgView = ImageView(this).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    if (prevAppearanceWpDrawable != null) setImageDrawable(prevAppearanceWpDrawable)
-                }
-                appearancePreviewWpView = wpImgView
-                wpStage.addView(wpImgView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                    wpStage.addView(bottomScrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52), Gravity.BOTTOM))
 
-                val bottomScrim = View(this).apply {
-                    background = GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(Color.TRANSPARENT, Color.argb(195, 8, 12, 22))
-                    )
-                }
-                wpStage.addView(bottomScrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52), Gravity.BOTTOM))
-
-                val badgeBox = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    setPadding(dp(8), dp(4), dp(8), dp(6))
-                }
-                badgeBox.addView(TextView(this).apply {
-                    text = "🖼️ خلفية #${wpIdx + 1} • انتقال: $transLabel"
-                    textSize = 10.6f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER
-                })
-                wpStage.addView(badgeBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-                previewSmartBox.addView(wpStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)).apply {
-                    bottomMargin = dp(8)
-                })
-
-                val reqToken = "$wpIdx|$wpTransitionMode|$wpTransitionPreviewToken|${wpStage.hashCode()}"
-                wpStage.tag = reqToken
-                val appCtx = applicationContext
-                ioExecutor.execute {
-                    val targetBmp = SettingsStore.loadWallpaperUnderlayBitmap(appCtx)
-                    var demoPrevBmp: Bitmap? = null
-                    if (triggerWpTransitionFromChip) {
-                        try {
-                            val totalWp = SettingsStore.getWallpaperCount(appCtx).coerceAtLeast(1)
-                            val altAssetIdx = if (totalWp > 1) (wpIdx + 1) % DEFAULT_WALLPAPER_THUMBS.size else 1
-                            assets.open(DEFAULT_WALLPAPER_THUMBS[altAssetIdx % DEFAULT_WALLPAPER_THUMBS.size]).use { ins ->
-                                demoPrevBmp = decodeSampledBitmap(ins.readBytes(), 420, 240)
-                            }
-                        } catch (_: Throwable) { }
+                    val badgeBox = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(dp(8), dp(4), dp(8), dp(6))
                     }
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed || wpStage.tag != reqToken || wpImgView.parent == null) return@runOnUiThread
-                        val bmp = targetBmp ?: return@runOnUiThread
-                        wpStage.post {
-                            if (isFinishing || isDestroyed || wpStage.tag != reqToken || wpImgView.parent == null) return@post
-                            if (triggerWpTransitionFromChip && demoPrevBmp != null) {
-                                wpImgView.setImageBitmap(demoPrevBmp)
-                            }
-                            if ((triggerWpTransitionFromChip || triggerWpTransitionFromIdx) && wpImgView.drawable != null) {
-                                NativeResourcePool.applyWallpaperTransition(wpImgView, bmp, wpTransitionMode)
-                            } else {
-                                NativeResourcePool.applyWallpaperTransition(wpImgView, bmp, "none")
+                    badgeBox.addView(TextView(this).apply {
+                        text = "خلفية #${wpIdx + 1} • انتقال: $transLabel"
+                        textSize = 10.6f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                    })
+                    wpStage.addView(badgeBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+                    previewSmartBox.addView(wpStage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)).apply {
+                        bottomMargin = dp(8)
+                    })
+
+                    val reqToken = "$wpIdx|$wpTransitionMode|$wpTransitionPreviewToken|${wpStage.hashCode()}"
+                    wpStage.tag = reqToken
+                    val appCtx = applicationContext
+                    ioExecutor.execute {
+                        val targetBmp = SettingsStore.loadWallpaperUnderlayBitmap(appCtx)
+                        var demoPrevBmp: Bitmap? = null
+                        if (triggerWpTransitionFromChip) {
+                            try {
+                                val totalWp = SettingsStore.getWallpaperCount(appCtx).coerceAtLeast(1)
+                                val altAssetIdx = if (totalWp > 1) (wpIdx + 1) % DEFAULT_WALLPAPER_THUMBS.size else 1
+                                assets.open(DEFAULT_WALLPAPER_THUMBS[altAssetIdx % DEFAULT_WALLPAPER_THUMBS.size]).use { ins ->
+                                    demoPrevBmp = decodeSampledBitmap(ins.readBytes(), 420, 240)
+                                }
+                            } catch (_: Throwable) { }
+                        }
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed || wpStage.tag != reqToken || wpImgView.parent == null) return@runOnUiThread
+                            val bmp = targetBmp ?: return@runOnUiThread
+                            wpStage.post {
+                                if (isFinishing || isDestroyed || wpStage.tag != reqToken || wpImgView.parent == null) return@post
+                                if (triggerWpTransitionFromChip && demoPrevBmp != null) {
+                                    wpImgView.setImageBitmap(demoPrevBmp)
+                                }
+                                if ((triggerWpTransitionFromChip || triggerWpTransitionFromIdx) && wpImgView.drawable != null) {
+                                    NativeResourcePool.applyWallpaperTransition(wpImgView, bmp, wpTransitionMode)
+                                } else {
+                                    NativeResourcePool.applyWallpaperTransition(wpImgView, bmp, "none")
+                                }
                             }
                         }
                     }
-                }
 
-                val chipRow = newFlowRow(hGapDp = 4, vGapDp = 4).apply {
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                    val chipRow = newFlowRow(hGapDp = 4, vGapDp = 4).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                    }
+                    chipRow.addView(makeGlassPill(if (colorMode == "adaptive") "لون تكيفي" else "لون مخصص", active = true, textSp = 8.4f))
+                    chipRow.addView(makeGlassPill(bgThemeName, textSp = 8.4f))
+                    chipRow.addView(makeGlassPill(rotLabel, textSp = 8.4f))
+                    previewSmartBox.addView(chipRow)
+                    addGlassMeter("درجة سحب اللون من الخلفية", pullDeg)
+                    addGlassMeter("تعتيم الشاشة", dimPct.coerceIn(0f, 0.7f))
                 }
-                chipRow.addView(makeGlassPill(if (colorMode == "adaptive") "لون تكيفي" else "لون مخصص", active = true, textSp = 8.4f))
-                chipRow.addView(makeGlassPill(bgThemeName, textSp = 8.4f))
-                chipRow.addView(makeGlassPill("⏱️ $rotLabel", textSp = 8.4f))
-                previewSmartBox.addView(chipRow)
-                addGlassMeter("🎨 درجة سحب اللون من الخلفية", pullDeg)
-                addGlassMeter("🌙 تعتيم الشاشة", dimPct.coerceIn(0f, 0.7f))
             }
 
             "setup" -> {
@@ -3133,8 +3151,6 @@ class SettingsActivity : Activity() {
             "infobar" -> renderInfobarSection(sp)
             "ticker" -> renderTickerSection(sp)
             "fonts" -> renderFontsSection(sp)
-            "modes" -> renderModesSection(sp)
-            "modals" -> renderModalsSection(sp)
             "notifications" -> renderNotificationsSection(sp)
             "device" -> renderDeviceSection()
             "setup" -> renderSetupSection()
@@ -3213,7 +3229,11 @@ class SettingsActivity : Activity() {
     private fun renderAppearanceSection(sp: SharedPreferences) {
         addChoiceChips(
             "قسم المظهر",
-            listOf("bg" to "المظهر والخلفيات", "clock" to "الساعة والتاريخ"),
+            listOf(
+                "bg" to "الخلفيات",
+                "clock" to "الساعة والتاريخ",
+                "perf" to "الأداء والحركة والألوان التكيفية"
+            ),
             appearanceSubTab
         ) {
             appearanceSubTab = it
@@ -3222,6 +3242,10 @@ class SettingsActivity : Activity() {
 
         if (appearanceSubTab == "clock") {
             renderAppearanceClockTab(sp)
+            return
+        }
+        if (appearanceSubTab == "perf") {
+            renderAppearancePerfTab(sp)
             return
         }
 
@@ -3300,19 +3324,19 @@ class SettingsActivity : Activity() {
         detailContainer.addView(wpGrid)
 
         val wpActions = newFlowRow(hGapDp = 6, vGapDp = 5)
-        wpActions.addView(makeActionBtn("🖼️ صورة من الجهاز", focusTag = "wp:pickimg") {
+        wpActions.addView(makeActionBtn("صورة من الجهاز", focusTag = "wp:pickimg") {
             openDeviceImagePicker()
         })
-        wpActions.addView(makeActionBtn("📁 مجلد صور من الجهاز", focusTag = "wp:pickdir") {
+        wpActions.addView(makeActionBtn("مجلد صور من الجهاز", focusTag = "wp:pickdir") {
             openDeviceFolderPicker()
         })
-        wpActions.addView(makeActionBtn("🌐 جلب خلفيات", focusTag = "wp:fetch") {
+        wpActions.addView(makeActionBtn("جلب خلفيات", focusTag = "wp:fetch") {
             fetchOnlineWallpapers()
         })
-        wpActions.addView(makeActionBtn("🔄 جلب المزيد", focusTag = "wp:fetchmore") {
+        wpActions.addView(makeActionBtn("جلب المزيد", focusTag = "wp:fetchmore") {
             fetchOnlineWallpapers()
         })
-        wpActions.addView(makeActionBtn("➕ إضافة رابط", focusTag = "wp:addurl") {
+        wpActions.addView(makeActionBtn("إضافة رابط", focusTag = "wp:addurl") {
             promptTwoInputs("إضافة خلفية بالرابط", "اسم الخلفية", "مثال: غروب ساحر", "رابط الصورة (https://...)", "https://") { name, url ->
                 if (url.startsWith("http", ignoreCase = true)) {
                     val trimmed = url.trim()
@@ -3330,7 +3354,7 @@ class SettingsActivity : Activity() {
             }
         })
         if (customWps.length() > 0) {
-            wpActions.addView(makeActionBtn("🗑️ مسح المضافة (${customWps.length()})", focusTag = "wp:clear") {
+            wpActions.addView(makeActionBtn("مسح المضافة (${customWps.length()})", focusTag = "wp:clear") {
                 SettingsStore.clearLocalWallpapers(this)
                 clearThumbCaches()
                 savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, JSONArray())
@@ -3376,6 +3400,34 @@ class SettingsActivity : Activity() {
             savePref(SettingsStore.KEY_WALLPAPERTRANSITION, mode)
             rerenderKeepFocus("chip:حركة انتقال الخلفية:$mode")
         }
+    }
+
+    private fun renderAppearancePerfTab(sp: SharedPreferences) {
+        addSectionTitle("المعاينة الحية داخل الإعدادات")
+        addToggleRow("المعاينة الحية الفورية (العمود الثالث)", KEY_LIVE_PREVIEW_ENABLED, true) {
+            lastSmartPreviewSig = ""
+            updatePreviewToggleVisual()
+            updateLivePreview()
+        }
+
+        addSectionTitle("حركة أيقونة الطقس والأيقونات")
+        val curWeatherMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
+            .let { if (it in listOf("default", "static", "pulse", "float")) it else "default" }
+        addChoiceChips(
+            "حركة أيقونة الطقس",
+            listOf(
+                "default" to "افتراضي / بدون تأثير إضافي",
+                "static" to "ثابت",
+                "pulse" to "نبض هادئ",
+                "float" to "طفو عائم"
+            ),
+            curWeatherMotion
+        ) {
+            savePref(SettingsStore.KEY_WEATHERICONMOTION, it)
+        }
+        addToggleRow("حركة الأيقونات في الرئيسية", SettingsStore.KEY_ICONMOTIONHOME, true)
+        addToggleRow("حركة الأيقونات في البطاقة", SettingsStore.KEY_ICONMOTIONCARD, true)
+        addToggleRow("حركة الأيقونات في شاشة التوقف", SettingsStore.KEY_ICONMOTIONSS, true)
 
         addSectionTitle("لون السمة التكيفي")
         val colorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")
@@ -4909,37 +4961,7 @@ class SettingsActivity : Activity() {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 11. MODES & PERFORMANCE
-    // ---------------------------------------------------------------------------------------------
-    private fun renderModesSection(sp: SharedPreferences) {
-        addSectionTitle("المعاينة الحية داخل الإعدادات")
-        addToggleRow("المعاينة الحية الفورية (العمود الثالث)", KEY_LIVE_PREVIEW_ENABLED, true) {
-            lastSmartPreviewSig = ""
-            updatePreviewToggleVisual()
-            updateLivePreview()
-        }
-        addSectionTitle("حركة أيقونة الطقس والأيقونات")
-        val curWeatherMotion = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
-            .let { if (it in listOf("default", "static", "pulse", "float")) it else "default" }
-        addChoiceChips(
-            "حركة أيقونة الطقس",
-            listOf(
-                "default" to "افتراضي / بدون تأثير إضافي",
-                "static" to "ثابت",
-                "pulse" to "نبض هادئ",
-                "float" to "طفو عائم"
-            ),
-            curWeatherMotion
-        ) {
-            savePref(SettingsStore.KEY_WEATHERICONMOTION, it)
-        }
-        addToggleRow("حركة الأيقونات في الرئيسية", SettingsStore.KEY_ICONMOTIONHOME, true)
-        addToggleRow("حركة الأيقونات في البطاقة", SettingsStore.KEY_ICONMOTIONCARD, true)
-        addToggleRow("حركة الأيقونات في شاشة التوقف", SettingsStore.KEY_ICONMOTIONSS, true)
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // 11b. DETAIL WINDOWS (التفاصيل والمعلومات المباشرة)
+    // 11. DETAIL WINDOWS (التفاصيل والمعلومات المباشرة)
     // ---------------------------------------------------------------------------------------------
     private fun renderDetailWindowsSection(sp: SharedPreferences) {
         addSectionTitle("إعدادات نافذة التفاصيل والمعلومات المباشرة")
@@ -4961,45 +4983,9 @@ class SettingsActivity : Activity() {
             tagPrefix = "detord"
         )
         addSectionTitle("اختبار مباشر")
-        detailContainer.addView(makeRowAction("🪟 فتح نافذة التفاصيل والمعلومات الآن", "فتح", focusTag = "det:open") {
+        detailContainer.addView(makeRowAction("فتح نافذة التفاصيل والمعلومات الآن", "فتح", focusTag = "det:open") {
             startActivity(Intent(this, DetailActivity::class.java).putExtra("accentColor", accentColor))
         })
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // 12. QUICK NATIVE SCREENS
-    // ---------------------------------------------------------------------------------------------
-    private fun renderModalsSection(sp: SharedPreferences) {
-        addSectionTitle("فتح سريع للشاشات الأصلية (100% Native)")
-        val grid = newFlowRow(hGapDp = 6, vGapDp = 6)
-        grid.addView(makeActionBtn("📖 المصحف الشريف", focusTag = "qm:quran") {
-            startActivity(Intent(this, QuranActivity::class.java).putExtra("accentColor", accentColor))
-        })
-        grid.addView(makeActionBtn("📜 الحديث الشريف", focusTag = "qm:hadith") {
-            startActivity(Intent(this, HadithActivity::class.java).putExtra("accentColor", accentColor))
-        })
-        grid.addView(makeActionBtn("🤲 حصن المسلم", focusTag = "qm:adhkar") {
-            startActivity(Intent(this, AdhkarActivity::class.java).putExtra("accentColor", accentColor))
-        })
-        grid.addView(makeActionBtn("🌙 إمساكية رمضان", focusTag = "qm:imsakiyyah") {
-            startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "imsakiyyah").putExtra("accentColor", accentColor))
-        })
-        grid.addView(makeActionBtn("☁️ الطقس التفصيلي", focusTag = "qm:weather") {
-            startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "weather").putExtra("accentColor", accentColor))
-        })
-        grid.addView(makeActionBtn("🕌 مواقيت الصلاة", focusTag = "qm:prayer") {
-            startActivity(Intent(this, DetailActivity::class.java).putExtra("panel", "prayer").putExtra("accentColor", accentColor))
-        })
-        grid.addView(makeActionBtn("📻 الإذاعات المباشرة", focusTag = "qm:radio") {
-            startActivity(Intent(this, RadioActivity::class.java).putExtra("accentColor", accentColor))
-        })
-        grid.addView(makeActionBtn("📱 كل التطبيقات", focusTag = "qm:apps") {
-            startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
-        })
-        grid.addView(makeActionBtn("🔍 البحث الشامل", focusTag = "qm:search") {
-            startActivity(Intent(this, SearchActivity::class.java).putExtra("accentColor", accentColor))
-        })
-        detailContainer.addView(grid)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -7100,7 +7086,9 @@ class SettingsActivity : Activity() {
             else -> chipIdleBg
         }
         tv.background = bg.constantState?.newDrawable()?.mutate() ?: bg
-        tv.setTextColor(if (focused) Color.rgb(18, 24, 38) else if (selected) accentColor else Color.WHITE)
+        val textTint = if (focused) Color.rgb(18, 24, 38) else if (selected) accentColor else Color.WHITE
+        tv.setTextColor(textTint)
+        tv.compoundDrawablesRelative.firstOrNull()?.setTint(textTint)
     }
 
     private fun styleChip(tv: TextView, focused: Boolean, selected: Boolean) {
@@ -8186,8 +8174,18 @@ class SettingsActivity : Activity() {
             }
             holder.boundId = sec.id
             navButtons[sec.id] = btn
-            btn.text = "${sec.icon}  ${sec.title}"
+            btn.text = sec.title
             val isOpenedIdle = openedSectionId != null && sec.id == openedSectionId
+            val iconPx = dp(17)
+            val iconTint = if (btn.hasFocus()) Color.rgb(18, 24, 38) else if (isOpenedIdle) accentColor else Color.WHITE
+            val drawable = try {
+                getDrawable(sec.iconRes)?.mutate()?.apply {
+                    setBounds(0, 0, iconPx, iconPx)
+                    setTint(iconTint)
+                }
+            } catch (_: Throwable) { null }
+            btn.compoundDrawablePadding = dp(8)
+            btn.setCompoundDrawablesRelative(drawable, null, null, null)
             styleNavBtn(btn, focused = btn.hasFocus(), selected = !btn.hasFocus() && isOpenedIdle)
             btn.setOnFocusChangeListener { _, f ->
                 if (isNavLocked) return@setOnFocusChangeListener

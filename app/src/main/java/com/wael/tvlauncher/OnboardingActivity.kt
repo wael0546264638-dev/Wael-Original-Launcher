@@ -68,11 +68,12 @@ class OnboardingActivity : Activity() {
     )
 
     private data class IconOption(
-        val icon: String,
+        val icon: String = "",
         val title: String,
         val subtitle: String,
         val selected: Boolean,
-        val tag: String
+        val tag: String,
+        val iconRes: Int = 0
     )
 
     companion object {
@@ -597,11 +598,22 @@ class OnboardingActivity : Activity() {
             background = pillBackground(item.selected, false)
         }
 
-        val iconView = TextView(this).apply {
-            text = item.icon
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setPadding(dp(4), 0, dp(8), 0)
+        val iconView: View = if (item.iconRes != 0) {
+            ImageView(this).apply {
+                setImageResource(item.iconRes)
+                setColorFilter(textColorFor(false, item.selected, false))
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply {
+                    marginEnd = dp(8)
+                    marginStart = dp(4)
+                }
+            }
+        } else {
+            TextView(this).apply {
+                text = item.icon
+                textSize = 18f
+                gravity = Gravity.CENTER
+                setPadding(dp(4), 0, dp(8), 0)
+            }
         }
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -643,6 +655,9 @@ class OnboardingActivity : Activity() {
         card.setOnFocusChangeListener { v, hasFocus ->
             v.background = pillBackground(item.selected, hasFocus)
             titleTv.setTextColor(textColorFor(false, item.selected, hasFocus))
+            if (iconView is ImageView) {
+                iconView.setColorFilter(textColorFor(false, item.selected, hasFocus))
+            }
             val sc = if (hasFocus) 1.04f else 1f
             v.animate().scaleX(sc).scaleY(sc).setDuration(80L).start()
         }
@@ -1078,10 +1093,13 @@ class OnboardingActivity : Activity() {
             applyState(false)
             setOnFocusChangeListener { _, f -> applyState(f) }
             setOnClickListener { showLauncherFeaturesTourDialog() }
-            val star = TextView(this@OnboardingActivity).apply {
-                text = "✨"
-                textSize = 24f
-                setPadding(0, 0, dp(12), 0)
+            val star = ImageView(this@OnboardingActivity).apply {
+                setImageResource(R.drawable.ic_sec_appearance)
+                setColorFilter(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(12)
+                }
             }
             val titleCol = LinearLayout(this@OnboardingActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1120,10 +1138,10 @@ class OnboardingActivity : Activity() {
         firstFocusTarget = tourBtn
 
         val cards = listOf(
-            "📍" to "الموقع والمواقيت: ضبط الدولة والمدينة والطقس وأوقات الأذان",
-            "🎛️" to "عناصر الشاشة: إظهار/إخفاء البطاقة وشريط التطبيقات والمعلومات",
-            "🕒" to "الساعة والتاريخ: تنسيق الساعة والهجري والميلادي",
-            "🌙" to "شاشة التوقف المستقلة: ساعة عقارب/رقمية وتبويبات دوّارة"
+            R.drawable.ic_sec_location to "الموقع والمواقيت: ضبط الدولة والمدينة والطقس وأوقات الأذان",
+            R.drawable.ic_sec_topbar to "عناصر الشاشة: إظهار/إخفاء البطاقة وشريط التطبيقات والمعلومات",
+            R.drawable.ic_sec_fonts to "الساعة والتاريخ: تنسيق الساعة والهجري والميلادي",
+            R.drawable.ic_sec_screensaver to "شاشة التوقف المستقلة: ساعة عقارب/رقمية وتبويبات دوّارة"
         )
         var row: LinearLayout? = null
         for ((idx, pair) in cards.withIndex()) {
@@ -1144,7 +1162,13 @@ class OnboardingActivity : Activity() {
                     setStroke(dp(1), Color.argb(65, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
                 }
             }
-            box.addView(TextView(this).apply { text = pair.first; textSize = 22f; setPadding(0, 0, dp(10), 0) })
+            box.addView(ImageView(this).apply {
+                setImageResource(pair.first)
+                setColorFilter(Color.rgb(226, 232, 240))
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply {
+                    marginEnd = dp(10)
+                }
+            })
             box.addView(TextView(this).apply {
                 text = pair.second; textSize = 13.5f; setTextColor(Color.rgb(226, 232, 240))
                 layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
@@ -1163,7 +1187,7 @@ class OnboardingActivity : Activity() {
 
     private data class TourFeature(
         val id: Int,
-        val icon: String,
+        val iconRes: Int,
         val badge: String,
         val title: String,
         val description: String,
@@ -1182,7 +1206,7 @@ class OnboardingActivity : Activity() {
                 pageTitle = "الأساس الهندسي والهوية البصرية",
                 first = TourFeature(
                     id = 0,
-                    icon = "⚡",
+                    iconRes = R.drawable.ic_sec_setup,
                     badge = "100% Native",
                     title = "الواجهة النيتف السريعة",
                     description = "مبنية بالكامل بمكونات أندرويد أصلية بدون WebView في الشاشات النشطة، ما يمنحك إقلاعاً فورياً واستجابة لحظية للريموت ومعدل 60fps ثابت حتى على أجهزة التلفاز المتوسطة والضعيفة.",
@@ -1190,7 +1214,7 @@ class OnboardingActivity : Activity() {
                 ),
                 second = TourFeature(
                     id = 1,
-                    icon = "🎨",
+                    iconRes = R.drawable.ic_sec_appearance,
                     badge = "Adaptive Engine",
                     title = "نظام الألوان التكيفي الذكي",
                     description = "يستخرج تلقائياً لوحة لونية متناسقة من صورة الخلفية المختارة ويوزّعها على البطاقات والأيقونات والساعة والأشرطة مع ضمان تباين واضح للقراءة وتحكم كامل بالشفافية والتوهج.",
@@ -1201,7 +1225,7 @@ class OnboardingActivity : Activity() {
                 pageTitle = "البطاقة التفاعلية وبطاقة الصور",
                 first = TourFeature(
                     id = 2,
-                    icon = "🗂️",
+                    iconRes = R.drawable.ic_sec_card,
                     badge = "15 تبويباً حياً",
                     title = "البطاقة التفاعلية بـ 15 تبويباً",
                     description = "تجمع مواقيت الصلاة وإمساكية رمضان وطقس 5 أيام والأخبار والترتيب والمباريات وآية اليوم والملاحظات والمناسبات، مع تمدد وتقلص ديناميكي ناعم يتكيّف تلقائياً مع حجم كل تبويب.",
@@ -1209,7 +1233,7 @@ class OnboardingActivity : Activity() {
                 ),
                 second = TourFeature(
                     id = 3,
-                    icon = "🖼️",
+                    iconRes = R.drawable.ic_pill_device,
                     badge = "Disk Cache دائم",
                     title = "بطاقة الصور بكاش القرص",
                     description = "تعرض صورك المفضلة أو الخلفيات العائلية بتبديل هادئ وإطار زجاجي أنيق، وتحفظ الصور محلياً على القرص لتعمل فوراً حتى عند انقطاع الإنترنت وبأقل استهلاك للذاكرة.",
@@ -1220,7 +1244,7 @@ class OnboardingActivity : Activity() {
                 pageTitle = "الساعة الفنية والمناسبات",
                 first = TourFeature(
                     id = 4,
-                    icon = "🕒",
+                    iconRes = R.drawable.ic_sec_fonts,
                     badge = "10 أنماط عربية",
                     title = "الساعة الفنية بـ 10 أنماط",
                     description = "اختَر بين خطوط الأميري والرقعة والكوفي والديواني والعربي الرفيع والساعة الرقمية وساعات العقارب الفاخرة، مع تاريخ هجري وميلادي مزدوج وتدرج لوني تكيفي.",
@@ -1228,7 +1252,7 @@ class OnboardingActivity : Activity() {
                 ),
                 second = TourFeature(
                     id = 5,
-                    icon = "🌙",
+                    iconRes = R.drawable.ic_sec_location,
                     badge = "العدّ التنازلي",
                     title = "عداد رمضان والمناسبات",
                     description = "يبرز الوقت المتبقي على الصلاة القادمة وعداد أيام شهر رمضان المبارك والأعياد والمناسبات الدينية والوطنية والعالمية وتذكيرات أعياد الميلاد في موضع واضح ومرتّب.",
@@ -1239,7 +1263,7 @@ class OnboardingActivity : Activity() {
                 pageTitle = "الأشرطة السفلية الحية",
                 first = TourFeature(
                     id = 6,
-                    icon = "📊",
+                    iconRes = R.drawable.ic_sec_infobar,
                     badge = "3 خانات ذكية",
                     title = "شريط المعلومات بالخانات الثلاث",
                     description = "يعرض افتراضياً بالتدرج الزجاجي الأسود الداكن الأنيق ثلاثة عناصر متوازنة قابلة للتخصيص الكامل (الطقس، الصلاة، المباريات أو الأخبار) مع فواصل زجاجية وتحكم كامل بالشفافية.",
@@ -1247,7 +1271,7 @@ class OnboardingActivity : Activity() {
                 ),
                 second = TourFeature(
                     id = 7,
-                    icon = "📰",
+                    iconRes = R.drawable.ic_sec_ticker,
                     badge = "معتَم 100% افتراضياً",
                     title = "الشريط المتحرك للأخبار والعملات",
                     description = "شريط إخباري واقتصادي سلس من اليمين إلى اليسار يبدأ بدون شفافية لوضوح فائق، مع شارات ملونة للأقسام وأسعار العملات والسلع والمعادن وأسهم الصعود والهبوط.",
@@ -1258,7 +1282,7 @@ class OnboardingActivity : Activity() {
                 pageTitle = "الروحانية والتحكم بالريموت",
                 first = TourFeature(
                     id = 8,
-                    icon = "📿",
+                    iconRes = R.drawable.ic_sec_radio_worship,
                     badge = "كبسولة مستقلة",
                     title = "كبسولة الأذكار اليومية",
                     description = "منفصلة تماماً عن الساعة لمنع التداخل عند تغيير أنماط الخط، وتعرض أذكار الصباح والمساء والأدعية داخل كبسولة زجاجية قابلة للتخصيص في الشفافية والموقع والتكبير.",
@@ -1266,7 +1290,7 @@ class OnboardingActivity : Activity() {
                 ),
                 second = TourFeature(
                     id = 9,
-                    icon = "🎮",
+                    iconRes = R.drawable.ic_sec_topbar,
                     badge = "D-Pad مثالي",
                     title = "الشريط العلوي والتحكم الكامل بالريموت",
                     description = "أيقونات وصول سريع للبحث والتطبيقات والراديو والقرآن والإعدادات والشبكة والطقس مع ترتيب وإخفاء مرن وتنقل سلس بأسهم الريموت وهالة تركيز واضحة.",
@@ -1277,7 +1301,7 @@ class OnboardingActivity : Activity() {
                 pageTitle = "الحماية الذكية والتوسعة",
                 first = TourFeature(
                     id = 10,
-                    icon = "🛡️",
+                    iconRes = R.drawable.ic_sec_screensaver,
                     badge = "حماية OLED",
                     title = "شاشة التوقف الذكية بحماية OLED",
                     description = "خدمة DreamService أصلية مستقلة بإعدادات خاصة وساعة وتبويبات دوّارة، تحمي شاشات OLED من الاحتراق عبر إزاحة بصرية دقيقة وغير محسوسة (Drift).",
@@ -1285,7 +1309,7 @@ class OnboardingActivity : Activity() {
                 ),
                 second = TourFeature(
                     id = 11,
-                    icon = "🪟",
+                    iconRes = R.drawable.ic_sec_detail,
                     badge = "عرض مُوسّع",
                     title = "نوافذ التفاصيل والتوسعة",
                     description = "افتح أي تبويب بضغطة واحدة داخل نافذة تفاصيل فسيحة ومريحة للقراءة من مسافة التلفاز مع تبديل تلقائي اختياري وترتيب وتخصيص كامل للتبويبات المعروضة.",
@@ -1296,7 +1320,7 @@ class OnboardingActivity : Activity() {
                 pageTitle = "المكتبة الإسلامية والصوتيات",
                 first = TourFeature(
                     id = 12,
-                    icon = "📖",
+                    iconRes = R.drawable.ic_pill_quran,
                     badge = "محتوى متكامل",
                     title = "المكتبة الإسلامية الشاملة",
                     description = "القرآن الكريم كاملاً بخط واضح مع تفسيري الميسر والجلالين، وحصن المسلم والأذكار والأدعية، وكتب الحديث (صحيح البخاري وصحيح مسلم والأربعون النووية) داخل شاشات أصلية سريعة.",
@@ -1304,7 +1328,7 @@ class OnboardingActivity : Activity() {
                 ),
                 second = TourFeature(
                     id = 13,
-                    icon = "📻",
+                    iconRes = R.drawable.ic_pill_radio,
                     badge = "1286 محطة",
                     title = "الراديو المباشر وإذاعات القرآن",
                     description = "مكتبة ضخمة تضم 1286 محطة إذاعية عربية وإسلامية وعالمية مع تشغيل مستقر في الخلفية، مفضلة سريعة، وإضافة محطات مخصصة، وإمكانية خفض الصوت أثناء الأذان.",
@@ -1535,6 +1559,17 @@ class OnboardingActivity : Activity() {
                 }
             }
 
+            fun iconChip(resId: Int, active: Boolean, col: Int = fColor): ImageView = ImageView(this).apply {
+                setImageResource(resId)
+                setColorFilter(if (active) Color.rgb(10, 14, 24) else Color.rgb(226, 232, 240))
+                setPadding(dp(7), dp(4), dp(7), dp(4))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(7).toFloat()
+                    setColor(if (active) col else Color.argb(95, 28, 38, 58))
+                    setStroke(dp(1), if (active) Color.WHITE else Color.argb(65, 255, 255, 255))
+                }
+            }
+
             when (featureId) {
                 0 -> {
                     // 100% Native Speed metrics
@@ -1676,7 +1711,7 @@ class OnboardingActivity : Activity() {
                     // Photo Card with Disk Cache mockup
                     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
                     val frameRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-                    listOf(Triple("🌅", "#F59E0B", "صورة 1"), Triple("🏔️", "#38BDF8", "صورة 2"), Triple("🕌", "#34D399", "صورة 3")).forEachIndexed { i, (em, hx, lbl) ->
+                    listOf(Triple(R.drawable.ic_sec_appearance, "#F59E0B", "صورة 1"), Triple(R.drawable.ic_sec_card, "#38BDF8", "صورة 2"), Triple(R.drawable.ic_sec_location, "#34D399", "صورة 3")).forEachIndexed { i, (resId, hx, lbl) ->
                         val c = Color.parseColor(hx)
                         val card = LinearLayout(this).apply {
                             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
@@ -1686,13 +1721,17 @@ class OnboardingActivity : Activity() {
                                 intArrayOf(Color.argb(145, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(215, 16, 22, 34))
                             ).apply { cornerRadius = dp(10).toFloat(); setStroke(dp(if (i == 1) 2 else 1), if (i == 1) Color.WHITE else c) }
                         }
-                        card.addView(TextView(this).apply { text = em; textSize = if (i == 1) 20f else 15f; gravity = Gravity.CENTER })
-                        card.addView(TextView(this).apply { text = lbl; textSize = 8.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
+                        card.addView(ImageView(this).apply {
+                            setImageResource(resId)
+                            setColorFilter(c)
+                            layoutParams = LinearLayout.LayoutParams(dp(if (i == 1) 20 else 16), dp(if (i == 1) 20 else 16))
+                        })
+                        card.addView(TextView(this).apply { text = lbl; textSize = 8.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) })
                         frameRow.addView(card, LinearLayout.LayoutParams(0, WRAP, if (i == 1) 1.2f else 0.9f).apply { marginStart = dp(3); marginEnd = dp(3) })
                     }
                     col.addView(frameRow, LinearLayout.LayoutParams(MATCH, WRAP))
                     col.addView(TextView(this).apply {
-                        text = "💾 Disk Cache دائم • تعمل بدون إنترنت"
+                        text = "Disk Cache دائم • تعمل بدون إنترنت"
                         textSize = 9.2f; typeface = Typeface.DEFAULT_BOLD; setTextColor(fColor); gravity = Gravity.CENTER
                         setPadding(dp(8), dp(4), dp(8), dp(4))
                         background = GradientDrawable().apply { cornerRadius = dp(99).toFloat(); setColor(Color.argb(85, fr, fg, fb)) }
@@ -1724,7 +1763,7 @@ class OnboardingActivity : Activity() {
                     // Ramadan & Events Countdown
                     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
                     val ram = TextView(this).apply {
-                        text = "🌙  باقٍ على رمضان المبارك · عدّاد يومي تلقائي"
+                        text = "باقٍ على رمضان المبارك · عدّاد يومي تلقائي"
                         textSize = 10f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#FBBF24")); gravity = Gravity.CENTER
                         setPadding(dp(10), dp(7), dp(10), dp(7))
                         background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(Color.argb(150, 62, 42, 12), Color.argb(190, 16, 22, 34))).apply {
@@ -1732,7 +1771,7 @@ class OnboardingActivity : Activity() {
                         }
                     }
                     val prayer = TextView(this).apply {
-                        text = "🕌 الصلاة القادمة: العصر • تبقّى وقت محسوب تلقائياً"
+                        text = "الصلاة القادمة: العصر • تبقّى وقت محسوب تلقائياً"
                         textSize = 9.3f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
                         setPadding(dp(8), dp(6), dp(8), dp(6))
                         background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.argb(120, 22, 32, 52)); setStroke(dp(1), Color.argb(85, 255, 255, 255)) }
@@ -1753,7 +1792,7 @@ class OnboardingActivity : Activity() {
                             intArrayOf(Color.argb(230, 8, 12, 20), Color.argb(210, 20, 28, 42))
                         ).apply { cornerRadius = dp(12).toFloat(); setStroke(dp(1), Color.argb(110, 255, 255, 255)) }
                     }
-                    listOf("🌤️ أريحا 22°C", "🕌 الفجر 04:35", "⚽ مدريد 2 - 1").forEachIndexed { idx, txt ->
+                    listOf("أريحا 22°C", "الفجر 04:35", "مدريد 2 - 1").forEachIndexed { idx, txt ->
                         bar.addView(TextView(this).apply {
                             text = txt; textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER
                             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
@@ -1820,8 +1859,15 @@ class OnboardingActivity : Activity() {
                     // Top Bar & Full Remote Control
                     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
                     val pills = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-                    listOf("🔍" to false, "📱" to true, "📻" to false, "📖" to false, "⚙️" to false, "📶" to false).forEach { (ic, act) ->
-                        pills.addView(chip(ic, act, fColor), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(3); marginEnd = dp(3) })
+                    listOf(
+                        R.drawable.ic_sec_location to false,
+                        R.drawable.ic_sec_dock to true,
+                        R.drawable.ic_pill_radio to false,
+                        R.drawable.ic_pill_quran to false,
+                        R.drawable.ic_sec_setup to false,
+                        R.drawable.ic_pill_device to false
+                    ).forEach { (icRes, act) ->
+                        pills.addView(iconChip(icRes, act, fColor), LinearLayout.LayoutParams(dp(26), dp(22)).apply { marginStart = dp(3); marginEnd = dp(3) })
                     }
                     val dpad = TextView(this).apply {
                         text = "▲  ▼  ◄  ►  [OK]  •  تحكم فوري بالريموت"
@@ -1843,7 +1889,7 @@ class OnboardingActivity : Activity() {
                         background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.rgb(3, 5, 9)); setStroke(dp(1), Color.argb(140, 74, 222, 128)) }
                     }
                     oledCard.addView(TextView(this).apply { text = "03:45"; textSize = 18f; typeface = NativeResourcePool.getFont(this@OnboardingActivity, "amiri", bold = true); setTextColor(Color.rgb(220, 252, 231)); gravity = Gravity.CENTER })
-                    oledCard.addView(TextView(this).apply { text = "🛡️ Anti-Burn-In Drift نشط"; textSize = 8.6f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#4ADE80")); gravity = Gravity.CENTER })
+                    oledCard.addView(TextView(this).apply { text = "Anti-Burn-In Drift نشط"; textSize = 8.6f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#4ADE80")); gravity = Gravity.CENTER })
                     val drift = android.animation.ObjectAnimator.ofFloat(oledCard, "translationX", -dp(12).toFloat(), dp(12).toFloat()).apply {
                         duration = 3200L; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE; start()
                     }
@@ -1865,7 +1911,7 @@ class OnboardingActivity : Activity() {
                         }
                     }
                     val hdr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-                    hdr.addView(TextView(this).apply { text = "🪟 نافذة التفاصيل الموسّعة"; textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(fColor) }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                    hdr.addView(TextView(this).apply { text = "نافذة التفاصيل الموسّعة"; textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(fColor) }, LinearLayout.LayoutParams(0, WRAP, 1f))
                     hdr.addView(TextView(this).apply { text = "✕"; textSize = 9.5f; setTextColor(Color.rgb(203, 213, 225)) })
                     win.addView(hdr)
                     win.addView(TextView(this).apply { text = "عرض موسّع للتبويبات • تقليب تلقائي • خط واضح للتلفاز"; textSize = 8.8f; setTextColor(Color.rgb(226, 232, 240)); setPadding(0, dp(4), 0, dp(2)) })
@@ -1879,17 +1925,21 @@ class OnboardingActivity : Activity() {
                     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
                     val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_RTL }
                     listOf(
-                        Triple("📖", "القرآن الكريم", "الميسر + الجلالين"),
-                        Triple("🤲", "الأذكار", "الصباح والمساء"),
-                        Triple("📜", "الحديث", "البخاري ومسلم")
-                    ).forEach { (ic, t, s) ->
+                        Triple(R.drawable.ic_pill_quran, "القرآن الكريم", "الميسر + الجلالين"),
+                        Triple(R.drawable.ic_sec_radio_worship, "الأذكار", "الصباح والمساء"),
+                        Triple(R.drawable.ic_sec_detail, "الحديث", "البخاري ومسلم")
+                    ).forEach { (resId, t, s) ->
                         val c = LinearLayout(this).apply {
                             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                             setPadding(dp(6), dp(8), dp(6), dp(8))
                             background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.argb(145, 22, 32, 50)); setStroke(dp(1), Color.argb(120, fr, fg, fb)) }
                         }
-                        c.addView(TextView(this).apply { text = ic; textSize = 15f; gravity = Gravity.CENTER })
-                        c.addView(TextView(this).apply { text = t; textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
+                        c.addView(ImageView(this).apply {
+                            setImageResource(resId)
+                            setColorFilter(fColor)
+                            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+                        })
+                        c.addView(TextView(this).apply { text = t; textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) })
                         c.addView(TextView(this).apply { text = s; textSize = 7.8f; setTextColor(fColor); gravity = Gravity.CENTER })
                         row.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
                     }
@@ -1908,7 +1958,7 @@ class OnboardingActivity : Activity() {
                         }
                     }
                     radio.addView(TextView(this).apply {
-                        text = "📻 إذاعة القرآن الكريم • بث حي\n1286 محطة عربية وعالمية"
+                        text = "إذاعة القرآن الكريم • بث حي\n1286 محطة عربية وعالمية"
                         textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
                     }, LinearLayout.LayoutParams(0, WRAP, 1f))
                     val eqRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
@@ -1967,10 +2017,12 @@ class OnboardingActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
-            topMeta.addView(TextView(this).apply {
-                text = feat.icon
-                textSize = 24f
-                setPadding(0, 0, dp(8), 0)
+            topMeta.addView(ImageView(this).apply {
+                setImageResource(feat.iconRes)
+                setColorFilter(fColor)
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply {
+                    marginEnd = dp(8)
+                }
             })
             topMeta.addView(TextView(this).apply {
                 text = feat.badge
@@ -2273,9 +2325,9 @@ class OnboardingActivity : Activity() {
         if (!dataReady || newsCatalog.isEmpty()) { showLoading(); return }
         val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         val groupTitles = mapOf(
-            "worldNews" to "🌍  مصادر الأخبار العالمية",
-            "localNews" to "📍  مصادر الأخبار المحلية (${loc.cityName})",
-            "techNews" to "💻  مصادر الأخبار التقنية"
+            "worldNews" to "مصادر الأخبار العالمية",
+            "localNews" to "مصادر الأخبار المحلية (${loc.cityName})",
+            "techNews" to "مصادر الأخبار التقنية"
         )
         for (g in SOURCE_GROUPS) {
             val cat = newsCatalog[g] ?: continue
@@ -2334,12 +2386,12 @@ class OnboardingActivity : Activity() {
         val (sv, content) = scrollBody()
         content.addView(buildSectionTitle("التحكم في عناصر الشاشة الرئيسية", 0))
         val items = listOf(
-            IconOption("🗂️", "بطاقة المعلومات الرئيسية", "المواقيت والطقس والأخبار والرياضة", showMainCard, "he:card"),
-            IconOption("📱", "شريط التطبيقات المفضلة (Dock)", "الوصول السريع لتطبيقات التلفاز", showAppDock, "he:dock"),
-            IconOption("🧭", "شريط المعلومات السفلي المختصر", "الصلاة القادمة والمباراة والمناسبة", showCompactBar, "he:compact"),
-            IconOption("📰", "الشريط الإخباري والاقتصادي المتحرك", "الأسعار وأبرز العناوين أسفل الشاشة", showTickerBar, "he:ticker"),
-            IconOption("⛅", "كبسولة الطقس العلوية", "درجة الحرارة والمدينة في الزاوية", showTopWeather, "he:weather"),
-            IconOption("📶", "شارة حالة الشبكة", "أيقونة الواي فاي في الشريط العلوي", showWifiBadge, "he:wifi")
+            IconOption("", "بطاقة المعلومات الرئيسية", "المواقيت والطقس والأخبار والرياضة", showMainCard, "he:card", iconRes = R.drawable.ic_sec_card),
+            IconOption("", "شريط التطبيقات المفضلة (Dock)", "الوصول السريع لتطبيقات التلفاز", showAppDock, "he:dock", iconRes = R.drawable.ic_sec_dock),
+            IconOption("", "شريط المعلومات السفلي المختصر", "الصلاة القادمة والمباراة والمناسبة", showCompactBar, "he:compact", iconRes = R.drawable.ic_sec_infobar),
+            IconOption("", "الشريط الإخباري والاقتصادي المتحرك", "الأسعار وأبرز العناوين أسفل الشاشة", showTickerBar, "he:ticker", iconRes = R.drawable.ic_sec_ticker),
+            IconOption("", "كبسولة الطقس العلوية", "درجة الحرارة والمدينة في الزاوية", showTopWeather, "he:weather", iconRes = R.drawable.ic_sec_location),
+            IconOption("", "شارة حالة الشبكة", "أيقونة الواي فاي في الشريط العلوي", showWifiBadge, "he:wifi", iconRes = R.drawable.ic_pill_device)
         )
         addChoiceGrid(content, items, 2) { idx ->
             when (idx) {
@@ -2360,18 +2412,18 @@ class OnboardingActivity : Activity() {
     // Step 5: Home Clock Design & Date Format (NEW, synced with Settings)
     private fun buildHomeClockStep() {
         val (sv, content) = scrollBody()
-        content.addView(buildSectionTitle("🕒  شكل الساعة في الشاشة الرئيسية", 0))
+        content.addView(buildSectionTitle("شكل الساعة في الشاشة الرئيسية", 0))
         val clockOptions = listOf(
-            Triple("classic", "✨", "كلاسيكية أنيقة") to "خط واضح وأنيق يناسب التلفاز",
-            Triple("digital", "🔢", "رقمية LED") to "إطار رقمي بوضوح عالٍ",
-            Triple("glass", "🪟", "زجاجية شفافة") to "خلفية زجاجية متناغمة",
-            Triple("ruqaa", "🖋️", "خط الرقعة المزخرف") to "أرقام عربية بخط الرقعة الأصيل",
-            Triple("kufi", "🕌", "كوفي ريم الحديث") to "أرقام عربية بخط كوفي عصري",
-            Triple("amiri", "📜", "أميري نسخي فاخر") to "أرقام عربية بخط الأميري الأنيق",
-            Triple("diwani", "✒️", "ثلث / ديواني مزخرف") to "أرقام عربية بخط ديواني فخم"
+            Triple("classic", R.drawable.ic_sec_fonts, "كلاسيكية أنيقة") to "خط واضح وأنيق يناسب التلفاز",
+            Triple("digital", R.drawable.ic_sec_fonts, "رقمية LED") to "إطار رقمي بوضوح عالٍ",
+            Triple("glass", R.drawable.ic_sec_fonts, "زجاجية شفافة") to "خلفية زجاجية متناغمة",
+            Triple("ruqaa", R.drawable.ic_sec_fonts, "خط الرقعة المزخرف") to "أرقام عربية بخط الرقعة الأصيل",
+            Triple("kufi", R.drawable.ic_sec_fonts, "كوفي ريم الحديث") to "أرقام عربية بخط كوفي عصري",
+            Triple("amiri", R.drawable.ic_sec_fonts, "أميري نسخي فاخر") to "أرقام عربية بخط الأميري الأنيق",
+            Triple("diwani", R.drawable.ic_sec_fonts, "ثلث / ديواني مزخرف") to "أرقام عربية بخط ديواني فخم"
         )
         addChoiceGrid(content, clockOptions.map { (k, sub) ->
-            IconOption(k.second, k.third, sub, clockStyle == k.first, "hc:${k.first}")
+            IconOption("", k.third, sub, clockStyle == k.first, "hc:${k.first}", iconRes = k.second)
         }, 2) { idx ->
             clockStyle = clockOptions[idx].first.first
             pendingFocusTag = "hc:${clockStyle}"
@@ -2379,7 +2431,7 @@ class OnboardingActivity : Activity() {
             renderStep()
         }
         addChoiceGrid(content, listOf(
-            IconOption("🎨", "تلوين الساعة باللون التكيفي للخلفية", "يعمل مع جميع أشكال الساعة", clockAdaptiveColor, "hc:adaptive")
+            IconOption("", "تلوين الساعة باللون التكيفي للخلفية", "يعمل مع جميع أشكال الساعة", clockAdaptiveColor, "hc:adaptive", iconRes = R.drawable.ic_sec_appearance)
         ), 1) {
             clockAdaptiveColor = !clockAdaptiveColor
             pendingFocusTag = "hc:adaptive"
@@ -2387,14 +2439,14 @@ class OnboardingActivity : Activity() {
             renderStep()
         }
 
-        content.addView(buildSectionTitle("📅  عرض التاريخ الهجري والميلادي", 12))
+        content.addView(buildSectionTitle("عرض التاريخ الهجري والميلادي", 12))
         val dateOptions = listOf(
-            Triple("both", "📅", "الهجري والميلادي معاً") to "الوضع الافتراضي الكامل",
-            Triple("hijri", "🌙", "التاريخ الهجري فقط") to "مظهر بسيط ومركّز",
-            Triple("gregorian", "🗓️", "التاريخ الميلادي فقط") to "عرض التاريخ الميلادي وحده"
+            Triple("both", R.drawable.ic_sec_fonts, "الهجري والميلادي معاً") to "الوضع الافتراضي الكامل",
+            Triple("hijri", R.drawable.ic_sec_fonts, "التاريخ الهجري فقط") to "مظهر بسيط ومركّز",
+            Triple("gregorian", R.drawable.ic_sec_fonts, "التاريخ الميلادي فقط") to "عرض التاريخ الميلادي وحده"
         )
         addChoiceGrid(content, dateOptions.map { (k, sub) ->
-            IconOption(k.second, k.third, sub, dateFormat == k.first, "hf:${k.first}")
+            IconOption("", k.third, sub, dateFormat == k.first, "hf:${k.first}", iconRes = k.second)
         }, 3) { idx ->
             dateFormat = dateOptions[idx].first.first
             pendingFocusTag = null
@@ -2410,7 +2462,7 @@ class OnboardingActivity : Activity() {
         val (sv, content) = scrollBody()
         content.addView(buildSectionTitle("التبويبات الظاهرة في البطاقة (${enabledTabs.size} من ${ALL_TABS.size})", 0))
         val items = ALL_TABS.map { (key, label) ->
-            IconOption("📑", label, "", enabledTabs.contains(key), "tab:$key")
+            IconOption("", label, "", enabledTabs.contains(key), "tab:$key", iconRes = R.drawable.ic_sec_card)
         }
         addChoiceGrid(content, items, 2) { idx ->
             val (key, _) = ALL_TABS.getOrNull(idx) ?: return@addChoiceGrid
@@ -2434,7 +2486,7 @@ class OnboardingActivity : Activity() {
     // Step 7: Standalone Screensaver Customization (NEW)
     private fun buildScreensaverStep() {
         val (sv, content) = scrollBody()
-        content.addView(buildSectionTitle("🕰️  شكل الساعة في شاشة التوقف", 0))
+        content.addView(buildSectionTitle("شكل الساعة في شاشة التوقف", 0))
         val ssClockOpts = listOf(
             "analog-simple" to "ساعة عقارب بسيطة",
             "analog-classic" to "عقارب كلاسيكية (١٢-٣-٦-٩)",
@@ -2450,7 +2502,7 @@ class OnboardingActivity : Activity() {
             "classic-balanced" to "كلاسيكي متوازن"
         )
         addChoiceGrid(content, ssClockOpts.map { (id, lbl) ->
-            IconOption("⏱️", lbl, "", ssClockStyle == id, "ssc:$id")
+            IconOption("", lbl, "", ssClockStyle == id, "ssc:$id", iconRes = R.drawable.ic_sec_screensaver)
         }, 2) { idx ->
             ssClockStyle = ssClockOpts[idx].first
             pendingFocusTag = "ssc:${ssClockStyle}"
@@ -2458,12 +2510,12 @@ class OnboardingActivity : Activity() {
             renderStep()
         }
 
-        content.addView(buildSectionTitle("📅  تنسيق التاريخ وعناصر شاشة التوقف", 10))
+        content.addView(buildSectionTitle("تنسيق التاريخ وعناصر شاشة التوقف", 10))
         val ssDateAndElemOpts = listOf(
-            IconOption("🌙", "التاريخ: " + when (ssDateFormat) { "hijri" -> "هجري فقط"; "gregorian" -> "ميلادي فقط"; else -> "هجري وميلادي" }, "اضغط للتبديل", true, "ss:date"),
-            IconOption("🧭", "الشريط المعلوماتي الثلاثي", if (ssShowInfobar) "ظاهر" else "مخفي", ssShowInfobar, "ss:infobar"),
-            IconOption("🕌", "سطر الصلاة القادمة", if (ssShowPrayerLine) "ظاهر" else "مخفي", ssShowPrayerLine, "ss:prayerline"),
-            IconOption("📰", "شريط الأخبار والذكر السفلي", if (ssTickerMode != "hidden") "ظاهر" else "مخفي", ssTickerMode != "hidden", "ss:ticker")
+            IconOption("", "التاريخ: " + when (ssDateFormat) { "hijri" -> "هجري فقط"; "gregorian" -> "ميلادي فقط"; else -> "هجري وميلادي" }, "اضغط للتبديل", true, "ss:date", iconRes = R.drawable.ic_sec_fonts),
+            IconOption("", "الشريط المعلوماتي الثلاثي", if (ssShowInfobar) "ظاهر" else "مخفي", ssShowInfobar, "ss:infobar", iconRes = R.drawable.ic_sec_infobar),
+            IconOption("", "سطر الصلاة القادمة", if (ssShowPrayerLine) "ظاهر" else "مخفي", ssShowPrayerLine, "ss:prayerline", iconRes = R.drawable.ic_sec_radio_worship),
+            IconOption("", "شريط الأخبار والذكر السفلي", if (ssTickerMode != "hidden") "ظاهر" else "مخفي", ssTickerMode != "hidden", "ss:ticker", iconRes = R.drawable.ic_sec_ticker)
         )
         addChoiceGrid(content, ssDateAndElemOpts, 2) { idx ->
             when (idx) {
@@ -2477,9 +2529,9 @@ class OnboardingActivity : Activity() {
             renderStep()
         }
 
-        content.addView(buildSectionTitle("🔄  تبويبات البطاقة الدوّارة في شاشة التوقف (${ssTabs.size})", 10))
+        content.addView(buildSectionTitle("تبويبات البطاقة الدوّارة في شاشة التوقف (${ssTabs.size})", 10))
         val ssTabOpts = ALL_TABS.take(7).map { (k, lbl) ->
-            IconOption("🗂️", lbl, "", ssTabs.contains(k), "sstab:$k")
+            IconOption("", lbl, "", ssTabs.contains(k), "sstab:$k", iconRes = R.drawable.ic_sec_card)
         }
         addChoiceGrid(content, ssTabOpts, 2) { idx ->
             val (k, _) = ALL_TABS[idx]
@@ -2502,18 +2554,18 @@ class OnboardingActivity : Activity() {
     // Step 8: Summary
     private fun buildSummaryStep() {
         val (sv, content) = scrollBody()
-        addInfoRow(content, "📍 الموقع", "${loc.cityName} · ${loc.countryName}", marginTop = 0)
-        addInfoRow(content, "⚽ الفريق المفضل", favoriteTeam)
-        addInfoRow(content, "📰 مصادر الأخبار", "${totalSelectedSources()} مصدر")
-        addInfoRow(content, "🎛️ عناصر الشاشة الرئيسية", listOfNotNull(
+        addInfoRow(content, "الموقع", "${loc.cityName} · ${loc.countryName}", marginTop = 0)
+        addInfoRow(content, "الفريق المفضل", favoriteTeam)
+        addInfoRow(content, "مصادر الأخبار", "${totalSelectedSources()} مصدر")
+        addInfoRow(content, "عناصر الشاشة الرئيسية", listOfNotNull(
             if (showMainCard) "البطاقة" else null,
             if (showAppDock) "التطبيقات" else null,
             if (showCompactBar) "الشريط المختصر" else null,
             if (showTickerBar) "المتحرك" else null
         ).joinToString(" · ").ifBlank { "وضع مبسط" })
-        addInfoRow(content, "🕒 ساعة وتاريخ الرئيسية", "$clockStyle · ${dateLabel(dateFormat)}")
-        addInfoRow(content, "🗂️ التبويبات الظاهرة", "${enabledTabs.size} تبويب")
-        addInfoRow(content, "🌙 شاشة التوقف", "$ssClockStyle · ${dateLabel(ssDateFormat)} · ${ssTabs.size} تبويبات دوارة")
+        addInfoRow(content, "ساعة وتاريخ الرئيسية", "$clockStyle · ${dateLabel(dateFormat)}")
+        addInfoRow(content, "التبويبات الظاهرة", "${enabledTabs.size} تبويب")
+        addInfoRow(content, "شاشة التوقف", "$ssClockStyle · ${dateLabel(ssDateFormat)} · ${ssTabs.size} تبويبات دوارة")
         bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 

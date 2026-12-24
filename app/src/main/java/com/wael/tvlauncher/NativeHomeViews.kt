@@ -195,8 +195,8 @@ class NativeHomeViews(
             textSize = 11.5f
             typeface = NativeResourcePool.getThmanyahFont(ctx, "regular")
             includeFontPadding = false
-            setTextColor(Color.argb(204, 241, 245, 249))
-            setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(130, 0, 0, 0))
+            setTextColor(Color.argb(235, 241, 245, 249))
+            setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(1), dp(2), 0, 0)
@@ -617,6 +617,7 @@ class NativeHomeViews(
         weatherTemp.setTextColor(palette.text)
         weatherCond.setTextColor(palette.text)
         weatherSub.setTextColor(palette.sub)
+        weatherSub.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
 
         weatherView.background = if (isTransparent) {
             null
@@ -643,12 +644,14 @@ class NativeHomeViews(
             }
         }
 
+        weatherDivider.alpha = 1.0f
+        weatherDivider.visibility = View.VISIBLE
         weatherDivider.background = GradientDrawable().apply {
             gradientType = GradientDrawable.LINEAR_GRADIENT
             orientation = GradientDrawable.Orientation.RIGHT_LEFT
             colors = intArrayOf(
-                Color.argb(235, ar, ag, ab),
-                Color.argb(87, ar, ag, ab),
+                Color.argb(255, ar, ag, ab),
+                Color.argb(140, ar, ag, ab),
                 Color.TRANSPARENT
             )
             cornerRadius = dpF(2f)

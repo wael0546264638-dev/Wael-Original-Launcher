@@ -116,8 +116,8 @@ class NativeScreensaverWeather(private val context: Context) {
             textSize = 11.5f
             typeface = NativeResourcePool.getThmanyahFont(context, "regular")
             includeFontPadding = false
-            setTextColor(Color.argb(204, 241, 245, 249))
-            setShadowLayer(dpF(4f), 0f, dpF(1f), Color.argb(135, 0, 0, 0))
+            setTextColor(Color.argb(235, 241, 245, 249))
+            setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
             setPadding(dp(1), dp(2), 0, 0)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -194,6 +194,7 @@ class NativeScreensaverWeather(private val context: Context) {
         temp.setTextColor(pal.text)
         cond.setTextColor(pal.text)
         sub.setTextColor(pal.sub)
+        sub.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
 
         view.background = if (isTransparent) {
             null
@@ -215,12 +216,14 @@ class NativeScreensaverWeather(private val context: Context) {
                 }
             }
         }
+        divider.alpha = 1.0f
+        divider.visibility = View.VISIBLE
         divider.background = GradientDrawable().apply {
             gradientType = GradientDrawable.LINEAR_GRADIENT
             orientation = GradientDrawable.Orientation.RIGHT_LEFT
             colors = intArrayOf(
-                Color.argb(235, ar, ag, ab),
-                Color.argb(87, ar, ag, ab),
+                Color.argb(255, ar, ag, ab),
+                Color.argb(140, ar, ag, ab),
                 Color.TRANSPARENT
             )
             cornerRadius = dpF(2f)
