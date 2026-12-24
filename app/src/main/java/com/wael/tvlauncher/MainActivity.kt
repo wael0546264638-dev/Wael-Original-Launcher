@@ -389,6 +389,22 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (!homeInitialized) return
+            if (intent?.action == com.wael.tvlauncher.athan.AdhanGuard.ACTION_TIME_SYNCED) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        try { clockWidget?.forceRefreshNow() } catch (_: Throwable) { }
+                        try { centerCard?.applySettings() } catch (_: Throwable) { }
+                        try { nativeHome?.applySettings() } catch (_: Throwable) { }
+                        try {
+                            val snap = NativeDataEngine.getCachedSnapshotOrNull()
+                            if (snap != null) {
+                                nativeHome?.updateCompactRich(NativeDataEngine.buildInfoBarSlotsJson(this@MainActivity, snap, isScreensaver = false))
+                            }
+                        } catch (_: Throwable) { }
+                    }
+                }
+                return
+            }
             if (intent?.action == "com.wael.tvlauncher.ACCENT_CHANGED") {
                 val rgb = intent.getStringExtra("rgb").orEmpty().trim()
                 val col = intent.getIntExtra("accentColor", 0)
@@ -682,6 +698,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private fun initHomeUi() {
         if (homeInitialized) return
         homeInitialized = true
+        try { com.wael.tvlauncher.athan.TimeSyncMonitor.start(this) } catch (_: Throwable) { }
 
         // Keep radio state consistent with real running service.
         val prefs = SettingsStore.prefs(this)
@@ -1255,6 +1272,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         if (!receiverRegistered) {
             val filter = IntentFilter("com.wael.tvlauncher.SETTINGS_CHANGED").apply {
                 addAction("com.wael.tvlauncher.ACCENT_CHANGED")
+                addAction(com.wael.tvlauncher.athan.AdhanGuard.ACTION_TIME_SYNCED)
             }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -3868,6 +3886,11 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     }
 
     private fun handleHomeBackAction() {
+        if (com.wael.tvlauncher.athan.AdhanAudioService.isPlaying) {
+            try { com.wael.tvlauncher.athan.AdhanAudioService.stop(this) } catch (_: Throwable) { }
+            try { stopService(Intent(this, com.wael.tvlauncher.athan.AthanService::class.java)) } catch (_: Throwable) { }
+            return
+        }
         if (cardTabsEntered) {
             exitCardTabs()
             cardGhost?.requestFocus()

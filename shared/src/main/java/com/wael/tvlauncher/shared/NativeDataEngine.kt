@@ -1104,9 +1104,17 @@ object NativeDataEngine {
                     val prayers = PrayerTimeCalculator.calculate(lat, lon, tz, method, System.currentTimeMillis(), offsets)
                     val cal = java.util.Calendar.getInstance(PrayerTimeCalculator.resolveTimeZone(tz))
                     val nowMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
-                    val nextP = prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin }
+                    val validYear = cal.get(java.util.Calendar.YEAR) >= 2025
+                    val nextP = if (!validYear) null else prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin }
                         ?: prayers.firstOrNull { it.id == "fajr" }
-                    if (nextP != null) {
+                    if (!validYear) {
+                        out.put(JSONObject().apply {
+                            put("t", "prayer")
+                            put("l", "الصلاة القادمة")
+                            put("v", "—")
+                            put("s", "جاري مزامنة الوقت...")
+                        })
+                    } else if (nextP != null) {
                         val remMin = if (nextP.minutes > nowMin) {
                             nextP.minutes - nowMin
                         } else {

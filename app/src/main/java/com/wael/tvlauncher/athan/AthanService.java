@@ -39,6 +39,9 @@ public class AthanService extends Service {
     // When true, stopping the service also stops the adhan audio (user pressed OK/Back
     // or the notification's stop button). Auto-timeout only closes the overlay.
     private boolean stopAudioOnDestroy = false;
+    private String currentPrayer = null;
+    private boolean currentIsReminder = false;
+    private boolean currentIsTest = false;
     public static Runnable onStopCallback = null;
 
     @Override
@@ -67,6 +70,9 @@ public class AthanService extends Service {
         String city = intent != null ? intent.getStringExtra(EXTRA_CITY) : null;
         int reminder = intent != null ? intent.getIntExtra(EXTRA_REMINDER_MIN, 0) : 0;
         boolean shortMode = intent != null && intent.getBooleanExtra(EXTRA_SHORT, false);
+        currentPrayer = prayer;
+        currentIsReminder = reminder > 0;
+        currentIsTest = intent != null && intent.getBooleanExtra(EXTRA_TEST, false);
         startForeground(1, buildNotification(prayer));
         if (wakeLock != null && !wakeLock.isHeld()) {
             try { wakeLock.acquire(10 * 60 * 1000L); } catch (Throwable t) { }
@@ -98,12 +104,13 @@ public class AthanService extends Service {
         }
         hideOverlay();
         if (stopAudioOnDestroy) {
-            // Stop the web adhan audio (and any native adhan audio) as well.
+            // Stop the adhan audio immediately with the visual notification.
             try {
-                android.content.Intent stopAudio = new android.content.Intent(this, com.wael.tvlauncher.athan.AdhanAudioService.class);
-                stopAudio.setAction("STOP");
-                startService(stopAudio);
+                AdhanAudioService.stop(this);
             } catch (Throwable t) { }
+            if (!currentIsReminder && !currentIsTest && currentPrayer != null) {
+                try { AdhanGuard.INSTANCE.markDone(this, currentPrayer); } catch (Throwable t) { }
+            }
             if (onStopCallback != null) {
                 try { onStopCallback.run(); } catch (Throwable t) { }
             }

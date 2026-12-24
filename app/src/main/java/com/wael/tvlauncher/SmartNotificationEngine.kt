@@ -100,6 +100,8 @@ class SmartNotificationEngine(
             dismissNow()
             return
         }
+        // Do not fire any notification when the system year is invalid (before NTP sync).
+        if (!com.wael.tvlauncher.athan.AdhanGuard.isSystemTimeValid()) return
 
         val nowCal = Calendar.getInstance()
         val dayKey = nowCal.get(Calendar.YEAR) * 1000 + nowCal.get(Calendar.DAY_OF_YEAR)

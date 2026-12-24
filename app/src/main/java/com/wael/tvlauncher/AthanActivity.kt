@@ -18,6 +18,10 @@ class AthanActivity : Activity() {
         val prayer = intent.getStringExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_PRAYER) ?: "الأذان"
         val time = intent.getStringExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_TIME) ?: ""
         val city = intent.getStringExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_CITY) ?: ""
+        val isTest = intent.getBooleanExtra(com.wael.tvlauncher.athan.AthanService.EXTRA_TEST, false)
+        if (!isTest && prayer.isNotBlank()) {
+            try { com.wael.tvlauncher.athan.AdhanGuard.markDone(this, prayer) } catch (_: Throwable) { }
+        }
         val accentColor = intent.getIntExtra("accentColor", Color.rgb(56, 189, 248))
 
         val root = FrameLayout(this).apply {
@@ -74,10 +78,8 @@ class AthanActivity : Activity() {
     }
 
     private fun close() {
-        try {
-            val stop = Intent(this, AdhanAudioService::class.java).apply { action = "STOP" }
-            startService(stop)
-        } catch (_: Throwable) { }
+        try { AdhanAudioService.stop(this) } catch (_: Throwable) { }
+        try { stopService(Intent(this, com.wael.tvlauncher.athan.AthanService::class.java)) } catch (_: Throwable) { }
         finish()
     }
 

@@ -13,6 +13,7 @@ import java.util.TimeZone
 
 object AthanScheduler {
     fun scheduleAll(context: Context) {
+        if (!AdhanGuard.isSystemTimeValid()) return
         val prefs = SettingsStore.prefs(context)
         val enabled = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANENABLED, true)
         if (!enabled) return
@@ -58,11 +59,11 @@ object AthanScheduler {
             var trigger = cal.timeInMillis
             if (trigger <= now) trigger += 86_400_000L
 
-            AdhanAlarmReceiver.schedule(context, trigger, p.name, audioUrl, p.adhan, city)
+            AdhanAlarmReceiver.schedule(context, trigger, p.name, audioUrl, p.adhan, city, audioId)
             if (reminderEnabled && reminderMin > 0) {
                 val remTrigger = trigger - reminderMin * 60_000L
                 if (remTrigger > now) {
-                    AdhanAlarmReceiver.scheduleReminder(context, remTrigger, p.name, reminderMin, audioUrl, p.adhan, city)
+                    AdhanAlarmReceiver.scheduleReminder(context, remTrigger, p.name, reminderMin, audioUrl, p.adhan, city, audioId)
                 }
             }
         }
@@ -122,10 +123,19 @@ object AthanScheduler {
                         val raw = o.optString("localRaw", "")
                         if (raw.isNotBlank()) {
                             val name = raw.substringBeforeLast(".")
-                            return "android.resource://${context.packageName}/raw/$name"
+                            val resId = context.resources.getIdentifier(name, "raw", context.packageName)
+                            if (resId != 0) return "android.resource://${context.packageName}/$resId"
                         }
                         val remote = o.optString("audioUrl", "")
                         if (remote.isNotBlank()) return remote
+                        val fallbackRaw = o.optString("localFallbackRaw", "")
+                        if (fallbackRaw.isNotBlank()) {
+                            val name = fallbackRaw.substringBeforeLast(".")
+                            val resId = context.resources.getIdentifier(name, "raw", context.packageName)
+                            if (resId != 0) return "android.resource://${context.packageName}/$resId"
+                        }
+                        val remoteFallback = o.optString("fallbackAudioUrl", "")
+                        if (remoteFallback.isNotBlank()) return remoteFallback
                     }
                 }
             }

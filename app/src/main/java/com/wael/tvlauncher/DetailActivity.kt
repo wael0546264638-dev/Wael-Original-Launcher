@@ -471,7 +471,8 @@ class DetailActivity : Activity() {
         val tz = PrayerTimeCalculator.resolveTimeZone(tzId)
         val cal = Calendar.getInstance(tz)
         val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        val nextPrayer = prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin } ?: prayers.firstOrNull { it.id == "fajr" }
+        val validYear = cal.get(Calendar.YEAR) >= 2025
+        val nextPrayer = if (!validYear) null else prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin } ?: prayers.firstOrNull { it.id == "fajr" }
 
         val heroCard = makeGlassCard()
         val locTitle = TextView(this).apply {
@@ -496,6 +497,8 @@ class DetailActivity : Activity() {
                 val m = (diff % 3600) / 60
                 val s = diff % 60
                 countdownView.text = "متبقي على أذان ${nextPrayer.name}: ${String.format(Locale.US, "%02d:%02d:%02d", h, m, s)}"
+            } else if (!validYear) {
+                countdownView.text = "جاري مزامنة الوقت..."
             }
         }
         updateCountdown()

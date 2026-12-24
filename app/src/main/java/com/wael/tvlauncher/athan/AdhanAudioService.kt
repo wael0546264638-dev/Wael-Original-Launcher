@@ -18,6 +18,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import com.wael.tvlauncher.shared.SettingsStore
+import org.json.JSONObject
+import java.util.Locale
 
 class AdhanAudioService : Service() {
     private var player: MediaPlayer? = null
@@ -50,8 +52,9 @@ class AdhanAudioService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "STOP") {
-            stopSelf()
+        val action = intent?.action.orEmpty()
+        if (action == "STOP" || action == "STOP_ADHAN") {
+            stopPlaybackNow()
             return START_NOT_STICKY
         }
 
@@ -62,6 +65,20 @@ class AdhanAudioService : Service() {
         val remoteFallbackUrl = intent?.getStringExtra("remoteFallbackUrl")?.trim().orEmpty()
         val shortMode = intent?.getBooleanExtra("shortMode", false) == true
         isTestPlayback = intent?.getBooleanExtra("isTest", false) == true
+        val nowMs = System.currentTimeMillis()
+        val triggerAt = intent?.getLongExtra("triggerAt", 0L) ?: 0L
+        val prayerExtra = intent?.getStringExtra("prayer")?.trim().orEmpty()
+        if (!isTestPlayback) {
+            // Strict time-window guard: never start adhan audio late or with an invalid clock.
+            if (!AdhanGuard.isSystemTimeValid(nowMs)) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            if (AdhanGuard.isLate(triggerAt, nowMs)) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
         val playMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANPLAYMODE, "full")
         val snippetSec = SettingsStore.getIntSafely(prefs, SettingsStore.KEY_ADHANSNIPPETSECONDS, 25).coerceIn(8, 120)
         val rawVol = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_ADHANVOLUME, 0.85f)
@@ -72,15 +89,42 @@ class AdhanAudioService : Service() {
             else -> 540_000L
         }
 
+        // Bind playback to the muezzin selected in settings (or explicitly passed by the caller).
+        var resolvedId = intent?.getStringExtra("adhanId")?.trim().orEmpty()
+        if (resolvedId.isBlank()) {
+            if (prayerExtra.equals("fajr", true) || prayerExtra == "الفجر") {
+                val fajrId = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SELECTEDFAJRADHANID, "fajr-same")
+                resolvedId = if (fajrId.isBlank() || fajrId == "fajr-same") {
+                    SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram")
+                } else fajrId
+            } else {
+                resolvedId = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_SELECTEDADHANID, "adhan-makkah-haram")
+            }
+        }
+        val catalog = findAdhanEntry(resolvedId)
+        val selectedLocal = rawUriFor(catalog?.optString("localRaw"))
+        val selectedLocalFallback = rawUriFor(catalog?.optString("localFallbackRaw"))
+        val selectedRemote = catalog?.optString("audioUrl")?.trim().orEmpty()
+        val selectedRemoteFallback = catalog?.optString("fallbackAudioUrl")?.trim().orEmpty()
+
         val makkahResId = resources.getIdentifier("athan_makkah", "raw", packageName)
         val makkahResUri = if (makkahResId != 0) "android.resource://$packageName/$makkahResId" else ""
         val queue = LinkedHashSet<String>()
-        if (requestedUrl.isNotBlank()) queue.add(requestedUrl)
-        if (fallbackUrl.isNotBlank()) queue.add(fallbackUrl)
+        // 1) Selected muezzin local file.
+        if (selectedLocal.isNotBlank()) queue.add(selectedLocal)
+        if (catalog == null && requestedUrl.isNotBlank()) queue.add(normalizeResourceUri(requestedUrl))
+        // 2) Selected muezzin online sources (before any fixed fallback).
+        if (selectedRemote.isNotBlank()) queue.add(selectedRemote)
+        if (selectedRemoteFallback.isNotBlank()) queue.add(selectedRemoteFallback)
+        if (selectedLocalFallback.isNotBlank()) queue.add(selectedLocalFallback)
+        if (catalog == null) {
+            if (fallbackUrl.isNotBlank()) queue.add(normalizeResourceUri(fallbackUrl))
+            if (remoteUrl.isNotBlank()) queue.add(remoteUrl)
+            if (remoteFallbackUrl.isNotBlank()) queue.add(remoteFallbackUrl)
+        }
+        // 3) Fixed fallbacks only when selected source is unavailable.
         if (makkahResUri.isNotBlank()) queue.add(makkahResUri)
         queue.add("asset://athan/athan-wikimedia.ogg")
-        if (remoteUrl.isNotBlank()) queue.add(remoteUrl)
-        if (remoteFallbackUrl.isNotBlank()) queue.add(remoteFallbackUrl)
         queue.add(GUARANTEED_FALLBACK_URL_1)
         queue.add(GUARANTEED_FALLBACK_URL_2)
         sourceQueue = queue.toList()
@@ -99,6 +143,7 @@ class AdhanAudioService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        isPlaying = true
 
         stopRunnable?.let { handler.removeCallbacks(it) }
         val sr = Runnable { stopSelf() }
@@ -131,6 +176,59 @@ class AdhanAudioService : Service() {
         handler.postDelayed(fr, 400L)
 
         return START_NOT_STICKY
+    }
+
+    private fun rawUriFor(fileName: String?): String {
+        if (fileName.isNullOrBlank()) return ""
+        val base = fileName.substringBeforeLast(".").trim().lowercase(Locale.US)
+        if (base.isEmpty()) return ""
+        val resId = resources.getIdentifier(base, "raw", packageName)
+        return if (resId != 0) "android.resource://$packageName/$resId" else ""
+    }
+
+    private fun normalizeResourceUri(url: String): String {
+        if (!url.startsWith("android.resource://")) return url
+        val marker = "/raw/"
+        val idx = url.indexOf(marker)
+        if (idx > 0) {
+            val name = url.substring(idx + marker.length).substringBefore("/").substringBefore(".")
+            val resId = resources.getIdentifier(name, "raw", packageName)
+            if (resId != 0) return "android.resource://$packageName/$resId"
+        }
+        return url
+    }
+
+    private fun findAdhanEntry(id: String): JSONObject? {
+        if (id.isBlank()) return null
+        return try {
+            val json = assets.open("data/adhan/adhans.json").bufferedReader().use { it.readText() }
+            val root = JSONObject(json)
+            val groups = listOf(root.optJSONArray("famous"), root.optJSONArray("fajr"))
+            for (arr in groups) {
+                if (arr == null) continue
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.optString("id") == id) return o
+                }
+            }
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun stopPlaybackNow() {
+        try { fadeRunnable?.let { handler.removeCallbacks(it) } } catch (_: Throwable) { }
+        try { stopRunnable?.let { handler.removeCallbacks(it) } } catch (_: Throwable) { }
+        try { handler.removeCallbacksAndMessages(null) } catch (_: Throwable) { }
+        try { player?.stop() } catch (_: Throwable) { }
+        try { player?.release() } catch (_: Throwable) { }
+        player = null
+        isPlaying = false
+        try { mediaSession?.isActive = false } catch (_: Throwable) { }
+        abandonAudioFocus()
+        try { stopForeground(true) } catch (_: Throwable) { }
+        stopSelf()
     }
 
     private fun ensureAudibleVolume(isTest: Boolean) {
@@ -289,14 +387,25 @@ class AdhanAudioService : Service() {
     }
 
     companion object {
+        @Volatile @JvmField var isPlaying: Boolean = false
         private const val DUA_AFTER_ADHAN_URL = "https://archive.org/download/adhan.notifications/Dua_after_Adhan.mp3"
         private const val GUARANTEED_FALLBACK_URL_1 = "https://upload.wikimedia.org/wikipedia/commons/8/86/Azan.ogg"
         private const val GUARANTEED_FALLBACK_URL_2 = "https://archive.org/download/azaan-of-world-mosques-english/1st%20Haram%20Makkah%20best.mp3"
+
+        @JvmStatic
+        fun stop(context: Context) {
+            try {
+                context.stopService(Intent(context, AdhanAudioService::class.java))
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     override fun onDestroy() {
+        isPlaying = false
         try { fadeRunnable?.let { handler.removeCallbacks(it) } } catch (_: Throwable) { }
         try { stopRunnable?.let { handler.removeCallbacks(it) } } catch (_: Throwable) { }
+        try { handler.removeCallbacksAndMessages(null) } catch (_: Throwable) { }
         try { player?.stop() } catch (_: Throwable) { }
         try { player?.release() } catch (_: Throwable) { }
         player = null
@@ -349,7 +458,7 @@ class AdhanAudioService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val stopIntent = Intent(this, AdhanAudioService::class.java).apply { action = "STOP" }
+        val stopIntent = Intent(this, AdhanAudioService::class.java).apply { action = "STOP_ADHAN" }
         val pi = PendingIntent.getService(this, 1, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, "adhan_audio")

@@ -439,6 +439,15 @@ class NativeClockWidget(
 
     private data class Quad(val a: Float, val b: Float, val c: Float, val d: Float)
 
+    fun forceRefreshNow() {
+        lastMinuteKey = -1
+        lastPrayerText = ""
+        lastDateText = ""
+        lastTimeText = ""
+        lastPeriodText = ""
+        updateClockNow()
+    }
+
     fun updateClockNow() {
         val sp = SettingsStore.prefs(context)
         val locRaw = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LOCATION, "")
@@ -511,9 +520,17 @@ class NativeClockWidget(
             val offsets = SettingsStore.getStringSafely(sp, SettingsStore.KEY_PRAYEROFFSETS, "{}")
             val prayers = PrayerTimeCalculator.calculate(lat, lon, tzId, method, cal.timeInMillis, offsets)
             val nowMin = h24 * 60 + min
-            val nextP = prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin }
+            val validYear = cal.get(Calendar.YEAR) >= 2025
+            val nextP = if (!validYear) null else prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin }
                 ?: prayers.firstOrNull { it.id == "fajr" }
-            if (nextP != null) {
+            if (!validYear) {
+                val syncText = NativeResourcePool.localizeDigits("🕌 جاري مزامنة الوقت...", easternDigits)
+                if (syncText != lastPrayerText) {
+                    lastPrayerText = syncText
+                    prayerLineView.setTextColor(NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.34f))
+                    prayerLineView.text = syncText
+                }
+            } else if (nextP != null) {
                 val diff = if (nextP.minutes >= nowMin) nextP.minutes - nowMin else (1440 - nowMin) + nextP.minutes
                 val dh = diff / 60
                 val dm = diff % 60

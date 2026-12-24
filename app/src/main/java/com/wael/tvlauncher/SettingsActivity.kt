@@ -545,6 +545,7 @@ class SettingsActivity : Activity() {
         val filter = IntentFilter().apply {
             addAction("com.wael.tvlauncher.ACCENT_CHANGED")
             addAction("com.wael.tvlauncher.SETTINGS_CHANGED")
+            addAction("com.wael.tvlauncher.TIME_SYNCED")
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1134,9 +1135,14 @@ class SettingsActivity : Activity() {
         val cal = Calendar.getInstance(tz)
         val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         lastMinuteKey = System.currentTimeMillis() / 60_000L
-        val nextP = prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin } ?: prayers.firstOrNull { it.id == "fajr" }
+        val yearValid = cal.get(Calendar.YEAR) >= 2025
+        val nextP = if (yearValid) {
+            prayers.firstOrNull { it.id != "sunrise" && it.minutes > nowMin } ?: prayers.firstOrNull { it.id == "fajr" }
+        } else null
         val rawPrayerLine = if (nextP != null) {
             "📍 $city  •  القادمة: ${nextP.name} (${PrayerTimeCalculator.formatArabic12h(nextP.minutes / 60, nextP.minutes % 60)})"
+        } else if (!yearValid) {
+            "📍 $city  •  جاري مزامنة الوقت..."
         } else {
             "📍 $city"
         }
@@ -4383,6 +4389,7 @@ class SettingsActivity : Activity() {
                     putExtra(AthanService.EXTRA_PRAYER, "dhuhr")
                     putExtra(AthanService.EXTRA_TIME, "تجربة الأذان")
                     putExtra(AthanService.EXTRA_CITY, city)
+                    putExtra(AthanService.EXTRA_TEST, true)
                     putExtra("accentColor", accentColor)
                 })
             } catch (_: Throwable) { }
@@ -7693,6 +7700,7 @@ class SettingsActivity : Activity() {
             putExtra("fallbackUrl", secondaryLocal)
             putExtra("remoteUrl", remotePrimary)
             putExtra("remoteFallbackUrl", remoteSecondary)
+            putExtra("adhanId", effectiveId)
         }
     }
 

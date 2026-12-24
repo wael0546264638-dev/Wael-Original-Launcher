@@ -52,6 +52,7 @@ class ScreensaverDreamService : DreamService() {
             try {
                 val filter = IntentFilter("com.wael.tvlauncher.SETTINGS_CHANGED").apply {
                     addAction("com.wael.tvlauncher.ACCENT_CHANGED")
+                    addAction("com.wael.tvlauncher.TIME_SYNCED")
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     registerReceiver(settingsReceiver, filter, Context.RECEIVER_NOT_EXPORTED)

@@ -21,9 +21,16 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
         val prayerTime = intent.getStringExtra("time") ?: ""
         val city = intent.getStringExtra("city") ?: ""
         val audioUrl = intent.getStringExtra("audioUrl") ?: ""
+        val adhanId = intent.getStringExtra("adhanId") ?: ""
         val reminderMin = intent.getIntExtra("reminderMin", 0)
         val triggerAt = intent.getLongExtra("triggerAt", 0L)
         val isReminder = reminderMin > 0
+
+        // Strict time-window guard: never fire an adhan/notification late or with an invalid clock.
+        val nowMs = System.currentTimeMillis()
+        if (!AdhanGuard.isSystemTimeValid(nowMs)) return
+        if (AdhanGuard.isLate(triggerAt, nowMs)) return
+        if (!isReminder && AdhanGuard.isDone(context, prayer)) return
 
         val prefs = SettingsStore.prefs(context)
         if (!SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANENABLED, true)) return
@@ -47,6 +54,7 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
             Notification.Builder(context, "adhan_channel")
         else Notification.Builder(context)
         val text = if (isReminder) "تذكير: $prayer بعد $reminderMin دقيقة" else "حان الآن وقت صلاة $prayer"
+        if (!isReminder) AdhanGuard.markDone(context, prayer)
         builder.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(if (isReminder) "تذكير صلاة" else "الأذان · $prayer")
             .setContentText(text)
@@ -85,11 +93,14 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
 
         if (!isReminder) {
             recordHistory(context, prayer, prayerTime)
-            if (triggerAt > 0L) {
-                try { schedule(context, triggerAt + 86_400_000L, prayer, audioUrl, prayerTime, city) } catch (_: Throwable) { }
-            }
-            if (autoPlay && audioUrl.isNotBlank()) {
-                val audioSvc = Intent(context, AdhanAudioService::class.java).putExtra("url", audioUrl)
+            try { AthanScheduler.scheduleAll(context) } catch (_: Throwable) { }
+            if (autoPlay && (audioUrl.isNotBlank() || adhanId.isNotBlank())) {
+                val audioSvc = Intent(context, AdhanAudioService::class.java).apply {
+                    putExtra("url", audioUrl)
+                    putExtra("adhanId", adhanId)
+                    putExtra("prayer", prayer)
+                    putExtra("triggerAt", triggerAt)
+                }
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(audioSvc)
                     else context.startService(audioSvc)
@@ -140,12 +151,14 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
             prayer: String,
             audioUrl: String = "",
             time: String = "",
-            city: String = ""
+            city: String = "",
+            adhanId: String = ""
         ) {
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, AdhanAlarmReceiver::class.java).apply {
                 putExtra("prayer", prayer)
                 putExtra("audioUrl", audioUrl)
+                putExtra("adhanId", adhanId)
                 putExtra("time", time)
                 putExtra("city", city)
                 putExtra("reminderMin", 0)
@@ -166,12 +179,14 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
             minutes: Int,
             audioUrl: String = "",
             time: String = "",
-            city: String = ""
+            city: String = "",
+            adhanId: String = ""
         ) {
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, AdhanAlarmReceiver::class.java).apply {
                 putExtra("prayer", prayer)
                 putExtra("audioUrl", audioUrl)
+                putExtra("adhanId", adhanId)
                 putExtra("time", time)
                 putExtra("city", city)
                 putExtra("reminderMin", minutes)

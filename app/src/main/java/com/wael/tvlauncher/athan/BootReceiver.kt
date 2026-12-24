@@ -23,18 +23,11 @@ class BootReceiver : BroadcastReceiver() {
             try { AppUpdater.clearIfUpToDate(context) } catch (_: Throwable) { }
             try { SettingsStore.saveSilentBackup(context) } catch (_: Throwable) { }
         }
-        try { AthanScheduler.scheduleAll(context) } catch (_: Throwable) { }
-        try {
-            val now = System.currentTimeMillis()
-            for (a in AdhanAlarmStore.all(context)) {
-                if (a.triggerAtMillis <= now) continue
-                if (a.reminderMin > 0) {
-                    AdhanAlarmReceiver.scheduleReminder(context, a.triggerAtMillis, a.prayer, a.reminderMin, a.audioUrl)
-                } else {
-                    AdhanAlarmReceiver.schedule(context, a.triggerAtMillis, a.prayer, a.audioUrl)
-                }
-            }
-        } catch (_: Throwable) {
+        // Watch network/time changes so prayer times recalculate as soon as NTP syncs after boot.
+        try { TimeSyncMonitor.start(context) } catch (_: Throwable) { }
+        // Only schedule when the system clock is valid (Year >= 2025). Otherwise wait for TIME_SET / network.
+        if (AdhanGuard.isSystemTimeValid()) {
+            try { AthanScheduler.scheduleAll(context) } catch (_: Throwable) { }
         }
         try { LiveDataSyncService.schedule(context) } catch (_: Throwable) { }
     }
