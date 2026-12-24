@@ -2610,8 +2610,6 @@ class SettingsActivity : Activity() {
                 addMetricRow("مقياس الخط ${(fScale * 100).roundToInt()}% • السُمك $fWeight")
             }
 
-            }
-
             "notifications" -> {
                 val on = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFICATIONSENABLED, true)
                 val quiet = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFQUIETENABLED, false)
