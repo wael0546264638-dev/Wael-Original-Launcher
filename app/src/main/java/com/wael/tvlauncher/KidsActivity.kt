@@ -157,6 +157,14 @@ class KidsActivity : Activity() {
         LearnItem("⬡", "سماوي", "سداسي سماوي", "🧊", 0xFF38BDF8.toInt())
     )
 
+    private val animalLearnList: List<LearnItem> get() = KidsDataEngine.animalLearningItems.map { a ->
+        LearnItem(a.emoji, a.name, "${a.sound} • ${a.habitat}", a.emoji, a.colorHex)
+    }
+
+    private val islamLearnList: List<LearnItem> get() = KidsDataEngine.islamAndWuduSteps.map { s ->
+        LearnItem(s.emoji, "${s.badge}: ${s.title}", s.detail, s.emoji, s.colorHex)
+    }
+
     private val quranList get() = KidsDataEngine.quranCatalog
 
     private val fallbackSurahAyahs = mapOf(
@@ -205,8 +213,8 @@ class KidsActivity : Activity() {
         )
     )
 
-    private fun getQuizBank(difficulty: String = "all"): List<KidsDataEngine.QuizQuestion> =
-        KidsDataEngine.getQuizBank(this, difficulty = difficulty)
+    private fun getQuizBank(difficulty: String = "all", category: String = "all"): List<KidsDataEngine.QuizQuestion> =
+        KidsDataEngine.getQuizBank(this, category = category, difficulty = difficulty)
 
     private val handler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
@@ -218,11 +226,17 @@ class KidsActivity : Activity() {
     private lateinit var navRow: LinearLayout
     private lateinit var contentArea: FrameLayout
     private lateinit var controlsBar: LinearLayout
+    private lateinit var topActionBarWrap: LinearLayout
     private lateinit var starsBadge: TextView
     private lateinit var timerBadge: TextView
+    private lateinit var homeBackBtn: TextView
+    private lateinit var prevActionBtn: TextView
+    private lateinit var nextActionBtn: TextView
     private lateinit var playPauseBtn: TextView
     private lateinit var resumeBtn: TextView
+    private lateinit var autoReadToggleBtn: TextView
     private lateinit var fullscreenBtn: TextView
+    private lateinit var exitFullscreenOverlayBtn: TextView
     private lateinit var controlStatusTxt: TextView
     private lateinit var celebrationLayer: CelebrationView
 
@@ -265,6 +279,7 @@ class KidsActivity : Activity() {
     private var storyHasMore = mutableMapOf("religious" to true, "adventure" to true, "educational" to true)
     private var storyLoadingMore = false
     private var storyDrawerOpen = true
+    private var storyAutoReadContinuous = true
     private var currentStory: KidsDataEngine.KidsStory? = null
     private var currentParagraphIdx = 0
     private var storyFontSp = 22f
@@ -302,8 +317,11 @@ class KidsActivity : Activity() {
     private var quranScroll: ScrollView? = null
 
     // Games state
-    private var activeGameTab = "memory" // memory | quiz | find
+    private var activeGameTab = "memory" // memory | quiz | find | missing
+    private var memoryTheme = "animals" // animals | fruits | shapes | letters
     private var quizDifficulty = "all" // all | easy | medium | hard
+    private var quizCategory = "all" // all | prophets | science | riddles | letters | geo
+    private var findPoolMode = "all" // all | letters | numbers
 
     // Star/UI refs
     private val kidsPrefs by lazy { getSharedPreferences(PREFS_KIDS, Context.MODE_PRIVATE) }
@@ -337,17 +355,28 @@ class KidsActivity : Activity() {
 
         buildHeader()
         buildNavTabs()
+        buildUnifiedControlsBar()
 
         contentArea = FrameLayout(this).apply {
             clipChildren = false
             clipToPadding = false
         }
         mainCol.addView(contentArea, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-            topMargin = dp(10)
-            bottomMargin = dp(8)
+            topMargin = dp(8)
         })
 
-        buildUnifiedControlsBar()
+        exitFullscreenOverlayBtn = makeBounceBtn("🗗 إظهار القوائم", COL_TEAL, COL_TEAL_DEEP) {
+            setFullscreenState(false)
+        }.apply {
+            textSize = 12f
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            visibility = View.GONE
+            alpha = 0.88f
+        }
+        rootFrame.addView(exitFullscreenOverlayBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
+            topMargin = dp(12)
+            marginStart = dp(14)
+        })
 
         celebrationLayer = CelebrationView(this).apply {
             visibility = View.GONE
@@ -472,41 +501,192 @@ class KidsActivity : Activity() {
     }
 
     private fun buildUnifiedControlsBar() {
-        controlsBar = LinearLayout(this).apply {
+        topActionBarWrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(0xD9111E36.toInt(), 0xD91E2A4A.toInt())
             ).apply {
-                cornerRadius = dpF(18f)
+                cornerRadius = dpF(16f)
                 setStroke(dp(1.5f), 0x8838BDF8.toInt())
             }
             visibility = View.GONE
         }
 
-        playPauseBtn = makeBounceBtn("▶ تشغيل", COL_EMERALD, COL_EMERALD_DEEP) { togglePlayPauseUnified() }
-        resumeBtn = makeBounceBtn("⏩ متابعة من حيث توقفت", COL_GOLD, COL_GOLD_DEEP) { resumeUnified() }
-        fullscreenBtn = makeBounceBtn("⛶ ملء الشاشة", COL_TEAL, COL_TEAL_DEEP) { toggleFullscreen() }
-        controlStatusTxt = TextView(this).apply {
-            text = "جاهز"
-            textSize = 12f
-            typeface = loadBold()
-            setTextColor(0xFFE0F2FE.toInt())
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+        controlsBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), 0, dp(10), 0)
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
-        controlsBar.addView(playPauseBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
-        controlsBar.addView(resumeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
-        controlsBar.addView(controlStatusTxt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        controlsBar.addView(fullscreenBtn)
+        fun compactBarBtn(lbl: String, c1: Int, c2: Int, onClick: () -> Unit): TextView =
+            makeBounceBtn(lbl, c1, c2, onClick).apply {
+                textSize = 11.5f
+                setPadding(dp(11), dp(6), dp(11), dp(6))
+            }
 
-        mainCol.addView(controlsBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        homeBackBtn = compactBarBtn("← الرئيسية", COL_GOLD, COL_GOLD_DEEP) { showSection(KidsSection.HOME) }
+        prevActionBtn = compactBarBtn("◀ السابقة", COL_ORANGE, COL_ORANGE_DEEP) { navigatePrevUnified() }
+        nextActionBtn = compactBarBtn("التالية ▶", COL_EMERALD, COL_EMERALD_DEEP) { navigateNextUnified() }
+        playPauseBtn = compactBarBtn("▶ تشغيل", COL_TEAL, COL_TEAL_DEEP) { togglePlayPauseUnified() }
+        resumeBtn = compactBarBtn("⏩ متابعة", COL_PURPLE, COL_PURPLE_DEEP) { resumeUnified() }
+        autoReadToggleBtn = compactBarBtn("🔁 قراءة تلقائية", COL_EMERALD, COL_EMERALD_DEEP) {
+            storyAutoReadContinuous = !storyAutoReadContinuous
+            updateAutoReadButtonStyle()
+            Toast.makeText(
+                this,
+                if (storyAutoReadContinuous) "تم تفعيل القراءة التلقائية المتواصلة" else "ستتوقف القراءة عند نهاية كل صفحة",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        fullscreenBtn = compactBarBtn("⛶ ملء الشاشة", COL_TEAL, COL_TEAL_DEEP) { toggleFullscreen() }
+        updateAutoReadButtonStyle()
+
+        controlStatusTxt = TextView(this).apply {
+            text = "جاهز"
+            textSize = 11.5f
+            typeface = loadBold()
+            setTextColor(0xFFBAE6FD.toInt())
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            setPadding(dp(10), 0, dp(6), 0)
+        }
+
+        val btnLp = { marginEndDp: Int ->
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(marginEndDp)
+            }
+        }
+        controlsBar.addView(homeBackBtn, btnLp(6))
+        controlsBar.addView(prevActionBtn, btnLp(5))
+        controlsBar.addView(nextActionBtn, btnLp(5))
+        controlsBar.addView(playPauseBtn, btnLp(5))
+        controlsBar.addView(resumeBtn, btnLp(5))
+        controlsBar.addView(autoReadToggleBtn, btnLp(5))
+        controlsBar.addView(fullscreenBtn, btnLp(4))
+
+        val barScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipChildren = false
+            clipToPadding = false
+        }
+        barScroll.addView(controlsBar)
+
+        topActionBarWrap.addView(barScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        topActionBarWrap.addView(controlStatusTxt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        mainCol.addView(topActionBarWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(6)
+        })
+    }
+
+    private fun updateAutoReadButtonStyle() {
+        if (!::autoReadToggleBtn.isInitialized) return
+        autoReadToggleBtn.text = if (storyAutoReadContinuous) "🔁 تلقائي: شغّال" else "⏹ تلقائي: متوقف"
+        val idle = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            if (storyAutoReadContinuous) intArrayOf(COL_EMERALD, COL_EMERALD_DEEP) else intArrayOf(0xFF334155.toInt(), 0xFF1E293B.toInt())
+        ).apply {
+            cornerRadius = dpF(999f)
+            setStroke(dp(1.5f), if (storyAutoReadContinuous) 0xCCFFFFFF.toInt() else 0x5594A3B8)
+        }
+        val foc = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            if (storyAutoReadContinuous) intArrayOf(COL_EMERALD, COL_EMERALD_DEEP) else intArrayOf(0xFF475569.toInt(), 0xFF334155.toInt())
+        ).apply {
+            cornerRadius = dpF(999f)
+            setStroke(dp(3), Color.WHITE)
+        }
+        autoReadToggleBtn.background = if (autoReadToggleBtn.hasFocus()) foc else idle
+        autoReadToggleBtn.setOnFocusChangeListener { v, f ->
+            v.background = if (f) foc else idle
+            bounceView(v, if (f) 1.07f else 1.0f)
+        }
+    }
+
+    private fun navigatePrevUnified() {
+        when (currentSection) {
+            KidsSection.STORIES -> {
+                val st = currentStory ?: return
+                if (currentParagraphIdx > 0) turnStoryPage(currentParagraphIdx - 1, autoRead = isPlaying)
+            }
+            KidsSection.VIDEOS -> {
+                val list = KidsDataEngine.getCachedVideos(this, videoCategory)
+                if (list.isEmpty()) return
+                val idx = list.indexOfFirst { it.id == currentVideo?.id }.takeIf { it >= 0 } ?: 0
+                val prev = list[(idx - 1 + list.size) % list.size]
+                openSafeVideo(prev)
+            }
+            KidsSection.LEARNING -> {
+                val list = activeLearnList()
+                if (list.isEmpty()) return
+                learnIndex = (learnIndex - 1 + list.size) % list.size
+                kidsPrefs.edit().putString("last_learn_tab", learnTab).putInt("last_learn_idx", learnIndex).apply()
+                renderLearning()
+                val item = list[learnIndex]
+                speakArabic("${item.name}. ${item.example}")
+                controlStatusTxt.text = "${item.name} — ${item.example}"
+            }
+            KidsSection.QURAN -> {
+                if (currentSurahAyahs.isEmpty()) return
+                val prevIdx = (currentAyahIdx - 1).coerceAtLeast(0)
+                playQuranAyah(prevIdx)
+            }
+            KidsSection.GAMES -> {
+                val tabs = listOf("memory", "quiz", "find", "missing")
+                val i = tabs.indexOf(activeGameTab).takeIf { it >= 0 } ?: 0
+                activeGameTab = tabs[(i - 1 + tabs.size) % tabs.size]
+                renderGames()
+            }
+            else -> Unit
+        }
+    }
+
+    private fun navigateNextUnified() {
+        when (currentSection) {
+            KidsSection.STORIES -> {
+                val st = currentStory ?: return
+                if (currentParagraphIdx + 1 < st.paragraphs.size) {
+                    turnStoryPage(currentParagraphIdx + 1, autoRead = isPlaying)
+                } else {
+                    addStars(2, "أتممت قراءة قصة «${st.title}»!")
+                    turnStoryPage(0, autoRead = false)
+                }
+            }
+            KidsSection.VIDEOS -> {
+                val list = KidsDataEngine.getCachedVideos(this, videoCategory)
+                if (list.isEmpty()) return
+                val idx = list.indexOfFirst { it.id == currentVideo?.id }.takeIf { it >= 0 } ?: -1
+                val next = list[(idx + 1) % list.size]
+                openSafeVideo(next)
+            }
+            KidsSection.LEARNING -> {
+                val list = activeLearnList()
+                if (list.isEmpty()) return
+                learnIndex = (learnIndex + 1) % list.size
+                kidsPrefs.edit().putString("last_learn_tab", learnTab).putInt("last_learn_idx", learnIndex).apply()
+                renderLearning()
+                val item = list[learnIndex]
+                speakArabic("${item.name}. ${item.example}")
+                controlStatusTxt.text = "${item.name} — ${item.example}"
+            }
+            KidsSection.QURAN -> {
+                if (currentSurahAyahs.isEmpty()) return
+                val nextIdx = (currentAyahIdx + 1).coerceAtMost(currentSurahAyahs.lastIndex)
+                playQuranAyah(nextIdx)
+            }
+            KidsSection.GAMES -> {
+                val tabs = listOf("memory", "quiz", "find", "missing")
+                val i = tabs.indexOf(activeGameTab).takeIf { it >= 0 } ?: 0
+                activeGameTab = tabs[(i + 1) % tabs.size]
+                renderGames()
+            }
+            else -> Unit
+        }
     }
 
     private fun refreshNavTabStyles() {
@@ -563,8 +743,20 @@ class KidsActivity : Activity() {
         refreshNavTabStyles()
         contentArea.removeAllViews()
 
-        val showControls = sec in setOf(KidsSection.STORIES, KidsSection.VIDEOS, KidsSection.LEARNING, KidsSection.QURAN)
-        controlsBar.visibility = if (showControls) View.VISIBLE else View.GONE
+        val inSubSection = sec != KidsSection.HOME
+        // Hide the main navigation tab strip inside ALL sub-sections to maximize space & simplify D-Pad navigation
+        (navRow.parent as? View)?.visibility = if (inSubSection || isFullscreen) View.GONE else View.VISIBLE
+        topActionBarWrap.visibility = if (inSubSection && !isFullscreen) View.VISIBLE else View.GONE
+
+        // Tailor quick action buttons cleanly per sub-section
+        val isMediaSec = sec in setOf(KidsSection.STORIES, KidsSection.VIDEOS, KidsSection.LEARNING, KidsSection.QURAN)
+        prevActionBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
+        nextActionBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
+        playPauseBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
+        resumeBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
+        autoReadToggleBtn.visibility = if (sec == KidsSection.STORIES) View.VISIBLE else View.GONE
+        fullscreenBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
+        updateAutoReadButtonStyle()
 
         when (sec) {
             KidsSection.HOME -> renderHome()
@@ -572,7 +764,10 @@ class KidsActivity : Activity() {
             KidsSection.VIDEOS -> renderVideos()
             KidsSection.LEARNING -> renderLearning()
             KidsSection.QURAN -> renderQuran()
-            KidsSection.GAMES -> renderGames()
+            KidsSection.GAMES -> {
+                controlStatusTxt.text = "اختر لعبة واستمتع بجمع النجوم الذهبية"
+                renderGames()
+            }
         }
         updatePlayPauseButton()
     }
@@ -583,13 +778,16 @@ class KidsActivity : Activity() {
 
     private fun setFullscreenState(full: Boolean) {
         isFullscreen = full
+        val inSubSection = currentSection != KidsSection.HOME
         headerBar.visibility = if (full) View.GONE else View.VISIBLE
-        (navRow.parent as? View)?.visibility = if (full) View.GONE else View.VISIBLE
+        (navRow.parent as? View)?.visibility = if (full || inSubSection) View.GONE else View.VISIBLE
+        topActionBarWrap.visibility = if (full || !inSubSection) View.GONE else View.VISIBLE
+        exitFullscreenOverlayBtn.visibility = if (full) View.VISIBLE else View.GONE
         mainCol.setPadding(
             dp(if (full) 10 else 22),
-            dp(if (full) 8 else 14),
+            dp(if (full) 8 else 12),
             dp(if (full) 10 else 22),
-            dp(if (full) 8 else 14)
+            dp(if (full) 8 else 10)
         )
         fullscreenBtn.text = if (full) "🗗 إظهار القوائم" else "⛶ ملء الشاشة"
         applyImmersive()
@@ -597,7 +795,7 @@ class KidsActivity : Activity() {
 
     private fun updatePlayPauseButton() {
         if (::playPauseBtn.isInitialized) {
-            playPauseBtn.text = if (isPlaying) "⏸ إيقاف مؤقت" else "▶ تشغيل"
+            playPauseBtn.text = if (isPlaying) "⏸ إيقاف" else "▶ تشغيل"
         }
     }
 
@@ -687,7 +885,10 @@ class KidsActivity : Activity() {
             }
             KidsSection.VIDEOS -> {
                 val savedId = kidsPrefs.getString("last_video_id", "") ?: ""
-                val target = curatedVideos.firstOrNull { it.id == savedId } ?: curatedVideos.first()
+                val savedCat = kidsPrefs.getString("last_video_cat", videoCategory) ?: videoCategory
+                videoCategory = savedCat
+                val pool = KidsDataEngine.getCachedVideos(this, videoCategory) + curatedVideos
+                val target = pool.firstOrNull { it.id == savedId } ?: pool.first()
                 videoCategory = target.category
                 openSafeVideo(target)
             }
@@ -902,14 +1103,14 @@ class KidsActivity : Activity() {
                 renderStories()
                 val cat = storyCategory
                 val nextPage = storyCloudPage[cat] ?: 0
-                KidsDataEngine.fetchStoriesPageAsync(this, cat, nextPage, pageSize = 8) { updated, more ->
+                KidsDataEngine.fetchOpenStorybookLibraryAsync(this, cat, nextPage) { updated, more ->
                     handler.post {
                         storyLoadingMore = false
                         storyCloudPage[cat] = nextPage + 1
                         storyHasMore[cat] = more
                         if (storyCategory == cat && currentSection == KidsSection.STORIES) {
                             storiesCatalog = updated
-                            Toast.makeText(this, "تم تحديث المكتبة: ${updated.size} قصة", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, "تم تحديث المكتبة المفتوحة: ${updated.size} كتاب مصوّر", Toast.LENGTH_SHORT).show()
                             renderStories()
                         }
                     }
@@ -1093,40 +1294,11 @@ class KidsActivity : Activity() {
             }
             bottomDock.addView(glassTextBox)
 
-            // Remote-friendly Storybook Page-Turn Controls + Dot Indicators
-            val pageNav = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-                setPadding(dp(4), dp(9), dp(4), 0)
-            }
-            val prevBtn = makeBounceBtn("◀ الصفحة السابقة", COL_ORANGE, COL_ORANGE_DEEP) {
-                if (safeIdx > 0) turnStoryPage(safeIdx - 1, autoRead = isPlaying)
-            }.apply {
-                alpha = if (safeIdx > 0) 1f else 0.45f
-                textSize = 13f
-                setPadding(dp(16), dp(9), dp(16), dp(9))
-            }
-            pageNav.addView(prevBtn)
-
-            val readPageBtn = makeBounceBtn(if (isPlaying) "⏸ إيقاف القراءة" else "🔊 قراءة الصفحة", COL_TEAL, COL_TEAL_DEEP) {
-                if (isPlaying) {
-                    stopSpeechOnly()
-                    isPlaying = false
-                    updatePlayPauseButton()
-                    renderStories()
-                } else {
-                    playStoryFrom(safeIdx)
-                }
-            }.apply {
-                textSize = 13f
-                setPadding(dp(16), dp(9), dp(16), dp(9))
-            }
-            pageNav.addView(readPageBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
-
+            // Sleek clickable page indicator dots (primary navigation controls now live cleanly in topActionBar!)
             val dotsRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, 0)
             }
             for (p in st.paragraphs.indices) {
                 val activeDot = p == safeIdx
@@ -1139,40 +1311,30 @@ class KidsActivity : Activity() {
                     isClickable = true
                     setOnClickListener { turnStoryPage(p, autoRead = isPlaying) }
                 }
-                dotsRow.addView(dot, LinearLayout.LayoutParams(dp(if (activeDot) 24 else 9), dp(9)).apply {
+                dotsRow.addView(dot, LinearLayout.LayoutParams(dp(if (activeDot) 28 else 10), dp(9)).apply {
                     marginStart = dp(4); marginEnd = dp(4)
                 })
             }
-            pageNav.addView(dotsRow, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-            val nextBtn = makeBounceBtn(
-                if (isLastPage) "⭐ إنهاء القصة" else "الصفحة التالية ▶",
-                if (isLastPage) COL_GOLD else COL_EMERALD,
-                if (isLastPage) COL_GOLD_DEEP else COL_EMERALD_DEEP
-            ) {
-                if (isLastPage) {
-                    addStars(2, "أتممت قراءة قصة «${st.title}»!")
-                    turnStoryPage(0, autoRead = false)
-                } else {
-                    turnStoryPage(safeIdx + 1, autoRead = isPlaying)
-                }
-            }.apply {
-                textSize = 13f
-                setPadding(dp(16), dp(9), dp(16), dp(9))
-            }
-            pageNav.addView(nextBtn)
-            bottomDock.addView(pageNav)
+            bottomDock.addView(dotsRow)
 
             bookFrame.addView(bottomDock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-            controlStatusTxt.text = "كتاب مصوّر: ${st.title} • صفحة ${toEastern((safeIdx + 1).toString())}/${toEastern(st.paragraphs.size.toString())}"
+            controlStatusTxt.text = "${st.title} • صفحة ${toEastern((safeIdx + 1).toString())}/${toEastern(st.paragraphs.size.toString())}"
 
-            // Load artwork for current page & prefetch next page art silently for instant flips!
+            // Load exact scene-matched artwork for current page & prefetch next page silently!
             updateStoryScenePanel(st, safeIdx)
             if (safeIdx + 1 < st.paragraphs.size) {
-                val nextQ = st.sceneQueries.getOrNull(safeIdx + 1)?.takeIf { it.isNotBlank() } ?: st.title
-                KidsDataEngine.prefetchSceneImage(this, "", nextQ)
+                val nextPara = st.paragraphs[safeIdx + 1]
+                val nextQ = st.sceneQueries.getOrNull(safeIdx + 1).orEmpty()
+                KidsDataEngine.prefetchSceneImage(
+                    context = this,
+                    directUrl = "",
+                    sceneQuery = nextQ,
+                    storyTitle = st.title,
+                    category = st.category,
+                    paragraphText = nextPara,
+                    pageIdx = safeIdx + 1
+                )
             }
-            nextBtn.post { if (!storyDrawerOpen || isFullscreen) nextBtn.requestFocus() }
         }
 
         root.addView(bookFrame, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
@@ -1200,10 +1362,19 @@ class KidsActivity : Activity() {
         val token = "${st.id}_$safeIdx"
         storySceneReqToken = token
         val direct = if (safeIdx == 0) st.imageUrl else ""
-        val query = st.sceneQueries.getOrNull(safeIdx)?.takeIf { it.isNotBlank() } ?: "${st.title} joyful children scene"
+        val paraText = st.paragraphs.getOrNull(safeIdx).orEmpty()
+        val query = st.sceneQueries.getOrNull(safeIdx).orEmpty()
         loadingChip?.visibility = View.VISIBLE
         imgView.animate().cancel()
-        KidsDataEngine.loadSceneImageAsync(this, directUrl = direct, sceneQuery = query) { bmp ->
+        KidsDataEngine.loadSceneImageAsync(
+            context = this,
+            directUrl = direct,
+            sceneQuery = query,
+            storyTitle = st.title,
+            category = st.category,
+            paragraphText = paraText,
+            pageIdx = safeIdx
+        ) { bmp ->
             handler.post {
                 if (isFinishing || isDestroyed || storySceneReqToken != token) return@post
                 if (bmp != null && !bmp.isRecycled) {
@@ -1249,13 +1420,19 @@ class KidsActivity : Activity() {
         }
         speakNaturalArabicChunks(text) {
             if (!isPlaying || currentSection != KidsSection.STORIES) return@speakNaturalArabicChunks
-            if (currentParagraphIdx + 1 < st.paragraphs.size) {
-                playStoryFrom(currentParagraphIdx + 1)
+            if (storyAutoReadContinuous) {
+                if (currentParagraphIdx + 1 < st.paragraphs.size) {
+                    playStoryFrom(currentParagraphIdx + 1)
+                } else {
+                    isPlaying = false
+                    updatePlayPauseButton()
+                    addStars(2, "أتممت قصة «${st.title}»!")
+                    renderStories()
+                }
             } else {
                 isPlaying = false
                 updatePlayPauseButton()
-                addStars(2, "أتممت قصة «${st.title}»!")
-                renderStories()
+                controlStatusTxt.text = "انتهت قراءة الصفحة • اضغط «التالية» أو فعّل القراءة التلقائية"
             }
         }
     }
@@ -1501,7 +1678,7 @@ class KidsActivity : Activity() {
         stopActiveMedia()
         if (resetRetry) videoRetryCount = 0
         currentVideo = video
-        kidsPrefs.edit().putString("last_video_id", video.id).apply()
+        kidsPrefs.edit().putString("last_video_id", video.id).putString("last_video_cat", video.category).apply()
         renderVideos()
     }
 
@@ -1629,11 +1806,13 @@ class KidsActivity : Activity() {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 3. INTERACTIVE LEARNING (Arabic Letters, Numbers, Colors & Shapes)
+    // 3. INTERACTIVE LEARNING (5 Rich Tabs: Letters, Numbers, Colors, Animals & Sounds, Islam & Wudu)
     // ---------------------------------------------------------------------------------------------
     private fun activeLearnList(): List<LearnItem> = when (learnTab) {
         "numbers" -> arabicNumbers
         "colors" -> colorsAndShapes
+        "animals" -> animalLearnList
+        "islam" -> islamLearnList
         else -> arabicLetters
     }
 
@@ -1650,7 +1829,13 @@ class KidsActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
-            listOf("letters" to "أ — ي الحروف", "numbers" to "١ — ٢٠ الأرقام", "colors" to "🎨 الألوان والأشكال").forEach { (id, lbl) ->
+            listOf(
+                "letters" to "أ — ي الحروف",
+                "numbers" to "١ — ٢٠ الأرقام",
+                "colors" to "🎨 الألوان والأشكال",
+                "animals" to "🦁 الحيوانات وأصواتها",
+                "islam" to "🕌 أركان الإسلام والوضوء"
+            ).forEach { (id, lbl) ->
                 val chip = makeCompactChip(lbl, COL_EMERALD_DEEP, learnTab == id) {
                     learnTab = id
                     learnIndex = 0
@@ -1659,7 +1844,9 @@ class KidsActivity : Activity() {
                 }
                 tabs.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
             }
-            root.addView(tabs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            val tabsHs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+            tabsHs.addView(tabs)
+            root.addView(tabsHs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
 
         val list = activeLearnList()
@@ -1709,10 +1896,17 @@ class KidsActivity : Activity() {
         root.addView(bigCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (isFullscreen) ViewGroup.LayoutParams.MATCH_PARENT else dp(122)).apply { bottomMargin = dp(10) })
 
         if (!isFullscreen) {
-            val cols = if (learnTab == "colors") 5 else 7
+            val isRichCardTab = learnTab == "animals" || learnTab == "islam"
+            val cols = when (learnTab) {
+                "colors" -> 5
+                "animals", "islam" -> 4
+                else -> 7
+            }
             val grid = GridLayout(this).apply {
                 columnCount = cols
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
+                clipChildren = false
+                clipToPadding = false
             }
             list.forEachIndexed { idx, item ->
                 val tile = LinearLayout(this).apply {
@@ -1722,7 +1916,7 @@ class KidsActivity : Activity() {
                     isFocusableInTouchMode = true
                     isClickable = true
                     isSoundEffectsEnabled = false
-                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
                     val bgIdle = GradientDrawable().apply {
                         cornerRadius = dpF(16f)
                         setColor(if (idx == learnIndex) item.color else NativeResourcePool.withAlpha(item.color, 0.34f))
@@ -1731,12 +1925,12 @@ class KidsActivity : Activity() {
                     val bgFoc = GradientDrawable().apply {
                         cornerRadius = dpF(16f)
                         setColor(item.color)
-                        setStroke(dp(3), Color.WHITE)
+                        setStroke(dp(3.5f), Color.WHITE)
                     }
                     background = bgIdle
                     setOnFocusChangeListener { v, f ->
                         v.background = if (f) bgFoc else bgIdle
-                        bounceView(v, if (f) 1.1f else 1.0f)
+                        bounceView(v, if (f) 1.07f else 1.0f)
                         if (f) {
                             learnIndex = idx
                             kidsPrefs.edit().putString("last_learn_tab", learnTab).putInt("last_learn_idx", idx).apply()
@@ -1760,30 +1954,37 @@ class KidsActivity : Activity() {
                 }
                 tile.addView(TextView(this).apply {
                     text = item.glyph
-                    textSize = 24f
+                    textSize = if (isRichCardTab) 28f else 24f
                     typeface = loadBold()
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
                 })
                 tile.addView(TextView(this).apply {
                     text = item.name
-                    textSize = 10.5f
-                    setTextColor(0xEEFFFFFF.toInt())
-                    maxLines = 1
+                    textSize = if (isRichCardTab) 12f else 10.5f
+                    typeface = if (isRichCardTab) loadBold() else Typeface.DEFAULT
+                    setTextColor(0xF5FFFFFF.toInt())
+                    maxLines = if (isRichCardTab) 2 else 1
+                    ellipsize = TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
                 })
                 val lp = GridLayout.LayoutParams().apply {
                     width = 0
-                    height = dp(66)
+                    height = dp(if (isRichCardTab) 86 else 66)
                     columnSpec = GridLayout.spec(idx % cols, 1f)
                     setMargins(dp(4), dp(4), dp(4), dp(4))
                 }
                 grid.addView(tile, lp)
             }
-            val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+            val sv = ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                clipChildren = false
+                clipToPadding = false
+                setPadding(dp(4), dp(4), dp(4), dp(6))
+            }
             sv.addView(grid)
             root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            controlStatusTxt.text = "قف على أي بطاقة بالريموت لسماع نطقها فوراً"
+            controlStatusTxt.text = "قف على أي بطاقة بالريموت لسماع نطقها وشرحها فوراً"
         }
 
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1912,9 +2113,18 @@ class KidsActivity : Activity() {
         })
         pane.addView(hdr)
 
-        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val sv = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(8), dp(6), dp(8), dp(10))
+        }
         quranScroll = sv
-        val ayahsCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val ayahsCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+        }
         if (currentSurahAyahs.isEmpty()) {
             loadSurahAndDisplay(currentSurah, startAyahIdx = currentAyahIdx, autoPlay = false)
         } else if (quranMemorizeQuizMode && currentSurahAyahs.size >= 2) {
@@ -1958,11 +2168,26 @@ class KidsActivity : Activity() {
                     gravity = Gravity.CENTER
                     setLineSpacing(dpF(10f), 1.35f)
                     setTextColor(Color.WHITE)
-                    setPadding(dp(16), dp(14), dp(16), dp(14))
+                    setPadding(dp(18), dp(14), dp(18), dp(14))
                     isFocusable = true
                     isFocusableInTouchMode = true
                     isClickable = true
-                    background = paragraphBg(idx == currentAyahIdx)
+                    background = quranAyahBg(isCurrent = idx == currentAyahIdx, isFocused = false)
+                    setOnFocusChangeListener { v, f ->
+                        val tView = v as TextView
+                        tView.background = quranAyahBg(isCurrent = idx == currentAyahIdx, isFocused = f)
+                        tView.setTextColor(if (f) 0xFFFFFBEB.toInt() else Color.WHITE)
+                        v.animate().cancel()
+                        v.animate()
+                            .scaleX(if (f) 1.035f else 1.0f)
+                            .scaleY(if (f) 1.035f else 1.0f)
+                            .setDuration(if (f) 170L else 120L)
+                            .setInterpolator(if (f) OvershootInterpolator(1.3f) else DecelerateInterpolator())
+                            .start()
+                        if (f) {
+                            quranScroll?.smoothScrollTo(0, (v.top - dp(48)).coerceAtLeast(0))
+                        }
+                    }
                     setOnClickListener { playQuranAyah(idx) }
                 }
                 quranAyahViews.add(tv)
@@ -2035,6 +2260,26 @@ class KidsActivity : Activity() {
         }
     }
 
+    private fun quranAyahBg(isCurrent: Boolean, isFocused: Boolean): GradientDrawable = when {
+        isFocused -> GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(0x66FBBF24.toInt(), 0x550D9488.toInt())
+        ).apply {
+            cornerRadius = dpF(18f)
+            setStroke(dp(4), COL_GOLD)
+        }
+        isCurrent -> GradientDrawable().apply {
+            cornerRadius = dpF(18f)
+            setColor(0x44FBBF24.toInt())
+            setStroke(dp(2.5f), COL_GOLD)
+        }
+        else -> GradientDrawable().apply {
+            cornerRadius = dpF(16f)
+            setColor(0x26FFFFFF.toInt())
+            setStroke(dp(1), 0x38FFFFFF.toInt())
+        }
+    }
+
     private fun playQuranAyah(idx: Int) {
         if (currentSurahAyahs.isEmpty()) return
         val safeIdx = idx.coerceIn(0, currentSurahAyahs.lastIndex)
@@ -2044,8 +2289,8 @@ class KidsActivity : Activity() {
             .putInt("last_quran_ayah", safeIdx)
             .apply()
         quranAyahViews.forEachIndexed { i, tv ->
-            tv.background = paragraphBg(i == safeIdx)
-            if (i == safeIdx) quranScroll?.smoothScrollTo(0, (tv.top - dp(24)).coerceAtLeast(0))
+            tv.background = quranAyahBg(isCurrent = i == safeIdx, isFocused = tv.hasFocus())
+            if (i == safeIdx) quranScroll?.smoothScrollTo(0, (tv.top - dp(48)).coerceAtLeast(0))
         }
         val ayahNum = if (currentSurah.startAyah > 1) currentSurah.startAyah + safeIdx else safeIdx + 1
         val sss = String.format(Locale.US, "%03d", currentSurah.number)
@@ -2115,7 +2360,7 @@ class KidsActivity : Activity() {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 5. TV D-PAD MINI-GAMES
+    // 5. TV D-PAD MINI-GAMES (4 Games: Memory Themes, Quiz Categories, Find Filter, Missing Letter)
     // ---------------------------------------------------------------------------------------------
     private fun renderGames() {
         contentArea.removeAllViews()
@@ -2128,17 +2373,24 @@ class KidsActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        listOf("memory" to "🧠 مطابقة الذاكرة", "quiz" to "❓ اختبر ذكاءك", "find" to "🎯 أين الحرف / الرقم؟").forEach { (id, lbl) ->
+        listOf(
+            "memory" to "🧠 مطابقة الذاكرة",
+            "quiz" to "❓ اختبر ذكاءك",
+            "find" to "🎯 أين الحرف / الرقم؟",
+            "missing" to "🧩 أكمل الكلمة"
+        ).forEach { (id, lbl) ->
             val b = makeCompactChip(lbl, COL_ROSE_DEEP, activeGameTab == id) {
                 activeGameTab = id
                 renderGames()
             }
             tabs.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
         }
-        root.addView(tabs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        val tabHs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        tabHs.addView(tabs)
+        root.addView(tabHs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
 
         val stage = FrameLayout(this).apply {
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xD91A2246.toInt(), 0xD9121B32.toInt())).apply {
                 cornerRadius = dpF(22f)
                 setStroke(dp(2), 0x88FB7185.toInt())
@@ -2147,6 +2399,7 @@ class KidsActivity : Activity() {
         when (activeGameTab) {
             "quiz" -> renderQuizGame(stage)
             "find" -> renderFindGame(stage)
+            "missing" -> renderMissingLetterGame(stage)
             else -> renderMemoryGame(stage)
         }
         root.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -2154,8 +2407,13 @@ class KidsActivity : Activity() {
     }
 
     private fun renderMemoryGame(stage: FrameLayout) {
-        val emojis = listOf("🦁", "🌙", "⭐", "🍎", "🦋", "🚀")
-        val deck = (emojis + emojis).shuffled(rng)
+        val themedEmojis = when (memoryTheme) {
+            "fruits" -> listOf("🍎", "🍌", "🍇", "🍓", "🍉", "🍊")
+            "shapes" -> listOf("🔴", "🟦", "🔺", "⭐", "🔶", "💜")
+            "letters" -> listOf("أ", "ب", "ت", "ج", "س", "م")
+            else -> listOf("🦁", "🐘", "🦒", "🐬", "🐸", "🦋")
+        }
+        val deck = (themedEmojis + themedEmojis).shuffled(rng)
         val matched = BooleanArray(deck.size)
         val views = ArrayList<TextView>(deck.size)
         var firstIdx = -1
@@ -2163,21 +2421,45 @@ class KidsActivity : Activity() {
         var moves = 0
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val themeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        listOf(
+            "animals" to "🦁 حيوانات",
+            "fruits" to "🍎 فواكه",
+            "shapes" to "⭐ أشكال",
+            "letters" to "🔤 حروف"
+        ).forEach { (id, lbl) ->
+            val chip = makeCompactChip(lbl, COL_PURPLE_DEEP, memoryTheme == id) {
+                memoryTheme = id
+                renderMemoryGame(stage.apply { removeAllViews() })
+            }
+            themeRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        }
+        col.addView(themeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+
         val status = TextView(this).apply {
             text = "ابحث عن الأزواج المتشابهة! المحاولات: ٠"
-            textSize = 16f
+            textSize = 15.5f
             typeface = loadBold()
             setTextColor(COL_GOLD)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(6))
         }
         col.addView(status)
 
-        val grid = GridLayout(this).apply { columnCount = 4; rowCount = 3; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        val grid = GridLayout(this).apply {
+            columnCount = 4; rowCount = 3; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            clipChildren = false; clipToPadding = false
+        }
         deck.forEachIndexed { idx, emo ->
             val card = TextView(this).apply {
                 text = "❔"
-                textSize = 36f
+                textSize = if (memoryTheme == "letters") 40f else 36f
+                typeface = loadBold()
+                setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 isFocusable = true
                 isFocusableInTouchMode = true
@@ -2187,6 +2469,8 @@ class KidsActivity : Activity() {
                 setOnClickListener {
                     if (locked || matched[idx] || idx == firstIdx) return@setOnClickListener
                     text = emo
+                    bounceView(this, 1.09f)
+                    handler.postDelayed({ bounceView(this, 1.0f) }, 140L)
                     if (firstIdx == -1) {
                         firstIdx = idx
                     } else {
@@ -2221,7 +2505,7 @@ class KidsActivity : Activity() {
                 width = 0; height = 0
                 columnSpec = GridLayout.spec(idx % 4, 1f)
                 rowSpec = GridLayout.spec(idx / 4, 1f)
-                setMargins(dp(7), dp(7), dp(7), dp(7))
+                setMargins(dp(7), dp(6), dp(7), dp(6))
             }
             grid.addView(card, lp)
         }
@@ -2231,53 +2515,93 @@ class KidsActivity : Activity() {
     }
 
     private fun renderQuizGame(stage: FrameLayout) {
-        val bank = getQuizBank(quizDifficulty)
+        val catParam = when (quizCategory) {
+            "prophets" -> "الأنبياء والسيرة"
+            "science" -> "العلوم والطبيعة"
+            "riddles" -> "الألغاز والذكاء"
+            "letters" -> "الحروف والأرقام"
+            "geo" -> "الجغرافيا"
+            else -> "all"
+        }
+        val bank = getQuizBank(difficulty = quizDifficulty, category = catParam)
         val shuffled = bank.shuffled(rng)
         var qIdx = 0
         var score = 0
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+
+        // Category filter row
+        val catRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        listOf(
+            "all" to "الكل",
+            "prophets" to "🕌 الأنبياء",
+            "science" to "🔬 العلوم",
+            "riddles" to "🧠 الألغاز",
+            "letters" to "🔢 الحروف والأرقام",
+            "geo" to "🌍 الجغرافيا"
+        ).forEach { (id, lbl) ->
+            val chip = makeCompactChip(lbl, COL_TEAL_DEEP, quizCategory == id) {
+                quizCategory = id
+                renderQuizGame(stage.apply { removeAllViews() })
+            }.apply { textSize = 11.5f; setPadding(dp(10), dp(5), dp(10), dp(5)) }
+            catRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) })
+        }
+        val catHs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        catHs.addView(catRow)
+        col.addView(catHs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
+
+        // Difficulty filter row
         val diffRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        listOf("all" to "الكل (${bank.size})", "easy" to "سهل", "medium" to "متوسط", "hard" to "بطل").forEach { (id, lbl) ->
+        listOf("all" to "المستوى: الكل (${toEastern(bank.size.toString())})", "easy" to "سهل", "medium" to "متوسط", "hard" to "بطل").forEach { (id, lbl) ->
             val chip = makeCompactChip(lbl, COL_PURPLE_DEEP, quizDifficulty == id) {
                 quizDifficulty = id
                 renderQuizGame(stage.apply { removeAllViews() })
-            }
-            diffRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+            }.apply { textSize = 11.5f; setPadding(dp(10), dp(5), dp(10), dp(5)) }
+            diffRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) })
         }
-        col.addView(diffRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        col.addView(diffRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+
         val badge = TextView(this).apply {
-            textSize = 13f
+            textSize = 12.5f
             typeface = loadBold()
             setTextColor(0xFF1F1600.toInt())
-            setPadding(dp(14), dp(5), dp(14), dp(5))
+            setPadding(dp(14), dp(4), dp(14), dp(4))
             background = pillBg(COL_GOLD, Color.WHITE, 1)
         }
         val prompt = TextView(this).apply {
-            textSize = 23f
+            textSize = 21.5f
             typeface = loadBold()
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(14), dp(18), dp(14))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
         }
         val optGrid = GridLayout(this).apply { columnCount = 2; rowCount = 2; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         val feedback = TextView(this).apply {
-            textSize = 17.5f
+            textSize = 16.5f
             typeface = loadBold()
             gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(8), 0, 0)
         }
 
         col.addView(badge)
         col.addView(prompt)
-        col.addView(optGrid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(164)))
+        col.addView(optGrid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(152)))
         col.addView(feedback)
 
         fun showQ() {
-            if (shuffled.isEmpty()) return
+            if (shuffled.isEmpty()) {
+                prompt.text = "لا توجد أسئلة مطابقة لهذا الفلتر — اختر «الكل»"
+                badge.text = "٠ سؤال"
+                optGrid.removeAllViews()
+                return
+            }
             if (qIdx >= shuffled.size) {
                 addStars(if (score >= 5) 4 else 2, "انتهت المسابقة! نتيجتك ${toEastern(score.toString())} من ${toEastern(shuffled.size.toString())}")
                 qIdx = 0
@@ -2292,7 +2616,7 @@ class KidsActivity : Activity() {
             q.options.forEachIndexed { i, opt ->
                 val b = TextView(this).apply {
                     text = opt
-                    textSize = 18f
+                    textSize = 17.5f
                     typeface = loadBold()
                     gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
@@ -2322,7 +2646,7 @@ class KidsActivity : Activity() {
                     width = 0; height = 0
                     columnSpec = GridLayout.spec(i % 2, 1f)
                     rowSpec = GridLayout.spec(i / 2, 1f)
-                    setMargins(dp(8), dp(8), dp(8), dp(8))
+                    setMargins(dp(7), dp(6), dp(7), dp(6))
                 })
             }
             optGrid.getChildAt(0)?.post { optGrid.getChildAt(0)?.requestFocus() }
@@ -2332,14 +2656,32 @@ class KidsActivity : Activity() {
     }
 
     private fun renderFindGame(stage: FrameLayout) {
-        val pool = (arabicLetters.take(20) + arabicNumbers.take(10))
+        val pool = when (findPoolMode) {
+            "letters" -> arabicLetters
+            "numbers" -> arabicNumbers
+            else -> arabicLetters.take(20) + arabicNumbers.take(10)
+        }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        listOf("all" to "🌟 الكل", "letters" to "أ — ي حروف فقط", "numbers" to "١ — ٢٠ أرقام فقط").forEach { (id, lbl) ->
+            val chip = makeCompactChip(lbl, COL_TEAL_DEEP, findPoolMode == id) {
+                findPoolMode = id
+                renderFindGame(stage.apply { removeAllViews() })
+            }
+            filterRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        }
+        col.addView(filterRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+
         val prompt = TextView(this).apply {
-            textSize = 24f
+            textSize = 23f
             typeface = loadBold()
             setTextColor(COL_GOLD)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(8))
         }
         val grid = GridLayout(this).apply { columnCount = 3; rowCount = 2; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         var wins = 0
@@ -2379,7 +2721,7 @@ class KidsActivity : Activity() {
                     width = 0; height = 0
                     columnSpec = GridLayout.spec(idx % 3, 1f)
                     rowSpec = GridLayout.spec(idx / 3, 1f)
-                    setMargins(dp(10), dp(10), dp(10), dp(10))
+                    setMargins(dp(10), dp(8), dp(10), dp(8))
                 })
             }
             grid.getChildAt(0)?.post { grid.getChildAt(0)?.requestFocus() }
@@ -2388,6 +2730,122 @@ class KidsActivity : Activity() {
         col.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         stage.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         nextRound()
+    }
+
+    private fun renderMissingLetterGame(stage: FrameLayout) {
+        val puzzles = KidsDataEngine.missingWordPuzzles.shuffled(rng)
+        var pIdx = 0
+        var wins = 0
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val badge = TextView(this).apply {
+            textSize = 13f
+            typeface = loadBold()
+            setTextColor(0xFF1F1600.toInt())
+            setPadding(dp(14), dp(4), dp(14), dp(4))
+            background = pillBg(COL_GOLD, Color.WHITE, 1)
+        }
+        val emoTv = TextView(this).apply {
+            textSize = 54f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+        }
+        val maskedTv = TextView(this).apply {
+            textSize = 38f
+            typeface = loadBold()
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(10), dp(24), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dpF(20f)
+                setColor(0x33FBBF24)
+                setStroke(dp(2), COL_GOLD)
+            }
+        }
+        val hintTv = TextView(this).apply {
+            textSize = 16.5f
+            setTextColor(0xFFBAE6FD.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        val optRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val fbTv = TextView(this).apply {
+            textSize = 17f
+            typeface = loadBold()
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, 0)
+        }
+
+        col.addView(badge)
+        col.addView(emoTv)
+        col.addView(maskedTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        col.addView(hintTv)
+        col.addView(optRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88)))
+        col.addView(fbTv)
+
+        fun showPuzzle() {
+            if (puzzles.isEmpty()) return
+            val pz = puzzles[pIdx % puzzles.size]
+            badge.text = "🧩 أكمل الحرف الناقص  •  الفوز: ${toEastern(wins.toString())}"
+            emoTv.text = pz.emoji
+            maskedTv.text = pz.maskedDisplay()
+            maskedTv.setTextColor(Color.WHITE)
+            hintTv.text = "تلميح: ${pz.hint}"
+            fbTv.text = ""
+            optRow.removeAllViews()
+            speakArabic("ما هو الحرف الناقص في كلمة ${pz.word}؟")
+            val choices = (listOf(pz.correctLetter) + pz.distractors).distinct().shuffled(rng)
+            val cols = intArrayOf(COL_TEAL_DEEP, COL_ORANGE_DEEP, COL_EMERALD_DEEP, COL_PURPLE_DEEP)
+            choices.forEachIndexed { idx, letter ->
+                val b = TextView(this).apply {
+                    text = letter
+                    textSize = 34f
+                    typeface = loadBold()
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    isSoundEffectsEnabled = false
+                    applyBounceFocus(this, cols[idx % cols.size], selected = false)
+                    setOnClickListener {
+                        if (letter == pz.correctLetter) {
+                            wins++
+                            maskedTv.text = pz.solvedDisplay()
+                            maskedTv.setTextColor(COL_EMERALD)
+                            fbTv.text = "🌟 أحسنت! الكلمة هي «${pz.word}»"
+                            fbTv.setTextColor(COL_EMERALD)
+                            speakArabic("أحسنت يا بطل! الكلمة هي ${pz.word}")
+                            if (wins % 3 == 0) addStars(3, "بطل الكلمات العربية!")
+                            pIdx++
+                            handler.postDelayed({
+                                if (activeGameTab == "missing" && currentSection == KidsSection.GAMES) showPuzzle()
+                            }, 1350L)
+                        } else {
+                            fbTv.text = "💡 ليس «$letter»، حاول مرة أخرى!"
+                            fbTv.setTextColor(COL_GOLD)
+                            speakArabic("حاول مرة أخرى")
+                            bounceView(this, 0.9f)
+                            handler.postDelayed({ bounceView(this, 1.0f) }, 160L)
+                        }
+                    }
+                }
+                optRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    marginStart = dp(8); marginEnd = dp(8)
+                })
+            }
+            optRow.getChildAt(0)?.post { optRow.getChildAt(0)?.requestFocus() }
+        }
+        stage.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        showPuzzle()
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -2647,7 +3105,7 @@ class KidsActivity : Activity() {
 
     private fun fetchOnlineStoriesAsync() {
         val cat = storyCategory
-        KidsDataEngine.fetchStoriesPageAsync(this, cat, 0, pageSize = 8) { updated, more ->
+        KidsDataEngine.fetchOpenStorybookLibraryAsync(this, cat, 0) { updated, more ->
             storyCloudPage[cat] = 1
             storyHasMore[cat] = more
             handler.post {

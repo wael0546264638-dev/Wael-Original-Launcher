@@ -29,7 +29,7 @@ object KidsDataEngine {
     private const val PREFS_CACHE = "kids_cloud_engine_cache_v3"
     private const val KEY_CACHED_STORIES_PREFIX = "cloud_stories_v3_"
     private const val KEY_CACHED_VIDEOS_PREFIX = "cloud_videos_v3_"
-    private const val KEY_CACHED_SCENE_URL_PREFIX = "scene_url_v3_"
+    private const val KEY_CACHED_SCENE_URL_PREFIX = "scene_url_v4_"
     private const val KEY_CACHED_TRIVIA = "cloud_trivia_v2"
 
     private val networkExec = Executors.newFixedThreadPool(4)
@@ -500,20 +500,278 @@ object KidsDataEngine {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 3. ILLUSTRATED STORYBOOK ART LOADER (Colorful Cartoon Art + Disk Cache + Multi-Source Fallback)
+    // 2B. OPEN PICTURE BOOK LIBRARIES (StoryWeaver Arabic + Global Digital Library + Cloud Cache)
     // ---------------------------------------------------------------------------------------------
-    fun prefetchSceneImage(context: Context, directUrl: String, sceneQuery: String) {
-        if (sceneQuery.isBlank() && directUrl.isBlank()) return
-        loadSceneImageAsync(context, directUrl, sceneQuery) { _ -> }
+    fun fetchOpenStorybookLibraryAsync(
+        context: Context,
+        category: String,
+        page: Int,
+        onResult: (List<KidsStory>, Boolean) -> Unit
+    ) {
+        networkExec.execute {
+            val found = ArrayList<KidsStory>()
+            val emojis = categoryEmojis[category] ?: listOf("📖", "📚", "✨")
+            val queryKeyword = when (category) {
+                "religious" -> "اسلام"
+                "adventure" -> "مغامرة"
+                else -> "علوم"
+            }
+
+            // 1) StoryWeaver Arabic Open Library (CC-BY illustrated picture books)
+            try {
+                val swPage = (page + 1).coerceAtLeast(1)
+                val swUrl = "https://storyweaver.org.in/api/v1/books-search?language=Arabic&per_page=8&page=$swPage&sort=Most%20Read&query=${URLEncoder.encode(queryKeyword, "UTF-8")}"
+                val root = JSONObject(httpGet(swUrl, timeoutMs = 7000))
+                val arr = root.optJSONArray("data")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val title = o.optString("title", "").trim()
+                        if (title.length < 3 || !containsArabic(title)) continue
+                        val rawSyn = o.optString("synopsis", "").trim()
+                        val syn = rawSyn.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+                        val coverUrl = extractImageUrl(o.optJSONObject("coverImage"))
+                        val id = "sw_${category}_${o.optString("id", title.hashCode().toString())}"
+                        val authorArr = o.optJSONArray("authors")
+                        val authorName = authorArr?.optJSONObject(0)?.optString("name", "").orEmpty().trim()
+                        val bodyParas = splitIntoKidsParagraphs(
+                            if (syn.length >= 45) syn else "$title — كتاب عربي مصوّر من مكتبة StoryWeaver المفتوحة للأطفال."
+                        ).toMutableList()
+                        if (authorName.isNotBlank() && bodyParas.size < 4) {
+                            bodyParas.add("تأليف: $authorName. يمكنك تقليب صفحات الكتاب والاستمتاع بالمشاهد المرسومة والقراءة الصوتية الطبيعية.")
+                        }
+                        if (bodyParas.size == 1) {
+                            bodyParas.add("تأمّل في أحداث «$title» وفكّر في القيمة الجميلة التي تتعلمها من هذه القصة المصوّرة.")
+                        }
+                        val safeParas = bodyParas.take(6)
+                        found.add(
+                            KidsStory(
+                                id = id,
+                                category = category,
+                                title = title,
+                                moral = categoryMorals[category].orEmpty(),
+                                emoji = emojis[(page * 4 + i) % emojis.size],
+                                paragraphs = safeParas,
+                                sceneQueries = safeParas.mapIndexed { pIdx, pTxt ->
+                                    buildExactScenePrompt(title, category, pTxt, "", pIdx)
+                                },
+                                imageUrl = coverUrl,
+                                isCloud = true
+                            )
+                        )
+                    }
+                }
+            } catch (_: Throwable) { }
+
+            // 2) Global Digital Library (Arabic open illustrated children's books)
+            try {
+                val gdlUrl = "https://api.digitallibrary.io/book-api/v1/ar/books?limit=8&page=${(page + 1).coerceAtLeast(1)}"
+                val gdlBody = httpGet(gdlUrl, timeoutMs = 7000).trim()
+                val arr = when {
+                    gdlBody.startsWith("[") -> JSONArray(gdlBody)
+                    gdlBody.startsWith("{") -> JSONObject(gdlBody).let { obj ->
+                        obj.optJSONArray("results") ?: obj.optJSONArray("books") ?: obj.optJSONArray("data")
+                    }
+                    else -> null
+                }
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val title = o.optString("title", "").trim()
+                        if (title.length < 3 || !containsArabic(title)) continue
+                        val rawDesc = o.optString("description", "").trim()
+                        val desc = rawDesc.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+                        val coverUrl = o.optString("coverImage", "").ifBlank {
+                            o.optString("cover_image", "").ifBlank {
+                                o.optJSONObject("coverImage")?.optString("url", "").orEmpty()
+                            }
+                        }.takeIf { it.startsWith("https://") }.orEmpty()
+                        val id = "gdl_${category}_${o.optString("id", title.hashCode().toString())}"
+                        val bodyParas = splitIntoKidsParagraphs(
+                            if (desc.length >= 45) desc else "$title — قصة عربية مصوّرة من المكتبة الرقمية العالمية للأطفال."
+                        ).toMutableList()
+                        if (bodyParas.size == 1) {
+                            bodyParas.add("استكشف أحداث «$title» صفحةً بصفحة واستمتع بالرسم الملوّن والقراءة الصوتية الواضحة.")
+                        }
+                        val safeParas = bodyParas.take(6)
+                        found.add(
+                            KidsStory(
+                                id = id,
+                                category = category,
+                                title = title,
+                                moral = categoryMorals[category].orEmpty(),
+                                emoji = emojis[(page * 3 + i + 1) % emojis.size],
+                                paragraphs = safeParas,
+                                sceneQueries = safeParas.mapIndexed { pIdx, pTxt ->
+                                    buildExactScenePrompt(title, category, pTxt, "", pIdx)
+                                },
+                                imageUrl = coverUrl,
+                                isCloud = true
+                            )
+                        )
+                    }
+                }
+            } catch (_: Throwable) { }
+
+            // Cache any open-library stories we got
+            if (found.isNotEmpty()) {
+                val prefs = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
+                val existingExtras = try {
+                    val arr = JSONArray(prefs.getString("$KEY_CACHED_STORIES_PREFIX$category", "[]") ?: "[]")
+                    (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                } catch (_: Throwable) { emptyList() }
+                val merged = LinkedHashMap<String, JSONObject>()
+                existingExtras.forEach { o -> merged[o.optString("id")] = o }
+                found.forEach { s ->
+                    merged[s.id] = JSONObject().apply {
+                        put("id", s.id); put("category", s.category); put("title", s.title)
+                        put("moral", s.moral); put("emoji", s.emoji); put("imageUrl", s.imageUrl)
+                        put("paragraphs", JSONArray(s.paragraphs))
+                        put("sceneQueries", JSONArray(s.sceneQueries))
+                    }
+                }
+                val out = JSONArray()
+                merged.values.take(140).forEach { out.put(it) }
+                prefs.edit().putString("$KEY_CACHED_STORIES_PREFIX$category", out.toString()).apply()
+            }
+
+            // Always merge with Arabic Wikipedia stories fallback so library grows richly even if one API is blocked
+            fetchStoriesPageAsync(context, category, page, pageSize = 8) { wikiMerged, wikiHasMore ->
+                val combined = (getCachedStories(context, category) + found + wikiMerged).distinctBy { it.id }
+                onResult(combined, wikiHasMore || found.isNotEmpty())
+            }
+        }
+    }
+
+    private fun extractImageUrl(obj: JSONObject?): String {
+        if (obj == null) return ""
+        val candidates = listOf(
+            obj.optString("url", ""),
+            obj.optJSONArray("sizes")?.optJSONObject(3)?.optString("url", "").orEmpty(),
+            obj.optJSONArray("sizes")?.optJSONObject(2)?.optString("url", "").orEmpty(),
+            obj.optJSONArray("sizes")?.optJSONObject(0)?.optString("url", "").orEmpty()
+        )
+        return candidates.firstOrNull { it.startsWith("https://") }.orEmpty()
+    }
+
+    private fun containsArabic(s: String): Boolean = s.any { it in '\u0600'..'\u06FF' }
+
+    private fun stripArabicDiacritics(s: String): String =
+        s.replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "").trim()
+
+    /**
+     * Builds an exact scene-matched English cartoon illustration prompt reflecting the specific
+     * Arabic paragraph events on this page (ship/whale/stars/olive tree/ants/shepherd/mosque/etc.).
+     */
+    fun buildExactScenePrompt(
+        storyTitle: String,
+        category: String,
+        paragraphText: String,
+        explicitQuery: String = "",
+        pageIdx: Int = 0
+    ): String {
+        val rawCombined = stripArabicDiacritics("$storyTitle $paragraphText")
+        val pClean = stripArabicDiacritics(paragraphText)
+        val details = ArrayList<String>()
+
+        val sceneRules = listOf(
+            listOf("سفينة", "فلك", "ابحر", "طوفان", "موج", "بحار") to "grand wooden sailing ark ship riding gentle sunlit blue waves",
+            listOf("حوت", "يونس") to "friendly giant blue whale swimming in glowing turquoise ocean waters under moonlight",
+            listOf("قمر", "هلال", "نجوم", "سماء", "ليل", "فلك", "كوكب") to "glowing crescent moon and sparkling golden stars in a deep indigo night sky",
+            listOf("تلسكوب", "مرصد", "زحل", "مريخ", "مجرة", "فضاء") to "happy young boy looking through a brass telescope toward ringed Saturn and colorful planets",
+            listOf("نملة", "نمل", "قمح", "حبوب") to "cute cheerful cartoon ants carrying golden wheat grains along a sunny garden trail",
+            listOf("جندب") to "friendly smiling green grasshopper in a bright summer wildflower meadow",
+            listOf("غنم", "اغنام", "خروف", "راعي", "مرعى") to "young cheerful shepherd tending fluffy white sheep across rolling green sunlit hills",
+            listOf("زيتون", "شتلة", "غرس", "بستان", "حديقة", "شجرة", "اشجار") to "smiling child watering a lush green olive tree in a sunlit garden with singing birds",
+            listOf("شمس", "صباح", "فجر", "اشراق", "نهار") to "warm golden sunrise casting joyful rays over peaceful green hills",
+            listOf("شتاء", "ثلج", "برد", "مطر", "دفء") to "cozy warm glowing cottage and soft snowflakes falling outside peacefully",
+            listOf("نحلة", "عسل", "خلية") to "cute golden honeybees buzzing around colorful blooming flowers and warm honeycomb",
+            listOf("فراشة", "وردة", "زهور", "زهرة") to "vibrant butterflies fluttering over colorful blooming spring garden flowers",
+            listOf("صقر", "نسر", "طائر", "طيور", "عصفور", "هدهد", "بومة") to "colorful graceful birds soaring across a bright sky above golden hills",
+            listOf("سمك", "سمكة", "بحر", "مرجان", "دولفين", "سلحفاة") to "vivid coral reef underwater scene with playful dolphins, sea turtles and colorful fish",
+            listOf("اسد", "غزال", "ذئب", "ثعلب", "ارنب", "فيل", "زرافة", "حصان", "جمل") to "friendly cute storybook wildlife animals in a warm lush nature clearing",
+            listOf("مسجد", "كعبة", "مكة", "الاقصى", "صلاة", "الصخرة", "رمضان", "قبة") to "peaceful sunlit golden dome mosque with warm lanterns, crescent moon and olive trees",
+            listOf("صحراء", "رمال", "واحة", "نخيل", "بادية") to "golden desert dunes leading to a sparkling palm oasis at sunset",
+            listOf("جبل", "جبال", "كهف", "وادي", "شلال", "نهر") to "majestic sunlit mountain valley with a sparkling clear blue river and waterfall",
+            listOf("قرية", "مدينة", "قصر", "قلعة", "سوق", "بيت", "دار") to "charming warm sunlit Mediterranean stone village with arched windows and terracotta roofs",
+            listOf("قراءة", "كتاب", "مكتبة", "مدرسة", "علم", "دراسة", "قلم") to "joyful child reading an open glowing illustrated picture book inside a cozy colorful library",
+            listOf("مصباح", "بوصلة", "اختراع", "تجربة", "عالم") to "young curious inventor exploring glowing science tools and a golden compass",
+            listOf("قوس قزح", "سحابة", "غيم", "شفق") to "bright magical rainbow arching over green hills after a gentle spring shower",
+            listOf("تعاون", "ساعد", "مساعدة", "اصدقاء", "صديق", "عائلة", "اسرة", "هدية") to "warm joyful moment of kind friends and family smiling and helping each other together"
+        )
+
+        // Prioritize keywords appearing in THIS specific paragraph first!
+        for ((kws, desc) in sceneRules) {
+            if (kws.any { pClean.contains(it) }) details.add(desc)
+            if (details.size >= 3) break
+        }
+        if (details.isEmpty()) {
+            for ((kws, desc) in sceneRules) {
+                if (kws.any { rawCombined.contains(it) }) details.add(desc)
+                if (details.size >= 2) break
+            }
+        }
+
+        val mood = when (category) {
+            "religious" -> "peaceful warm golden sunlit Islamic storybook atmosphere"
+            "adventure" -> "exciting vibrant magical adventure storybook atmosphere"
+            else -> "bright cheerful sunny educational picture book atmosphere"
+        }
+
+        val explicitClean = explicitQuery
+            .replace(Regex("warm colorful children storybook scene about|colorful children book cover scene about|magical educational landscape illustration about|happy sunlit storybook ending scene about", RegexOption.IGNORE_CASE), "")
+            .trim()
+
+        val coreSubject = when {
+            explicitClean.isNotBlank() && details.isNotEmpty() -> "$explicitClean, specifically showing: ${details.joinToString(", ")}"
+            details.isNotEmpty() -> "${details.joinToString(", ")}, scene ${pageIdx + 1}"
+            explicitClean.isNotBlank() -> explicitClean
+            else -> "joyful children story scene in a colorful garden landscape, page ${pageIdx + 1}"
+        }
+
+        return "exact children storybook cartoon illustration matching this exact scene, soft gouache & watercolor, vibrant warm sunlit colors, wide 16:9 landscape, no text, no letters, no watermark, $mood: ${coreSubject.take(260)}"
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 3. ILLUSTRATED STORYBOOK ART LOADER (Scene-Matched Cartoon Art + Disk Cache v4 + Fallback)
+    // ---------------------------------------------------------------------------------------------
+    fun prefetchSceneImage(
+        context: Context,
+        directUrl: String,
+        sceneQuery: String,
+        storyTitle: String = "",
+        category: String = "educational",
+        paragraphText: String = "",
+        pageIdx: Int = 0
+    ) {
+        if (sceneQuery.isBlank() && directUrl.isBlank() && paragraphText.isBlank()) return
+        loadSceneImageAsync(
+            context = context,
+            directUrl = directUrl,
+            sceneQuery = sceneQuery,
+            storyTitle = storyTitle,
+            category = category,
+            paragraphText = paragraphText,
+            pageIdx = pageIdx
+        ) { _ -> }
     }
 
     fun loadSceneImageAsync(
         context: Context,
         directUrl: String,
         sceneQuery: String,
+        storyTitle: String = "",
+        category: String = "educational",
+        paragraphText: String = "",
+        pageIdx: Int = 0,
         onLoaded: (Bitmap?) -> Unit
     ) {
-        val cacheKey = sha1("v3|${directUrl}|${sceneQuery}")
+        val exactPrompt = if (paragraphText.isNotBlank() || storyTitle.isNotBlank()) {
+            buildExactScenePrompt(storyTitle, category, paragraphText, sceneQuery, pageIdx)
+        } else {
+            buildExactScenePrompt("", category, "", sceneQuery, pageIdx)
+        }
+        val cacheKey = sha1("v4|${directUrl}|${exactPrompt}|$pageIdx")
         bitmapCache.get(cacheKey)?.let {
             if (!it.isRecycled) {
                 onLoaded(it)
@@ -522,7 +780,7 @@ object KidsDataEngine {
         }
         networkExec.execute {
             try {
-                val diskDir = File(context.cacheDir, "kids_scenes_v3").apply { mkdirs() }
+                val diskDir = File(context.cacheDir, "kids_scenes_v4").apply { mkdirs() }
                 val diskFile = File(diskDir, "$cacheKey.img")
                 if (diskFile.exists() && diskFile.length() > 4096L) {
                     val bmp = decodeSampled(diskFile.readBytes(), 1024, 576)
@@ -539,16 +797,13 @@ object KidsDataEngine {
                     ?.takeIf { it.startsWith("https://") }
                     ?.let { candidates.add(it) }
 
-                // 1) Primary: colorful children's storybook cartoon illustration (no API key, cached permanently on disk)
-                if (sceneQuery.isNotBlank()) {
-                    val styledPrompt = "whimsical colorful children picture book cartoon illustration, soft gouache and watercolor painting style, vibrant warm sunlit lighting, wide landscape composition, charming joyful scene, no text, no letters, no watermark: ${sceneQuery.take(180)}"
-                    val seed = kotlin.math.abs(cacheKey.hashCode() % 99999) + 11
-                    val pollUrl = "https://image.pollinations.ai/prompt/${URLEncoder.encode(styledPrompt, "UTF-8")}?width=960&height=540&nologo=true&seed=$seed"
-                    candidates.add(pollUrl)
-                }
+                // 1) Primary: exact scene-matched children's storybook cartoon illustration (permanent disk cache v4)
+                val seed = kotlin.math.abs(cacheKey.hashCode() % 99999) + 37 + pageIdx * 13
+                val pollUrl = "https://image.pollinations.ai/prompt/${URLEncoder.encode(exactPrompt, "UTF-8")}?width=960&height=540&nologo=true&seed=$seed"
+                candidates.add(pollUrl)
 
                 for (cand in candidates.distinct()) {
-                    val bytes = httpGetBytes(cand, timeoutMs = if ("pollinations" in cand) 15000 else 8000)
+                    val bytes = httpGetBytes(cand, timeoutMs = if ("pollinations" in cand) 16000 else 8000)
                     if (bytes != null && bytes.size > 4096) {
                         val bmp = decodeSampled(bytes, 1024, 576)
                         if (bmp != null && bmp.width >= 320 && bmp.height >= 180) {
@@ -562,7 +817,8 @@ object KidsDataEngine {
                 }
 
                 // 2) Fallback: Wikimedia Commons colorful high-res illustration/photo (skip logos/SVGs/scans)
-                val wikiUrl = if (sceneQuery.isNotBlank()) resolveSceneImageUrlOnline(sceneQuery) else null
+                val fallbackSearch = sceneQuery.ifBlank { storyTitle.ifBlank { "children nature landscape" } }
+                val wikiUrl = resolveSceneImageUrlOnline(fallbackSearch)
                 if (!wikiUrl.isNullOrBlank()) {
                     val bytes = httpGetBytes(wikiUrl, timeoutMs = 8000)
                     if (bytes != null && bytes.size > 4096) {
@@ -1159,6 +1415,106 @@ object KidsDataEngine {
             } catch (_: Throwable) { }
         }
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // 6. EXPANDED MINI-GAME & INTERACTIVE LEARNING DATA (Missing-Letter, Animals, Islam & Wudu)
+    // ---------------------------------------------------------------------------------------------
+    data class MissingWordPuzzle(
+        val word: String,
+        val letters: List<String>,
+        val missingIndex: Int,
+        val emoji: String,
+        val hint: String,
+        val distractors: List<String>
+    ) {
+        val correctLetter: String get() = letters[missingIndex]
+        fun maskedDisplay(): String = letters.mapIndexed { i, ch -> if (i == missingIndex) "⬜" else ch }.joinToString("  ")
+        fun solvedDisplay(): String = letters.joinToString("  ")
+    }
+
+    val missingWordPuzzles: List<MissingWordPuzzle> = listOf(
+        MissingWordPuzzle("أسد", listOf("أ", "س", "د"), 0, "🦁", "مَلِكُ الغَابَةِ", listOf("ب", "ت", "م")),
+        MissingWordPuzzle("بطة", listOf("ب", "ط", "ة"), 1, "🦆", "تَسْبَحُ فِي البُحَيْرَةِ", listOf("س", "ص", "ف")),
+        MissingWordPuzzle("تفاح", listOf("ت", "ف", "ا", "ح"), 0, "🍎", "فَاكِهَةٌ لَذِيذَةٌ حَمْرَاءُ", listOf("ث", "ب", "ن")),
+        MissingWordPuzzle("جمل", listOf("ج", "م", "ل"), 1, "🐪", "سَفِينَةُ الصَّحْرَاءِ", listOf("ن", "ك", "س")),
+        MissingWordPuzzle("حصان", listOf("ح", "ص", "ا", "ن"), 0, "🐴", "حَيَوَانٌ سَرِيعٌ وَأَصِيلٌ", listOf("خ", "ج", "ع")),
+        MissingWordPuzzle("خروف", listOf("خ", "ر", "و", "ف"), 2, "🐑", "يُعْطِينَا الصُّوفَ وَاللَّبَنَ", listOf("ي", "ا", "د")),
+        MissingWordPuzzle("ديك", listOf("د", "ي", "ك"), 0, "🐓", "يَصِيحُ فِي الصَّبَاحِ", listOf("ذ", "ر", "ز")),
+        MissingWordPuzzle("سمكة", listOf("س", "م", "ك", "ة"), 0, "🐟", "تَعِيشُ فِي البَحْرِ", listOf("ش", "ص", "ض")),
+        MissingWordPuzzle("شمس", listOf("ش", "م", "س"), 2, "☀️", "تُنِيرُ السَّمَاءَ نَهَارًا", listOf("ص", "ف", "ل")),
+        MissingWordPuzzle("صقر", listOf("ص", "ق", "ر"), 0, "🦅", "طَائِرٌ قَوِيٌّ حَادُّ البَصَرِ", listOf("ض", "ط", "س")),
+        MissingWordPuzzle("قمر", listOf("ق", "م", "ر"), 0, "🌙", "يُضِيءُ السَّمَاءَ لَيْلًا", listOf("ف", "ك", "ع")),
+        MissingWordPuzzle("كتاب", listOf("ك", "ت", "ا", "ب"), 2, "📚", "نَقْرَأُ فِيهِ وَنَتَعَلَّمُ", listOf("و", "ي", "ر")),
+        MissingWordPuzzle("موز", listOf("م", "و", "ز"), 0, "🍌", "فَاكِهَةٌ صَفْرَاءُ حُلْوَةٌ", listOf("ل", "ن", "ب")),
+        MissingWordPuzzle("نحلة", listOf("ن", "ح", "ل", "ة"), 1, "🐝", "تَصْنَعُ العَسَلَ الشَّهِيَّ", listOf("خ", "ج", "هـ")),
+        MissingWordPuzzle("وردة", listOf("و", "ر", "د", "ة"), 0, "🌹", "رَائِحَتُهَا عَطِرَةٌ جَمِيلَةٌ", listOf("ي", "د", "ز")),
+        MissingWordPuzzle("فيل", listOf("ف", "ي", "ل"), 0, "🐘", "أَكْبَرُ حَيَوَانَاتِ البَرِّ", listOf("ق", "ب", "ت")),
+        MissingWordPuzzle("غزال", listOf("غ", "ز", "ا", "ل"), 0, "🦌", "رَشِيقٌ وَسَرِيعٌ فِي البَرِّ", listOf("ع", "خ", "ض")),
+        MissingWordPuzzle("عصفور", listOf("ع", "ص", "ف", "و", "ر"), 2, "🐦", "يُغَرِّدُ فَوْقَ الشَّجَرِ", listOf("ق", "م", "ن")),
+        MissingWordPuzzle("بيت", listOf("ب", "ي", "ت"), 2, "🏠", "نَسْكُنُ فِيهِ مَعَ العَائِلَةِ", listOf("ث", "ن", "ب")),
+        MissingWordPuzzle("قلم", listOf("ق", "ل", "م"), 1, "✏️", "نَكْتُبُ بِهِ فِي الدَّفْتَرِ", listOf("ك", "ر", "س")),
+        MissingWordPuzzle("نهر", listOf("ن", "هـ", "ر"), 0, "🌊", "مَاءٌ عَذْبٌ يَجْرِي", listOf("ب", "ت", "ث")),
+        MissingWordPuzzle("ليمون", listOf("ل", "ي", "م", "و", "ن"), 0, "🍋", "فَاكِهَةٌ صَفْرَاءُ حَامِضَةٌ", listOf("م", "ك", "ف")),
+        MissingWordPuzzle("زرافة", listOf("ز", "ر", "ا", "ف", "ة"), 0, "🦒", "رَقَبَتُهَا طَوِيلَةٌ جِدًّا", listOf("ر", "ذ", "د")),
+        MissingWordPuzzle("ضفدع", listOf("ض", "ف", "د", "ع"), 0, "🐸", "يَقْفِزُ قُرْبَ المَاءِ", listOf("ص", "ط", "ظ")),
+        MissingWordPuzzle("هلال", listOf("هـ", "ل", "ا", "ل"), 0, "🌙", "يَظْهَرُ فِي بِدَايَةِ الشَّهْرِ", listOf("م", "ق", "س")),
+        MissingWordPuzzle("نجمة", listOf("ن", "ج", "م", "ة"), 1, "⭐", "تَتَلَأْلَأُ فِي اللَّيْلِ", listOf("ح", "خ", "ب")),
+        MissingWordPuzzle("تاج", listOf("ت", "ا", "ج"), 0, "👑", "يُوضَعُ عَلَى الرَّأْسِ", listOf("ب", "ث", "ن")),
+        MissingWordPuzzle("قطة", listOf("ق", "ط", "ة"), 1, "🐱", "حَيَوَانٌ أَلِيفٌ يُمَوِّءُ", listOf("ص", "ض", "د"))
+    )
+
+    data class AnimalLearnEntry(
+        val emoji: String,
+        val name: String,
+        val sound: String,
+        val habitat: String,
+        val colorHex: Int
+    )
+
+    val animalLearningItems: List<AnimalLearnEntry> = listOf(
+        AnimalLearnEntry("🦁", "الأسد", "صوته: زَئِيرٌ قَوِيٌّ", "يعيش في الغابات والسهول ويُلقَّب بملك الغابة", 0xFFEA580C.toInt()),
+        AnimalLearnEntry("🐘", "الفيل", "صوته: نَهِيمٌ", "أكبر الحيوانات البرية وله خرطوم طويل وذكي", 0xFF6366F1.toInt()),
+        AnimalLearnEntry("🐑", "الخروف", "صوته: ثُغَاءٌ (مَاء)", "حيوان أليف لطيف يعطينا الصوف واللبن", 0xFF0891B2.toInt()),
+        AnimalLearnEntry("🐴", "الحصان", "صوته: صَهِيلٌ", "حيوان سريع وجميل يُحب الجري في الحقول", 0xFF059669.toInt()),
+        AnimalLearnEntry("🐄", "البقرة", "صوتها: خُوَارٌ (مُو)", "تعيش في المزرعة وتعطينا الحليب المفيد", 0xFF10B981.toInt()),
+        AnimalLearnEntry("🐓", "الديك", "صوته: صِيَاحٌ (كُوكُوكُو)", "يستيقظ مبكراً ليُعلن طلوع الفجر والصباح", 0xFFE11D48.toInt()),
+        AnimalLearnEntry("🦆", "البطة", "صوتها: بَطْبَطَةٌ (كُوَاك)", "تحب السباحة في البحيرات الهادئة", 0xFF06B6D4.toInt()),
+        AnimalLearnEntry("🐱", "القطة", "صوتها: مُوَاءٌ (مِيَاو)", "حيوان منزلي أليف ونظيف يحب اللعب", 0xFFEC4899.toInt()),
+        AnimalLearnEntry("🐸", "الضفدع", "صوته: نَقِيقٌ", "يقفز عالياً ويعيش قرب الأنهار والبرك", 0xFF16A34A.toInt()),
+        AnimalLearnEntry("🦅", "الصقر", "صوته: صَفِيرٌ عَالٍ", "طائر سريع وحاد البصر يحلّق في السماء", 0xFFD97706.toInt()),
+        AnimalLearnEntry("🐝", "النحلة", "صوتها: طَنِينٌ", "تجمع رحيق الزهور وتصنع العسل اللذيذ", 0xFFF59E0B.toInt()),
+        AnimalLearnEntry("🐪", "الجمل", "صوته: رُغَاءٌ", "يُسمّى سفينة الصحراء ويصبر على العطش", 0xFFB45309.toInt()),
+        AnimalLearnEntry("🐺", "الذئب", "صوته: عُوَاءٌ", "يعيش في مجموعات في الجبال والبراري", 0xFF7C3AED.toInt()),
+        AnimalLearnEntry("🐦", "العصفور", "صوته: تَغْرِيدٌ وزَقْزَقَةٌ", "طائر صغير لطيف يبني عشّه فوق الأشجار", 0xFF0EA5E9.toInt()),
+        AnimalLearnEntry("🦒", "الزرافة", "حيوانٌ هادئٌ لطيف", "أطول الحيوانات البرية وتأكل أوراق الأشجار العالية", 0xFFF97316.toInt()),
+        AnimalLearnEntry("🐬", "الدولفين", "صوته: صَفِيرٌ وطَقْطَقَة", "حيوان بحري ذكي ولطيف يحب القفز فوق الموج", 0xFF2563EB.toInt())
+    )
+
+    data class IslamStepEntry(
+        val badge: String,
+        val emoji: String,
+        val title: String,
+        val detail: String,
+        val group: String, // pillar | wudu
+        val colorHex: Int
+    )
+
+    val islamAndWuduSteps: List<IslamStepEntry> = listOf(
+        // 5 Pillars of Islam
+        IslamStepEntry("رُكن ١", "☝️", "الشهادتان", "أشهد أن لا إله إلا الله وأشهد أن محمداً رسول الله", "pillar", 0xFF059669.toInt()),
+        IslamStepEntry("رُكن ٢", "🕌", "إقام الصلاة", "أداء الصلوات الخمس كل يوم بخشوع وفي وقتها", "pillar", 0xFF0891B2.toInt()),
+        IslamStepEntry("رُكن ٣", "🤲", "إيتاء الزكاة", "مساعدة الفقراء والمحتاجين بجزء من المال", "pillar", 0xFFD97706.toInt()),
+        IslamStepEntry("رُكن ٤", "🌙", "صوم رمضان", "الصيام في شهر رمضان المبارك لتعليم الصبر والرحمة", "pillar", 0xFF7C3AED.toInt()),
+        IslamStepEntry("رُكن ٥", "🕋", "حج البيت", "زيارة بيت الله الحرام في مكة لمن استطاع إليه سبيلاً", "pillar", 0xFFEA580C.toInt()),
+        // 7 Ordered Wudu Steps
+        IslamStepEntry("وضوء ١", "💧", "النية والتسمية وغسل الكفين", "أنوي الوضوء وأقول «بسم الله» وأغسل كفيّ ثلاث مرات", "wudu", 0xFF0284C7.toInt()),
+        IslamStepEntry("وضوء ٢", "💦", "المضمضة والاستنشاق", "أتمضمض بالماء ثم أستنشق وأستنثر ثلاث مرات", "wudu", 0xFF0D9488.toInt()),
+        IslamStepEntry("وضوء ٣", "😊", "غسل الوجه", "أغسل وجهي كاملاً من منابت الشعر إلى الذقن ثلاث مرات", "wudu", 0xFF10B981.toInt()),
+        IslamStepEntry("وضوء ٤", "💪", "غسل اليدين إلى المرفقين", "أغسل يدي اليمنى ثم اليسرى مع المرفقين ثلاث مرات", "wudu", 0xFF6366F1.toInt()),
+        IslamStepEntry("وضوء ٥", "✨", "مسح الرأس والأذنين", "أمسح رأسي بالماء مرة واحدة ثم أمسح أذنيّ بلطف", "wudu", 0xFF8B5CF6.toInt()),
+        IslamStepEntry("وضوء ٦", "🦶", "غسل الرجلين إلى الكعبين", "أغسل قدمي اليمنى ثم اليسرى إلى الكعبين ثلاث مرات", "wudu", 0xFFF59E0B.toInt()),
+        IslamStepEntry("وضوء ٧", "🤲", "دعاء بعد الوضوء", "أشهد أن لا إله إلا الله وأن محمداً عبده ورسوله", "wudu", 0xFFE11D48.toInt())
+    )
 
     // ---------------------------------------------------------------------------------------------
     // HTTP & BITMAP HELPERS
