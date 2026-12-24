@@ -125,20 +125,14 @@ jobs:
             VER_CODE=$(( MAJOR * 10000 + MINOR * 100 + PATCH + 1 - 10000 ))
             if [ "$VER_CODE" -lt 1 ]; then VER_CODE=1; fi
           else
-            # Check for an existing official release marked as v1 baseline.
-            HAS_OFFICIAL_V1="$(gh release list --limit 50 --json tagName,body,isDraft,isPrerelease -q '.[] | select(.isDraft == false and .isPrerelease == false and ((.body // "") | contains("official-v1-baseline"))) | .tagName' 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-            if [ -z "$HAS_OFFICIAL_V1" ]; then
-              VER_NAME="1.0.0"
-              VER_CODE=1
+            # Publish v1.1.0 (versionCode=2) alongside existing v1.0.0 rollback release without deleting or editing v1.0.0.
+            HAS_V110="$(gh release view "v1.1.0" --json tagName -q '.tagName' 2>/dev/null || true)"
+            if [ -z "$HAS_V110" ]; then
+              VER_NAME="1.1.0"
+              VER_CODE=2
             else
-              RAW="${HAS_OFFICIAL_V1#v}"
-              MAJOR="$(echo "$RAW" | cut -d. -f1)"
-              MINOR="$(echo "$RAW" | cut -d. -f2)"
-              PATCH="$(echo "$RAW" | cut -d. -f3)"
-              NEXT_PATCH=$(( PATCH + 1 ))
-              VER_NAME="${MAJOR}.${MINOR}.${NEXT_PATCH}"
-              VER_CODE=$(( MAJOR * 10000 + MINOR * 100 + NEXT_PATCH + 1 - 10000 ))
-              if [ "$VER_CODE" -lt 1 ]; then VER_CODE=1; fi
+              VER_NAME="1.1.0"
+              VER_CODE=2
             fi
           fi
           TAG_NAME="v${VER_NAME}"
@@ -163,7 +157,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          RELEASE_NOTES="الإصدار الرسمي ${RELEASE_TAG} (بناء #${APP_VERSION_CODE}) — Commit ${GITHUB_SHA::7} على فرع ${GITHUB_REF_NAME} <!-- official-v1-baseline -->"
+          RELEASE_NOTES="الإصدار الرسمي ${RELEASE_TAG} (بناء #${APP_VERSION_CODE}) — واحة الأطفال، القوالب الجاهزة، التحية الذكية، مؤشر الواي فاي وتحديد الموقع العربي. Commit ${GITHUB_SHA::7} على فرع ${GITHUB_REF_NAME}"
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" "${APK_NAME}" --clobber
             gh release edit "${RELEASE_TAG}" \

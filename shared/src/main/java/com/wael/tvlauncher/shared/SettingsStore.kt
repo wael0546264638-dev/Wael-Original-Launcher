@@ -352,6 +352,14 @@ object SettingsStore {
     const val KEY_UPDATE_AVAILABLE_URL = "updateAvailableUrl"
     const val KEY_UPDATE_AVAILABLE_NAME = "updateAvailableName"
     const val KEY_UPDATE_AVAILABLE_NOTES = "updateAvailableNotes"
+    const val KEY_KIDS_SHOW_IN_TOPBAR = "kidsShowInTopBar"
+    const val KEY_KIDS_PARENTAL_LOCK = "kidsParentalLock"
+    const val KEY_KIDS_LOCK_MODE = "kidsLockMode"
+    const val KEY_KIDS_PIN = "kidsPin"
+    const val KEY_KIDS_TIMER_MINUTES = "kidsTimerMinutes"
+    const val KEY_KIDS_STARS = "kidsStarsCount"
+    const val KEY_SHOW_SMART_GREETING = "showSmartGreeting"
+    const val KEY_ACTIVE_THEME_PRESET = "activeThemePreset"
     const val LOCAL_WP_URL_PREFIX = "https://appassets.androidplatform.net/local-wp/"
 
     fun isHomeSetupCompleted(context: Context): Boolean {
@@ -876,6 +884,13 @@ object SettingsStore {
         if (!sp.contains(KEY_ADHANOVERLAYSTYLE)) e.putString(KEY_ADHANOVERLAYSTYLE, "islamic-glass")
         if (!sp.contains(KEY_REMINDEROVERLAYSTYLE)) e.putString(KEY_REMINDEROVERLAYSTYLE, "top-capsule")
         if (!sp.contains(KEY_AUTO_UPDATE_CHECK)) e.putBoolean(KEY_AUTO_UPDATE_CHECK, true)
+        if (!sp.contains(KEY_KIDS_SHOW_IN_TOPBAR)) e.putBoolean(KEY_KIDS_SHOW_IN_TOPBAR, true)
+        if (!sp.contains(KEY_KIDS_PARENTAL_LOCK)) e.putBoolean(KEY_KIDS_PARENTAL_LOCK, true)
+        if (!sp.contains(KEY_KIDS_LOCK_MODE)) e.putString(KEY_KIDS_LOCK_MODE, "math")
+        if (!sp.contains(KEY_KIDS_PIN)) e.putString(KEY_KIDS_PIN, "1234")
+        if (!sp.contains(KEY_KIDS_TIMER_MINUTES)) e.putInt(KEY_KIDS_TIMER_MINUTES, 30)
+        if (!sp.contains(KEY_KIDS_STARS)) e.putInt(KEY_KIDS_STARS, 0)
+        if (!sp.contains(KEY_SHOW_SMART_GREETING)) e.putBoolean(KEY_SHOW_SMART_GREETING, true)
         // One-time v3 bar defaults reset so upgraded installs get the exact 4 requested default looks.
         if (!sp.getBoolean("__bar_color_defaults_v3", false)) {
             e.putBoolean(KEY_COMPACTBARGLASS, false)

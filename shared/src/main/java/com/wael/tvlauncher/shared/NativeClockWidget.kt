@@ -35,6 +35,7 @@ class NativeClockWidget(
     private val isScreensaver: Boolean = false
 ) : LinearLayout(context) {
 
+    private val greetingView = TextView(context)
     private val analogView = AnalogClockView(context)
     private val digitalRow = LinearLayout(context)
     private val timeView = TextView(context)
@@ -56,18 +57,21 @@ class NativeClockWidget(
     private var clockScale: Float = 1.0f
     private var clockAlpha: Float = 1.0f
     private var showPrayerLine: Boolean = true
+    private var showSmartGreeting: Boolean = true
     private var pulseEnabled: Boolean = true
     private var hasPaintedMinute: Boolean = false
     private var activePulseAnimator: AnimatorSet? = null
     private var fontClockPref: String = "tajawal"
     private var lastMinuteKey: Int = -1
     private var lastShaderSig: String = ""
+    private var lastGreetingText: String = ""
     private var lastTimeText: String = ""
     private var lastPeriodText: String = ""
     private var lastDateText: String = ""
     private var lastPrayerText: String = ""
     private var lastRamadanText: String = ""
     private var maxAvailableHeightPx: Int = 0
+    private var baseGreetingSpValue: Float = 13f
     private var baseTimeSpValue: Float = 66f
     private var baseDialPxValue: Int = 142
     private var basePeriodSpValue: Float = 19f
@@ -107,6 +111,15 @@ class NativeClockWidget(
         clipToPadding = false
         isFocusable = false
         isClickable = false
+
+        greetingView.includeFontPadding = false
+        greetingView.gravity = Gravity.CENTER
+        greetingView.setTextColor(NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.56f))
+        greetingView.setShadowLayer(dpF(8f), 0f, dpF(2f), Color.argb(175, 0, 0, 0))
+        greetingView.setPadding(dp(10), 0, dp(10), dp(4))
+        addView(greetingView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
 
         val dialSize = dp(if (isScreensaver) 176 else 148)
         addView(analogView, LayoutParams(dialSize, dialSize).apply {
@@ -187,6 +200,7 @@ class NativeClockWidget(
         if (accentColor != color) {
             accentColor = color
             analogView.accentColor = color
+            greetingView.setTextColor(NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.56f))
             prayerLineView.setTextColor(NativeResourcePool.mixColor(accentColor, Color.WHITE, 0.34f))
             lastShaderSig = ""
             lastMinuteKey = -1
@@ -233,6 +247,8 @@ class NativeClockWidget(
         } else {
             true
         }
+        showSmartGreeting = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOW_SMART_GREETING, true)
+        greetingView.visibility = if (showSmartGreeting && !isScreensaver) View.VISIBLE else View.GONE
         pulseEnabled = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CLOCKMINUTEPULSE, true)
         if (!pulseEnabled) {
             cancelMinutePulse()
@@ -266,6 +282,8 @@ class NativeClockWidget(
         basePrayerSpValue = (if (isScreensaver) 14.5f else 13.5f) * clockScale.coerceIn(0.8f, 1.25f)
         baseRamadanSpValue = if (isScreensaver) 21f else 18f
 
+        baseGreetingSpValue = if (isScreensaver) 15f else 13.5f
+        greetingView.typeface = uiBoldTf
         timeView.typeface = tf
         timeView.letterSpacing = if (clockStyle == "arabic-thin") 0.04f else -0.01f
         periodView.typeface = uiBoldTf
@@ -283,6 +301,7 @@ class NativeClockWidget(
         lastShaderSig = ""
         lastMinuteKey = -1
         hasPaintedMinute = false
+        lastGreetingText = ""
         lastTimeText = ""
         lastPeriodText = ""
         lastDateText = ""
@@ -308,6 +327,8 @@ class NativeClockWidget(
 
     private fun applyFittedSizes(scale: Float) {
         appliedFitScale = scale
+        greetingView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (baseGreetingSpValue * scale).coerceAtLeast(10f))
+        greetingView.setPadding(dp(10), 0, dp(10), dp(3f * scale))
         timeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (baseTimeSpValue * scale).coerceAtLeast(28f))
         periodView.setTextSize(TypedValue.COMPLEX_UNIT_SP, (basePeriodSpValue * scale).coerceAtLeast(10f))
         periodView.setPadding(dp(5f * scale), 0, 0, dp(8f * scale))
@@ -441,11 +462,27 @@ class NativeClockWidget(
 
     fun forceRefreshNow() {
         lastMinuteKey = -1
+        lastGreetingText = ""
         lastPrayerText = ""
         lastDateText = ""
         lastTimeText = ""
         lastPeriodText = ""
         updateClockNow()
+    }
+
+    private fun computeSmartGreeting(cal: Calendar, hijri: PrayerTimeCalculator.HijriDate): String {
+        return when {
+            hijri.month == 9 -> "رمضان كريم · تقبّل الله طاعاتكم"
+            hijri.month == 10 && hijri.day in 1..3 -> "عيد فطر مبارك · كل عام وأنتم بخير"
+            hijri.month == 12 && hijri.day in 10..13 -> "عيد أضحى مبارك · كل عام وأنتم بخير"
+            cal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY -> "جمعة مباركة · صلّوا على النبي ﷺ"
+            else -> when (cal.get(Calendar.HOUR_OF_DAY)) {
+                in 5..11 -> "صباح الخير والبركة"
+                in 12..16 -> "طاب يومك بكل خير"
+                in 17..20 -> "طاب مساؤك"
+                else -> "ليلة هادئة ومباركة"
+            }
+        }
     }
 
     fun updateClockNow() {
@@ -496,6 +533,13 @@ class NativeClockWidget(
 
         val hijriOffset = SettingsStore.getIntSafely(sp, SettingsStore.KEY_HIJRIOFFSETDAYS, 0)
         val hInfo = PrayerTimeCalculator.hijriDateFor(cal.timeInMillis, tzId, hijriOffset)
+        if (showSmartGreeting && !isScreensaver) {
+            val greeting = computeSmartGreeting(cal, hInfo)
+            if (greeting != lastGreetingText) {
+                lastGreetingText = greeting
+                greetingView.text = greeting
+            }
+        }
         val dayName = arabicDays.getOrElse(cal.get(Calendar.DAY_OF_WEEK)) { "" }
         val gDay = cal.get(Calendar.DAY_OF_MONTH)
         val gMonth = arabicMonthsGreg.getOrElse(cal.get(Calendar.MONTH)) { "" }

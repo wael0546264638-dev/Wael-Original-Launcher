@@ -17,7 +17,12 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -135,9 +140,13 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private var btnApps: Button? = null
     private var btnSettings: Button? = null
     private var btnDeviceSettings: Button? = null
+    private var btnKidsCorner: Button? = null
     private var toolsBtn: Button? = null
     private var btnHomeSetup: Button? = null
     private var btnUpdate: Button? = null
+    private var wifiStatusView: ImageView? = null
+    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+    private var wifiCallbackRegistered = false
 
     private var cardGhost: View? = null
     private var adhkarGhost: View? = null
@@ -553,7 +562,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val needsTopBar = effectiveFull || filteredKeys.any {
             it.startsWith("topBar") || it.startsWith("topbar") || it == SettingsStore.KEY_TOOLSPINNEDOPEN ||
                 it == SettingsStore.KEY_HIDDENTOPIDS || it == SettingsStore.KEY_SHOWTOPWEATHER ||
-                it == SettingsStore.KEY_SHOWWIFIBADGE || it == SettingsStore.KEY_THEMECOLORMODE ||
+                it == SettingsStore.KEY_SHOWWIFIBADGE || it == SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR ||
+                it == SettingsStore.KEY_THEMECOLORMODE ||
                 it == SettingsStore.KEY_CUSTOMCOLORHEX || it == SettingsStore.KEY_WALLPAPERIDX ||
                 it == SettingsStore.KEY_COLORPULLDEGREE || it == SettingsStore.KEY_AUTO_UPDATE_CHECK
         }
@@ -881,6 +891,10 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             collapseToolsIfUnpinned()
             openDeviceSettingsSafe()
         }
+        btnKidsCorner = glassPill("واحة الأطفال", R.drawable.ic_pill_kids) {
+            collapseToolsIfUnpinned()
+            startActivity(Intent(this@MainActivity, KidsActivity::class.java))
+        }
         toolsBtn = glassPill("الأدوات", R.drawable.ic_pill_tools) { toggleTools() }
         btnHomeSetup = glassPill("الشاشة الرئيسية", R.drawable.ic_pill_home) {
             collapseToolsIfUnpinned()
@@ -899,6 +913,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         btnApps?.tag = "apps"
         btnSettings?.tag = "settings"
         btnDeviceSettings?.tag = "device"
+        btnKidsCorner?.tag = "kids_corner"
         toolsBtn?.tag = "tools"
         btnHomeSetup?.tag = "home_setup"
         btnUpdate?.tag = "update_app"
@@ -906,6 +921,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         topBar.addView(btnSettings)
         topBar.addView(btnApps)
         topBar.addView(btnDeviceSettings)
+        topBar.addView(btnKidsCorner)
         topBar.addView(toolsBtn)
         topBar.addView(btnHomeSetup)
         topBar.addView(btnUpdate)
@@ -939,6 +955,26 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             openWifiSettingsSafe()
         }.apply { tag = "wifi" })
         topBar.addView(toolsInline)
+
+        val wifiImg = ImageView(this).apply {
+            setImageResource(R.drawable.ic_wifi_strong)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            isFocusable = false
+            isClickable = false
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            contentDescription = "حالة الاتصال بالإنترنت"
+            background = GradientDrawable().apply {
+                cornerRadius = dpF(999f)
+                setColor(Color.argb(95, 15, 23, 42))
+                setStroke(dp(1), Color.argb(70, 255, 255, 255))
+            }
+        }
+        wifiStatusView = wifiImg
+        topBar.addView(wifiImg, LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+            marginStart = dp(6)
+            marginEnd = dp(4)
+            gravity = Gravity.CENTER_VERTICAL
+        })
 
         rootLayout.addView(
             topBar,
@@ -1320,6 +1356,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         ColorEngine.applyTopBar(topBar, prefs, accentColor)
         updateRadioButton()
         updateUpdateButtonVisibility()
+        registerWifiStatusMonitor()
+        updateWifiStatusIndicator()
         updateFocusChains()
         rootLayout.post { layoutNativeStageAndGhosts() }
         // Check for updates politely in background after startup settles (never contend with frame 0).
@@ -1539,6 +1577,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             updateHomeSetupButtonVisibility()
             updateUpdateButtonVisibility()
             updateRadioButton()
+            updateWifiStatusIndicator()
             AppUpdater.checkIfDue(this) {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
@@ -1768,6 +1807,11 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
         btnApps?.visibility = if ("apps" in hidden) View.GONE else View.VISIBLE
         toolsBtn?.visibility = if ("tools" in hidden) View.GONE else View.VISIBLE
+        val showKids = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true) && ("kids_corner" !in hidden)
+        btnKidsCorner?.visibility = if (showKids) View.VISIBLE else View.GONE
+        val showWifi = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWWIFIBADGE, true)
+        wifiStatusView?.visibility = if (showWifi) View.VISIBLE else View.GONE
+        updateWifiStatusIndicator()
         // Apply KEY_TOOLSORDER natively to toolsInline children (mushaf, hadith, radio, wifi/device).
         val orderRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_TOOLSORDER, "[\"mushaf\",\"hadith\",\"radio\",\"device\"]")
         val orderIds = try {
@@ -1878,6 +1922,75 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 updateFocusChains()
             }
         }
+    }
+
+    private fun registerWifiStatusMonitor() {
+        if (wifiCallbackRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
+                }
+                override fun onLost(network: Network) {
+                    runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
+                }
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
+                }
+            }
+            wifiCallback = cb
+            cm.registerNetworkCallback(NetworkRequest.Builder().build(), cb)
+            wifiCallbackRegistered = true
+        } catch (_: Throwable) { }
+    }
+
+    private fun updateWifiStatusIndicator() {
+        val iv = wifiStatusView ?: return
+        val prefs = SettingsStore.prefs(this)
+        if (!SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWWIFIBADGE, true)) {
+            iv.visibility = View.GONE
+            return
+        }
+        iv.visibility = View.VISIBLE
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val net = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) cm?.activeNetwork else null
+            val caps = if (net != null) cm?.getNetworkCapabilities(net) else null
+            val hasInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            val isEthernet = caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+            if (hasInternet) {
+                iv.setImageResource(R.drawable.ic_wifi_strong)
+                val level = if (isWifi) {
+                    try {
+                        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                        @Suppress("DEPRECATION")
+                        val rssi = wm?.connectionInfo?.rssi ?: -60
+                        @Suppress("DEPRECATION")
+                        WifiManager.calculateSignalLevel(rssi, 4).coerceIn(0, 3)
+                    } catch (_: Throwable) { 3 }
+                } else 3
+                val tint = when {
+                    isEthernet -> Color.rgb(52, 211, 153)
+                    level >= 2 -> Color.rgb(240, 249, 255)
+                    else -> Color.rgb(251, 191, 36)
+                }
+                iv.setColorFilter(tint)
+                iv.alpha = when (level) {
+                    3 -> 0.96f
+                    2 -> 0.84f
+                    1 -> 0.70f
+                    else -> 0.56f
+                }
+                iv.contentDescription = if (isEthernet) "متصل عبر كابل الشبكة" else "متصل بالإنترنت (الإشارة: ${level + 1}/4)"
+            } else {
+                iv.setImageResource(R.drawable.ic_wifi_off)
+                iv.setColorFilter(Color.rgb(251, 113, 133))
+                iv.alpha = 0.92f
+                iv.contentDescription = "لا يوجد اتصال بالإنترنت"
+            }
+        } catch (_: Throwable) { }
     }
 
     /** Shows the prominent «تحديث جديد» pill automatically when a newer GitHub Release APK exists. */
@@ -3934,6 +4047,14 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         if (updateReceiverRegistered) {
             try { unregisterReceiver(updateReceiver) } catch (_: Throwable) { }
             updateReceiverRegistered = false
+        }
+        if (wifiCallbackRegistered) {
+            try {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                wifiCallback?.let { cm?.unregisterNetworkCallback(it) }
+            } catch (_: Throwable) { }
+            wifiCallback = null
+            wifiCallbackRegistered = false
         }
         stopReusableDockAnimators()
         dockTileHolders.clear()

@@ -20,6 +20,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.location.Geocoder
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -101,6 +102,7 @@ class SettingsActivity : Activity() {
             SectionDef("ticker", R.drawable.ic_sec_ticker, "شريط الأخبار والعملات", "السرعة، الأقسام، أزواج العملات والسلع والمعادن"),
             SectionDef("fonts", R.drawable.ic_sec_fonts, "الخطوط والأحجام", "خط الواجهة، القرآن، الساعة، الوزن ومقياس الخط"),
             SectionDef("notifications", R.drawable.ic_sec_notifications, "الإشعارات", "المهام، الأعياد، المناسبات، التكرار وساعات الهدوء"),
+            SectionDef("kids", R.drawable.ic_sec_kids, "واحة الأطفال", "زر الشريط العلوي، قفل الحماية الأبوي، مؤقت الراحة والنجوم"),
             SectionDef("device", R.drawable.ic_pill_device, "إعدادات الجهاز", "النظام، الواي فاي، العرض، الصوت، الشاشة وعنوان الشبكة"),
             SectionDef("setup", R.drawable.ic_sec_setup, "الإعداد المتقدم", "معالج التثبيت، اللانشر الافتراضي، شاشة التوقف والأذونات"),
             SectionDef("backup", R.drawable.ic_sec_backup, "النسخ والتهيئة", "حفظ، تصدير واستيراد JSON، الفحص الذاتي وإعادة الضبط"),
@@ -1250,6 +1252,7 @@ class SettingsActivity : Activity() {
                 "ticker" -> "معاينة شريط الأخبار"
                 "fonts" -> "معاينة الخطوط والأحجام"
                 "notifications" -> "ملخص الإشعارات"
+                "kids" -> "معاينة واحة الأطفال"
                 "setup" -> "حالة التكامل والتحديث"
                 "copyright" -> "توثيق الأصالة والترخيص"
                 else -> "معاينة الواجهة العصرية"
@@ -1375,6 +1378,13 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFSOUND, true)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHANOVERLAYSTYLE, "islamic-glass")}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_REMINDEROVERLAYSTYLE, "top-capsule")}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_PARENTAL_LOCK, true)}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_KIDS_LOCK_MODE, "math")}|" +
+            "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_TIMER_MINUTES, 30)}|" +
+            "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_STARS, 0)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOW_SMART_GREETING, true)}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_ACTIVE_THEME_PRESET, "")}|" +
             "${hoveredAdhanStyleId ?: ""}|${hoveredReminderStyleId ?: ""}|${hoveredWeatherMotion ?: ""}"
         if (sig == lastSmartPreviewSig && previewSmartBox.childCount > 0) return
         lastSmartPreviewSig = sig
@@ -2811,6 +2821,51 @@ class SettingsActivity : Activity() {
                 addMetricRow("نمط التذكير: $remLabel")
             }
 
+            "kids" -> {
+                val showTop = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true)
+                val lockOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_PARENTAL_LOCK, true)
+                val lockMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_KIDS_LOCK_MODE, "math")
+                val timerMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_TIMER_MINUTES, 30)
+                val stars = SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_STARS, 0)
+                val hero = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(14), dp(12), dp(14))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(16).toFloat()
+                        orientation = GradientDrawable.Orientation.TL_BR
+                        colors = intArrayOf(Color.argb(215, 255, 138, 0), Color.argb(215, 236, 72, 153))
+                        setStroke(dp(1), Color.argb(130, 255, 255, 255))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(8) }
+                    addView(TextView(context).apply {
+                        text = "🌟 واحة الأطفال"
+                        textSize = 15f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                    })
+                    addView(TextView(context).apply {
+                        text = "⭐ $stars نجمة ذهبية مكتسبة"
+                        textSize = 12f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.parseColor("#FEF08A"))
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(4), 0, 0)
+                    })
+                }
+                previewSmartBox.addView(hero)
+                val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
+                flow.addView(makeGlassPill(if (showTop) "ظاهر بالشريط" else "مخفي من الشريط", active = showTop, textSp = 9.5f))
+                flow.addView(makeGlassPill(if (lockOn) (if (lockMode == "pin") "قفل: PIN" else "قفل: حسابي") else "بدون قفل", active = lockOn, textSp = 9.5f))
+                flow.addView(makeGlassPill(if (timerMin > 0) "راحة: $timerMin د" else "بدون حد", active = timerMin > 0, textSp = 9.5f))
+                previewSmartBox.addView(flow)
+                addMetricRow("القصص • الفيديو الآمن • التعلم • القرآن • الألعاب")
+            }
+
             "location" -> {
                 val loc = readLocationJson()
                 val city = loc.optString("cityName", "أريحا")
@@ -3409,6 +3464,7 @@ class SettingsActivity : Activity() {
             "ticker" -> renderTickerSection(sp)
             "fonts" -> renderFontsSection(sp)
             "notifications" -> renderNotificationsSection(sp)
+            "kids" -> renderKidsCornerSection(sp)
             "device" -> renderDeviceSection()
             "setup" -> renderSetupSection()
             "backup" -> renderBackupSection(sp)
@@ -3494,6 +3550,21 @@ class SettingsActivity : Activity() {
     // 1. APPEARANCE
     // ---------------------------------------------------------------------------------------------
     private fun renderAppearanceSection(sp: SharedPreferences) {
+        addSectionTitle("قوالب التصميم الجاهزة بنقرة واحدة")
+        val activePreset = SettingsStore.getStringSafely(sp, SettingsStore.KEY_ACTIVE_THEME_PRESET, "")
+        addChoiceChips(
+            "اختر قالباً ليُطبّق فوراً على المعاينة والواجهة",
+            listOf(
+                "cinematic" to "🎬 السينمائي الشفاف",
+                "oled_royal" to "👑 الليلي الملكي (OLED)",
+                "family_bright" to "☀️ العائلي المشرق",
+                "minimal_focus" to "🧘 التركيز والبساطة"
+            ),
+            activePreset
+        ) { presetId ->
+            applyThemePreset(presetId)
+        }
+
         addChoiceChips(
             "قسم المظهر",
             listOf(
@@ -3788,6 +3859,7 @@ class SettingsActivity : Activity() {
         }
         addToggleRow("نظام 24 ساعة", SettingsStore.KEY_USE24HOURCLOCK, false)
         addToggleRow("نبض الساعة عند تغيّر كل دقيقة", SettingsStore.KEY_CLOCKMINUTEPULSE, true)
+        addToggleRow("إظهار التحية الذكية فوق الساعة", SettingsStore.KEY_SHOW_SMART_GREETING, true)
 
         addSectionTitle("اتجاه تدرج لون الساعة")
         addChoiceChips(
@@ -5428,6 +5500,174 @@ class SettingsActivity : Activity() {
     }
 
     // ---------------------------------------------------------------------------------------------
+    // THEME PRESETS & KIDS CORNER
+    // ---------------------------------------------------------------------------------------------
+    private fun applyThemePreset(presetId: String) {
+        val updates = LinkedHashMap<String, Any?>()
+        updates[SettingsStore.KEY_ACTIVE_THEME_PRESET] = presetId
+        updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
+        val label: String
+        when (presetId) {
+            "cinematic" -> {
+                label = "القالب السينمائي الشفاف"
+                updates[SettingsStore.KEY_CARDALPHA] = 0.34f
+                updates[SettingsStore.KEY_CARDGLASSMODE] = true
+                updates[SettingsStore.KEY_CLOCKSTYLE] = "amiri"
+                updates[SettingsStore.KEY_TOPBARSCALE] = 0.94f
+                updates[SettingsStore.KEY_TOPBARALPHA] = 0.58f
+                updates[SettingsStore.KEY_SCREENDIM] = 0.05f
+                updates[SettingsStore.KEY_SHOWMAINCARD] = true
+            }
+            "oled_royal" -> {
+                label = "القالب الليلي الملكي (OLED)"
+                updates[SettingsStore.KEY_PAGEBGTHEME] = "custom"
+                updates[SettingsStore.KEY_PAGEBGCUSTOMHEX] = "#000000"
+                updates[SettingsStore.KEY_SCREENDIM] = 0.18f
+                updates[SettingsStore.KEY_CARDALPHA] = 0.42f
+                updates[SettingsStore.KEY_CARDGLOW] = 0.9f
+                updates[SettingsStore.KEY_DOCKGLOWINTENSITY] = 1.0f
+                updates[SettingsStore.KEY_SCREENSAVEROLEDPROTECTION] = true
+            }
+            "family_bright" -> {
+                label = "القالب العائلي المشرق"
+                updates[SettingsStore.KEY_FONTSCALE] = 1.12f
+                updates[SettingsStore.KEY_ADHKARALPHA] = 0.92f
+                updates[SettingsStore.KEY_CARDALPHA] = 0.78f
+                updates[SettingsStore.KEY_SCREENDIM] = 0.0f
+                updates[SettingsStore.KEY_CLOCKSTYLE] = "classic"
+                updates[SettingsStore.KEY_SHOW_SMART_GREETING] = true
+                updates[SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR] = true
+            }
+            "minimal_focus" -> {
+                label = "قالب التركيز والبساطة"
+                updates[SettingsStore.KEY_SHOWMAINCARD] = false
+                updates[SettingsStore.KEY_SHOWTICKERBAR] = false
+                updates[SettingsStore.KEY_SHOWCOMPACTBAR] = false
+                updates[SettingsStore.KEY_SHOWTOPWEATHER] = true
+                updates[SettingsStore.KEY_SHOW_SMART_GREETING] = true
+                updates[SettingsStore.KEY_CLOCKSTYLE] = "arabic-thin"
+                updates[SettingsStore.KEY_TOPBARALPHA] = 0.45f
+            }
+            else -> return
+        }
+        SettingsStore.updatePrefs(this, updates, broadcast = false)
+        markSessionDirty(updates.keys)
+        lastSmartPreviewSig = ""
+        updateLivePreview()
+        rerenderKeepFocus("chip:اختر قالباً ليُطبّق فوراً على المعاينة والواجهة:$presetId")
+        Toast.makeText(this, "✓ تم تطبيق $label", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun renderKidsCornerSection(sp: SharedPreferences) {
+        val stars = SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_STARS, 0)
+        val lockMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_KIDS_LOCK_MODE, "math")
+        val curPin = SettingsStore.getStringSafely(sp, SettingsStore.KEY_KIDS_PIN, "1234").ifBlank { "1234" }
+        val timerMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_TIMER_MINUTES, 30)
+
+        addInfoCard(
+            "واحة الأطفال التفاعلية",
+            "⭐ النجوم الذهبية المكتسبة: $stars نجمة\n" +
+                "قسم طفولي مرح 100% Native عبر الإنترنت بدون أي وسائط ثقيلة مدمجة."
+        )
+        val openRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        openRow.addView(makeActionBtn("🚀 فتح واحة الأطفال الآن", focusTag = "kids:open") {
+            startActivity(Intent(this, KidsActivity::class.java))
+        })
+        detailContainer.addView(openRow)
+
+        addSectionTitle("الظهور والحماية الأبوية")
+        addToggleRow("إظهار زر واحة الأطفال في الشريط العلوي", SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true)
+        addToggleRow("تفعيل قفل الحماية الأبوي عند الخروج", SettingsStore.KEY_KIDS_PARENTAL_LOCK, true)
+        addChoiceChips(
+            "طريقة القفل الأبوي",
+            listOf("math" to "مسألة حسابية", "pin" to "رمز من 4 أرقام"),
+            lockMode
+        ) {
+            savePref(SettingsStore.KEY_KIDS_LOCK_MODE, it)
+            rerenderKeepFocus("chip:طريقة القفل الأبوي:$it")
+        }
+        if (lockMode == "pin") {
+            detailContainer.addView(makeRowAction("تغيير رمز الخروج الأبوي (PIN)", "الحالي: $curPin", focusTag = "kids:pin") {
+                showGlassInputDialog(
+                    title = "رمز الحماية الأبوي (4 أرقام)",
+                    hints = listOf("أدخل 4 أرقام..." to curPin),
+                    positiveLabel = "حفظ الرمز",
+                    singleLine = true
+                ) { values ->
+                    val cleaned = values.firstOrNull().orEmpty().filter { it.isDigit() }
+                    if (cleaned.length == 4) {
+                        savePref(SettingsStore.KEY_KIDS_PIN, cleaned)
+                        lastSmartPreviewSig = ""
+                        rerenderKeepFocus("kids:pin")
+                        Toast.makeText(this, "✓ تم حفظ رمز الحماية الأبوي", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "يرجى إدخال 4 أرقام بالضبط", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            })
+        }
+
+        addSectionTitle("مؤقت الراحة والنجوم")
+        addChoiceChips(
+            "مؤقت الراحة للأطفال",
+            listOf(
+                "15" to "15 دقيقة",
+                "30" to "30 دقيقة",
+                "45" to "45 دقيقة",
+                "60" to "60 دقيقة",
+                "0" to "بدون حد"
+            ),
+            timerMin.toString()
+        ) {
+            savePref(SettingsStore.KEY_KIDS_TIMER_MINUTES, it.toIntOrNull() ?: 30)
+        }
+        val resetRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        resetRow.addView(makeActionBtn("↺ تصفير عدّاد النجوم ($stars)", focusTag = "kids:resetStars") {
+            confirmResetKidsStars(stars)
+        })
+        detailContainer.addView(resetRow)
+    }
+
+    private fun confirmResetKidsStars(stars: Int) {
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(16))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.argb(242, 18, 25, 42))
+                setStroke(dp(1), Color.argb(140, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+            addView(TextView(context).apply {
+                text = "تصفير نجوم واحة الأطفال؟"
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+            })
+            addView(TextView(context).apply {
+                text = "سيتم مسح $stars نجمة ذهبية مكتسبة حالياً. هل أنت متأكد؟"
+                textSize = 12.5f
+                setTextColor(Color.argb(215, 226, 232, 240))
+                setPadding(0, dp(8), 0, dp(14))
+            })
+            val row = newFlowRow(hGapDp = 8, vGapDp = 6)
+            row.addView(makeActionBtn("نعم، تصفير") {
+                savePref(SettingsStore.KEY_KIDS_STARS, 0)
+                lastSmartPreviewSig = ""
+                dlg.dismiss()
+                rerenderKeepFocus("kids:resetStars")
+                Toast.makeText(this@SettingsActivity, "تم تصفير عدّاد النجوم", Toast.LENGTH_SHORT).show()
+            })
+            row.addView(makeActionBtn("إلغاء") { dlg.dismiss() })
+            addView(row)
+        }
+        dlg.setContentView(box)
+        dlg.show()
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // 13. NOTIFICATIONS
     // ---------------------------------------------------------------------------------------------
     private fun renderNotificationsSection(sp: SharedPreferences) {
@@ -6580,17 +6820,118 @@ class SettingsActivity : Activity() {
         }
         try {
             val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-            val best = lm?.getProviders(true)?.mapNotNull { try { lm.getLastKnownLocation(it) } catch (_: Throwable) { null } }?.maxByOrNull { it.time }
-            if (best != null) {
-                applyCustomCoordinates("موقعي الحالي (GPS)", best.latitude, best.longitude)
-            } else {
+            val best = lm?.getProviders(true)?.mapNotNull {
+                try { lm.getLastKnownLocation(it) } catch (_: Throwable) { null }
+            }?.maxByOrNull { it.time }
+            if (best == null) {
                 locSearchStatus = "لم يتوفر موقع GPS مسجّل على الجهاز — يمكنك اختيار المدينة من القائمة أو البحث"
                 rerenderKeepFocus("loc:gps")
+                return
+            }
+            val lat = best.latitude
+            val lon = best.longitude
+            locSearchStatus = "جاري تحديد اسم المدينة والدولة تلقائياً..."
+            rerenderKeepFocus("loc:gps")
+            persistExecutor.execute {
+                val resolved = reverseGeocodeArabic(lat, lon)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val cityName = resolved.first.ifBlank { "أريحا" }
+                    val countryName = resolved.second.ifBlank { "فلسطين" }
+                    val countryCode = resolved.third.ifBlank { selectedCountryCode }.uppercase(Locale.US)
+                    val prevCc = readLocationJson().optString("countryCode", "PS")
+                    val obj = JSONObject().apply {
+                        put("cityId", "gps-${String.format(Locale.US, "%.3f_%.3f", lat, lon)}")
+                        put("cityName", cityName)
+                        put("countryCode", countryCode)
+                        put("countryName", countryName)
+                        put("lat", lat)
+                        put("lon", lon)
+                        put("timeZone", "auto")
+                        put("method", 4)
+                        put("source", "gps")
+                    }
+                    selectedCountryCode = countryCode
+                    SettingsStore.updatePrefs(
+                        this,
+                        mapOf(SettingsStore.KEY_CITYID to obj.optString("cityId"), SettingsStore.KEY_LOCATION to obj),
+                        broadcast = false
+                    )
+                    markSessionDirty(SettingsStore.KEY_CITYID, SettingsStore.KEY_LOCATION)
+                    if (!prevCc.equals(countryCode, ignoreCase = true)) {
+                        SettingsStore.syncLocalCurrenciesForCountry(this, countryCode, seedCommoditiesIfReset = false, broadcast = false)
+                        markSessionDirty(SettingsStore.KEY_FOREXITEMS)
+                    }
+                    AthanScheduler.scheduleAll(this)
+                    updateLivePreview()
+                    locSearchStatus = "✓ تم تحديد الموقع: $countryName — $cityName"
+                    if (activeSectionId == "location") rerenderKeepFocus("loc:gps")
+                }
             }
         } catch (_: Throwable) {
             locSearchStatus = "تعذر قراءة مستشعر الموقع على هذا التلفاز"
             rerenderKeepFocus("loc:gps")
         }
+    }
+
+    private fun reverseGeocodeArabic(lat: Double, lon: Double): Triple<String, String, String> {
+        // 1) Android Geocoder in Arabic
+        try {
+            if (Geocoder.isPresent()) {
+                @Suppress("DEPRECATION")
+                val list = Geocoder(this, Locale("ar")).getFromLocation(lat, lon, 1)
+                val addr = list?.firstOrNull()
+                if (addr != null) {
+                    val city = listOfNotNull(addr.locality, addr.subAdminArea, addr.adminArea)
+                        .firstOrNull { it.isNotBlank() }.orEmpty().trim()
+                    val country = addr.countryName.orEmpty().trim()
+                    val cc = addr.countryCode.orEmpty().trim().uppercase(Locale.US)
+                    if (city.isNotBlank() && country.isNotBlank()) return Triple(city, country, cc)
+                }
+            }
+        } catch (_: Throwable) { }
+        // 2) OpenStreetMap Nominatim Arabic fallback
+        try {
+            val conn = (URL("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$lat&lon=$lon&accept-language=ar").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", "WaelTVLauncher/1.1")
+            }
+            if (conn.responseCode in 200..299) {
+                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val a = json.optJSONObject("address")
+                val city = listOf("city", "town", "village", "municipality", "county", "state")
+                    .map { a?.optString(it, "").orEmpty().trim() }
+                    .firstOrNull { it.isNotBlank() }.orEmpty()
+                val country = a?.optString("country", "").orEmpty().trim()
+                val cc = a?.optString("country_code", "").orEmpty().trim().uppercase(Locale.US)
+                if (city.isNotBlank() || country.isNotBlank()) {
+                    return Triple(city.ifBlank { country }, country.ifBlank { city }, cc)
+                }
+            }
+        } catch (_: Throwable) { }
+        // 3) BigDataCloud Arabic client API fallback
+        try {
+            val conn = (URL("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=$lat&longitude=$lon&localityLanguage=ar").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", "WaelTVLauncher/1.1")
+            }
+            if (conn.responseCode in 200..299) {
+                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val city = listOf(
+                    json.optString("city", ""),
+                    json.optString("locality", ""),
+                    json.optString("principalSubdivision", "")
+                ).firstOrNull { it.isNotBlank() }.orEmpty().trim()
+                val country = json.optString("countryName", "").trim()
+                val cc = json.optString("countryCode", "").trim().uppercase(Locale.US)
+                if (city.isNotBlank() || country.isNotBlank()) {
+                    return Triple(city.ifBlank { country }, country.ifBlank { city }, cc)
+                }
+            }
+        } catch (_: Throwable) { }
+        return Triple("", "", "")
     }
 
     private fun applyCustomCoordinates(cityName: String, lat: Double, lon: Double) {
