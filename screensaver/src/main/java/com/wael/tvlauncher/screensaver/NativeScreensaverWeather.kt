@@ -194,7 +194,10 @@ class NativeScreensaverWeather(private val context: Context) {
         temp.setTextColor(pal.text)
         cond.setTextColor(pal.text)
         sub.setTextColor(pal.sub)
-        sub.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        val shadowAlpha = if (isTransparent) 220 else 0
+        temp.setShadowLayer(if (isTransparent) dpF(3.5f) else 0f, 0f, if (isTransparent) dpF(1.2f) else 0f, Color.argb(shadowAlpha, 0, 0, 0))
+        cond.setShadowLayer(if (isTransparent) dpF(3.5f) else 0f, 0f, if (isTransparent) dpF(1.2f) else 0f, Color.argb(shadowAlpha, 0, 0, 0))
+        sub.setShadowLayer(if (isTransparent) dpF(3.5f) else 0f, 0f, if (isTransparent) dpF(1.2f) else 0f, Color.argb(shadowAlpha, 0, 0, 0))
 
         view.background = if (isTransparent) {
             null
@@ -223,7 +226,7 @@ class NativeScreensaverWeather(private val context: Context) {
             orientation = GradientDrawable.Orientation.RIGHT_LEFT
             colors = intArrayOf(
                 Color.argb(255, ar, ag, ab),
-                Color.argb(140, ar, ag, ab),
+                Color.argb(180, ar, ag, ab),
                 Color.TRANSPARENT
             )
             cornerRadius = dpF(2f)

@@ -617,7 +617,10 @@ class NativeHomeViews(
         weatherTemp.setTextColor(palette.text)
         weatherCond.setTextColor(palette.text)
         weatherSub.setTextColor(palette.sub)
-        weatherSub.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+        val shadowAlpha = if (isTransparent) 220 else 0
+        weatherTemp.setShadowLayer(if (isTransparent) dpF(3.5f) else 0f, 0f, if (isTransparent) dpF(1.2f) else 0f, Color.argb(shadowAlpha, 0, 0, 0))
+        weatherCond.setShadowLayer(if (isTransparent) dpF(3.5f) else 0f, 0f, if (isTransparent) dpF(1.2f) else 0f, Color.argb(shadowAlpha, 0, 0, 0))
+        weatherSub.setShadowLayer(if (isTransparent) dpF(3.5f) else 0f, 0f, if (isTransparent) dpF(1.2f) else 0f, Color.argb(shadowAlpha, 0, 0, 0))
 
         weatherView.background = if (isTransparent) {
             null
@@ -651,7 +654,7 @@ class NativeHomeViews(
             orientation = GradientDrawable.Orientation.RIGHT_LEFT
             colors = intArrayOf(
                 Color.argb(255, ar, ag, ab),
-                Color.argb(140, ar, ag, ab),
+                Color.argb(180, ar, ag, ab),
                 Color.TRANSPARENT
             )
             cornerRadius = dpF(2f)

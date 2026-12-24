@@ -165,8 +165,21 @@ object ColorEngine {
             }
         }
 
-        button.scaleX = 1f
-        button.scaleY = 1f
+        val targetScale = if (focused) 1.04f else 1f
+        button.animate().cancel()
+        button.pivotX = button.width / 2f
+        button.pivotY = button.height / 2f
+        if (kotlin.math.abs(button.scaleX - targetScale) > 0.002f) {
+            button.animate()
+                .scaleX(targetScale)
+                .scaleY(targetScale)
+                .setDuration(50L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
+        } else {
+            button.scaleX = targetScale
+            button.scaleY = targetScale
+        }
     }
 
     fun applyTopBar(
