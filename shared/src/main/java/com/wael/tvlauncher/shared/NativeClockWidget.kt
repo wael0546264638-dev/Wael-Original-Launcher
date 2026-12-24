@@ -470,7 +470,7 @@ class NativeClockWidget(
         updateClockNow()
     }
 
-    private fun computeSmartGreeting(cal: Calendar, hijri: PrayerTimeCalculator.HijriDateInfo): String {
+    private fun computeSmartGreeting(cal: Calendar, hijri: HijriDateInfo): String {
         return when {
             hijri.month == 9 -> "رمضان كريم · تقبّل الله طاعاتكم"
             hijri.month == 10 && hijri.day in 1..3 -> "عيد فطر مبارك · كل عام وأنتم بخير"
