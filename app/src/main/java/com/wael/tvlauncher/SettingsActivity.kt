@@ -1,6 +1,9 @@
 package com.wael.tvlauncher
 
 import android.Manifest
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.app.role.RoleManager
@@ -8539,6 +8542,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dpF(v: Float): Float = v * resources.displayMetrics.density
 
     override fun finish() {
         flushPendingSliders()
