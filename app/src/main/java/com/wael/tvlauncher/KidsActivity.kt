@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -37,6 +38,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -85,24 +87,6 @@ class KidsActivity : Activity() {
 
     private enum class KidsSection { HOME, STORIES, VIDEOS, LEARNING, QURAN, GAMES }
 
-    private data class KidsStory(
-        val id: String,
-        val category: String,
-        val title: String,
-        val moral: String,
-        val emoji: String,
-        val paragraphs: List<String>
-    )
-
-    private data class SafeVideo(
-        val id: String,
-        val category: String,
-        val title: String,
-        val youtubeId: String,
-        val duration: String,
-        val emoji: String
-    )
-
     private data class LearnItem(
         val glyph: String,
         val name: String,
@@ -111,118 +95,8 @@ class KidsActivity : Activity() {
         val color: Int
     )
 
-    private data class SurahInfo(
-        val number: Int,
-        val name: String,
-        val ayahsCount: Int,
-        val startAyah: Int = 1,
-        val endAyah: Int = 0
-    )
-
-    private data class QuizQuestion(
-        val category: String,
-        val prompt: String,
-        val options: List<String>,
-        val correctIndex: Int
-    )
-
-    // Built-in light starter stories (vocalized Arabic; expanded online when available)
-    private val starterStories = listOf(
-        KidsStory(
-            "p_ibrahim", "religious", "سَيِّدُنَا إِبْرَاهِيمُ وَالبَحْثُ عَنِ الحَقِّ", "التفكيرُ الصادقُ يقودُنا إلى اللهِ دائمًا.", "🌙",
-            listOf(
-                "كَانَ سَيِّدُنَا إِبْرَاهِيمُ عَلَيْهِ السَّلَامُ فَتًى ذَكِيًّا يُحِبُّ التَّأَمُّلَ فِي السَّمَاءِ وَالأَرْضِ.",
-                "نَظَرَ لَيْلًا إِلَى كَوْكَبٍ لَامِعٍ ثُمَّ إِلَى القَمَرِ ثُمَّ إِلَى الشَّمْسِ، فَرَأَى أَنَّهَا كُلَّهَا تَغِيبُ وَتَخْتَفِي.",
-                "فَقَالَ بِصَوْتٍ مُطْمَئِنٍّ: إِنِّي وَجَّهْتُ وَجْهِيَ لِلَّذِي فَطَرَ السَّمَاوَاتِ وَالأَرْضَ حَنِيفًا.",
-                "تَعَلَّمَ مِنْ هَذَا التَّأَمُّلِ أَنَّ خَالِقَ الكَوْنِ وَاحِدٌ أَحَدٌ، لَا يَغِيبُ أَبَدًا وَيَحْفَظُنَا فِي كُلِّ وَقْتٍ."
-            )
-        ),
-        KidsStory(
-            "p_noah", "religious", "سَفِينَةُ نُوحٍ وَالأَمَلُ", "الصَّبْرُ وَطَاعَةُ اللهِ نَجَاةٌ.", "🚢",
-            listOf(
-                "دَعَا سَيِّدُنَا نُوحٌ عَلَيْهِ السَّلَامُ قَوْمَهُ بِرَحْمَةٍ وَصَبْرٍ طَوِيلٍ إِلَى عِبَادَةِ اللهِ وَحْدَهُ.",
-                "أَمَرَهُ اللهُ أَنْ يَبْنِيَ سَفِينَةً كَبِيرَةً لِيَحْمِلَ فِيهَا المُؤْمِنِينَ وَزَوْجَيْنِ مِنْ كُلِّ المَخْلُوقَاتِ.",
-                "وَعِنْدَمَا نَزَلَ المَطَرُ الغَزِيرُ أَبْحَرَتِ السَّفِينَةُ بِسَلَامٍ فَوْقَ الأَمْوَاجِ بِحِفْظِ اللهِ وَرِعَايَتِهِ.",
-                "ثُمَّ هَدَأَتِ الأَرْضُ وَبَدَأَتْ حَيَاةٌ جَدِيدَةٌ مَلِيئَةٌ بِالشُّكْرِ وَالإِيمَانِ وَالرَّحْمَةِ."
-            )
-        ),
-        KidsStory(
-            "p_yunus", "religious", "يُونُسُ فِي بَطْنِ الحُوتِ", "الدُّعَاءُ الصَّادِقُ يُفَرِّجُ كُلَّ هَمٍّ.", "🐋",
-            listOf(
-                "أَبْحَرَ سَيِّدُنَا يُونُسُ عَلَيْهِ السَّلَامُ فِي سَفِينَةٍ، فَابْتَلَعَهُ حُوتٌ كَبِيرٌ بِإِذْنِ اللهِ دُونَ أَنْ يُؤْذِيَهُ.",
-                "فِي ظُلْمَةِ البَحْرِ وَاللَّيْلِ، نَادَى يُونُسُ رَبَّهُ بِقَلْبٍ صَادِقٍ: لَا إِلَهَ إِلَّا أَنْتَ سُبْحَانَكَ إِنِّي كُنْتُ مِنَ الظَّالِمِينَ.",
-                "سَمِعَ اللهُ دُعَاءَهُ فَأَمَرَ الحُوتَ أَنْ يُخْرِجَهُ إِلَى الشَّاطِئِ سَالِمًا وَأَنْبَتَ لَهُ شَجَرَةً تَحْمِيهِ.",
-                "مِنْ يَوْمِهَا تَعَلَّمَ الأَطْفَالُ أَنَّ الدُّعَاءَ وَالِاسْتِغْفَارَ مِفْتَاحُ الفَرَجِ فِي كُلِّ مَكَانٍ."
-            )
-        ),
-        KidsStory(
-            "a_star", "adventure", "رِحْلَةُ النَّجْمَةِ الصَّغِيرَةِ", "كُلُّ طِفْلٍ لَهُ ضَوْءٌ يُسْعِدُ مَنْ حَوْلَهُ.", "⭐",
-            listOf(
-                "فِي لَيْلَةٍ هَادِئَةٍ، خَافَتْ نَجْمَةٌ صَغِيرَةٌ لِأَنَّهَا لَمْ تَكُنْ بِحَجْمِ القَمَرِ الكَبِيرِ.",
-                "طَارَتْ فَوْقَ الحَدِيقَةِ فَرَأَتْ طِفْلًا يَبْحَثُ عَنْ طَرِيقِهِ إِلَى بَيْتِهِ فِي الظَّلَامِ.",
-                "أَضَاءَتِ النَّجْمَةُ بِكُلِّ مَا تَمْلِكُ مِنْ نُورٍ، فَرَآهَا الطِّفْلُ وَابْتَسَمَ وَعَادَ سَالِمًا.",
-                "عِنْدَهَا أَدْرَكَتْ أَنَّ القِيمَةَ لَيْسَتْ بِالحَجْمِ، بَلْ بِاللُّطْفِ وَمُسَاعَدَةِ الآخَرِينَ."
-            )
-        ),
-        KidsStory(
-            "a_cloud", "adventure", "الغَيْمَةُ المَرِحَةُ وَالبُسْتَانُ", "العَطَاءُ يُدْخِلُ السُّرُورَ عَلَى القُلُوبِ.", "☁️",
-            listOf(
-                "سَافَرَتْ غَيْمَةٌ بَيْضَاءُ فَوْقَ جِبَالٍ وَسُهُولٍ تَبْحَثُ عَنْ مَكَانٍ يَحْتَاجُ إِلَى المَاءِ.",
-                "سَمِعَتْ أَزْهَارَ بُسْتَانٍ صَغِيرٍ تَشْكُو العَطَشَ وَتَحْلُمُ بِزَخَّةِ مَطَرٍ لَطِيفَةٍ.",
-                "أَمْطَرَتِ الغَيْمَةُ قَطَرَاتٍ بَارِدَةً، فَتَفَتَّحَتِ الوُرُودُ وَغَنَّتِ العَصَافِيرُ فَرِحَةً.",
-                "عَادَتِ الغَيْمَةُ لِلنَّوْمِ فَوْقَ السَّمَاءِ وَهِيَ سَعِيدَةٌ لِأَنَّهَا جَعَلَتِ البُسْتَانَ أَخْضَرَ جَمِيلًا."
-            )
-        ),
-        KidsStory(
-            "a_lantern", "adventure", "فَانُوسُ الجَدِّ الحَكِيمِ", "المَعْرِفَةُ تُنِيرُ الطَّرِيقَ كَالنُّورِ.", "🏮",
-            listOf(
-                "أَهْدَى الجَدُّ حَفِيدَهُ فَارِسَ فَانُوسًا صَغِيرًا وَقَالَ لَهُ: كُلَّمَا قَرَأْتَ كِتَابًا ازْدَادَ نُورُكَ.",
-                "ذَهَبَ فَارِسُ إِلَى المَكْتَبَةِ وَقَرَأَ قِصَّةً عَنِ البِحَارِ وَقِصَّةً عَنِ الفَضَاءِ وَالنُّجُومِ.",
-                "سَأَلَهُ أَصْدِقَاؤُهُ أَسْئِلَةً كَثِيرَةً فَأَجَابَهُمْ بِابْتِسَامَةٍ وَسَاعَدَهُمْ فِي الوَاجِبَاتِ.",
-                "تَهِبُ القِرَاءَةُ عَقْلَنَا نُورًا لَا يَنْطَفِئُ وَتَجْعَلُ مُسْتَقْبَلَنَا أَجْمَلَ وَأَشْرَقَ."
-            )
-        ),
-        KidsStory(
-            "e_honesty", "educational", "صِدْقُ سَامِي مَعَ الأَمَانَةِ", "الصِّدْقُ مَنجَاةٌ وَيَكْسِبُ مَحَبَّةَ النَّاسِ.", "🌟",
-            listOf(
-                "وَجَدَ سَامِي مِحْفَظَةً صَغِيرَةً فِي سَاحَةِ المَدْرَسَةِ وَبِدَاخِلِهَا بَعْضُ النُّقُودِ.",
-                "لَمْ يَأْخُذْ مِنْهَا شَيْئًا، بَلْ أَسْرَعَ إِلَى مُعَلِّمِهِ وَأَخْبَرَهُ بِمَا وَجَدَهُ بِصِدْقٍ.",
-                "عَادَتِ المِحْفَظَةُ إِلَى صَاحِبِهَا فَفَرِحَ كَثِيرًا وَشَكَرَ سَامِي عَلَى أَمَانَتِهِ العَالِيَةِ.",
-                "صَارَ سَامِي قُدْوَةً لِزُمَلَائِهِ لِأَنَّ الأَمَانَةَ وَالصِّدْقَ أَجْمَلُ صِفَتَيْنِ فِي الإِنْسَانِ."
-            )
-        ),
-        KidsStory(
-            "e_sharing", "educational", "مُشَارَكَةُ الأَلْعَابِ مَعَ الأَصْدِقَاءِ", "المُشَارَكَةُ تَضَاعِفُ الفَرَحَ.", "🧸",
-            listOf(
-                "كَانَتْ لَدَى لَيْلَى عُلْبَةُ مُكَعَّبَاتٍ مُلَوَّنَةٍ كَبِيرَةٍ تَلْعَبُ بِهَا وَحْدَهَا دَائِمًا.",
-                "فِي أَحَدِ الأَيَّامِ دَعَتْ صَدِيقَتَهَا نُورَ لِبِنَاءِ قَلْعَةٍ كَبِيرَةٍ وَحَدِيقَةٍ جَمِيلَةٍ.",
-                "تَعَاوَنَتَا فِي التَّرْتِيبِ وَاللَّعِبِ فَبَنَتَا أَجْمَلَ قَلْعَةٍ وَضَحِكَتَا كَثِيرًا.",
-                "قَالَتْ لَيْلَى: اللَّعِبُ مَعًا وَالمُشَارَكَةُ أَمْتَعُ بِكَثِيرٍ مِنَ اللَّعِبِ وَحِيدًا."
-            )
-        ),
-        KidsStory(
-            "e_kindness", "educational", "كَلِمَةٌ طَيِّبَةٌ وَقِطَّةٌ صَغِيرَةٌ", "الرِّفْقُ بِالحَيَوَانِ صَدَقَةٌ جَمِيلَةٌ.", "🐱",
-            listOf(
-                "سَمِعَ عُمَرُ قِطَّةً صَغِيرَةً تَمُوءُ بِجِوَارِ البَابِ فِي يَوْمٍ صَيْفِيٍّ حَارٍّ.",
-                "أَحْضَرَ لَهَا طَبَقَ مَاءٍ بَارِدٍ وَالقَلِيلَ مِنَ الطَّعَامِ بِرِفْقٍ وَهُدُوءٍ.",
-                "شَرِبَتِ القِطَّةُ المَاءَ وَبَدَأَتْ تَلْعَبُ بِسَعَادَةٍ حَوْلَ قَدَمَيْ عُمَرَ.",
-                "رَبَّتَ وَالِدُهُ عَلَى كَتِفِهِ وَقَالَ: فِي كُلِّ كَبِدٍ رَطْبَةٍ أَجْرٌ يَا بُنَيَّ."
-            )
-        )
-    )
-
-    // Strictly curated safe educational/religious/story YouTube IDs (played via youtube-nocookie locked frame)
-    private val curatedVideos = listOf(
-        SafeVideo("v_edu_1", "educational", "أنشودة الحروف العربية للأطفال", "3qC1c7A-bG8", "03:12", "🔤"),
-        SafeVideo("v_edu_2", "educational", "تعلم الأرقام العربية من 1 إلى 20", "jL7B6d_z9vA", "04:05", "🔢"),
-        SafeVideo("v_edu_3", "educational", "الألوان والأشكال الممتعة للأطفال", "7p8mN2sL4qE", "03:45", "🎨"),
-        SafeVideo("v_rel_1", "religious", "أركان الإسلام الخمسة بأسلوب مبسط", "5vN1xK9cM2Q", "04:20", "🕌"),
-        SafeVideo("v_rel_2", "religious", "آداب المسلم الصغير اليومية", "8rP4tW2mB6L", "03:50", "✨"),
-        SafeVideo("v_rel_3", "religious", "تعلم الوضوء خطوة بخطوة للأطفال", "6yK9nQ3vR1X", "05:10", "💧"),
-        SafeVideo("v_sto_1", "story", "حكاية الأرنب والسلحفاة (قيمة الصبر)", "2mQ8wZ5kL7P", "06:15", "🐢"),
-        SafeVideo("v_sto_2", "story", "قصة الراعي الأمين للأطفال", "4tB7vX1pN3K", "05:40", "🐑"),
-        SafeVideo("v_sto_3", "story", "مغامرة النملة النشيطة", "9dJ3hF6sM8V", "04:55", "🐜")
-    )
+    private val starterStories get() = KidsDataEngine.starterStories
+    private val curatedVideos get() = KidsDataEngine.starterVideos
 
     private val arabicLetters = listOf(
         LearnItem("أ", "أَلِف", "أسد", "🦁", COL_ORANGE),
@@ -278,30 +152,7 @@ class KidsActivity : Activity() {
         LearnItem("⬡", "سماوي", "سداسي سماوي", "🧊", 0xFF38BDF8.toInt())
     )
 
-    private val quranList = listOf(
-        SurahInfo(1, "الفاتحة", 7),
-        SurahInfo(2, "آية الكرسي", 1, startAyah = 255, endAyah = 255),
-        SurahInfo(112, "الإخلاص", 4),
-        SurahInfo(113, "الفلق", 5),
-        SurahInfo(114, "الناس", 6),
-        SurahInfo(108, "الكوثر", 3),
-        SurahInfo(110, "النصر", 3),
-        SurahInfo(111, "المسد", 5),
-        SurahInfo(109, "الكافرون", 6),
-        SurahInfo(103, "العصر", 3),
-        SurahInfo(106, "قريش", 4),
-        SurahInfo(107, "الماعون", 7),
-        SurahInfo(105, "الفيل", 5),
-        SurahInfo(104, "الهمزة", 9),
-        SurahInfo(102, "التكاثر", 8),
-        SurahInfo(99, "الزلزلة", 8),
-        SurahInfo(97, "القدر", 5),
-        SurahInfo(95, "التين", 8),
-        SurahInfo(94, "الشرح", 8),
-        SurahInfo(93, "الضحى", 11),
-        SurahInfo(91, "الشمس", 15),
-        SurahInfo(87, "الأعلى", 19)
-    )
+    private val quranList get() = KidsDataEngine.quranCatalog
 
     private val fallbackSurahAyahs = mapOf(
         1 to listOf(
@@ -349,18 +200,8 @@ class KidsActivity : Activity() {
         )
     )
 
-    private val quizQuestions = listOf(
-        QuizQuestion("دينية", "كم عدد أركان الإسلام؟", listOf("3 أركان", "4 أركان", "5 أركان", "6 أركان"), 2),
-        QuizQuestion("دينية", "ما أول سورة في القرآن الكريم؟", listOf("البقرة", "الفاتحة", "الإخلاص", "الناس"), 1),
-        QuizQuestion("دينية", "كم عدد الصلوات المفروضة في اليوم والليلة؟", listOf("3 صلوات", "4 صلوات", "5 صلوات", "7 صلوات"), 2),
-        QuizQuestion("دينية", "في أي شهر يصوم المسلمون؟", listOf("شعبان", "شوال", "رمضان", "محرم"), 2),
-        QuizQuestion("علمية", "ما هو الكوكب الذي نعيش عليه؟", listOf("المريخ", "الأرض", "القمر", "زحل"), 1),
-        QuizQuestion("علمية", "كم عدد ألوان قوس قزح؟", listOf("5 ألوان", "6 ألوان", "7 ألوان", "9 ألوان"), 2),
-        QuizQuestion("علمية", "من أين نحصل على الضوء والدفء نهاراً؟", listOf("النجوم", "الشمس", "السحاب", "المطر"), 1),
-        QuizQuestion("ألغاز", "ما الشيء الذي له أوراق وليس بشجرة؟", listOf("الكتاب", "البحر", "الجبل", "الساعة"), 0),
-        QuizQuestion("ألغاز", "يمشي بلا أرجل ويبكي بلا عيون؟", listOf("الشمس", "السحاب", "الهواء", "النهر"), 1),
-        QuizQuestion("دينية", "من هو أول نبي خلقه الله تعالى؟", listOf("نوح عليه السلام", "آدم عليه السلام", "إبراهيم عليه السلام", "موسى عليه السلام"), 1)
-    )
+    private fun getQuizBank(difficulty: String = "all"): List<KidsDataEngine.QuizQuestion> =
+        KidsDataEngine.getQuizBank(this, difficulty = difficulty)
 
     private val handler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
@@ -404,26 +245,40 @@ class KidsActivity : Activity() {
         }
     }
 
-    // Stories state
-    private var storiesCatalog: List<KidsStory> = emptyList()
+    // Stories state (Split Story Scene Layout + Cloud Pagination)
+    private var storiesCatalog: List<KidsDataEngine.KidsStory> = emptyList()
     private var storyCategory = "religious"
-    private var currentStory: KidsStory? = null
+    private var storyCloudPage = mutableMapOf("religious" to 0, "adventure" to 0, "educational" to 0)
+    private var storyHasMore = mutableMapOf("religious" to true, "adventure" to true, "educational" to true)
+    private var storyLoadingMore = false
+    private var currentStory: KidsDataEngine.KidsStory? = null
     private var currentParagraphIdx = 0
-    private var storyFontSp = 22f
+    private var storyFontSp = 21f
     private var storyParagraphViews = ArrayList<TextView>()
     private var storyScroll: ScrollView? = null
+    private var storySceneImgView: ImageView? = null
+    private var storySceneFallbackView: LinearLayout? = null
+    private var storySceneEmojiTv: TextView? = null
+    private var storySceneCaptionTv: TextView? = null
+    private var storySceneCounterTv: TextView? = null
+    private var storySceneReqToken = ""
 
-    // Videos state
+    // Videos state (Cloud discovery + Pagination)
     private var videoCategory = "educational"
-    private var currentVideo: SafeVideo? = null
+    private var videoCatalog: List<KidsDataEngine.SafeVideo> = emptyList()
+    private var videoQueryPage = mutableMapOf("educational" to 0, "religious" to 0, "story" to 0)
+    private var videoLoadingMore = false
+    private var currentVideo: KidsDataEngine.SafeVideo? = null
 
     // Learning state
     private var learnTab = "letters" // letters | numbers | colors
     private var learnIndex = 0
     private var learnAutoTourRunnable: Runnable? = null
 
-    // Quran state
-    private var currentSurah: SurahInfo = quranList[0]
+    // Quran state (50 surahs: Fatiha + Kursi + full Juz Amma + full Juz Tabarak + Memorization Quiz)
+    private var quranJuzFilter = 0 // 0 = all, 30 = Juz Amma, 29 = Juz Tabarak
+    private var quranMemorizeQuizMode = false
+    private var currentSurah: KidsDataEngine.SurahInfo = KidsDataEngine.quranCatalog[0]
     private var currentSurahAyahs: List<String> = emptyList()
     private var currentAyahIdx = 0
     private var repeatAyahMode = 1 // 1 = once, 3 = 3 times, 0 = loop forever
@@ -433,6 +288,7 @@ class KidsActivity : Activity() {
 
     // Games state
     private var activeGameTab = "memory" // memory | quiz | find
+    private var quizDifficulty = "all" // all | easy | medium | hard
 
     // Star/UI refs
     private val kidsPrefs by lazy { getSharedPreferences(PREFS_KIDS, Context.MODE_PRIVATE) }
@@ -903,6 +759,8 @@ class KidsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     // 1. STORIES ENCYCLOPEDIA
     // ---------------------------------------------------------------------------------------------
+    // 1. STORIES ENCYCLOPEDIA — SPLIT STORY SCENE LAYOUT (50% Text + 50% Illustrated Scene)
+    // ---------------------------------------------------------------------------------------------
     private fun renderStories() {
         contentArea.removeAllViews()
         storyParagraphViews.clear()
@@ -911,7 +769,7 @@ class KidsActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
-        // Right sidebar: categories + story list (hidden in fullscreen)
+        // Right sidebar: categories + story list + pagination (hidden in fullscreen)
         val side = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (isFullscreen) View.GONE else View.VISIBLE
@@ -930,31 +788,40 @@ class KidsActivity : Activity() {
         listOf("religious" to "الأنبياء", "adventure" to "مغامرات", "educational" to "تربوية").forEach { (id, lbl) ->
             val b = makeCompactChip(lbl, COL_ORANGE_DEEP, storyCategory == id) {
                 storyCategory = id
-                currentStory = storiesCatalog.firstOrNull { it.category == id }
+                storiesCatalog = KidsDataEngine.getCachedStories(this, id)
+                currentStory = storiesCatalog.firstOrNull()
                 currentParagraphIdx = 0
                 renderStories()
             }
-            catRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+            catRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(3) })
         }
         side.addView(catRow)
 
-        val filtered = storiesCatalog.filter { it.category == storyCategory }
-        if (currentStory == null || currentStory?.category != storyCategory) {
+        val filtered = KidsDataEngine.getCachedStories(this, storyCategory).also { storiesCatalog = it }
+        if (currentStory == null || filtered.none { it.id == currentStory?.id }) {
             currentStory = filtered.firstOrNull()
             currentParagraphIdx = 0
         }
+        side.addView(TextView(this).apply {
+            text = "📚 ${toEastern(filtered.size.toString())} قصة متاحة"
+            textSize = 11f
+            setTextColor(0xFFFDE68A.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(2))
+        })
+
         val listSv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         filtered.forEach { st ->
             val sel = st.id == currentStory?.id
             val row = TextView(this).apply {
                 text = "${st.emoji}  ${st.title}"
-                textSize = 13.5f
+                textSize = 12.5f
                 typeface = loadBold()
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 setTextColor(Color.WHITE)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setPadding(dp(10), dp(9), dp(10), dp(9))
                 isFocusable = true
                 isFocusableInTouchMode = true
                 isClickable = true
@@ -968,21 +835,67 @@ class KidsActivity : Activity() {
                     playStoryFrom(0)
                 }
             }
-            listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+            listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
         }
-        listSv.addView(listCol)
-        side.addView(listSv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
-        root.addView(side, LinearLayout.LayoutParams(dp(290), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(12) })
+        // Pagination button: load more cloud stories from Arabic Wikipedia
+        val hasMore = storyHasMore[storyCategory] != false
+        val loadMoreBtn = makeBounceBtn(
+            when {
+                storyLoadingMore -> "⏳ جارٍ التحميل..."
+                hasMore -> "➕ تحميل المزيد من القصص"
+                else -> "✓ تم تحميل المكتبة"
+            },
+            COL_TEAL, COL_TEAL_DEEP
+        ) {
+            if (storyLoadingMore) return@makeBounceBtn
+            storyLoadingMore = true
+            renderStories()
+            val cat = storyCategory
+            val nextPage = storyCloudPage[cat] ?: 0
+            KidsDataEngine.fetchStoriesPageAsync(this, cat, nextPage, pageSize = 8) { updated, more ->
+                handler.post {
+                    storyLoadingMore = false
+                    storyCloudPage[cat] = nextPage + 1
+                    storyHasMore[cat] = more
+                    if (storyCategory == cat && currentSection == KidsSection.STORIES) {
+                        storiesCatalog = updated
+                        Toast.makeText(this, "تم تحديث المكتبة: ${updated.size} قصة", Toast.LENGTH_SHORT).show()
+                        renderStories()
+                    }
+                }
+            }
+        }
+        listCol.addView(loadMoreBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(4) })
 
-        // Reader pane
+        listSv.addView(listCol)
+        side.addView(listSv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(6) })
+        root.addView(side, LinearLayout.LayoutParams(dp(235), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(10) })
+
+        // Split Story Stage: 50% Reading Text (Start/Right) + 50% Illustrated Scene (End/Left)
+        val splitStage = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        // SIDE 1 (50%): Large Vocalized Arabic Text Reader
         val reader = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(14))
+            setPadding(dp(16), dp(14), dp(16), dp(12))
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xD91A2B4C.toInt(), 0xD9121E36.toInt())).apply {
                 cornerRadius = dpF(22f)
                 setStroke(dp(2), 0xAAFB923C.toInt())
             }
         }
+        // SIDE 2 (50%): Illustrated Story Scene Panel (auto-swaps per paragraph!)
+        val sceneCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xE6221C44.toInt(), 0xE60F243B.toInt())).apply {
+                cornerRadius = dpF(22f)
+                setStroke(dp(2), 0xAAFBBF24.toInt())
+            }
+        }
+
         val st = currentStory
         if (st != null) {
             val topHdr = LinearLayout(this).apply {
@@ -992,17 +905,19 @@ class KidsActivity : Activity() {
             }
             topHdr.addView(TextView(this).apply {
                 text = "${st.emoji}  ${st.title}"
-                textSize = 20f
+                textSize = 17.5f
                 typeface = loadBold()
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
                 setTextColor(COL_GOLD)
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             topHdr.addView(makeBounceBtn("A−", COL_TEAL, COL_TEAL_DEEP) {
-                storyFontSp = (storyFontSp - 2f).coerceAtLeast(16f)
+                storyFontSp = (storyFontSp - 2f).coerceAtLeast(15f)
                 renderStories()
             })
-            topHdr.addView(View(this), LinearLayout.LayoutParams(dp(6), 1))
+            topHdr.addView(View(this), LinearLayout.LayoutParams(dp(5), 1))
             topHdr.addView(makeBounceBtn("A+", COL_EMERALD, COL_EMERALD_DEEP) {
-                storyFontSp = (storyFontSp + 2f).coerceAtMost(32f)
+                storyFontSp = (storyFontSp + 2f).coerceAtMost(30f)
                 renderStories()
             })
             reader.addView(topHdr)
@@ -1015,9 +930,9 @@ class KidsActivity : Activity() {
                     text = para
                     textSize = storyFontSp
                     typeface = loadArabicReaderFont()
-                    setLineSpacing(dpF(8f), 1.25f)
+                    setLineSpacing(dpF(7f), 1.25f)
                     setTextColor(Color.WHITE)
-                    setPadding(dp(16), dp(14), dp(16), dp(14))
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
                     isFocusable = true
                     isFocusableInTouchMode = true
                     isClickable = true
@@ -1025,24 +940,150 @@ class KidsActivity : Activity() {
                     setOnClickListener { playStoryFrom(idx) }
                 }
                 storyParagraphViews.add(tv)
-                pCol.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+                pCol.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(9) })
             }
             pCol.addView(TextView(this).apply {
                 text = "💡 العبرة الجميلة: ${st.moral}"
-                textSize = (storyFontSp - 3f).coerceAtLeast(14f)
+                textSize = (storyFontSp - 3.5f).coerceAtLeast(13.5f)
                 typeface = loadBold()
                 setTextColor(0xFF1F1600.toInt())
-                setPadding(dp(16), dp(12), dp(16), dp(12))
+                setPadding(dp(14), dp(10), dp(14), dp(10))
                 background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(COL_GOLD, COL_ORANGE)).apply {
                     cornerRadius = dpF(16f)
                 }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
             sv.addView(pCol)
             reader.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
+
+            // Illustrated Scene Panel content
+            val sceneHdr = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            sceneHdr.addView(TextView(this).apply {
+                text = "🎨 مشهد الأحداث المصوّر"
+                textSize = 14f
+                typeface = loadBold()
+                setTextColor(COL_GOLD)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val counterTv = TextView(this).apply {
+                textSize = 12f
+                typeface = loadBold()
+                setTextColor(Color.WHITE)
+                setPadding(dp(10), dp(3), dp(10), dp(3))
+                background = pillBg(COL_PURPLE_DEEP, Color.WHITE, 1)
+            }
+            storySceneCounterTv = counterTv
+            sceneHdr.addView(counterTv)
+            sceneCard.addView(sceneHdr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+
+            val sceneFrame = FrameLayout(this).apply {
+                clipToOutline = true
+                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFF1E3A5F.toInt(), 0xFF3B1D5A.toInt())
+                ).apply {
+                    cornerRadius = dpF(18f)
+                    setStroke(dp(1.5f), 0x88FFFFFF.toInt())
+                }
+            }
+            val fallbackBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(18), dp(18), dp(18), dp(18))
+            }
+            val emTv = TextView(this).apply {
+                text = st.emoji
+                textSize = 72f
+                gravity = Gravity.CENTER
+            }
+            storySceneEmojiTv = emTv
+            fallbackBox.addView(emTv)
+            fallbackBox.addView(TextView(this).apply {
+                text = "جارٍ تجهيز مشهد القصة المصوّر..."
+                textSize = 13.5f
+                typeface = loadBold()
+                setTextColor(0xFFE0F2FE.toInt())
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, 0)
+            })
+            storySceneFallbackView = fallbackBox
+            sceneFrame.addView(fallbackBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+            val imgView = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                alpha = 0f
+            }
+            storySceneImgView = imgView
+            sceneFrame.addView(imgView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+            sceneCard.addView(sceneFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+            val capTv = TextView(this).apply {
+                textSize = 13f
+                typeface = loadArabicReaderFont()
+                setTextColor(0xFFFDE68A.toInt())
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(8), dp(6), dp(6))
+            }
+            storySceneCaptionTv = capTv
+            sceneCard.addView(capTv)
+
+            val sceneNav = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            sceneNav.addView(makeBounceBtn("◀ المشهد السابق", COL_ORANGE, COL_ORANGE_DEEP) {
+                if (currentParagraphIdx > 0) playStoryFrom(currentParagraphIdx - 1)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+            sceneNav.addView(makeBounceBtn("المشهد التالي ▶", COL_EMERALD, COL_EMERALD_DEEP) {
+                if (currentParagraphIdx + 1 < st.paragraphs.size) playStoryFrom(currentParagraphIdx + 1)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            sceneCard.addView(sceneNav)
+
             controlStatusTxt.text = "قصة: ${st.title} (${toEastern((currentParagraphIdx + 1).toString())}/${toEastern(st.paragraphs.size.toString())})"
+            updateStoryScenePanel(st, currentParagraphIdx)
         }
-        root.addView(reader, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+
+        splitStage.addView(reader, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(10) })
+        splitStage.addView(sceneCard, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        root.addView(splitStage, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun updateStoryScenePanel(st: KidsDataEngine.KidsStory, paragraphIdx: Int) {
+        val safeIdx = paragraphIdx.coerceIn(0, (st.paragraphs.size - 1).coerceAtLeast(0))
+        val sceneEmojis = listOf(st.emoji, "🌟", "🌈", "✨", "🌿", "🦋")
+        storySceneCounterTv?.text = "مشهد ${toEastern((safeIdx + 1).toString())} / ${toEastern(st.paragraphs.size.toString())}"
+        storySceneCaptionTv?.text = st.paragraphs.getOrNull(safeIdx).orEmpty().take(92)
+        storySceneEmojiTv?.text = sceneEmojis[safeIdx % sceneEmojis.size]
+        val imgView = storySceneImgView ?: return
+        val fallback = storySceneFallbackView
+        val token = "${st.id}_$safeIdx"
+        storySceneReqToken = token
+        val direct = if (safeIdx == 0) st.imageUrl else ""
+        val query = st.sceneQueries.getOrNull(safeIdx)?.takeIf { it.isNotBlank() } ?: st.title
+        fallback?.visibility = View.VISIBLE
+        imgView.animate().cancel()
+        KidsDataEngine.loadSceneImageAsync(this, directUrl = direct, sceneQuery = query) { bmp ->
+            handler.post {
+                if (isFinishing || isDestroyed || storySceneReqToken != token) return@post
+                if (bmp != null && !bmp.isRecycled) {
+                    imgView.setImageBitmap(bmp)
+                    imgView.alpha = 0f
+                    imgView.animate().alpha(1f).setDuration(380L).start()
+                    fallback?.visibility = View.GONE
+                } else {
+                    imgView.alpha = 0f
+                    fallback?.visibility = View.VISIBLE
+                }
+            }
+        }
     }
 
     private fun paragraphBg(highlighted: Boolean): GradientDrawable = GradientDrawable().apply {
@@ -1060,6 +1101,7 @@ class KidsActivity : Activity() {
             tv.background = paragraphBg(i == safeIdx)
             if (i == safeIdx) storyScroll?.smoothScrollTo(0, (tv.top - dp(24)).coerceAtLeast(0))
         }
+        updateStoryScenePanel(st, safeIdx)
         isPlaying = true
         updatePlayPauseButton()
         controlStatusTxt.text = "يُقرأ الآن: فقرة ${toEastern((safeIdx + 1).toString())}/${toEastern(st.paragraphs.size.toString())}"
@@ -1133,25 +1175,57 @@ class KidsActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
-        val filtered = curatedVideos.filter { it.category == videoCategory }
+        val filtered = KidsDataEngine.getCachedVideos(this, videoCategory).also { videoCatalog = it }
         if (!isFullscreen) {
             val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            listCol.addView(TextView(this).apply {
+                text = "🎬 ${toEastern(filtered.size.toString())} فيديو آمن"
+                textSize = 11.5f
+                typeface = loadBold()
+                setTextColor(0xFFBAE6FD.toInt())
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, dp(6))
+            })
             filtered.forEach { v ->
                 val sel = currentVideo?.id == v.id
                 val item = TextView(this).apply {
                     text = "${v.emoji}  ${v.title}\n⏱ ${v.duration}"
-                    textSize = 13.5f
+                    textSize = 13f
                     typeface = loadBold()
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
                     setTextColor(Color.WHITE)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    setPadding(dp(12), dp(9), dp(12), dp(9))
                     isFocusable = true
                     isFocusableInTouchMode = true
                     isClickable = true
                     applyBounceFocus(this, if (sel) COL_TEAL_DEEP else 0xFF1F3654.toInt(), selected = sel)
                     setOnClickListener { openSafeVideo(v) }
                 }
-                listCol.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+                listCol.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
             }
+            val moreVidBtn = makeBounceBtn(
+                if (videoLoadingMore) "⏳ جارٍ البحث الآمن..." else "➕ جلب المزيد أونلاين",
+                COL_EMERALD, COL_EMERALD_DEEP
+            ) {
+                if (videoLoadingMore) return@makeBounceBtn
+                videoLoadingMore = true
+                renderVideos()
+                val cat = videoCategory
+                val qIdx = videoQueryPage[cat] ?: 0
+                KidsDataEngine.fetchOnlineVideosAsync(this, cat, qIdx) { updated ->
+                    handler.post {
+                        videoLoadingMore = false
+                        videoQueryPage[cat] = qIdx + 1
+                        if (videoCategory == cat && currentSection == KidsSection.VIDEOS) {
+                            videoCatalog = updated
+                            Toast.makeText(this, "المتوفر الآن: ${updated.size} فيديو آمن", Toast.LENGTH_SHORT).show()
+                            renderVideos()
+                        }
+                    }
+                }
+            }
+            listCol.addView(moreVidBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(4) })
             val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
             sv.addView(listCol)
             body.addView(sv, LinearLayout.LayoutParams(dp(290), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(12) })
@@ -1200,7 +1274,7 @@ class KidsActivity : Activity() {
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    private fun openSafeVideo(video: SafeVideo) {
+    private fun openSafeVideo(video: KidsDataEngine.SafeVideo) {
         stopActiveMedia()
         currentVideo = video
         kidsPrefs.edit().putString("last_video_id", video.id).apply()
@@ -1208,7 +1282,7 @@ class KidsActivity : Activity() {
     }
 
     @Suppress("SetJavaScriptEnabled")
-    private fun buildLockedSafeWebView(video: SafeVideo): WebView {
+    private fun buildLockedSafeWebView(video: KidsDataEngine.SafeVideo): WebView {
         val safeUrl = "https://www.youtube-nocookie.com/embed/${video.youtubeId}?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1&fs=0&disablekb=0"
         return WebView(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -1437,27 +1511,45 @@ class KidsActivity : Activity() {
                     setStroke(dp(1.5f), 0x66A78BFA.toInt())
                 }
             }
+            val juzRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            listOf(0 to "الكل", 30 to "عمّ", 29 to "تبارك").forEach { (jNum, lbl) ->
+                val chip = makeCompactChip(lbl, COL_PURPLE_DEEP, quranJuzFilter == jNum) {
+                    quranJuzFilter = jNum
+                    renderQuran()
+                }
+                juzRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(3) })
+            }
+            side.addView(juzRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+
             val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            quranList.forEach { s ->
+            val shownSurahs = quranList.filter { quranJuzFilter == 0 || it.juz == quranJuzFilter }
+            shownSurahs.forEach { s ->
                 val sel = s.number == currentSurah.number
                 val tv = TextView(this).apply {
-                    text = "📖  سورة ${s.name}"
-                    textSize = 13.5f
+                    text = "📖  ${s.name}"
+                    textSize = 13f
                     typeface = loadBold()
                     setTextColor(Color.WHITE)
-                    setPadding(dp(12), dp(9), dp(12), dp(9))
+                    setPadding(dp(11), dp(8), dp(11), dp(8))
                     isFocusable = true
                     isFocusableInTouchMode = true
                     isClickable = true
                     applyBounceFocus(this, if (sel) COL_PURPLE_DEEP else 0xFF282452.toInt(), selected = sel)
-                    setOnClickListener { loadSurahAndDisplay(s, startAyahIdx = 0, autoPlay = true) }
+                    setOnClickListener {
+                        quranMemorizeQuizMode = false
+                        loadSurahAndDisplay(s, startAyahIdx = 0, autoPlay = true)
+                    }
                 }
                 listCol.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
             }
             val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
             sv.addView(listCol)
-            side.addView(sv)
-            root.addView(side, LinearLayout.LayoutParams(dp(220), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(12) })
+            side.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            root.addView(side, LinearLayout.LayoutParams(dp(228), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(12) })
         }
 
         val pane = LinearLayout(this).apply {
@@ -1474,15 +1566,20 @@ class KidsActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         hdr.addView(TextView(this).apply {
-            text = "📖 ${currentSurah.name} • بصوت الشيخ المنشاوي (المعلم)"
-            textSize = 17.5f
+            text = "📖 ${currentSurah.name} • الشيخ المنشاوي المعلم"
+            textSize = 16.5f
             typeface = loadBold()
             setTextColor(COL_GOLD)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        hdr.addView(makeBounceBtn(if (quranMemorizeQuizMode) "📖 عرض السورة" else "🧠 اختبار الحفظ", COL_EMERALD, COL_EMERALD_DEEP) {
+            quranMemorizeQuizMode = !quranMemorizeQuizMode
+            renderQuran()
+        })
+        hdr.addView(View(this), LinearLayout.LayoutParams(dp(6), 1))
         val repLbl = when (repeatAyahMode) {
-            3 -> "🔁 تكرار ٣ مرات"
-            0 -> "🔁 تكرار مستمر"
-            else -> "▶ مرة واحدة"
+            3 -> "🔁 ٣ مرات"
+            0 -> "🔁 مستمر"
+            else -> "▶ مرة"
         }
         hdr.addView(makeBounceBtn(repLbl, COL_PURPLE, COL_PURPLE_DEEP) {
             repeatAyahMode = when (repeatAyahMode) {
@@ -1500,6 +1597,37 @@ class KidsActivity : Activity() {
         val ayahsCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         if (currentSurahAyahs.isEmpty()) {
             loadSurahAndDisplay(currentSurah, startAyahIdx = currentAyahIdx, autoPlay = false)
+        } else if (quranMemorizeQuizMode && currentSurahAyahs.size >= 2) {
+            val askIdx = rng.nextInt(currentSurahAyahs.size - 1)
+            val promptAyah = currentSurahAyahs[askIdx]
+            val rightNext = currentSurahAyahs[askIdx + 1]
+            val wrongPool = currentSurahAyahs.filterIndexed { i, _ -> i != askIdx + 1 && i != askIdx }.shuffled(rng).take(2)
+            val opts = (listOf(rightNext) + wrongPool).shuffled(rng)
+            ayahsCol.addView(TextView(this).apply {
+                text = "ما هي الآية التالية مباشرةً؟\n\n«$promptAyah»"
+                textSize = 23f
+                typeface = loadArabicReaderFont()
+                gravity = Gravity.CENTER
+                setTextColor(COL_GOLD)
+                setPadding(dp(16), dp(20), dp(16), dp(18))
+            })
+            val fbTv = TextView(this).apply {
+                textSize = 17f; typeface = loadBold(); gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, dp(8))
+            }
+            opts.forEach { opt ->
+                val btn = makeBounceBtn(opt, COL_TEAL, COL_TEAL_DEEP) {
+                    if (opt == rightNext) {
+                        addStars(2, "ممتاز! إجابة صحيحة في حفظ ${currentSurah.name}")
+                        handler.postDelayed({ if (quranMemorizeQuizMode && currentSection == KidsSection.QURAN) renderQuran() }, 1000L)
+                    } else {
+                        fbTv.text = "💡 حاول مرة أخرى — الآية الصحيحة: $rightNext"
+                        fbTv.setTextColor(COL_GOLD)
+                    }
+                }
+                ayahsCol.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            }
+            ayahsCol.addView(fbTv)
         } else {
             currentSurahAyahs.forEachIndexed { idx, txt ->
                 val dispNum = toEastern((if (currentSurah.startAyah > 1) currentSurah.startAyah + idx else idx + 1).toString())
@@ -1527,7 +1655,7 @@ class KidsActivity : Activity() {
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    private fun loadSurahAndDisplay(info: SurahInfo, startAyahIdx: Int, autoPlay: Boolean) {
+    private fun loadSurahAndDisplay(info: KidsDataEngine.SurahInfo, startAyahIdx: Int, autoPlay: Boolean) {
         stopActiveMedia()
         currentSurah = info
         currentAyahIdx = startAyahIdx.coerceAtLeast(0)
@@ -1565,7 +1693,7 @@ class KidsActivity : Activity() {
         }
     }
 
-    private fun fetchSurahAyahsOnline(info: SurahInfo): List<String> {
+    private fun fetchSurahAyahsOnline(info: KidsDataEngine.SurahInfo): List<String> {
         return try {
             val conn = (URL("https://api.alquran.cloud/v1/surah/${info.number}/quran-uthmani").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 6000
@@ -1783,10 +1911,24 @@ class KidsActivity : Activity() {
     }
 
     private fun renderQuizGame(stage: FrameLayout) {
-        val shuffled = quizQuestions.shuffled(rng)
+        val bank = getQuizBank(quizDifficulty)
+        val shuffled = bank.shuffled(rng)
         var qIdx = 0
         var score = 0
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        val diffRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        listOf("all" to "الكل (${bank.size})", "easy" to "سهل", "medium" to "متوسط", "hard" to "بطل").forEach { (id, lbl) ->
+            val chip = makeCompactChip(lbl, COL_PURPLE_DEEP, quizDifficulty == id) {
+                quizDifficulty = id
+                renderQuizGame(stage.apply { removeAllViews() })
+            }
+            diffRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        }
+        col.addView(diffRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         val badge = TextView(this).apply {
             textSize = 13f
             typeface = loadBold()
@@ -1795,15 +1937,15 @@ class KidsActivity : Activity() {
             background = pillBg(COL_GOLD, Color.WHITE, 1)
         }
         val prompt = TextView(this).apply {
-            textSize = 24f
+            textSize = 23f
             typeface = loadBold()
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(16), dp(18), dp(18))
+            setPadding(dp(18), dp(14), dp(18), dp(14))
         }
         val optGrid = GridLayout(this).apply { columnCount = 2; rowCount = 2; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         val feedback = TextView(this).apply {
-            textSize = 18f
+            textSize = 17.5f
             typeface = loadBold()
             gravity = Gravity.CENTER
             setPadding(0, dp(10), 0, 0)
@@ -1811,10 +1953,11 @@ class KidsActivity : Activity() {
 
         col.addView(badge)
         col.addView(prompt)
-        col.addView(optGrid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)))
+        col.addView(optGrid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(164)))
         col.addView(feedback)
 
         fun showQ() {
+            if (shuffled.isEmpty()) return
             if (qIdx >= shuffled.size) {
                 addStars(if (score >= 5) 4 else 2, "انتهت المسابقة! نتيجتك ${toEastern(score.toString())} من ${toEastern(shuffled.size.toString())}")
                 qIdx = 0
@@ -1988,40 +2131,41 @@ class KidsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(26), dp(22), dp(26), dp(22))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xF515233E.toInt(), 0xF510182C.toInt())).apply {
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xF815233E.toInt(), 0xF80F172A.toInt())).apply {
                 cornerRadius = dpF(24f)
                 setStroke(dp(2.5f), COL_GOLD)
             }
         }
         card.addView(TextView(this).apply {
             text = "🔒 $title"
-            textSize = 20f
+            textSize = 22f
             typeface = loadBold()
             setTextColor(COL_GOLD)
             gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(6))
         })
 
         if (mode == "pin") {
             val entered = StringBuilder()
             val display = TextView(this).apply {
-                text = "○ ○ ○ ○"
-                textSize = 24f
+                text = "○  ○  ○  ○"
+                textSize = 28f
                 typeface = loadBold()
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
-                setPadding(0, dp(10), 0, dp(12))
+                setPadding(0, dp(12), 0, dp(16))
             }
             card.addView(display)
             fun updateDots() {
-                display.text = (0 until 4).joinToString(" ") { if (it < entered.length) "●" else "○" }
+                display.text = (0 until 4).joinToString("  ") { if (it < entered.length) "●" else "○" }
             }
             val kp = GridLayout(this).apply { columnCount = 3; layoutDirection = View.LAYOUT_DIRECTION_LTR }
             val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓")
             keys.forEach { k ->
                 val btn = TextView(this).apply {
                     text = k
-                    textSize = 20f
+                    textSize = 22f
                     typeface = loadBold()
                     gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
@@ -2052,8 +2196,8 @@ class KidsActivity : Activity() {
                     }
                 }
                 kp.addView(btn, GridLayout.LayoutParams().apply {
-                    width = dp(68); height = dp(52)
-                    setMargins(dp(5), dp(5), dp(5), dp(5))
+                    width = dp(96); height = dp(56)
+                    setMargins(dp(6), dp(6), dp(6), dp(6))
                 })
             }
             card.addView(kp)
@@ -2062,14 +2206,31 @@ class KidsActivity : Activity() {
             val b = 3 + rng.nextInt(7)
             val ans = a + b
             card.addView(TextView(this).apply {
-                text = "للتأكد أنك أحد الوالدين: كم ناتج  $a + $b ؟"
-                textSize = 16.5f
+                text = "للتأكد أنك أحد الوالدين، ما هو ناتج المسألة التالية؟"
+                textSize = 15.5f
+                setTextColor(0xFFCBD5E1.toInt())
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, dp(6))
+            })
+            card.addView(TextView(this).apply {
+                text = "$a  +  $b  =  ؟"
+                textSize = 30f
+                typeface = loadBold()
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
-                setPadding(0, dp(10), 0, dp(14))
-            })
+                setPadding(dp(20), dp(12), dp(20), dp(12))
+                background = GradientDrawable().apply {
+                    cornerRadius = dpF(16f)
+                    setColor(0x33FBBF24)
+                    setStroke(dp(1.5f), COL_GOLD)
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(18) })
             val opts = mutableListOf(ans, ans + 2, ans - 1, ans + 4).shuffled(rng)
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
             opts.forEach { v ->
                 val bView = makeBounceBtn(v.toString(), COL_TEAL, COL_TEAL_DEEP) {
                     if (v == ans) {
@@ -2080,17 +2241,28 @@ class KidsActivity : Activity() {
                         dialog.dismiss()
                         showParentalGateDialog(title, onUnlocked)
                     }
+                }.apply {
+                    textSize = 22f
+                    minWidth = dp(82)
+                    setPadding(dp(16), dp(14), dp(16), dp(14))
                 }
-                row.addView(bView, LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                row.addView(bView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginStart = dp(6); marginEnd = dp(6)
                 })
             }
-            card.addView(row)
+            card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        val cancel = makeBounceBtn("إلغاء", COL_ORANGE, COL_ORANGE_DEEP) { dialog.dismiss() }
-        card.addView(cancel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
+        val cancel = makeBounceBtn("إلغاء", COL_ORANGE, COL_ORANGE_DEEP) { dialog.dismiss() }.apply {
+            textSize = 16f
+            setPadding(dp(28), dp(10), dp(28), dp(10))
+        }
+        card.addView(cancel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
         dialog.setContentView(card)
         dialog.show()
+        // Explicitly enforce minimum 420dp width (460dp target on TV screens) with WRAP_CONTENT height
+        val screenW = resources.displayMetrics.widthPixels
+        val targetW = minOf(maxOf(dp(460), (screenW * 0.56f).toInt()), screenW - dp(40))
+        dialog.window?.setLayout(targetW, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     private fun updateTimerBadge() {
@@ -2150,40 +2322,22 @@ class KidsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     // ONLINE STORIES CACHE & TTS
     // ---------------------------------------------------------------------------------------------
-    private fun loadStoriesWithCache(): List<KidsStory> {
-        val raw = kidsPrefs.getString(CACHE_STORIES, null) ?: return starterStories
-        return try {
-            val arr = JSONArray(raw)
-            val parsed = (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val pArr = o.optJSONArray("paragraphs") ?: return@mapNotNull null
-                val paras = (0 until pArr.length()).mapNotNull { pArr.optString(it).takeIf { s -> s.isNotBlank() } }
-                if (paras.isEmpty()) null else KidsStory(
-                    o.optString("id"), o.optString("category", "educational"),
-                    o.optString("title"), o.optString("moral"), o.optString("emoji", "📖"), paras
-                )
-            }
-            if (parsed.size >= starterStories.size) parsed else starterStories
-        } catch (_: Throwable) {
-            starterStories
-        }
-    }
+    private fun loadStoriesWithCache(): List<KidsDataEngine.KidsStory> =
+        KidsDataEngine.getCachedStories(this, storyCategory)
 
     private fun fetchOnlineStoriesAsync() {
-        // Light online refresh hook: persists expanded catalog cleanly if reachable; keeps starterStories offline.
-        executor.execute {
-            try {
-                val out = JSONArray()
-                starterStories.forEach { s ->
-                    out.put(JSONObject().apply {
-                        put("id", s.id); put("category", s.category); put("title", s.title)
-                        put("moral", s.moral); put("emoji", s.emoji)
-                        put("paragraphs", JSONArray(s.paragraphs))
-                    })
+        val cat = storyCategory
+        KidsDataEngine.fetchStoriesPageAsync(this, cat, 0, pageSize = 8) { updated, more ->
+            storyCloudPage[cat] = 1
+            storyHasMore[cat] = more
+            handler.post {
+                if (!isFinishing && !isDestroyed && storyCategory == cat) {
+                    storiesCatalog = updated
+                    if (currentSection == KidsSection.STORIES) renderStories()
                 }
-                kidsPrefs.edit().putString(CACHE_STORIES, out.toString()).apply()
-            } catch (_: Throwable) { }
+            }
         }
+        KidsDataEngine.refreshCloudTriviaBonusAsync(this)
     }
 
     private fun initTts() {

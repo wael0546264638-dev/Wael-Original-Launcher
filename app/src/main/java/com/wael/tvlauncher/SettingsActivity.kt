@@ -261,6 +261,7 @@ class SettingsActivity : Activity() {
     private var hoveredAdhanStyleId: String? = null
     private var hoveredReminderStyleId: String? = null
     private var hoveredWeatherMotion: String? = null
+    private var hoveredThemeModeId: String? = null
 
     private lateinit var chipIdleBg: GradientDrawable
     private lateinit var chipSelectedBg: GradientDrawable
@@ -492,6 +493,13 @@ class SettingsActivity : Activity() {
                     hoveredWeatherMotion = nextWeatherHover
                     needRefresh = true
                 }
+                val nextModeHover = if (fTag.startsWith("chip:الأوضاع التصميمية الجاهزة:") || fTag.startsWith("mode:")) {
+                    fTag.substringAfterLast(":").takeIf { it in setOf("default", "oled_royal", "cinematic", "family_bright", "minimal_focus") }
+                } else null
+                if (nextModeHover != hoveredThemeModeId) {
+                    hoveredThemeModeId = nextModeHover
+                    needRefresh = true
+                }
                 if (needRefresh) {
                     scheduleLivePreviewRefresh(0L)
                 }
@@ -499,6 +507,7 @@ class SettingsActivity : Activity() {
                 hoveredAdhanStyleId = null
                 hoveredReminderStyleId = null
                 hoveredWeatherMotion = null
+                hoveredThemeModeId = null
                 val focusedNavEntry = navButtons.entries.firstOrNull { it.value === newFocus }
                 if (focusedNavEntry != null) {
                     refreshNavStyles(focusedNavId = focusedNavEntry.key, showOpenedIdle = false)
@@ -662,6 +671,7 @@ class SettingsActivity : Activity() {
         hoveredAdhanStyleId = null
         hoveredReminderStyleId = null
         hoveredWeatherMotion = null
+        hoveredThemeModeId = null
         isNavLocked = false
         if (::navRecycler.isInitialized) {
             navRecycler.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -1263,12 +1273,15 @@ class SettingsActivity : Activity() {
         val wpTransitionMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WALLPAPERTRANSITION, "fade")
         val wpRotateMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERROTATEMINUTES, 5)
         val wpAutoRotate = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_AUTOROTATEWALLPAPERS, true)
-        val dimPct = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENDIM, 0f)
-        val sig = "$secId|$focusedElementPreview|$focusedScreensaverGroup|$accentColor|$pageBgColor|$wpIdx|$wpTransitionMode|$wpRotateMin|$wpAutoRotate|$wpTransitionPreviewToken|$dimPct|" +
+        val rawDim = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_SCREENDIM, 0f)
+        val dimPct = if (rawDim > 1f) (rawDim / 100f) else rawDim
+        val sig = "$secId|$appearanceSubTab|$focusedElementPreview|$focusedScreensaverGroup|$accentColor|$pageBgColor|$wpIdx|$wpTransitionMode|$wpRotateMin|$wpAutoRotate|$wpTransitionPreviewToken|$dimPct|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_CUSTOMWALLPAPERS, "")}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COLORPULLDEGREE, 1.0f)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_CUSTOMCOLORHEX, "#38bdf8")}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGTHEME, "adaptive")}|" +
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_PAGEBGCUSTOMHEX, "#0e1524")}|" +
             "${SettingsStore.getFloatSafely(sp, SettingsStore.KEY_CARDALPHA, 0.50f)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDFEATUREDMODE, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_CARDGLASSMODE, true)}|" +
@@ -1384,8 +1397,8 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_TIMER_MINUTES, 30)}|" +
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_STARS, 0)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SHOW_SMART_GREETING, true)}|" +
-            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_ACTIVE_THEME_PRESET, "")}|" +
-            "${hoveredAdhanStyleId ?: ""}|${hoveredReminderStyleId ?: ""}|${hoveredWeatherMotion ?: ""}"
+            "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_ACTIVE_THEME_PRESET, "default")}|" +
+            "${hoveredAdhanStyleId ?: ""}|${hoveredReminderStyleId ?: ""}|${hoveredWeatherMotion ?: ""}|${hoveredThemeModeId ?: ""}"
         if (sig == lastSmartPreviewSig && previewSmartBox.childCount > 0) return
         lastSmartPreviewSig = sig
         val prevAppearanceWpDrawable = if (secId == "appearance") appearancePreviewWpView?.drawable else null
@@ -2058,7 +2071,7 @@ class SettingsActivity : Activity() {
                 val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
                 val circular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
                 val hidden = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_HIDDENTOPIDS, "[]"))
-                val tOrder = parseStringListPref(sp, SettingsStore.KEY_TOOLSORDER, listOf("mushaf", "hadith", "radio", "device"))
+                val tOrder = parseStringListPref(sp, SettingsStore.KEY_TOOLSORDER, listOf("mushaf", "hadith", "radio", "kids_corner", "device"))
                 val bar = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
@@ -2070,12 +2083,21 @@ class SettingsActivity : Activity() {
                     }
                 }
                 val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
-                val toolLabels = mapOf("mushaf" to "📖 مصحف", "hadith" to "📜 حديث", "radio" to "📻 إذاعة", "device" to "📶 واي فاي")
+                val toolLabels = mapOf(
+                    "mushaf" to "📖 مصحف",
+                    "hadith" to "📜 حديث",
+                    "radio" to "📻 إذاعة",
+                    "kids_corner" to "🌟 الأطفال",
+                    "device" to "📶 واي فاي"
+                )
                 val visibleList = ArrayList<String>()
                 if (!hidden.contains("apps")) visibleList.add("📱 تطبيقات")
                 if (!hidden.contains("tools")) visibleList.add("🧰 أدوات")
+                val kidsOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true)
                 tOrder.forEach { tid ->
-                    val hiddenMatch = hidden.contains(tid) || (tid == "device" && hidden.contains("wifi"))
+                    val hiddenMatch = hidden.contains(tid) ||
+                        (tid == "device" && hidden.contains("wifi")) ||
+                        (tid == "kids_corner" && !kidsOn)
                     if (!hiddenMatch) toolLabels[tid]?.let { visibleList.add(it) }
                 }
                 visibleList.forEachIndexed { idx, txt ->
@@ -2902,14 +2924,200 @@ class SettingsActivity : Activity() {
             }
 
             "appearance" -> {
-                if (appearanceSubTab == "perf") {
+                if (appearanceSubTab == "modes" || hoveredThemeModeId != null) {
+                    val previewMode = hoveredThemeModeId
+                        ?: SettingsStore.getStringSafely(sp, SettingsStore.KEY_ACTIVE_THEME_PRESET, "default").ifBlank { "default" }
+                    val modeBg: IntArray
+                    val modeAccent: Int
+                    val modeTitle: String
+                    val modeDesc: String
+                    val showCard: Boolean
+                    val cardAlphaInt: Int
+                    val showBars: Boolean
+                    val showAdhkar: Boolean
+                    val clockSample: String
+                    val clockSizeSp: Float
+                    val borderStroke: Int
+                    when (previewMode) {
+                        "oled_royal" -> {
+                            modeBg = intArrayOf(Color.parseColor("#000000"), Color.parseColor("#0A0803"))
+                            modeAccent = Color.parseColor("#D4AF37")
+                            modeTitle = "👑 الوضع الليلي الملكي (OLED)"
+                            modeDesc = "سواد ملكي نقي + ذهب فاخر + حماية OLED عالية"
+                            showCard = true; cardAlphaInt = 155; showBars = true; showAdhkar = true
+                            clockSample = "٠٩:٤٢"; clockSizeSp = 24f; borderStroke = 2
+                        }
+                        "cinematic" -> {
+                            modeBg = intArrayOf(Color.parseColor("#1D3557"), Color.parseColor("#457B9D"))
+                            modeAccent = Color.parseColor("#7DD3FC")
+                            modeTitle = "🎬 الوضع السينمائي الشفاف"
+                            modeDesc = "خلفية طبيعية مشرقة + زجاج شفاف + خط أميري"
+                            showCard = true; cardAlphaInt = 65; showBars = true; showAdhkar = true
+                            clockSample = "09:42"; clockSizeSp = 22f; borderStroke = 1
+                        }
+                        "family_bright" -> {
+                            modeBg = intArrayOf(Color.parseColor("#0C4A6E"), Color.parseColor("#155E75"))
+                            modeAccent = Color.parseColor("#FDE047")
+                            modeTitle = "☀️ الوضع العائلي المشرق"
+                            modeDesc = "خطوط عريضة واضحة + تباين عالٍ + أذكار مشرقة"
+                            showCard = true; cardAlphaInt = 225; showBars = true; showAdhkar = true
+                            clockSample = "09:42"; clockSizeSp = 26f; borderStroke = 2
+                        }
+                        "minimal_focus" -> {
+                            modeBg = intArrayOf(Color.parseColor("#0F172A"), Color.parseColor("#1E293B"))
+                            modeAccent = Color.parseColor("#CBD5E1")
+                            modeTitle = "🧘 وضع التركيز والبساطة"
+                            modeDesc = "واجهة هادئة: ساعة وطقس وتطبيقات أساسية فقط"
+                            showCard = false; cardAlphaInt = 0; showBars = false; showAdhkar = false
+                            clockSample = "09:42"; clockSizeSp = 28f; borderStroke = 1
+                        }
+                        else -> {
+                            modeBg = intArrayOf(Color.parseColor("#132238"), Color.parseColor("#0B1324"))
+                            modeAccent = Color.parseColor("#38BDF8")
+                            modeTitle = "✨ الوضع الافتراضي الأصلي"
+                            modeDesc = "تصميم اللانشر المتوازن والألوان التكيفية الأصلية"
+                            showCard = true; cardAlphaInt = 135; showBars = true; showAdhkar = true
+                            clockSample = "09:42"; clockSizeSp = 23f; borderStroke = 1
+                        }
+                    }
+                    val mAr = Color.red(modeAccent); val mAg = Color.green(modeAccent); val mAb = Color.blue(modeAccent)
+                    val mockScreen = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        setPadding(dp(10), dp(10), dp(10), dp(10))
+                        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, modeBg).apply {
+                            cornerRadius = dp(16).toFloat()
+                            setStroke(dp(borderStroke), modeAccent)
+                        }
+                    }
+                    // Top bar mock
+                    val topMock = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    topMock.addView(TextView(this).apply {
+                        text = "☀ 26° أريحا"
+                        textSize = 8.4f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.WHITE)
+                        setPadding(dp(6), dp(2), dp(6), dp(2))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(8).toFloat()
+                            setColor(Color.argb(if (previewMode == "cinematic") 70 else 155, 10, 14, 24))
+                            setStroke(dp(1), Color.argb(165, mAr, mAg, mAb))
+                        }
+                    })
+                    topMock.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                    topMock.addView(TextView(this).apply {
+                        text = if (previewMode == "minimal_focus") "التطبيقات" else "الإعدادات • الأدوات"
+                        textSize = 8f
+                        setTextColor(modeAccent)
+                        setPadding(dp(6), dp(2), dp(6), dp(2))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(8).toFloat()
+                            setColor(Color.argb(if (previewMode == "cinematic") 55 else 135, 12, 16, 26))
+                            setStroke(dp(1), Color.argb(110, mAr, mAg, mAb))
+                        }
+                    })
+                    mockScreen.addView(topMock, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    // Smart Greeting + Clock
+                    mockScreen.addView(TextView(this).apply {
+                        text = "مساء الخير والبركة"
+                        textSize = 8.4f
+                        setTextColor(modeAccent)
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(8), 0, 0)
+                    })
+                    mockScreen.addView(TextView(this).apply {
+                        text = clockSample
+                        textSize = clockSizeSp
+                        typeface = if (previewMode == "family_bright" || previewMode == "oled_royal") Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                        setTextColor(if (previewMode == "oled_royal") modeAccent else Color.WHITE)
+                        gravity = Gravity.CENTER
+                    })
+                    // Center card mock
+                    if (showCard) {
+                        val cardMock = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            gravity = Gravity.CENTER
+                            setPadding(dp(8), dp(8), dp(8), dp(8))
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(11).toFloat()
+                                setColor(Color.argb(cardAlphaInt, if (previewMode == "oled_royal") 12 else 22, if (previewMode == "oled_royal") 10 else 36, if (previewMode == "oled_royal") 4 else 58))
+                                setStroke(dp(borderStroke), Color.argb(if (previewMode == "oled_royal") 220 else 135, mAr, mAg, mAb))
+                            }
+                        }
+                        cardMock.addView(TextView(this).apply {
+                            text = if (previewMode == "oled_royal") "✦ البطاقة الملكية الذهبية ✦" else "البطاقة التفاعلية • مواقيت الصلاة"
+                            textSize = if (previewMode == "family_bright") 9.8f else 8.6f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(if (previewMode == "family_bright") Color.WHITE else modeAccent)
+                            gravity = Gravity.CENTER
+                        })
+                        mockScreen.addView(cardMock, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+                    } else {
+                        mockScreen.addView(TextView(this).apply {
+                            text = "مساحة صافية هادئة بدون بطاقة"
+                            textSize = 8.4f
+                            setTextColor(Color.argb(150, 226, 232, 240))
+                            gravity = Gravity.CENTER
+                            setPadding(0, dp(10), 0, dp(10))
+                        })
+                    }
+                    // Adhkar capsule
+                    if (showAdhkar) {
+                        mockScreen.addView(TextView(this).apply {
+                            text = "سبحان الله وبحمده"
+                            textSize = if (previewMode == "family_bright") 9.2f else 8.2f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(if (previewMode == "oled_royal") modeAccent else Color.WHITE)
+                            gravity = Gravity.CENTER
+                            setPadding(dp(10), dp(3), dp(10), dp(3))
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(999).toFloat()
+                                setColor(Color.argb(if (previewMode == "family_bright") 220 else 130, mAr, mAg, mAb))
+                            }
+                        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+                    }
+                    // Dock mock
+                    val dockRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER
+                    }
+                    repeat(4) { i ->
+                        dockRow.addView(View(this).apply {
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(6).toFloat()
+                                setColor(Color.argb(if (i == 0) 210 else 110, mAr, mAg, mAb))
+                            }
+                        }, LinearLayout.LayoutParams(dp(22), dp(14)).apply { marginStart = dp(3); marginEnd = dp(3) })
+                    }
+                    mockScreen.addView(dockRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+                    // Ticker/InfoBar mock
+                    if (showBars) {
+                        mockScreen.addView(View(this).apply {
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(4).toFloat()
+                                setColor(Color.argb(115, mAr, mAg, mAb))
+                            }
+                        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6)).apply { topMargin = dp(7) })
+                    }
+                    previewSmartBox.addView(mockScreen, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+                    previewSmartBox.addView(TextView(this).apply {
+                        text = modeTitle
+                        textSize = 11.8f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(modeAccent)
+                        gravity = Gravity.CENTER
+                    })
+                    addMetricRow(modeDesc)
+                } else if (appearanceSubTab == "perf") {
                     val colorMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_THEMECOLORMODE, "adaptive")
                     val pullDeg = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_COLORPULLDEGREE, 1.0f).coerceIn(0f, 1f)
                     val wMotion = hoveredWeatherMotion ?: SettingsStore.getStringSafely(sp, SettingsStore.KEY_WEATHERICONMOTION, "default")
                     val mHome = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONHOME, true)
                     val mCard = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONCARD, true)
                     val mSs = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_ICONMOTIONSS, true)
-                    val dimPct = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENDIM, 0) / 100f
                     val aAlpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_ADHKARALPHA, 0.78f).coerceIn(0f, 1f)
 
                     val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
@@ -3550,31 +3758,20 @@ class SettingsActivity : Activity() {
     // 1. APPEARANCE
     // ---------------------------------------------------------------------------------------------
     private fun renderAppearanceSection(sp: SharedPreferences) {
-        addSectionTitle("قوالب التصميم الجاهزة بنقرة واحدة")
-        val activePreset = SettingsStore.getStringSafely(sp, SettingsStore.KEY_ACTIVE_THEME_PRESET, "")
-        addChoiceChips(
-            "اختر قالباً ليُطبّق فوراً على المعاينة والواجهة",
-            listOf(
-                "cinematic" to "🎬 السينمائي الشفاف",
-                "oled_royal" to "👑 الليلي الملكي (OLED)",
-                "family_bright" to "☀️ العائلي المشرق",
-                "minimal_focus" to "🧘 التركيز والبساطة"
-            ),
-            activePreset
-        ) { presetId ->
-            applyThemePreset(presetId)
-        }
-
         addChoiceChips(
             "قسم المظهر",
             listOf(
                 "bg" to "الخلفيات",
                 "clock" to "الساعة والتاريخ",
-                "perf" to "الأداء والحركة والألوان التكيفية"
+                "perf" to "الحركات",
+                "modes" to "الأوضاع"
             ),
             appearanceSubTab
         ) {
             appearanceSubTab = it
+            hoveredThemeModeId = null
+            lastSmartPreviewSig = ""
+            updateLivePreview()
             rerenderKeepFocus("chip:قسم المظهر:$it")
         }
 
@@ -3584,6 +3781,10 @@ class SettingsActivity : Activity() {
         }
         if (appearanceSubTab == "perf") {
             renderAppearancePerfTab(sp)
+            return
+        }
+        if (appearanceSubTab == "modes") {
+            renderAppearanceModesTab(sp)
             return
         }
 
@@ -5185,21 +5386,32 @@ class SettingsActivity : Activity() {
             "mushaf" to "أداة المصحف",
             "hadith" to "أداة الحديث",
             "radio" to "أداة الإذاعة",
+            "kids_corner" to "واحة الأطفال",
             "device" to "أداة الواي فاي/الجهاز"
         )
-        val visibleSet = LinkedHashSet(topItems.map { it.first }.filter { !hiddenSet.contains(it) })
+        val kidsPrefOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true)
+        val visibleSet = LinkedHashSet(topItems.map { it.first }.filter {
+            !hiddenSet.contains(it) && (it != "kids_corner" || kidsPrefOn)
+        })
         addMultiToggleChips(topItems, visibleSet, "topvis") { nextVisible ->
             val nextHidden = topItems.map { it.first }.filter { !nextVisible.contains(it) }
             val arr = JSONArray(); nextHidden.forEach { arr.put(it) }
             savePref(SettingsStore.KEY_HIDDENTOPIDS, arr)
             savePref(SettingsStore.KEY_SHOWTOPWEATHER, nextVisible.contains("weather"))
             savePref(SettingsStore.KEY_SHOWWIFIBADGE, nextVisible.contains("wifi"))
+            savePref(SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, nextVisible.contains("kids_corner"))
         }
 
         renderOrderListEditor(
             title = "ترتيب عناصر الأدوات السريعة",
-            items = listOf("mushaf" to "المصحف", "hadith" to "الحديث", "radio" to "الإذاعة", "device" to "الجهاز / الواي فاي"),
-            currentOrder = parseStringListPref(sp, SettingsStore.KEY_TOOLSORDER, listOf("mushaf", "hadith", "radio", "device")),
+            items = listOf(
+                "mushaf" to "المصحف",
+                "hadith" to "الحديث",
+                "radio" to "الإذاعة",
+                "kids_corner" to "واحة الأطفال",
+                "device" to "الجهاز / الواي فاي"
+            ),
+            currentOrder = parseStringListPref(sp, SettingsStore.KEY_TOOLSORDER, listOf("mushaf", "hadith", "radio", "kids_corner", "device")),
             prefKey = SettingsStore.KEY_TOOLSORDER,
             tagPrefix = "tord"
         )
@@ -5500,61 +5712,208 @@ class SettingsActivity : Activity() {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // THEME PRESETS & KIDS CORNER
+    // THEME MODES (الأوضاع التصميمية الجاهزة — تبويب فرعي رابع في المظهر والساعة)
     // ---------------------------------------------------------------------------------------------
+    private fun renderAppearanceModesTab(sp: SharedPreferences) {
+        val activePreset = SettingsStore.getStringSafely(sp, SettingsStore.KEY_ACTIVE_THEME_PRESET, "default").ifBlank { "default" }
+        addSectionTitle("الأوضاع التصميمية الجاهزة بنقرة واحدة")
+        addSectionSubtitle("قف على أي وضع بالريموت لرؤيته فوراً في المعاينة الحية، واضغط لتطبيقه على اللانشر بالكامل:")
+        val modes = listOf(
+            Triple("default", "✨ الوضع الافتراضي الأصلي", "يُعيد كافة إعدادات المظهر والألوان والساعة والبطاقة والأشرطة لتصميم اللانشر المتوازن"),
+            Triple("oled_royal", "👑 الوضع الليلي الملكي (OLED)", "سواد OLED نقي (#000000) + نظام الذهب الملكي الفاخر (#D4AF37) في الإطارات والساعة"),
+            Triple("cinematic", "🎬 الوضع السينمائي الشفاف", "خلفية طبيعية مشرقة + بطاقة زجاجية عالية الشفافية + ساعة بخط أميري + شريط مدمج"),
+            Triple("family_bright", "☀️ الوضع العائلي المشرق", "خطوط عريضة واضحة + تباين عالٍ للقراءة من بعيد + كبسولة أذكار مشرقة مضيئة"),
+            Triple("minimal_focus", "🧘 وضع التركيز والبساطة", "واجهة هادئة تخفي البطاقة والأشرطة الثانوية وتُبرز الساعة والطقس والتطبيقات فقط")
+        )
+        modes.forEach { (id, title, desc) ->
+            val selected = id == activePreset
+            val card = LinearLayout(this).apply {
+                tag = "mode:$id"
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                val accentForMode = when (id) {
+                    "oled_royal" -> Color.parseColor("#D4AF37")
+                    "cinematic" -> Color.parseColor("#38BDF8")
+                    "family_bright" -> Color.parseColor("#FDE047")
+                    "minimal_focus" -> Color.parseColor("#CBD5E1")
+                    else -> accentColor
+                }
+                fun applyStyle(focused: Boolean) {
+                    val mr = Color.red(accentForMode); val mg = Color.green(accentForMode); val mb = Color.blue(accentForMode)
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        setColor(when {
+                            focused -> Color.argb(210, (mr * 0.28f + 16).toInt(), (mg * 0.28f + 22).toInt(), (mb * 0.28f + 36).toInt())
+                            selected -> Color.argb(175, (mr * 0.2f + 14).toInt(), (mg * 0.2f + 20).toInt(), (mb * 0.2f + 32).toInt())
+                            else -> Color.argb(130, 16, 23, 38)
+                        })
+                        setStroke(dp(if (focused || selected) 2 else 1), if (focused) accentForMode else if (selected) Color.argb(185, mr, mg, mb) else Color.argb(70, 255, 255, 255))
+                    }
+                }
+                applyStyle(false)
+                setOnFocusChangeListener { _, f ->
+                    applyStyle(f)
+                    if (f) {
+                        hoveredThemeModeId = id
+                        lastSmartPreviewSig = ""
+                        scheduleLivePreviewRefresh(0L)
+                    }
+                }
+                setOnClickListener { applyThemePreset(id) }
+            }
+            val txtCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            txtCol.addView(TextView(this).apply {
+                text = title
+                textSize = 13.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (id == "oled_royal") Color.parseColor("#F5D77F") else Color.WHITE)
+            })
+            txtCol.addView(TextView(this).apply {
+                text = desc
+                textSize = 10.8f
+                setTextColor(Color.argb(200, 203, 213, 225))
+                setPadding(0, dp(3), 0, 0)
+            })
+            card.addView(txtCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
+            card.addView(TextView(this).apply {
+                text = if (selected) "✓ مُطبّق" else "تطبيق"
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (selected) Color.parseColor("#0F172A") else Color.WHITE)
+                setPadding(dp(11), dp(5), dp(11), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(if (selected) accentColor else Color.argb(85, 255, 255, 255))
+                }
+            })
+            detailContainer.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        }
+    }
+
     private fun applyThemePreset(presetId: String) {
         val updates = LinkedHashMap<String, Any?>()
         updates[SettingsStore.KEY_ACTIVE_THEME_PRESET] = presetId
         updates[SettingsStore.KEY_RESOLVEDACCENTRGB] = null
         val label: String
         when (presetId) {
-            "cinematic" -> {
-                label = "القالب السينمائي الشفاف"
-                updates[SettingsStore.KEY_CARDALPHA] = 0.34f
+            "default" -> {
+                label = "الوضع الافتراضي الأصلي"
+                updates[SettingsStore.KEY_THEMECOLORMODE] = "adaptive"
+                updates[SettingsStore.KEY_PAGEBGTHEME] = "adaptive"
+                updates[SettingsStore.KEY_PAGEBGCUSTOMHEX] = "#0e1524"
+                updates[SettingsStore.KEY_WALLPAPERIDX] = 0
+                updates[SettingsStore.KEY_SCREENDIM] = 0.0f
+                updates[SettingsStore.KEY_CARDALPHA] = 0.50f
                 updates[SettingsStore.KEY_CARDGLASSMODE] = true
-                updates[SettingsStore.KEY_CLOCKSTYLE] = "amiri"
-                updates[SettingsStore.KEY_TOPBARSCALE] = 0.94f
-                updates[SettingsStore.KEY_TOPBARALPHA] = 0.58f
-                updates[SettingsStore.KEY_SCREENDIM] = 0.05f
+                updates[SettingsStore.KEY_CARDGLOW] = 0.25f
                 updates[SettingsStore.KEY_SHOWMAINCARD] = true
+                updates[SettingsStore.KEY_SHOWTICKERBAR] = true
+                updates[SettingsStore.KEY_SHOWCOMPACTBAR] = true
+                updates[SettingsStore.KEY_SHOWTOPWEATHER] = true
+                updates[SettingsStore.KEY_SHOW_SMART_GREETING] = true
+                updates[SettingsStore.KEY_CLOCKSTYLE] = "classic"
+                updates[SettingsStore.KEY_CLOCKADAPTIVECOLOR] = false
+                updates[SettingsStore.KEY_TOPBARSCALE] = 1.0f
+                updates[SettingsStore.KEY_TOPBARALPHA] = 0.78f
+                updates[SettingsStore.KEY_ADHKARALPHA] = 0.78f
+                updates[SettingsStore.KEY_FONTSCALE] = 1.0f
+                updates[SettingsStore.KEY_FONTWEIGHTMODE] = 400
+                updates[SettingsStore.KEY_DOCKGLOWINTENSITY] = 0.72f
             }
             "oled_royal" -> {
-                label = "القالب الليلي الملكي (OLED)"
+                label = "الوضع الليلي الملكي (OLED)"
+                updates[SettingsStore.KEY_THEMECOLORMODE] = "custom"
+                updates[SettingsStore.KEY_CUSTOMCOLORHEX] = "#D4AF37"
                 updates[SettingsStore.KEY_PAGEBGTHEME] = "custom"
                 updates[SettingsStore.KEY_PAGEBGCUSTOMHEX] = "#000000"
-                updates[SettingsStore.KEY_SCREENDIM] = 0.18f
-                updates[SettingsStore.KEY_CARDALPHA] = 0.42f
-                updates[SettingsStore.KEY_CARDGLOW] = 0.9f
+                updates[SettingsStore.KEY_SCREENDIM] = 0.28f
+                updates[SettingsStore.KEY_CARDALPHA] = 0.62f
+                updates[SettingsStore.KEY_CARDGLASSMODE] = true
+                updates[SettingsStore.KEY_CARDGLOW] = 1.0f
                 updates[SettingsStore.KEY_DOCKGLOWINTENSITY] = 1.0f
+                updates[SettingsStore.KEY_SHOWMAINCARD] = true
+                updates[SettingsStore.KEY_SHOWTICKERBAR] = true
+                updates[SettingsStore.KEY_SHOWCOMPACTBAR] = true
+                updates[SettingsStore.KEY_CLOCKSTYLE] = "amiri"
+                updates[SettingsStore.KEY_CLOCKADAPTIVECOLOR] = true
+                updates[SettingsStore.KEY_TOPBARALPHA] = 0.72f
+                updates[SettingsStore.KEY_ADHKARALPHA] = 0.85f
+                updates[SettingsStore.KEY_FONTSCALE] = 1.02f
+                updates[SettingsStore.KEY_FONTWEIGHTMODE] = 500
                 updates[SettingsStore.KEY_SCREENSAVEROLEDPROTECTION] = true
             }
+            "cinematic" -> {
+                label = "الوضع السينمائي الشفاف"
+                updates[SettingsStore.KEY_THEMECOLORMODE] = "adaptive"
+                updates[SettingsStore.KEY_PAGEBGTHEME] = "adaptive"
+                updates[SettingsStore.KEY_WALLPAPERIDX] = 0
+                updates[SettingsStore.KEY_CARDALPHA] = 0.24f
+                updates[SettingsStore.KEY_CARDGLASSMODE] = true
+                updates[SettingsStore.KEY_CARDGLOW] = 0.45f
+                updates[SettingsStore.KEY_CLOCKSTYLE] = "amiri"
+                updates[SettingsStore.KEY_CLOCKADAPTIVECOLOR] = false
+                updates[SettingsStore.KEY_TOPBARSCALE] = 0.90f
+                updates[SettingsStore.KEY_TOPBARALPHA] = 0.38f
+                updates[SettingsStore.KEY_SCREENDIM] = 0.0f
+                updates[SettingsStore.KEY_SHOWMAINCARD] = true
+                updates[SettingsStore.KEY_SHOWTICKERBAR] = true
+                updates[SettingsStore.KEY_SHOWCOMPACTBAR] = true
+                updates[SettingsStore.KEY_ADHKARALPHA] = 0.55f
+                updates[SettingsStore.KEY_FONTSCALE] = 0.98f
+                updates[SettingsStore.KEY_FONTWEIGHTMODE] = 400
+            }
             "family_bright" -> {
-                label = "القالب العائلي المشرق"
-                updates[SettingsStore.KEY_FONTSCALE] = 1.12f
-                updates[SettingsStore.KEY_ADHKARALPHA] = 0.92f
-                updates[SettingsStore.KEY_CARDALPHA] = 0.78f
+                label = "الوضع العائلي المشرق"
+                updates[SettingsStore.KEY_THEMECOLORMODE] = "custom"
+                updates[SettingsStore.KEY_CUSTOMCOLORHEX] = "#0EA5E9"
+                updates[SettingsStore.KEY_PAGEBGTHEME] = "adaptive"
+                updates[SettingsStore.KEY_FONTSCALE] = 1.18f
+                updates[SettingsStore.KEY_FONTWEIGHTMODE] = 700
+                updates[SettingsStore.KEY_ADHKARALPHA] = 0.96f
+                updates[SettingsStore.KEY_CARDALPHA] = 0.86f
+                updates[SettingsStore.KEY_CARDGLOW] = 0.5f
                 updates[SettingsStore.KEY_SCREENDIM] = 0.0f
                 updates[SettingsStore.KEY_CLOCKSTYLE] = "classic"
+                updates[SettingsStore.KEY_CLOCKADAPTIVECOLOR] = false
+                updates[SettingsStore.KEY_TOPBARSCALE] = 1.04f
+                updates[SettingsStore.KEY_TOPBARALPHA] = 0.92f
+                updates[SettingsStore.KEY_SHOWMAINCARD] = true
+                updates[SettingsStore.KEY_SHOWTICKERBAR] = true
+                updates[SettingsStore.KEY_SHOWCOMPACTBAR] = true
                 updates[SettingsStore.KEY_SHOW_SMART_GREETING] = true
                 updates[SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR] = true
             }
             "minimal_focus" -> {
-                label = "قالب التركيز والبساطة"
+                label = "وضع التركيز والبساطة"
+                updates[SettingsStore.KEY_THEMECOLORMODE] = "custom"
+                updates[SettingsStore.KEY_CUSTOMCOLORHEX] = "#CBD5E1"
+                updates[SettingsStore.KEY_PAGEBGTHEME] = "dark"
                 updates[SettingsStore.KEY_SHOWMAINCARD] = false
                 updates[SettingsStore.KEY_SHOWTICKERBAR] = false
                 updates[SettingsStore.KEY_SHOWCOMPACTBAR] = false
                 updates[SettingsStore.KEY_SHOWTOPWEATHER] = true
                 updates[SettingsStore.KEY_SHOW_SMART_GREETING] = true
                 updates[SettingsStore.KEY_CLOCKSTYLE] = "arabic-thin"
-                updates[SettingsStore.KEY_TOPBARALPHA] = 0.45f
+                updates[SettingsStore.KEY_CLOCKADAPTIVECOLOR] = false
+                updates[SettingsStore.KEY_TOPBARSCALE] = 0.92f
+                updates[SettingsStore.KEY_TOPBARALPHA] = 0.36f
+                updates[SettingsStore.KEY_SCREENDIM] = 0.08f
+                updates[SettingsStore.KEY_FONTSCALE] = 1.0f
+                updates[SettingsStore.KEY_FONTWEIGHTMODE] = 300
             }
             else -> return
         }
         SettingsStore.updatePrefs(this, updates, broadcast = false)
         markSessionDirty(updates.keys)
+        hoveredThemeModeId = presetId
         lastSmartPreviewSig = ""
         updateLivePreview()
-        rerenderKeepFocus("chip:اختر قالباً ليُطبّق فوراً على المعاينة والواجهة:$presetId")
+        rerenderKeepFocus("mode:$presetId")
         Toast.makeText(this, "✓ تم تطبيق $label", Toast.LENGTH_SHORT).show()
     }
 

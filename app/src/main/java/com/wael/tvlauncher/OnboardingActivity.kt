@@ -1335,6 +1335,25 @@ class OnboardingActivity : Activity() {
                     description = "مكتبة ضخمة تضم 1286 محطة إذاعية عربية وإسلامية وعالمية مع تشغيل مستقر في الخلفية، مفضلة سريعة، وإضافة محطات مخصصة، وإمكانية خفض الصوت أثناء الأذان.",
                     accentHex = "#34D399"
                 )
+            ),
+            TourPage(
+                pageTitle = "واحة الأطفال والعائلة",
+                first = TourFeature(
+                    id = 14,
+                    iconRes = R.drawable.ic_sec_kids,
+                    badge = "قسم آمن 100%",
+                    title = "واحة الأطفال: القصص، الفيديو، وتعليم القرآن",
+                    description = "موسوعة قصص مصوّرة ومسموعة بنصفين متقابلين (نص مشكّل مع قارئ صوتي ومشهد مصوّر يتبدل تلقائياً)، مكتبة فيديوهات آمنة بدون إعلانات، وتعليم القرآن الكريم (جزء عمّ وتبارك) بصوت الشيخ المنشاوي المعلم مع اختبار الحفظ.",
+                    accentHex = "#FBBF24"
+                ),
+                second = TourFeature(
+                    id = 15,
+                    iconRes = R.drawable.ic_pill_kids,
+                    badge = "تعلم وألعاب وحماية",
+                    title = "التعليم التفاعلي، الألعاب، النجوم والحماية الأبوية",
+                    description = "صفحات تفاعلية للحروف والأرقام والألوان بنطق عربي فوري، 3 ألعاب ذكاء بالريموت (الذاكرة، بنك +200 سؤال ولغز، أين الحرف)، عدّاد نجوم ذهبية واحتفالات، مع قفل حماية أبوي ومؤقت راحة.",
+                    accentHex = "#EC4899"
+                )
             )
         )
 
@@ -1945,6 +1964,119 @@ class OnboardingActivity : Activity() {
                         row.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
                     }
                     col.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
+
+                14 -> {
+                    // Kids Corner Live Mini Preview: Split Story Scene + Safe Videos + Quran Teacher
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val split = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        gravity = Gravity.CENTER
+                    }
+                    val txtCard = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                        setPadding(dp(7), dp(8), dp(7), dp(8))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(Color.argb(185, 24, 34, 62))
+                            setStroke(dp(1), fColor)
+                        }
+                        addView(TextView(context).apply {
+                            text = "📖 قصة مصوّرة\nوَكَانَ القَمَرُ\nمُنِيرًا فِي السَّمَاءِ"
+                            textSize = 8.4f; typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                        })
+                    }
+                    val sceneCard = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                        setPadding(dp(7), dp(8), dp(7), dp(8))
+                        background = GradientDrawable(
+                            GradientDrawable.Orientation.TL_BR,
+                            intArrayOf(Color.parseColor("#3B1D5A"), Color.parseColor("#0F3D5E"))
+                        ).apply {
+                            cornerRadius = dp(10).toFloat()
+                            setStroke(dp(1), Color.parseColor("#38BDF8"))
+                        }
+                        addView(TextView(context).apply {
+                            text = "🌙✨\nمشهد القصة"
+                            textSize = 10.5f; typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.parseColor("#FDE047")); gravity = Gravity.CENTER
+                        })
+                    }
+                    split.addView(txtCard, LinearLayout.LayoutParams(0, dp(68), 1f).apply { marginEnd = dp(4) })
+                    split.addView(sceneCard, LinearLayout.LayoutParams(0, dp(68), 1f))
+                    col.addView(split, LinearLayout.LayoutParams(MATCH, WRAP))
+
+                    val chips = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        setPadding(0, dp(6), 0, 0)
+                    }
+                    listOf("🎬 فيديو آمن", "🕌 جزء عمّ وتبارك", "🔊 TTS").forEach { lbl ->
+                        chips.addView(TextView(this).apply {
+                            text = lbl; textSize = 7.6f; typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.WHITE)
+                            setPadding(dp(6), dp(3), dp(6), dp(3))
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(999).toFloat()
+                                setColor(Color.argb(130, fr, fg, fb))
+                            }
+                        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(2); marginEnd = dp(2) })
+                    }
+                    col.addView(chips)
+                    val pulse = android.animation.ObjectAnimator.ofFloat(sceneCard, "alpha", 0.72f, 1.0f).apply {
+                        duration = 950L
+                        repeatMode = android.animation.ValueAnimator.REVERSE
+                        repeatCount = android.animation.ValueAnimator.INFINITE
+                        start()
+                    }
+                    activeAnimators.add(pulse)
+                    body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+                }
+
+                15 -> {
+                    // Kids Learning + Mini-Games + Stars + Parental Gate Live Mini Preview
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+                    val tiles = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    }
+                    listOf(
+                        Triple("أ • ب • ت", "الحروف", "#0891B2"),
+                        Triple("١ • ٢ • ٣", "الأرقام", "#059669"),
+                        Triple("🧠 +200", "الألعاب", "#7C3AED")
+                    ).forEachIndexed { idx, (big, sub, hex) ->
+                        val t = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                            setPadding(dp(5), dp(7), dp(5), dp(7))
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(10).toFloat()
+                                setColor(Color.parseColor(hex))
+                                setStroke(dp(1), Color.WHITE)
+                            }
+                            addView(TextView(context).apply { text = big; textSize = 9.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
+                            addView(TextView(context).apply { text = sub; textSize = 7.6f; setTextColor(Color.parseColor("#FEF08A")); gravity = Gravity.CENTER })
+                        }
+                        tiles.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(2); marginEnd = dp(2) })
+                        if (idx == 0) {
+                            val bAnim = android.animation.ObjectAnimator.ofFloat(t, "scaleX", 1f, 1.07f).apply {
+                                duration = 700L; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE; start()
+                            }
+                            activeAnimators.add(bAnim)
+                        }
+                    }
+                    col.addView(tiles, LinearLayout.LayoutParams(MATCH, WRAP))
+                    col.addView(TextView(this).apply {
+                        text = "⭐ نجوم ومكافآت  •  🔒 قفل أبوي  •  ⏳ مؤقت راحة"
+                        textSize = 7.9f; typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.parseColor("#FDE047"))
+                        gravity = Gravity.CENTER
+                        setPadding(dp(8), dp(5), dp(8), dp(5))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(999).toFloat()
+                            setColor(Color.argb(180, 15, 23, 42))
+                            setStroke(dp(1), fColor)
+                        }
+                    }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(8) })
                     body.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
                 }
 
