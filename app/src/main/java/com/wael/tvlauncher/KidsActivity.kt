@@ -1332,7 +1332,7 @@ class KidsActivity : Activity() {
                     val bgIdle = GradientDrawable().apply {
                         cornerRadius = dpF(16f)
                         setColor(if (idx == learnIndex) item.color else NativeResourcePool.withAlpha(item.color, 0.34f))
-                        setStroke(dp(if (idx == learnIndex) 3 else 1.5f), if (idx == learnIndex) Color.WHITE else item.color)
+                        setStroke(dp(if (idx == learnIndex) 3f else 1.5f), if (idx == learnIndex) Color.WHITE else item.color)
                     }
                     val bgFoc = GradientDrawable().apply {
                         cornerRadius = dpF(16f)
@@ -1624,11 +1624,11 @@ class KidsActivity : Activity() {
                     )
                     setDataSource(url)
                     setOnPreparedListener { ready ->
-                        if (currentSection == KidsSection.QURAN && isPlaying) ready.start()
+                                                    if (currentSection == KidsSection.QURAN && this@KidsActivity.isPlaying) ready.start()
                     }
                     setOnCompletionListener {
                         handler.post {
-                            if (currentSection != KidsSection.QURAN || !isPlaying) return@post
+                            if (currentSection != KidsSection.QURAN || !this@KidsActivity.isPlaying) return@post
                             when {
                                 repeatAyahMode == 0 -> playQuranAyah(safeIdx)
                                 repeatAyahMode == 3 && repeatCounter < 2 -> {
@@ -1641,7 +1641,7 @@ class KidsActivity : Activity() {
                                 }
                                 else -> {
                                     repeatCounter = 0
-                                    isPlaying = false
+                                    this@KidsActivity.isPlaying = false
                                     updatePlayPauseButton()
                                     addStars(3, "أتممت تلاوة سورة ${currentSurah.name}!")
                                 }
@@ -1650,7 +1650,7 @@ class KidsActivity : Activity() {
                     }
                     setOnErrorListener { _, _, _ ->
                         if (onFail != null) onFail() else {
-                            isPlaying = false
+                            this@KidsActivity.isPlaying = false
                             updatePlayPauseButton()
                             controlStatusTxt.text = "تحقق من اتصال الإنترنت لتشغيل التلاوة"
                         }
