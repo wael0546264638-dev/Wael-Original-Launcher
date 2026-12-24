@@ -161,6 +161,18 @@ class KidsActivity : Activity() {
         LearnItem(a.emoji, a.name, "${a.sound} • ${a.habitat}", a.emoji, a.colorHex)
     }
 
+    private val fruitLearnList: List<LearnItem> get() = KidsDataEngine.fruitLearningItems.map { f ->
+        LearnItem(f.emoji, f.name, f.detail, f.emoji, f.colorHex)
+    }
+
+    private val vegLearnList: List<LearnItem> get() = KidsDataEngine.vegetableLearningItems.map { v ->
+        LearnItem(v.emoji, v.name, v.detail, v.emoji, v.colorHex)
+    }
+
+    private val bodyLearnList: List<LearnItem> get() = KidsDataEngine.bodyPartLearningItems.map { b ->
+        LearnItem(b.emoji, b.name, b.detail, b.emoji, b.colorHex)
+    }
+
     private val islamLearnList: List<LearnItem> get() = KidsDataEngine.islamAndWuduSteps.map { s ->
         LearnItem(s.emoji, "${s.badge}: ${s.title}", s.detail, s.emoji, s.colorHex)
     }
@@ -247,6 +259,11 @@ class KidsActivity : Activity() {
     private var ttsReady = false
     private var cloudTtsPlayer: MediaPlayer? = null
     private var cloudTtsGen = 0
+    private var animalSfxPlayer: MediaPlayer? = null
+    private var animalSfxGen = 0
+    private var storyAutoReadToken = 0
+    private var storyFallbackTimer: Runnable? = null
+    private var archiveBookPagesMap = mutableMapOf<String, List<String>>()
     private var quranPlayer: MediaPlayer? = null
     private var videoWebView: WebView? = null
     private var nativeVideoView: VideoView? = null
@@ -502,13 +519,13 @@ class KidsActivity : Activity() {
 
     private fun buildUnifiedControlsBar() {
         topActionBarWrap = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setPadding(dp(10), dp(6), dp(10), dp(5))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xD9111E36.toInt(), 0xD91E2A4A.toInt())
+                intArrayOf(0xE00F1C33.toInt(), 0xE01A2847.toInt())
             ).apply {
                 cornerRadius = dpF(16f)
                 setStroke(dp(1.5f), 0x8838BDF8.toInt())
@@ -520,12 +537,18 @@ class KidsActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
+            clipChildren = false
+            clipToPadding = false
         }
 
         fun compactBarBtn(lbl: String, c1: Int, c2: Int, onClick: () -> Unit): TextView =
             makeBounceBtn(lbl, c1, c2, onClick).apply {
-                textSize = 11.5f
-                setPadding(dp(11), dp(6), dp(11), dp(6))
+                textSize = 12f
+                setSingleLine(true)
+                maxLines = 1
+                ellipsize = null
+                setPadding(dp(14), dp(6), dp(14), dp(6))
+                minWidth = 0
             }
 
         homeBackBtn = compactBarBtn("← الرئيسية", COL_GOLD, COL_GOLD_DEEP) { showSection(KidsSection.HOME) }
@@ -533,7 +556,7 @@ class KidsActivity : Activity() {
         nextActionBtn = compactBarBtn("التالية ▶", COL_EMERALD, COL_EMERALD_DEEP) { navigateNextUnified() }
         playPauseBtn = compactBarBtn("▶ تشغيل", COL_TEAL, COL_TEAL_DEEP) { togglePlayPauseUnified() }
         resumeBtn = compactBarBtn("⏩ متابعة", COL_PURPLE, COL_PURPLE_DEEP) { resumeUnified() }
-        autoReadToggleBtn = compactBarBtn("🔁 قراءة تلقائية", COL_EMERALD, COL_EMERALD_DEEP) {
+        autoReadToggleBtn = compactBarBtn("🔁 تلقائي: شغّال", COL_EMERALD, COL_EMERALD_DEEP) {
             storyAutoReadContinuous = !storyAutoReadContinuous
             updateAutoReadButtonStyle()
             Toast.makeText(
@@ -552,8 +575,8 @@ class KidsActivity : Activity() {
             setTextColor(0xFFBAE6FD.toInt())
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            setPadding(dp(10), 0, dp(6), 0)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL
+            setPadding(dp(8), dp(3), dp(8), 0)
         }
 
         val btnLp = { marginEndDp: Int ->
@@ -561,23 +584,25 @@ class KidsActivity : Activity() {
                 marginEnd = dp(marginEndDp)
             }
         }
-        controlsBar.addView(homeBackBtn, btnLp(6))
-        controlsBar.addView(prevActionBtn, btnLp(5))
-        controlsBar.addView(nextActionBtn, btnLp(5))
-        controlsBar.addView(playPauseBtn, btnLp(5))
-        controlsBar.addView(resumeBtn, btnLp(5))
-        controlsBar.addView(autoReadToggleBtn, btnLp(5))
+        controlsBar.addView(homeBackBtn, btnLp(7))
+        controlsBar.addView(prevActionBtn, btnLp(7))
+        controlsBar.addView(nextActionBtn, btnLp(7))
+        controlsBar.addView(playPauseBtn, btnLp(7))
+        controlsBar.addView(resumeBtn, btnLp(7))
+        controlsBar.addView(autoReadToggleBtn, btnLp(7))
         controlsBar.addView(fullscreenBtn, btnLp(4))
 
         val barScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            isFillViewport = false
             clipChildren = false
             clipToPadding = false
+            setPadding(dp(2), dp(2), dp(2), dp(2))
         }
-        barScroll.addView(controlsBar)
+        barScroll.addView(controlsBar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        topActionBarWrap.addView(barScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        topActionBarWrap.addView(controlStatusTxt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        topActionBarWrap.addView(barScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        topActionBarWrap.addView(controlStatusTxt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         mainCol.addView(topActionBarWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6)
@@ -628,7 +653,7 @@ class KidsActivity : Activity() {
                 kidsPrefs.edit().putString("last_learn_tab", learnTab).putInt("last_learn_idx", learnIndex).apply()
                 renderLearning()
                 val item = list[learnIndex]
-                speakArabic("${item.name}. ${item.example}")
+                speakLearnCard(learnIndex, item)
                 controlStatusTxt.text = "${item.name} — ${item.example}"
             }
             KidsSection.QURAN -> {
@@ -671,7 +696,7 @@ class KidsActivity : Activity() {
                 kidsPrefs.edit().putString("last_learn_tab", learnTab).putInt("last_learn_idx", learnIndex).apply()
                 renderLearning()
                 val item = list[learnIndex]
-                speakArabic("${item.name}. ${item.example}")
+                speakLearnCard(learnIndex, item)
                 controlStatusTxt.text = "${item.name} — ${item.example}"
             }
             KidsSection.QURAN -> {
@@ -705,8 +730,18 @@ class KidsActivity : Activity() {
         }
     }
 
+    private fun stopAnimalSfx() {
+        animalSfxGen++
+        try { animalSfxPlayer?.stop() } catch (_: Throwable) { }
+        try { animalSfxPlayer?.release() } catch (_: Throwable) { }
+        animalSfxPlayer = null
+    }
+
     private fun stopSpeechOnly() {
         cloudTtsGen++
+        storyFallbackTimer?.let { handler.removeCallbacks(it) }
+        storyFallbackTimer = null
+        stopAnimalSfx()
         try { cloudTtsPlayer?.stop() } catch (_: Throwable) { }
         try { cloudTtsPlayer?.release() } catch (_: Throwable) { }
         cloudTtsPlayer = null
@@ -715,6 +750,7 @@ class KidsActivity : Activity() {
 
     private fun stopActiveMedia() {
         isPlaying = false
+        storyAutoReadToken++
         videoLoadToken++
         learnAutoTourRunnable?.let { handler.removeCallbacks(it) }
         learnAutoTourRunnable = null
@@ -1019,7 +1055,9 @@ class KidsActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
-        val filtered = KidsDataEngine.getCachedStories(this, storyCategory).also { storiesCatalog = it }
+        val filtered = KidsDataEngine.getCachedStories(this, storyCategory)
+            .filter { KidsDataEngine.isPureArabicScript(it.title) }
+            .also { storiesCatalog = it }
         if (currentStory == null || filtered.none { it.id == currentStory?.id }) {
             currentStory = filtered.firstOrNull()
             currentParagraphIdx = 0
@@ -1141,9 +1179,9 @@ class KidsActivity : Activity() {
             currentParagraphIdx = safeIdx
             val isLastPage = safeIdx == st.paragraphs.lastIndex
 
-            // Layer 1: Gorgeous Painted Storybook Canvas Backdrop (always visible immediately / offline!)
+            // Layer 1: Rich Custom Native Islamic/Kids Vector Storybook Scene (0ms, zero prophet faces!)
             val paintedBackdrop = StorybookCanvasView(this).apply {
-                setTheme(st.category, safeIdx)
+                setScene(st.id, st.title, st.category, safeIdx, st.paragraphs[safeIdx])
             }
             storySceneBackdropView = paintedBackdrop
             bookFrame.addView(paintedBackdrop, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1173,18 +1211,19 @@ class KidsActivity : Activity() {
             }
             bookFrame.addView(botVig, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(290), Gravity.BOTTOM))
 
-            // Small floating status chip while illustration downloads (doesn't cover the painted storybook sky!)
+            // Small floating status chip shown only while downloading real Archive.org / open-library book art
             val loadingChip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(10), dp(4), dp(10), dp(4))
                 background = pillBg(0x990F172A.toInt(), 0x88FBBF24.toInt(), 1)
+                visibility = View.GONE
             }
             val emSmall = TextView(this).apply { text = st.emoji; textSize = 14f }
             storySceneEmojiTv = emSmall
             loadingChip.addView(emSmall)
             loadingChip.addView(TextView(this).apply {
-                text = "  جارٍ رسم لوحة الصفحة..."
+                text = "  جارٍ تحميل صفحة الكتاب..."
                 textSize = 11f
                 typeface = loadBold()
                 setTextColor(0xFFFDE68A.toInt())
@@ -1344,6 +1383,7 @@ class KidsActivity : Activity() {
     private fun turnStoryPage(targetIdx: Int, autoRead: Boolean) {
         val st = currentStory ?: return
         val safeIdx = targetIdx.coerceIn(0, (st.paragraphs.size - 1).coerceAtLeast(0))
+        storyAutoReadToken++
         stopSpeechOnly()
         currentParagraphIdx = safeIdx
         saveStoryProgress()
@@ -1356,19 +1396,69 @@ class KidsActivity : Activity() {
     private fun updateStoryScenePanel(st: KidsDataEngine.KidsStory, paragraphIdx: Int) {
         val safeIdx = paragraphIdx.coerceIn(0, (st.paragraphs.size - 1).coerceAtLeast(0))
         storySceneCounterTv?.text = "صفحة ${toEastern((safeIdx + 1).toString())} / ${toEastern(st.paragraphs.size.toString())}"
-        storySceneBackdropView?.setTheme(st.category, safeIdx)
+        storySceneBackdropView?.setScene(st.id, st.title, st.category, safeIdx, st.paragraphs.getOrNull(safeIdx).orEmpty())
         val imgView = storySceneImgView ?: return
         val loadingChip = storySceneFallbackView
         val token = "${st.id}_$safeIdx"
         storySceneReqToken = token
-        val direct = if (safeIdx == 0) st.imageUrl else ""
-        val paraText = st.paragraphs.getOrNull(safeIdx).orEmpty()
         val query = st.sceneQueries.getOrNull(safeIdx).orEmpty()
+        val paraText = st.paragraphs.getOrNull(safeIdx).orEmpty()
+
+        // If this is an Archive.org Islamic picture book, load real page images per page!
+        val archIdent = when {
+            query.startsWith("archive:") -> query.removePrefix("archive:").substringBefore(":")
+            st.id.startsWith("arch_") -> st.id.removePrefix("arch_")
+                .removePrefix("religious_").removePrefix("adventure_").removePrefix("educational_")
+            else -> ""
+        }
+        val cachedPages = if (archIdent.isNotBlank()) archiveBookPagesMap[archIdent] else null
+        if (archIdent.isNotBlank() && cachedPages == null) {
+            loadingChip?.visibility = View.VISIBLE
+            KidsDataEngine.fetchArchiveBookPageImagesAsync(archIdent) { urls ->
+                handler.post {
+                    archiveBookPagesMap[archIdent] = urls
+                    if (!isFinishing && !isDestroyed && storySceneReqToken == token) {
+                        val pageUrl = urls.getOrNull(safeIdx) ?: st.imageUrl
+                        if (pageUrl.startsWith("https://")) {
+                            loadRealPageBitmap(st, safeIdx, token, pageUrl, query, paraText, imgView, loadingChip)
+                        } else {
+                            loadingChip?.visibility = View.GONE
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        val resolvedUrl = when {
+            !cachedPages.isNullOrEmpty() -> cachedPages.getOrElse(safeIdx) { st.imageUrl }
+            st.imageUrl.startsWith("https://") && safeIdx == 0 -> st.imageUrl
+            else -> ""
+        }
+        if (!resolvedUrl.startsWith("https://")) {
+            imgView.setImageDrawable(null)
+            imgView.alpha = 0f
+            loadingChip?.visibility = View.GONE
+            return
+        }
+        loadRealPageBitmap(st, safeIdx, token, resolvedUrl, query, paraText, imgView, loadingChip)
+    }
+
+    private fun loadRealPageBitmap(
+        st: KidsDataEngine.KidsStory,
+        safeIdx: Int,
+        token: String,
+        directUrl: String,
+        query: String,
+        paraText: String,
+        imgView: ImageView,
+        loadingChip: LinearLayout?
+    ) {
         loadingChip?.visibility = View.VISIBLE
         imgView.animate().cancel()
         KidsDataEngine.loadSceneImageAsync(
             context = this,
-            directUrl = direct,
+            directUrl = directUrl,
             sceneQuery = query,
             storyTitle = st.title,
             category = st.category,
@@ -1380,9 +1470,10 @@ class KidsActivity : Activity() {
                 if (bmp != null && !bmp.isRecycled) {
                     imgView.setImageBitmap(bmp)
                     imgView.alpha = 0f
-                    imgView.animate().alpha(1f).setDuration(460L).start()
+                    imgView.animate().alpha(1f).setDuration(420L).start()
                     loadingChip?.visibility = View.GONE
                 } else {
+                    imgView.setImageDrawable(null)
                     imgView.alpha = 0f
                     loadingChip?.visibility = View.GONE
                 }
@@ -1396,9 +1487,36 @@ class KidsActivity : Activity() {
         setStroke(dp(if (highlighted) 2 else 1), if (highlighted) COL_GOLD else 0x33FFFFFF)
     }
 
+    private fun onPageReadCompleted(story: KidsDataEngine.KidsStory, completedPageIdx: Int, myToken: Int) {
+        if (isFinishing || isDestroyed) return
+        if (myToken != storyAutoReadToken) return
+        if (!isPlaying || currentSection != KidsSection.STORIES) return
+        if (currentStory?.id != story.id) return
+        if (storyAutoReadContinuous) {
+            val nextIdx = completedPageIdx + 1
+            if (nextIdx < story.paragraphs.size) {
+                handler.postDelayed({
+                    if (!isFinishing && !isDestroyed && myToken == storyAutoReadToken && isPlaying && currentSection == KidsSection.STORIES && currentStory?.id == story.id) {
+                        playStoryFrom(nextIdx)
+                    }
+                }, 420L)
+            } else {
+                isPlaying = false
+                updatePlayPauseButton()
+                addStars(2, "أتممت قصة «${story.title}»!")
+                renderStories()
+            }
+        } else {
+            isPlaying = false
+            updatePlayPauseButton()
+            controlStatusTxt.text = "انتهت قراءة الصفحة • اضغط «التالية» أو فعّل التلقائي"
+        }
+    }
+
     private fun playStoryFrom(index: Int) {
         val st = currentStory ?: return
         val safeIdx = index.coerceIn(0, (st.paragraphs.size - 1).coerceAtLeast(0))
+        val myToken = ++storyAutoReadToken
         val pageChanged = safeIdx != currentParagraphIdx
         currentParagraphIdx = safeIdx
         saveStoryProgress()
@@ -1412,28 +1530,14 @@ class KidsActivity : Activity() {
         controlStatusTxt.text = "🎙 قراءة طبيعية: صفحة ${toEastern((safeIdx + 1).toString())}/${toEastern(st.paragraphs.size.toString())}"
 
         val text = st.paragraphs[safeIdx]
-        // Pre-fetch next page's first sentence audio for seamless transitions
+        // Pre-fetch next page's first sentence audio for seamless auto-flip transitions
         st.paragraphs.getOrNull(safeIdx + 1)?.let { nextPara ->
             KidsDataEngine.splitArabicIntoTtsChunks(nextPara).firstOrNull()?.let {
                 KidsDataEngine.prefetchNaturalArabicTts(this, it)
             }
         }
-        speakNaturalArabicChunks(text) {
-            if (!isPlaying || currentSection != KidsSection.STORIES) return@speakNaturalArabicChunks
-            if (storyAutoReadContinuous) {
-                if (currentParagraphIdx + 1 < st.paragraphs.size) {
-                    playStoryFrom(currentParagraphIdx + 1)
-                } else {
-                    isPlaying = false
-                    updatePlayPauseButton()
-                    addStars(2, "أتممت قصة «${st.title}»!")
-                    renderStories()
-                }
-            } else {
-                isPlaying = false
-                updatePlayPauseButton()
-                controlStatusTxt.text = "انتهت قراءة الصفحة • اضغط «التالية» أو فعّل القراءة التلقائية"
-            }
+        speakNaturalArabicChunks(text, allowEstimatedFallback = true) {
+            onPageReadCompleted(st, safeIdx, myToken)
         }
     }
 
@@ -1806,14 +1910,84 @@ class KidsActivity : Activity() {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 3. INTERACTIVE LEARNING (5 Rich Tabs: Letters, Numbers, Colors, Animals & Sounds, Islam & Wudu)
+    // 3. INTERACTIVE LEARNING (8 Rich Tabs + Voice Pronunciation + Real Animal Sounds)
     // ---------------------------------------------------------------------------------------------
     private fun activeLearnList(): List<LearnItem> = when (learnTab) {
         "numbers" -> arabicNumbers
         "colors" -> colorsAndShapes
         "animals" -> animalLearnList
+        "fruits" -> fruitLearnList
+        "vegetables" -> vegLearnList
+        "body" -> bodyLearnList
         "islam" -> islamLearnList
         else -> arabicLetters
+    }
+
+    private fun speakLearnCard(idx: Int, item: LearnItem) {
+        if (learnTab == "animals") {
+            playAnimalCardAudio(idx, item)
+        } else {
+            speakArabic("${item.name}. ${item.example}")
+        }
+    }
+
+    private fun playAnimalCardAudio(idx: Int, item: LearnItem) {
+        val entry = KidsDataEngine.animalLearningItems.getOrNull(idx)
+        if (entry == null || entry.soundUrls.isEmpty()) {
+            speakArabic("${item.name}. ${item.example}")
+            return
+        }
+        stopSpeechOnly()
+        val mySfxGen = animalSfxGen
+        controlStatusTxt.text = "${entry.emoji} ${entry.name} — ${entry.sound} (جارٍ تشغيل الصوت الحقيقي...)"
+        // Speak the animal name first, then immediately play its real online sound effect!
+        speakNaturalArabicChunks(entry.name) {
+            if (isFinishing || isDestroyed || currentSection != KidsSection.LEARNING || learnTab != "animals" || mySfxGen != animalSfxGen) {
+                return@speakNaturalArabicChunks
+            }
+            KidsDataEngine.fetchAnimalSoundFileAsync(this, entry.id, entry.soundUrls) { sfxFile ->
+                handler.post {
+                    if (isFinishing || isDestroyed || currentSection != KidsSection.LEARNING || learnTab != "animals" || mySfxGen != animalSfxGen) {
+                        return@post
+                    }
+                    if (sfxFile == null || !sfxFile.exists()) {
+                        controlStatusTxt.text = "${entry.emoji} ${entry.name} — ${entry.sound}"
+                        return@post
+                    }
+                    try {
+                        animalSfxPlayer?.release()
+                        val mp = MediaPlayer().apply {
+                            setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                    .build()
+                            )
+                            setDataSource(sfxFile.absolutePath)
+                            setOnPreparedListener { ready ->
+                                if (mySfxGen != animalSfxGen) {
+                                    try { ready.release() } catch (_: Throwable) { }
+                                    return@setOnPreparedListener
+                                }
+                                ready.start()
+                                controlStatusTxt.text = "🔊 صوت ${entry.name} الحقيقي!"
+                            }
+                            setOnCompletionListener { finished ->
+                                try { finished.release() } catch (_: Throwable) { }
+                                if (animalSfxPlayer === finished) animalSfxPlayer = null
+                            }
+                            setOnErrorListener { failed, _, _ ->
+                                try { failed.release() } catch (_: Throwable) { }
+                                if (animalSfxPlayer === failed) animalSfxPlayer = null
+                                true
+                            }
+                            prepareAsync()
+                        }
+                        animalSfxPlayer = mp
+                    } catch (_: Throwable) { }
+                }
+            }
+        }
     }
 
     private fun renderLearning() {
@@ -1834,14 +2008,20 @@ class KidsActivity : Activity() {
                 "numbers" to "١ — ٢٠ الأرقام",
                 "colors" to "🎨 الألوان والأشكال",
                 "animals" to "🦁 الحيوانات وأصواتها",
-                "islam" to "🕌 أركان الإسلام والوضوء"
+                "fruits" to "🍎 الفواكه",
+                "vegetables" to "🥕 الخضروات",
+                "body" to "🧠 أعضاء الجسم",
+                "islam" to "🕌 الوضوء والصلاة"
             ).forEach { (id, lbl) ->
                 val chip = makeCompactChip(lbl, COL_EMERALD_DEEP, learnTab == id) {
+                    stopSpeechOnly()
                     learnTab = id
                     learnIndex = 0
                     kidsPrefs.edit().putString("last_learn_tab", id).putInt("last_learn_idx", 0).apply()
                     renderLearning()
                 }
+                chip.setSingleLine(true)
+                chip.ellipsize = null
                 tabs.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
             }
             val tabsHs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
@@ -1896,10 +2076,10 @@ class KidsActivity : Activity() {
         root.addView(bigCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (isFullscreen) ViewGroup.LayoutParams.MATCH_PARENT else dp(122)).apply { bottomMargin = dp(10) })
 
         if (!isFullscreen) {
-            val isRichCardTab = learnTab == "animals" || learnTab == "islam"
+            val isRichCardTab = learnTab in setOf("animals", "fruits", "vegetables", "body", "islam")
             val cols = when (learnTab) {
                 "colors" -> 5
-                "animals", "islam" -> 4
+                "animals", "fruits", "vegetables", "body", "islam" -> 4
                 else -> 7
             }
             val grid = GridLayout(this).apply {
@@ -1942,12 +2122,12 @@ class KidsActivity : Activity() {
                                 intArrayOf(item.color, NativeResourcePool.mixColor(item.color, Color.BLACK, 0.28f))
                             ).apply { cornerRadius = dpF(24f); setStroke(dp(3), Color.WHITE) }
                             controlStatusTxt.text = "${item.name} — ${item.example}"
-                            speakArabic("${item.name}. ${item.example}")
+                            speakLearnCard(idx, item)
                         }
                     }
                     setOnClickListener {
                         learnIndex = idx
-                        speakArabic("${item.name}. ${item.example}")
+                        speakLearnCard(idx, item)
                         bounceView(bigCard, 1.04f)
                         handler.postDelayed({ bounceView(bigCard, 1.0f) }, 220L)
                     }
@@ -1961,7 +2141,7 @@ class KidsActivity : Activity() {
                 })
                 tile.addView(TextView(this).apply {
                     text = item.name
-                    textSize = if (isRichCardTab) 12f else 10.5f
+                    textSize = if (isRichCardTab) 12.5f else 10.5f
                     typeface = if (isRichCardTab) loadBold() else Typeface.DEFAULT
                     setTextColor(0xF5FFFFFF.toInt())
                     maxLines = if (isRichCardTab) 2 else 1
@@ -1970,7 +2150,7 @@ class KidsActivity : Activity() {
                 })
                 val lp = GridLayout.LayoutParams().apply {
                     width = 0
-                    height = dp(if (isRichCardTab) 86 else 66)
+                    height = dp(if (isRichCardTab) 90 else 66)
                     columnSpec = GridLayout.spec(idx % cols, 1f)
                     setMargins(dp(4), dp(4), dp(4), dp(4))
                 }
@@ -1984,7 +2164,11 @@ class KidsActivity : Activity() {
             }
             sv.addView(grid)
             root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            controlStatusTxt.text = "قف على أي بطاقة بالريموت لسماع نطقها وشرحها فوراً"
+            controlStatusTxt.text = if (learnTab == "animals") {
+                "قف على أي حيوان بالريموت لسماع اسمه ثم صوته الحقيقي!"
+            } else {
+                "قف على أي بطاقة بالريموت لسماع نطقها وشرحها فوراً"
+            }
         }
 
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -2002,9 +2186,9 @@ class KidsActivity : Activity() {
                 kidsPrefs.edit().putString("last_learn_tab", learnTab).putInt("last_learn_idx", learnIndex).apply()
                 renderLearning()
                 val item = list[learnIndex]
-                speakArabic("${item.name}. ${item.example}")
+                speakLearnCard(learnIndex, item)
                 controlStatusTxt.text = "جولة تلقائية: ${item.name}"
-                handler.postDelayed(this, 3200L)
+                handler.postDelayed(this, if (learnTab == "animals") 4800L else 3200L)
             }
         }
         learnAutoTourRunnable = runStep
@@ -2168,6 +2352,7 @@ class KidsActivity : Activity() {
                     gravity = Gravity.CENTER
                     setLineSpacing(dpF(10f), 1.35f)
                     setTextColor(Color.WHITE)
+                    setShadowLayer(2.5f, 0f, 1f, 0xCC000000.toInt())
                     setPadding(dp(18), dp(14), dp(18), dp(14))
                     isFocusable = true
                     isFocusableInTouchMode = true
@@ -2177,6 +2362,7 @@ class KidsActivity : Activity() {
                         val tView = v as TextView
                         tView.background = quranAyahBg(isCurrent = idx == currentAyahIdx, isFocused = f)
                         tView.setTextColor(if (f) 0xFFFFFBEB.toInt() else Color.WHITE)
+                        tView.setShadowLayer(2.5f, 0f, 1f, 0xCC000000.toInt())
                         v.animate().cancel()
                         v.animate()
                             .scaleX(if (f) 1.035f else 1.0f)
@@ -2263,20 +2449,22 @@ class KidsActivity : Activity() {
     private fun quranAyahBg(isCurrent: Boolean, isFocused: Boolean): GradientDrawable = when {
         isFocused -> GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(0x66FBBF24.toInt(), 0x550D9488.toInt())
+            intArrayOf(0xE678350F.toInt(), 0xE60F5132.toInt())
         ).apply {
             cornerRadius = dpF(18f)
             setStroke(dp(4), COL_GOLD)
         }
-        isCurrent -> GradientDrawable().apply {
+        isCurrent -> GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(0xE6452708.toInt(), 0xE60B2A4A.toInt())
+        ).apply {
             cornerRadius = dpF(18f)
-            setColor(0x44FBBF24.toInt())
-            setStroke(dp(2.5f), COL_GOLD)
+            setStroke(dp(3), COL_GOLD)
         }
         else -> GradientDrawable().apply {
             cornerRadius = dpF(16f)
-            setColor(0x26FFFFFF.toInt())
-            setStroke(dp(1), 0x38FFFFFF.toInt())
+            setColor(0xE60B1528.toInt())
+            setStroke(dp(1.5f), 0x6694A3B8.toInt())
         }
     }
 
@@ -2289,8 +2477,11 @@ class KidsActivity : Activity() {
             .putInt("last_quran_ayah", safeIdx)
             .apply()
         quranAyahViews.forEachIndexed { i, tv ->
-            tv.background = quranAyahBg(isCurrent = i == safeIdx, isFocused = tv.hasFocus())
-            if (i == safeIdx) quranScroll?.smoothScrollTo(0, (tv.top - dp(48)).coerceAtLeast(0))
+            val isCurr = i == safeIdx
+            tv.background = quranAyahBg(isCurrent = isCurr, isFocused = tv.hasFocus())
+            tv.setTextColor(if (isCurr || tv.hasFocus()) 0xFFFFFBEB.toInt() else Color.WHITE)
+            tv.setShadowLayer(2.5f, 0f, 1f, 0xCC000000.toInt())
+            if (isCurr) quranScroll?.smoothScrollTo(0, (tv.top - dp(48)).coerceAtLeast(0))
         }
         val ayahNum = if (currentSurah.startAyah > 1) currentSurah.startAyah + safeIdx else safeIdx + 1
         val sss = String.format(Locale.US, "%03d", currentSurah.number)
@@ -3144,7 +3335,11 @@ class KidsActivity : Activity() {
      * Natural Cloud Neural Arabic TTS with short sentence chunking, disk caching, next-chunk pre-fetch,
      * 0.90x child-friendly speech pace, and seamless fallback to on-device Android TTS when offline.
      */
-    private fun speakNaturalArabicChunks(text: String, onAllDone: (() -> Unit)? = null) {
+    private fun speakNaturalArabicChunks(
+        text: String,
+        allowEstimatedFallback: Boolean = false,
+        onAllDone: (() -> Unit)? = null
+    ) {
         stopSpeechOnly()
         val chunks = KidsDataEngine.splitArabicIntoTtsChunks(text, maxLen = 140)
         if (chunks.isEmpty()) {
@@ -3152,34 +3347,61 @@ class KidsActivity : Activity() {
             return
         }
         val myGen = cloudTtsGen
+        var doneFired = false
+
+        fun fireAllDoneOnce() {
+            if (doneFired || myGen != cloudTtsGen || isFinishing || isDestroyed) return
+            doneFired = true
+            storyFallbackTimer?.let { handler.removeCallbacks(it) }
+            storyFallbackTimer = null
+            onAllDone?.invoke()
+        }
+
+        fun scheduleEstimatedTimer(remainingText: String) {
+            if (onAllDone == null || !allowEstimatedFallback) {
+                fireAllDoneOnce()
+                return
+            }
+            storyFallbackTimer?.let { handler.removeCallbacks(it) }
+            val estMs = (remainingText.length * 72L).coerceIn(3200L, 16000L)
+            val r = Runnable { fireAllDoneOnce() }
+            storyFallbackTimer = r
+            handler.postDelayed(r, estMs)
+        }
 
         fun fallbackLocalTts(remainingText: String) {
             if (myGen != cloudTtsGen || isFinishing || isDestroyed) return
-            if (!ttsReady) {
-                onAllDone?.invoke()
+            if (!ttsReady || tts == null) {
+                scheduleEstimatedTimer(remainingText)
                 return
             }
             val uttId = "kids_fb_${System.currentTimeMillis()}"
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onError(utteranceId: String?) {
-                    if (utteranceId == uttId) handler.post {
-                        if (myGen == cloudTtsGen) onAllDone?.invoke()
-                    }
+                    if (utteranceId == uttId) handler.post { fireAllDoneOnce() }
                 }
                 override fun onDone(utteranceId: String?) {
-                    if (utteranceId == uttId) handler.post {
-                        if (myGen == cloudTtsGen) onAllDone?.invoke()
-                    }
+                    if (utteranceId == uttId) handler.post { fireAllDoneOnce() }
                 }
             })
-            speakLocalAndroidTts(remainingText, uttId)
+            val speakRes = speakLocalAndroidTts(remainingText, uttId)
+            if (speakRes == TextToSpeech.ERROR) {
+                scheduleEstimatedTimer(remainingText)
+            } else {
+                // Safety watchdog in case an Android TV TTS engine omits onDone
+                storyFallbackTimer?.let { handler.removeCallbacks(it) }
+                val watchdogMs = (remainingText.length * 105L + 3500L).coerceIn(5000L, 26000L)
+                val wd = Runnable { fireAllDoneOnce() }
+                storyFallbackTimer = wd
+                handler.postDelayed(wd, watchdogMs)
+            }
         }
 
         fun playChunk(idx: Int) {
             if (myGen != cloudTtsGen || isFinishing || isDestroyed) return
             if (idx >= chunks.size) {
-                onAllDone?.invoke()
+                fireAllDoneOnce()
                 return
             }
             val chunk = chunks[idx]
@@ -3192,7 +3414,7 @@ class KidsActivity : Activity() {
                         return@post
                     }
                     try {
-                        cloudTtsPlayer?.release()
+                        try { cloudTtsPlayer?.release() } catch (_: Throwable) { }
                         val mp = MediaPlayer().apply {
                             setAudioAttributes(
                                 AudioAttributes.Builder()
@@ -3213,12 +3435,16 @@ class KidsActivity : Activity() {
                                 }
                                 ready.start()
                             }
-                            setOnCompletionListener {
+                            setOnCompletionListener { finished ->
+                                try { finished.release() } catch (_: Throwable) { }
+                                if (cloudTtsPlayer === finished) cloudTtsPlayer = null
                                 handler.post {
                                     if (myGen == cloudTtsGen) playChunk(idx + 1)
                                 }
                             }
-                            setOnErrorListener { _, _, _ ->
+                            setOnErrorListener { failed, _, _ ->
+                                try { failed.release() } catch (_: Throwable) { }
+                                if (cloudTtsPlayer === failed) cloudTtsPlayer = null
                                 handler.post {
                                     if (myGen == cloudTtsGen) fallbackLocalTts(chunks.subList(idx, chunks.size).joinToString(" "))
                                 }
@@ -3238,19 +3464,21 @@ class KidsActivity : Activity() {
 
     private fun speakArabic(text: String, uttId: String = "kids_${System.currentTimeMillis()}") {
         if (text.isBlank()) return
-        speakNaturalArabicChunks(text, onAllDone = null)
+        speakNaturalArabicChunks(text, allowEstimatedFallback = false, onAllDone = null)
     }
 
-    private fun speakLocalAndroidTts(text: String, uttId: String) {
-        if (!ttsReady || text.isBlank()) return
-        try {
+    private fun speakLocalAndroidTts(text: String, uttId: String): Int {
+        if (!ttsReady || text.isBlank()) return TextToSpeech.ERROR
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, uttId)
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, uttId) ?: TextToSpeech.ERROR
             } else {
                 @Suppress("DEPRECATION")
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null)
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null) ?: TextToSpeech.ERROR
             }
-        } catch (_: Throwable) { }
+        } catch (_: Throwable) {
+            TextToSpeech.ERROR
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -3400,122 +3628,544 @@ class KidsActivity : Activity() {
         }
     }
 
-    /** Painted whimsical children's storybook landscape drawn natively (shown immediately & offline). */
+    /**
+     * Rich 0ms Custom Native Vector/Canvas Storybook Scene Painter.
+     * Renders joyful, story-specific illustrations for every prophet, adventure & educational story
+     * WITHOUT depicting prophet faces (honoring Islamic tradition).
+     */
     private class StorybookCanvasView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private var storyId = ""
+        private var storyTitle = ""
         private var category = "religious"
         private var pageIdx = 0
+        private var paragraphText = ""
 
-        fun setTheme(cat: String, idx: Int) {
+        fun setScene(id: String, title: String, cat: String, idx: Int, para: String) {
+            storyId = id
+            storyTitle = title
             category = cat
             pageIdx = idx
+            paragraphText = para
             invalidate()
+        }
+
+        private fun drawSky(canvas: Canvas, w: Float, h: Float, colors: IntArray) {
+            paint.style = Paint.Style.FILL
+            paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h, colors, null, android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, w, h, paint)
+            paint.shader = null
+        }
+
+        private fun drawStars(canvas: Canvas, w: Float, h: Float, count: Int = 18, alpha: Int = 210) {
+            paint.color = Color.argb(alpha, 255, 250, 220)
+            for (i in 0 until count) {
+                val sx = ((i * 197 + pageIdx * 53) % 94 + 3) / 100f * w
+                val sy = ((i * 89 + pageIdx * 29) % 44 + 4) / 100f * h
+                val sr = if (i % 3 == 0) 4.2f else 2.4f
+                canvas.drawCircle(sx, sy, sr, paint)
+            }
+        }
+
+        private fun drawGoldenStar(canvas: Canvas, cx: Float, cy: Float, r: Float, col: Int = 0xFFFDE047.toInt()) {
+            paint.color = col
+            val p = Path()
+            for (i in 0 until 10) {
+                val ang = -Math.PI / 2.0 + i * Math.PI / 5.0
+                val rad = if (i % 2 == 0) r else r * 0.44f
+                val x = cx + (Math.cos(ang) * rad).toFloat()
+                val y = cy + (Math.sin(ang) * rad).toFloat()
+                if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+            }
+            p.close()
+            canvas.drawPath(p, paint)
+        }
+
+        private fun drawCrescent(canvas: Canvas, cx: Float, cy: Float, r: Float, skyColor: Int) {
+            paint.color = 0x38FEF08A.toInt()
+            canvas.drawCircle(cx, cy, r * 1.9f, paint)
+            paint.color = 0xFFFFFBEB.toInt()
+            canvas.drawCircle(cx, cy, r, paint)
+            paint.color = skyColor
+            canvas.drawCircle(cx + r * 0.36f, cy - r * 0.22f, r * 0.84f, paint)
+        }
+
+        private fun drawCloud(canvas: Canvas, cx: Float, cy: Float, s: Float, col: Int = 0x48FFFFFF.toInt()) {
+            paint.color = col
+            canvas.drawCircle(cx, cy, 24f * s, paint)
+            canvas.drawCircle(cx - 22f * s, cy + 7f * s, 18f * s, paint)
+            canvas.drawCircle(cx + 22f * s, cy + 7f * s, 20f * s, paint)
+        }
+
+        private fun drawPalm(canvas: Canvas, bx: Float, by: Float, height: Float) {
+            strokePaint.color = 0xFF78350F.toInt()
+            strokePaint.strokeWidth = 9f
+            val trunk = Path().apply {
+                moveTo(bx, by)
+                quadTo(bx + 12f, by - height * 0.5f, bx + 4f, by - height)
+            }
+            canvas.drawPath(trunk, strokePaint)
+            val tx = bx + 4f
+            val ty = by - height
+            paint.color = 0xFF15803D.toInt()
+            listOf(-42f to -14f, -34f to 10f, 40f to -12f, 34f to 14f, 0f to -28f).forEach { (dx, dy) ->
+                val leaf = Path().apply {
+                    moveTo(tx, ty)
+                    quadTo(tx + dx * 0.6f, ty + dy - 16f, tx + dx, ty + dy + 8f)
+                    quadTo(tx + dx * 0.5f, ty + dy, tx, ty)
+                }
+                canvas.drawPath(leaf, paint)
+            }
+        }
+
+        private fun drawDove(canvas: Canvas, cx: Float, cy: Float, s: Float, withOlive: Boolean = false) {
+            paint.color = 0xFFFFFBF5.toInt()
+            val body = Path().apply {
+                moveTo(cx - 24f * s, cy)
+                quadTo(cx, cy - 22f * s, cx + 22f * s, cy - 4f * s)
+                quadTo(cx + 6f * s, cy + 12f * s, cx - 24f * s, cy)
+            }
+            canvas.drawPath(body, paint)
+            val wing = Path().apply {
+                moveTo(cx - 4f * s, cy - 4f * s)
+                quadTo(cx - 18f * s, cy - 30f * s, cx - 2f * s, cy - 20f * s)
+                quadTo(cx + 8f * s, cy - 12f * s, cx - 4f * s, cy - 4f * s)
+            }
+            canvas.drawPath(wing, paint)
+            if (withOlive) {
+                strokePaint.color = 0xFF22C55E.toInt()
+                strokePaint.strokeWidth = 3f * s
+                canvas.drawLine(cx + 22f * s, cy - 4f * s, cx + 36f * s, cy + 4f * s, strokePaint)
+                paint.color = 0xFF4ADE80.toInt()
+                canvas.drawCircle(cx + 34f * s, cy + 2f * s, 4f * s, paint)
+            }
+        }
+
+        private fun drawWaves(canvas: Canvas, w: Float, h: Float, baseY: Float, col1: Int, col2: Int) {
+            val shift = (pageIdx % 4) * 28f
+            paint.color = col1
+            val wave1 = Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, baseY)
+                var x = -shift
+                while (x < w + 120f) {
+                    quadTo(x + 40f, baseY - 18f, x + 80f, baseY)
+                    quadTo(x + 120f, baseY + 18f, x + 160f, baseY)
+                    x += 160f
+                }
+                lineTo(w, h)
+                close()
+            }
+            canvas.drawPath(wave1, paint)
+            paint.color = col2
+            val wave2 = Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, baseY + 34f)
+                var x = -shift + 55f
+                while (x < w + 140f) {
+                    quadTo(x + 45f, baseY + 16f, x + 90f, baseY + 34f)
+                    quadTo(x + 135f, baseY + 52f, x + 180f, baseY + 34f)
+                    x += 180f
+                }
+                lineTo(w, h)
+                close()
+            }
+            canvas.drawPath(wave2, paint)
         }
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat().coerceAtLeast(1f)
             val h = height.toFloat().coerceAtLeast(1f)
+            val idLow = storyId.lowercase()
+            val combined = "$storyTitle $paragraphText"
 
-            val skyColors = when (category) {
-                "religious" -> when (pageIdx % 3) {
-                    0 -> intArrayOf(0xFF1A2A6C.toInt(), 0xFF3E4C9A.toInt(), 0xFFF2C97D.toInt())
-                    1 -> intArrayOf(0xFF102A43.toInt(), 0xFF2B5876.toInt(), 0xFF7B9EBB.toInt())
-                    else -> intArrayOf(0xFF2D3A8C.toInt(), 0xFF8C5383.toInt(), 0xFFF9B872.toInt())
+            when {
+                // 1) Prophet Nuh: Grand wooden ark, ocean waves, rainbow, white dove with olive twig
+                idLow.contains("nuh") || combined.contains("نوح") || combined.contains("سفينة") -> {
+                    val isCalm = pageIdx >= 6 || combined.contains("قوس") || combined.contains("حمامة") || combined.contains("رست")
+                    drawSky(
+                        canvas, w, h,
+                        if (isCalm) intArrayOf(0xFF0284C7.toInt(), 0xFF38BDF8.toInt(), 0xFFFEF08A.toInt())
+                        else intArrayOf(0xFF0F2942.toInt(), 0xFF1E4E79.toInt(), 0xFF60A5FA.toInt())
+                    )
+                    if (isCalm) {
+                        val rbCols = intArrayOf(0x99EF4444.toInt(), 0x99F97316.toInt(), 0x99FACC15.toInt(), 0x9922C55E.toInt(), 0x9938BDF8.toInt())
+                        strokePaint.strokeWidth = 10f
+                        rbCols.forEachIndexed { i, c ->
+                            strokePaint.color = c
+                            val pad = i * 11f
+                            canvas.drawArc(w * 0.14f + pad, h * 0.14f + pad, w * 0.86f - pad, h * 0.96f - pad, 180f, 180f, false, strokePaint)
+                        }
+                        paint.color = 0xFFFDE047.toInt()
+                        canvas.drawCircle(w * 0.80f, h * 0.22f, minOf(w, h) * 0.08f, paint)
+                    } else {
+                        drawCloud(canvas, w * 0.26f, h * 0.18f, 1.8f, 0x70CBD5E1.toInt())
+                        drawCloud(canvas, w * 0.72f, h * 0.16f, 1.9f, 0x70CBD5E1.toInt())
+                    }
+                    // Wooden Ark silhouette
+                    val ax = w * 0.48f + ((pageIdx % 3) - 1) * w * 0.05f
+                    val ay = h * 0.56f
+                    paint.color = 0xFF92400E.toInt()
+                    val hull = Path().apply {
+                        moveTo(ax - 150f, ay - 16f)
+                        lineTo(ax + 150f, ay - 16f)
+                        lineTo(ax + 108f, ay + 48f)
+                        lineTo(ax - 108f, ay + 48f)
+                        close()
+                    }
+                    canvas.drawPath(hull, paint)
+                    paint.color = 0xFFB45309.toInt()
+                    canvas.drawRect(ax - 88f, ay - 62f, ax + 88f, ay - 14f, paint)
+                    paint.color = 0xFF78350F.toInt()
+                    val roof = Path().apply {
+                        moveTo(ax - 104f, ay - 60f)
+                        lineTo(ax, ay - 106f)
+                        lineTo(ax + 104f, ay - 60f)
+                        close()
+                    }
+                    canvas.drawPath(roof, paint)
+                    paint.color = 0xFFFDE68A.toInt()
+                    for (win in -2..2) canvas.drawCircle(ax + win * 28f, ay - 38f, 7f, paint)
+                    drawDove(canvas, w * 0.28f, h * 0.32f, 1.15f, withOlive = true)
+                    drawDove(canvas, w * 0.70f, h * 0.28f, 0.9f, withOlive = false)
+                    drawWaves(canvas, w, h, h * 0.60f, 0xDD0369A1.toInt(), 0xEE0C4A6E.toInt())
                 }
-                "adventure" -> when (pageIdx % 3) {
-                    0 -> intArrayOf(0xFF0EA5E9.toInt(), 0xFF38BDF8.toInt(), 0xFFBAE6FD.toInt())
-                    1 -> intArrayOf(0xFF065F73.toInt(), 0xFF0EA5A4.toInt(), 0xFF99F6E4.toInt())
-                    else -> intArrayOf(0xFF1D4ED8.toInt(), 0xFF7C3AED.toInt(), 0xFFF472B6.toInt())
+
+                // 2) Prophet Yunus: Friendly blue whale, turquoise waves, moonlit stars, gourd vine shore
+                idLow.contains("yunus") || combined.contains("يونس") || combined.contains("الحوت") -> {
+                    val hasGourd = pageIdx >= 7 || combined.contains("يقطين") || combined.contains("شاطئ")
+                    drawSky(
+                        canvas, w, h,
+                        if (hasGourd) intArrayOf(0xFF0EA5E9.toInt(), 0xFF38BDF8.toInt(), 0xFFFEF3C7.toInt())
+                        else intArrayOf(0xFF0B193D.toInt(), 0xFF153B6B.toInt(), 0xFF0E7490.toInt())
+                    )
+                    if (!hasGourd) {
+                        drawStars(canvas, w, h, 24)
+                        drawCrescent(canvas, w * 0.20f, h * 0.20f, minOf(w, h) * 0.08f, 0xFF0B193D.toInt())
+                    } else {
+                        paint.color = 0xFFFDE047.toInt()
+                        canvas.drawCircle(w * 0.22f, h * 0.20f, minOf(w, h) * 0.08f, paint)
+                    }
+                    // Friendly giant blue whale
+                    val wx = w * 0.56f
+                    val wy = h * 0.54f
+                    paint.color = 0xFF2563EB.toInt()
+                    canvas.drawOval(wx - 150f, wy - 64f, wx + 130f, wy + 74f, paint)
+                    // Tail fluke
+                    val tail = Path().apply {
+                        moveTo(wx + 115f, wy)
+                        lineTo(wx + 190f, wy - 56f)
+                        quadTo(wx + 160f, wy, wx + 190f, wy + 52f)
+                        close()
+                    }
+                    canvas.drawPath(tail, paint)
+                    // Light belly & cute eye
+                    paint.color = 0xFF93C5FD.toInt()
+                    canvas.drawArc(wx - 135f, wy + 2f, wx + 90f, wy + 70f, 0f, 180f, true, paint)
+                    paint.color = Color.WHITE
+                    canvas.drawCircle(wx - 92f, wy - 8f, 9f, paint)
+                    paint.color = 0xFF0F172A.toInt()
+                    canvas.drawCircle(wx - 95f, wy - 8f, 5f, paint)
+                    // Water spout
+                    strokePaint.color = 0xCCBAE6FD.toInt()
+                    strokePaint.strokeWidth = 6f
+                    canvas.drawArc(wx - 88f, wy - 126f, wx - 40f, wy - 60f, 200f, 110f, false, strokePaint)
+                    canvas.drawArc(wx - 44f, wy - 126f, wx + 4f, wy - 60f, 230f, 110f, false, strokePaint)
+                    drawWaves(canvas, w, h, h * 0.58f, 0xCC0D9488.toInt(), 0xEE0F4C5C.toInt())
+                    if (hasGourd) {
+                        // Gentle sandy island with lush green gourd vine
+                        paint.color = 0xFFD97706.toInt()
+                        canvas.drawArc(-80f, h * 0.56f, w * 0.44f, h * 0.92f, 180f, 180f, true, paint)
+                        paint.color = 0xFF16A34A.toInt()
+                        canvas.drawCircle(w * 0.14f, h * 0.58f, 36f, paint)
+                        canvas.drawCircle(w * 0.21f, h * 0.57f, 30f, paint)
+                        paint.color = 0xFFF97316.toInt()
+                        canvas.drawCircle(w * 0.17f, h * 0.61f, 14f, paint)
+                    }
                 }
-                else -> when (pageIdx % 3) {
-                    0 -> intArrayOf(0xFF0284C7.toInt(), 0xFF67E8F9.toInt(), 0xFFFEF9C3.toInt())
-                    1 -> intArrayOf(0xFF059669.toInt(), 0xFF34D399.toInt(), 0xFFECFCCB.toInt())
-                    else -> intArrayOf(0xFFF59E0B.toInt(), 0xFFFCD34D.toInt(), 0xFFFFEDD5.toInt())
+
+                // 3) Prophet Ibrahim: Starry desert night, shooting star, crescent moon, rising sun & oasis
+                idLow.contains("ibrahim") || combined.contains("إبراهيم") || combined.contains("كوكب") -> {
+                    val isSunrise = pageIdx >= 5 || combined.contains("شمس") || combined.contains("نار")
+                    drawSky(
+                        canvas, w, h,
+                        if (isSunrise) intArrayOf(0xFF1E3A8A.toInt(), 0xFFEA580C.toInt(), 0xFFFDE047.toInt())
+                        else intArrayOf(0xFF0F172A.toInt(), 0xFF312E81.toInt(), 0xFF6366F1.toInt())
+                    )
+                    drawStars(canvas, w, h, 26)
+                    if (isSunrise) {
+                        paint.color = 0x55FEF08A.toInt()
+                        canvas.drawCircle(w * 0.50f, h * 0.56f, minOf(w, h) * 0.24f, paint)
+                        paint.color = 0xFFFDE047.toInt()
+                        canvas.drawCircle(w * 0.50f, h * 0.56f, minOf(w, h) * 0.13f, paint)
+                    } else {
+                        drawCrescent(canvas, w * 0.78f, h * 0.22f, minOf(w, h) * 0.09f, 0xFF1E1B4B.toInt())
+                        drawGoldenStar(canvas, w * 0.24f, h * 0.22f, 24f)
+                        strokePaint.color = 0xAAFEF08A.toInt()
+                        strokePaint.strokeWidth = 4f
+                        canvas.drawLine(w * 0.24f, h * 0.22f, w * 0.10f, h * 0.15f, strokePaint)
+                    }
+                    // Warm desert dunes
+                    paint.color = 0xFFD97706.toInt()
+                    val dune1 = Path().apply {
+                        moveTo(0f, h); lineTo(0f, h * 0.62f)
+                        quadTo(w * 0.30f, h * 0.48f, w * 0.62f, h * 0.64f)
+                        quadTo(w * 0.85f, h * 0.72f, w, h * 0.58f)
+                        lineTo(w, h); close()
+                    }
+                    canvas.drawPath(dune1, paint)
+                    paint.color = 0xFFB45309.toInt()
+                    val dune2 = Path().apply {
+                        moveTo(0f, h); lineTo(0f, h * 0.72f)
+                        quadTo(w * 0.42f, h * 0.60f, w * 0.78f, h * 0.76f)
+                        lineTo(w, h * 0.66f); lineTo(w, h); close()
+                    }
+                    canvas.drawPath(dune2, paint)
+                    // Lush oasis & palms
+                    paint.color = 0xFF06B6D4.toInt()
+                    canvas.drawOval(w * 0.10f, h * 0.68f, w * 0.38f, h * 0.79f, paint)
+                    drawPalm(canvas, w * 0.14f, h * 0.69f, 118f)
+                    drawPalm(canvas, w * 0.34f, h * 0.70f, 96f)
                 }
-            }
-            paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h, skyColors, null, android.graphics.Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, w, h, paint)
-            paint.shader = null
 
-            // Sun or Crescent Moon glow
-            val orbX = w * (if (pageIdx % 2 == 0) 0.22f else 0.78f)
-            val orbY = h * 0.24f
-            paint.color = 0x44FEF08A.toInt()
-            canvas.drawCircle(orbX, orbY, minOf(w, h) * 0.16f, paint)
-            paint.color = if (category == "religious" && pageIdx % 2 == 0) 0xFFFFFBEB.toInt() else 0xFFFDE047.toInt()
-            canvas.drawCircle(orbX, orbY, minOf(w, h) * 0.085f, paint)
-            if (category == "religious" && pageIdx % 2 == 0) {
-                paint.color = skyColors[0]
-                canvas.drawCircle(orbX + minOf(w, h) * 0.032f, orbY - minOf(w, h) * 0.02f, minOf(w, h) * 0.072f, paint)
-            }
+                // 4) Prophet Muhammad ﷺ: Mecca hills, noble Kaaba silhouette with gold band, palms, lanterns, white doves
+                idLow.contains("muhammad") || combined.contains("مكة") || combined.contains("الكعبة") || combined.contains("النبي") -> {
+                    drawSky(canvas, w, h, intArrayOf(0xFF14213D.toInt(), 0xFF3E4A89.toInt(), 0xFFF59E0B.toInt()))
+                    drawStars(canvas, w, h, 22)
+                    drawCrescent(canvas, w * 0.22f, h * 0.20f, minOf(w, h) * 0.085f, 0xFF14213D.toInt())
+                    // Soft desert hills around Mecca
+                    paint.color = 0xCC78350F.toInt()
+                    val hills = Path().apply {
+                        moveTo(0f, h); lineTo(0f, h * 0.56f)
+                        quadTo(w * 0.24f, h * 0.42f, w * 0.50f, h * 0.56f)
+                        quadTo(w * 0.76f, h * 0.40f, w, h * 0.54f)
+                        lineTo(w, h); close()
+                    }
+                    canvas.drawPath(hills, paint)
+                    // Marble courtyard glow
+                    paint.color = 0xE6FEF3C7.toInt()
+                    canvas.drawRect(0f, h * 0.62f, w, h, paint)
+                    // Noble Kaaba cube with golden Kiswah band (reverent architectural icon, zero figures!)
+                    val kx = w * 0.50f
+                    val ky = h * 0.45f
+                    val kw = 112f
+                    val kh = 116f
+                    paint.color = 0xFF111827.toInt()
+                    canvas.drawRect(kx - kw / 2f, ky, kx + kw / 2f, ky + kh, paint)
+                    paint.color = 0xFFFBBF24.toInt()
+                    canvas.drawRect(kx - kw / 2f, ky + 24f, kx + kw / 2f, ky + 38f, paint)
+                    canvas.drawRect(kx + 12f, ky + 62f, kx + 34f, ky + 102f, paint)
+                    // Glowing hanging lanterns & palms
+                    listOf(0.22f, 0.78f).forEach { fx ->
+                        val lx = w * fx
+                        strokePaint.color = 0xAAFBBF24.toInt()
+                        strokePaint.strokeWidth = 3f
+                        canvas.drawLine(lx, 0f, lx, h * 0.28f, strokePaint)
+                        paint.color = 0x55FDE047.toInt()
+                        canvas.drawCircle(lx, h * 0.30f, 34f, paint)
+                        paint.color = 0xFFFBBF24.toInt()
+                        canvas.drawRoundRect(lx - 14f, h * 0.28f, lx + 14f, h * 0.34f, 8f, 8f, paint)
+                    }
+                    drawPalm(canvas, w * 0.14f, h * 0.64f, 110f)
+                    drawPalm(canvas, w * 0.86f, h * 0.64f, 110f)
+                    drawDove(canvas, w * 0.34f, h * 0.28f, 0.9f)
+                    drawDove(canvas, w * 0.66f, h * 0.25f, 0.9f)
+                }
 
-            // Twinkling stars
-            paint.color = 0xAAFFFFFF.toInt()
-            val starSeeds = floatArrayOf(0.12f, 0.14f, 0.34f, 0.18f, 0.56f, 0.11f, 0.68f, 0.23f, 0.87f, 0.15f, 0.44f, 0.28f)
-            for (i in starSeeds.indices step 2) {
-                canvas.drawCircle(starSeeds[i] * w, starSeeds[i + 1] * h, if (i % 4 == 0) 4f else 2.6f, paint)
-            }
+                // 5) Prophet Yusuf: 11 golden stars + sun + moon, Nile reed boat, wheat stalks, arched palace
+                idLow.contains("yusuf") || combined.contains("يوسف") || combined.contains("النيل") || combined.contains("قمح") -> {
+                    drawSky(canvas, w, h, intArrayOf(0xFF1E1B4B.toInt(), 0xFF3730A3.toInt(), 0xFFF59E0B.toInt()))
+                    // 11 golden stars arching across the sky + Sun + Moon
+                    for (i in 0 until 11) {
+                        val ang = Math.PI * 0.14 + i * (Math.PI * 0.72 / 10.0)
+                        val sx = w * 0.50f - Math.cos(ang).toFloat() * w * 0.34f
+                        val sy = h * 0.36f - Math.sin(ang).toFloat() * h * 0.22f
+                        drawGoldenStar(canvas, sx, sy, 15f)
+                    }
+                    paint.color = 0xFFFDE047.toInt()
+                    canvas.drawCircle(w * 0.16f, h * 0.22f, 26f, paint)
+                    drawCrescent(canvas, w * 0.84f, h * 0.22f, 24f, 0xFF1E1B4B.toInt())
+                    // Warm arched palace courtyard
+                    paint.color = 0xFFD97706.toInt()
+                    canvas.drawRect(w * 0.62f, h * 0.48f, w * 0.92f, h * 0.68f, paint)
+                    paint.color = 0xFF1E293B.toInt()
+                    canvas.drawArc(w * 0.67f, h * 0.54f, w * 0.76f, h * 0.68f, 180f, 180f, true, paint)
+                    canvas.drawArc(w * 0.79f, h * 0.54f, w * 0.88f, h * 0.68f, 180f, 180f, true, paint)
+                    // Golden wheat stalks
+                    strokePaint.color = 0xFFFBBF24.toInt()
+                    strokePaint.strokeWidth = 5f
+                    for (i in 0..7) {
+                        val gx = w * (0.06f + i * 0.04f)
+                        canvas.drawLine(gx, h * 0.72f, gx + (if (i % 2 == 0) 8f else -8f), h * 0.52f, strokePaint)
+                        paint.color = 0xFFFDE047.toInt()
+                        canvas.drawOval(gx - 6f, h * 0.49f, gx + 10f, h * 0.57f, paint)
+                    }
+                    drawWaves(canvas, w, h, h * 0.66f, 0xDD0284C7.toInt(), 0xEE0369A1.toInt())
+                }
 
-            // Soft storybook clouds
-            paint.color = 0x40FFFFFF.toInt()
-            fun drawCloud(cx: Float, cy: Float, s: Float) {
-                canvas.drawCircle(cx, cy, 26f * s, paint)
-                canvas.drawCircle(cx - 24f * s, cy + 8f * s, 20f * s, paint)
-                canvas.drawCircle(cx + 26f * s, cy + 8f * s, 22f * s, paint)
-            }
-            drawCloud(w * 0.30f, h * 0.28f, 1.4f)
-            drawCloud(w * 0.68f, h * 0.20f, 1.2f)
+                // 6) Prophet Musa: Parted turquoise sea walls, golden dry path, Sinai peaks, reed basket
+                idLow.contains("musa") || combined.contains("موسى") || combined.contains("انفلق") || combined.contains("سيناء") -> {
+                    drawSky(canvas, w, h, intArrayOf(0xFF0C4A6E.toInt(), 0xFF0EA5E9.toInt(), 0xFFFEF08A.toInt()))
+                    paint.color = 0xFFFDE047.toInt()
+                    canvas.drawCircle(w * 0.50f, h * 0.24f, minOf(w, h) * 0.09f, paint)
+                    // Sinai mountain peaks in distance
+                    paint.color = 0xFF92400E.toInt()
+                    val peaks = Path().apply {
+                        moveTo(0f, h * 0.66f); lineTo(w * 0.18f, h * 0.44f); lineTo(w * 0.36f, h * 0.66f)
+                        lineTo(w * 0.64f, h * 0.66f); lineTo(w * 0.82f, h * 0.42f); lineTo(w, h * 0.66f); close()
+                    }
+                    canvas.drawPath(peaks, paint)
+                    // Golden parted path down the center
+                    paint.color = 0xFFFCD34D.toInt()
+                    val pathRoad = Path().apply {
+                        moveTo(w * 0.43f, h * 0.58f); lineTo(w * 0.57f, h * 0.58f)
+                        lineTo(w * 0.72f, h); lineTo(w * 0.28f, h); close()
+                    }
+                    canvas.drawPath(pathRoad, paint)
+                    // Towering parted turquoise water walls on both sides
+                    paint.color = 0xEE0284C7.toInt()
+                    val leftWall = Path().apply {
+                        moveTo(0f, h * 0.34f); quadTo(w * 0.28f, h * 0.36f, w * 0.43f, h * 0.58f)
+                        lineTo(w * 0.28f, h); lineTo(0f, h); close()
+                    }
+                    canvas.drawPath(leftWall, paint)
+                    val rightWall = Path().apply {
+                        moveTo(w, h * 0.34f); quadTo(w * 0.72f, h * 0.36f, w * 0.57f, h * 0.58f)
+                        lineTo(w * 0.72f, h); lineTo(w, h); close()
+                    }
+                    canvas.drawPath(rightWall, paint)
+                    // White sea foam crests
+                    strokePaint.color = 0xCCFFFFFF.toInt()
+                    strokePaint.strokeWidth = 7f
+                    canvas.drawLine(0f, h * 0.34f, w * 0.40f, h * 0.53f, strokePaint)
+                    canvas.drawLine(w, h * 0.34f, w * 0.60f, h * 0.53f, strokePaint)
+                    if (pageIdx <= 2 || combined.contains("تابوت") || combined.contains("سلة")) {
+                        paint.color = 0xFFB45309.toInt()
+                        canvas.drawOval(w * 0.43f, h * 0.72f, w * 0.57f, h * 0.80f, paint)
+                    }
+                }
 
-            // Layered colorful rolling hills / waves
-            val farHillCol = when (category) {
-                "religious" -> 0xCC3B4A7D.toInt()
-                "adventure" -> 0xCC0D6E8A.toInt()
-                else -> 0xCC16A34A.toInt()
-            }
-            paint.color = farHillCol
-            val hill1 = Path().apply {
-                moveTo(0f, h)
-                lineTo(0f, h * 0.62f)
-                quadTo(w * 0.28f, h * 0.44f, w * 0.56f, h * 0.60f)
-                quadTo(w * 0.82f, h * 0.72f, w, h * 0.52f)
-                lineTo(w, h)
-                close()
-            }
-            canvas.drawPath(hill1, paint)
+                // 7) Prophet Sulayman: Emerald palace arches, hoopoe bird, peaceful ants trail
+                idLow.contains("sulayman") || combined.contains("سليمان") || combined.contains("الهدهد") || combined.contains("النمل") -> {
+                    drawSky(canvas, w, h, intArrayOf(0xFF065F46.toInt(), 0xFF10B981.toInt(), 0xFFFEF08A.toInt()))
+                    paint.color = 0xFFFDE047.toInt()
+                    canvas.drawCircle(w * 0.20f, h * 0.20f, minOf(w, h) * 0.085f, paint)
+                    // Emerald & gold palace arches
+                    paint.color = 0xFF047857.toInt()
+                    canvas.drawRect(w * 0.16f, h * 0.46f, w * 0.84f, h * 0.72f, paint)
+                    paint.color = 0xFFFBBF24.toInt()
+                    canvas.drawArc(w * 0.38f, h * 0.28f, w * 0.62f, h * 0.58f, 180f, 180f, true, paint)
+                    paint.color = 0xFF064E3B.toInt()
+                    listOf(0.24f, 0.44f, 0.64f).forEach { ax ->
+                        canvas.drawArc(w * ax, h * 0.52f, w * (ax + 0.12f), h * 0.72f, 180f, 180f, true, paint)
+                    }
+                    // Graceful colorful Hoopoe bird flying above
+                    val hx = w * 0.66f; val hy = h * 0.25f
+                    paint.color = 0xFFEA580C.toInt()
+                    canvas.drawOval(hx - 24f, hy - 14f, hx + 24f, hy + 14f, paint)
+                    val crest = Path().apply {
+                        moveTo(hx - 6f, hy - 12f); lineTo(hx - 26f, hy - 34f); lineTo(hx + 8f, hy - 18f); close()
+                    }
+                    canvas.drawPath(crest, paint)
+                    // Tiny joyful garden hills & ants trail
+                    paint.color = 0xFF15803D.toInt()
+                    canvas.drawRect(0f, h * 0.68f, w, h, paint)
+                    paint.color = 0xFF1F2937.toInt()
+                    for (a in 0..5) {
+                        val ax = w * (0.18f + a * 0.11f)
+                        val ay = h * 0.75f + (if (a % 2 == 0) 0f else 6f)
+                        canvas.drawCircle(ax, ay, 5f, paint)
+                        canvas.drawCircle(ax + 8f, ay, 4f, paint)
+                    }
+                }
 
-            val nearHillCol = when (category) {
-                "religious" -> 0xE6223054.toInt()
-                "adventure" -> 0xE60B4F6C.toInt()
-                else -> 0xE615803D.toInt()
-            }
-            paint.color = nearHillCol
-            val hill2 = Path().apply {
-                moveTo(0f, h)
-                lineTo(0f, h * 0.72f)
-                quadTo(w * 0.36f, h * 0.80f, w * 0.66f, h * 0.62f)
-                quadTo(w * 0.88f, h * 0.54f, w, h * 0.68f)
-                lineTo(w, h)
-                close()
-            }
-            canvas.drawPath(hill2, paint)
+                // 8) Adventure & Educational joyful custom storybook landscapes
+                category == "adventure" -> {
+                    val isSpace = combined.contains("فضاء") || combined.contains("تلسكوب") || combined.contains("زحل") || combined.contains("كوكب")
+                    val isSea = combined.contains("بحر") || combined.contains("مرجان") || combined.contains("سمك") || combined.contains("دولفين")
+                    when {
+                        isSpace -> {
+                            drawSky(canvas, w, h, intArrayOf(0xFF090B2A.toInt(), 0xFF312E81.toInt(), 0xFF7C3AED.toInt()))
+                            drawStars(canvas, w, h, 36, 240)
+                            // Ringed Saturn
+                            val sx = w * 0.66f; val sy = h * 0.30f
+                            strokePaint.color = 0xAAFDE68A.toInt(); strokePaint.strokeWidth = 10f
+                            canvas.drawOval(sx - 92f, sy - 22f, sx + 92f, sy + 22f, strokePaint)
+                            paint.color = 0xFFF59E0B.toInt()
+                            canvas.drawCircle(sx, sy, 48f, paint)
+                            paint.color = 0xFF0F172A.toInt()
+                            canvas.drawArc(-w * 0.1f, h * 0.64f, w * 1.1f, h * 1.2f, 180f, 180f, true, paint)
+                        }
+                        isSea -> {
+                            drawSky(canvas, w, h, intArrayOf(0xFF0284C7.toInt(), 0xFF0891B2.toInt(), 0xFF0F766E.toInt()))
+                            paint.color = 0x33FFFFFF.toInt()
+                            for (b in 0..10) canvas.drawCircle(w * (0.1f + b * 0.08f), h * (0.18f + (b % 4) * 0.12f), 10f + (b % 3) * 6f, paint)
+                            paint.color = 0xFFFB7185.toInt()
+                            canvas.drawCircle(w * 0.18f, h * 0.66f, 44f, paint)
+                            paint.color = 0xFFF97316.toInt()
+                            canvas.drawCircle(w * 0.80f, h * 0.64f, 48f, paint)
+                            drawWaves(canvas, w, h, h * 0.68f, 0xCC0D9488.toInt(), 0xEE115E59.toInt())
+                        }
+                        else -> {
+                            drawSky(canvas, w, h, intArrayOf(0xFF0EA5E9.toInt(), 0xFF38BDF8.toInt(), 0xFFBAE6FD.toInt()))
+                            paint.color = 0xFFFDE047.toInt()
+                            canvas.drawCircle(w * 0.22f, h * 0.20f, minOf(w, h) * 0.085f, paint)
+                            drawCloud(canvas, w * 0.36f, h * 0.22f, 1.4f)
+                            drawCloud(canvas, w * 0.72f, h * 0.18f, 1.2f)
+                            paint.color = 0xFF0D9488.toInt()
+                            val mtn = Path().apply {
+                                moveTo(0f, h); lineTo(0f, h * 0.60f)
+                                lineTo(w * 0.28f, h * 0.36f); lineTo(w * 0.56f, h * 0.62f)
+                                lineTo(w * 0.82f, h * 0.38f); lineTo(w, h * 0.60f); lineTo(w, h); close()
+                            }
+                            canvas.drawPath(mtn, paint)
+                            // Sparkling waterfall
+                            paint.color = 0xCC7DD3FC.toInt()
+                            canvas.drawRect(w * 0.26f, h * 0.44f, w * 0.31f, h * 0.72f, paint)
+                            drawWaves(canvas, w, h, h * 0.68f, 0xDD0284C7.toInt(), 0xEE0369A1.toInt())
+                        }
+                    }
+                }
 
-            // Subtle decorative trees / dome silhouette for storybook warmth
-            paint.color = 0xAA0F172A.toInt()
-            if (category == "religious") {
-                val dx = w * 0.50f
-                val dy = h * 0.57f
-                canvas.drawArc(dx - 38f, dy - 38f, dx + 38f, dy + 38f, 180f, 180f, true, paint)
-                canvas.drawRect(dx - 52f, dy - 2f, dx + 52f, dy + 22f, paint)
-                canvas.drawRect(dx + 58f, dy - 56f, dx + 70f, dy + 22f, paint)
-                canvas.drawCircle(dx + 64f, dy - 58f, 7f, paint)
-            } else {
-                listOf(0.16f to 0.60f, 0.84f to 0.58f).forEach { (tx, ty) ->
-                    val cx = w * tx
-                    val cy = h * ty
-                    canvas.drawRect(cx - 5f, cy, cx + 5f, cy + 44f, paint)
-                    canvas.drawCircle(cx, cy - 10f, 26f, paint)
-                    canvas.drawCircle(cx - 18f, cy + 2f, 18f, paint)
-                    canvas.drawCircle(cx + 18f, cy + 2f, 18f, paint)
+                // 9) Educational sunny meadow, olive tree, ants, wheat & open-book garden
+                else -> {
+                    drawSky(canvas, w, h, intArrayOf(0xFF0284C7.toInt(), 0xFF67E8F9.toInt(), 0xFFFEF9C3.toInt()))
+                    paint.color = 0x55FEF08A.toInt()
+                    canvas.drawCircle(w * 0.80f, h * 0.20f, minOf(w, h) * 0.15f, paint)
+                    paint.color = 0xFFFDE047.toInt()
+                    canvas.drawCircle(w * 0.80f, h * 0.20f, minOf(w, h) * 0.085f, paint)
+                    drawCloud(canvas, w * 0.26f, h * 0.22f, 1.3f, 0x77FFFFFF.toInt())
+                    drawCloud(canvas, w * 0.56f, h * 0.16f, 1.1f, 0x77FFFFFF.toInt())
+                    paint.color = 0xFF22C55E.toInt()
+                    val hill1 = Path().apply {
+                        moveTo(0f, h); lineTo(0f, h * 0.60f)
+                        quadTo(w * 0.34f, h * 0.44f, w * 0.66f, h * 0.62f)
+                        quadTo(w * 0.86f, h * 0.70f, w, h * 0.56f); lineTo(w, h); close()
+                    }
+                    canvas.drawPath(hill1, paint)
+                    paint.color = 0xFF15803D.toInt()
+                    val hill2 = Path().apply {
+                        moveTo(0f, h); lineTo(0f, h * 0.72f)
+                        quadTo(w * 0.42f, h * 0.60f, w * 0.84f, h * 0.74f)
+                        lineTo(w, h * 0.66f); lineTo(w, h); close()
+                    }
+                    canvas.drawPath(hill2, paint)
+                    // Lush olive/fruit trees & colorful blossoms
+                    listOf(0.18f to 0.56f, 0.82f to 0.58f).forEach { (tx, ty) ->
+                        val cx = w * tx; val cy = h * ty
+                        paint.color = 0xFF78350F.toInt()
+                        canvas.drawRect(cx - 8f, cy, cx + 8f, cy + 56f, paint)
+                        paint.color = 0xFF166534.toInt()
+                        canvas.drawCircle(cx, cy - 14f, 36f, paint)
+                        canvas.drawCircle(cx - 24f, cy + 4f, 24f, paint)
+                        canvas.drawCircle(cx + 24f, cy + 4f, 24f, paint)
+                    }
+                    val flowerCols = intArrayOf(0xFFF43F5E.toInt(), 0xFFFACC15.toInt(), 0xFFA855F7.toInt(), 0xFFFB923C.toInt())
+                    for (f in 0..9) {
+                        paint.color = flowerCols[f % flowerCols.size]
+                        canvas.drawCircle(w * (0.08f + f * 0.09f), h * (0.64f + (f % 2) * 0.05f), 8f, paint)
+                    }
                 }
             }
         }

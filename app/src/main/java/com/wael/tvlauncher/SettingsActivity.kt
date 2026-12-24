@@ -3862,18 +3862,52 @@ class SettingsActivity : Activity() {
         }
         detailContainer.addView(wpGrid)
 
+        val curWpSource = SettingsStore.getStringSafely(sp, SettingsStore.KEY_WALLPAPER_SOURCE, "all")
+        addChoiceChips(
+            "مصدر الخلفيات",
+            listOf(
+                "all" to "الكل متجدد",
+                "reddit" to "خلفيات Reddit المتجددة",
+                "wikimedia" to "ويكيميديا المميزة",
+                "bing" to "Bing UHD",
+                "wallhaven" to "Wallhaven 4K",
+                "nasa" to "ناسا"
+            ),
+            curWpSource
+        ) { srcId ->
+            savePref(SettingsStore.KEY_WALLPAPER_SOURCE, srcId)
+            wpFetchStatus = "✓ تم اختيار المصدر — اضغط «تجديد يدوي الآن» لاستبدال الدفعة"
+            rerenderKeepFocus("chip:مصدر الخلفيات:$srcId")
+        }
+
+        val autoRefillOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_WALLPAPER_AUTOREFILL, true)
+        addChoiceChips(
+            "التجديد التلقائي للدفعة عند انتهائها",
+            listOf("on" to "مفعّل", "off" to "متوقف"),
+            if (autoRefillOn) "on" else "off"
+        ) { mode ->
+            val enabled = mode == "on"
+            SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_WALLPAPER_AUTOREFILL to enabled), broadcast = false)
+            markSessionDirty(SettingsStore.KEY_WALLPAPER_AUTOREFILL)
+            wpFetchStatus = if (enabled) "✓ التجديد التلقائي للدفعة مفعّل ومستمر" else "تم إيقاف التجديد التلقائي للدفعة"
+            rerenderKeepFocus("chip:التجديد التلقائي للدفعة عند انتهائها:$mode")
+        }
+
         val wpActions = newFlowRow(hGapDp = 6, vGapDp = 5)
+        wpActions.addView(makeActionBtn("تجديد يدوي الآن (استبدال الدفعة)", focusTag = "wp:refresh_replace") {
+            fetchOnlineWallpapers(replaceExisting = true)
+        })
+        wpActions.addView(makeActionBtn("جلب المزيد", focusTag = "wp:fetchmore") {
+            fetchOnlineWallpapers(replaceExisting = false)
+        })
+        wpActions.addView(makeActionBtn("جلب خلفيات", focusTag = "wp:fetch") {
+            fetchOnlineWallpapers(replaceExisting = true)
+        })
         wpActions.addView(makeActionBtn("صورة من الجهاز", focusTag = "wp:pickimg") {
             openDeviceImagePicker()
         })
         wpActions.addView(makeActionBtn("مجلد صور من الجهاز", focusTag = "wp:pickdir") {
             openDeviceFolderPicker()
-        })
-        wpActions.addView(makeActionBtn("جلب خلفيات", focusTag = "wp:fetch") {
-            fetchOnlineWallpapers()
-        })
-        wpActions.addView(makeActionBtn("جلب المزيد", focusTag = "wp:fetchmore") {
-            fetchOnlineWallpapers()
         })
         wpActions.addView(makeActionBtn("إضافة رابط", focusTag = "wp:addurl") {
             promptTwoInputs("إضافة خلفية بالرابط", "اسم الخلفية", "مثال: غروب ساحر", "رابط الصورة (https://...)", "https://") { name, url ->
@@ -3905,7 +3939,13 @@ class SettingsActivity : Activity() {
             })
         }
         detailContainer.addView(wpActions)
-        if (wpFetchStatus.isNotBlank()) addInfoCard("حالة الخلفيات", wpFetchStatus)
+        val seenCountNow = SettingsStore.getSeenWallpaperUrls(this).size
+        val statusSummary = if (wpFetchStatus.isNotBlank()) {
+            "$wpFetchStatus • تم تتبع $seenCountNow / 500 صورة لمنع التكرار"
+        } else {
+            "تم تتبع $seenCountNow / 500 صورة لمنع التكرار • التجديد التلقائي: ${if (autoRefillOn) "مفعّل" else "متوقف"}"
+        }
+        addInfoCard("حالة الخلفيات", statusSummary)
 
         val rotMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_WALLPAPERROTATEMINUTES, 5).toString()
         addChoiceChips(
@@ -7044,50 +7084,41 @@ class SettingsActivity : Activity() {
         return shuffledOnline.take(desiredCount)
     }
 
-    private fun fetchOnlineWallpapers() {
-        wpFetchStatus = "جاري جلب خلفيات جديدة ومتنوعة عالية الدقة..."
-        rerenderKeepFocus("wp:fetch")
-        val prefsNow = SettingsStore.prefs(this)
-        val existing = parseJsonArrayPref(prefsNow, SettingsStore.KEY_CUSTOMWALLPAPERS)
-        val seenUrls = HashSet<String>()
-        for (i in 0 until existing.length()) {
-            existing.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() }?.let { seenUrls.add(it) }
+    private fun fetchOnlineWallpapers(replaceExisting: Boolean = false) {
+        val spNow = SettingsStore.prefs(this)
+        val srcId = SettingsStore.getStringSafely(spNow, SettingsStore.KEY_WALLPAPER_SOURCE, "all")
+        val focusId = if (replaceExisting) "wp:refresh_replace" else "wp:fetchmore"
+        wpFetchStatus = if (replaceExisting) {
+            "جاري استبدال الدفعة بخلفيات جديدة عالية الدقة (مع بقاء التجديد التلقائي مفعّلاً)..."
+        } else {
+            "جاري جلب خلفيات إضافية جديدة عالية الدقة..."
         }
+        rerenderKeepFocus(focusId)
         ioExecutor.execute {
-            val picked = fetchRandomOnlineImages(seenUrls, desiredCount = 12, fallbackSeedsCount = 5)
-            val stamp = System.currentTimeMillis()
-            val found = picked.mapIndexed { idx, item ->
-                JSONObject().apply {
-                    put("id", "wp-$stamp-$idx")
-                    put("name", item.name)
-                    put("url", item.url)
-                    put("thumbUrl", item.thumbUrl)
-                }
-            }
+            val picked = SettingsStore.fetchWallpaperBatch(
+                context = applicationContext,
+                sourceId = srcId,
+                desiredCount = 12,
+                replaceExisting = replaceExisting,
+                persistToWallpapers = true,
+                keepAutoRefillEnabled = true
+            )
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                var added = 0
-                if (found.isNotEmpty()) {
-                    val sp = SettingsStore.prefs(this)
-                    val cur = parseJsonArrayPref(sp, SettingsStore.KEY_CUSTOMWALLPAPERS)
-                    val curUrls = HashSet<String>()
-                    for (i in 0 until cur.length()) {
-                        cur.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() }?.let { curUrls.add(it) }
+                if (picked.isNotEmpty()) {
+                    if (replaceExisting) clearThumbCaches()
+                    // Explicitly reinforce persistent auto-refill after manual refresh!
+                    markSessionDirty(SettingsStore.KEY_CUSTOMWALLPAPERS, SettingsStore.KEY_WALLPAPER_AUTOREFILL, SettingsStore.KEY_WALLPAPERIDX)
+                    wpFetchStatus = if (replaceExisting) {
+                        "✓ تم استبدال الدفعة بـ ${picked.size} خلفية جديدة • التجديد التلقائي مستمر"
+                    } else {
+                        "✓ تمت إضافة ${picked.size} خلفية جديدة • التجديد التلقائي مستمر"
                     }
-                    found.forEach { o ->
-                        val u = o.optString("url")
-                        if (u.isNotBlank() && curUrls.add(u)) {
-                            cur.put(o)
-                            added++
-                        }
-                    }
-                    if (added > 0) savePref(SettingsStore.KEY_CUSTOMWALLPAPERS, cur)
-                    wpFetchStatus = if (added > 0) "✓ تمت إضافة $added خلفية عشوائية جديدة بنجاح!"
-                    else "حاول مجدداً للحصول على دفعة جديدة"
+                    updateLivePreview()
                 } else {
                     wpFetchStatus = "تعذر الاتصال بخوادم الخلفيات حالياً — تحقق من الإنترنت"
                 }
-                if (activeSectionId == "appearance" && openedSectionId == "appearance") rerenderKeepFocus("wp:fetch")
+                if (activeSectionId == "appearance" && openedSectionId == "appearance") rerenderKeepFocus(focusId)
             }
         }
     }
@@ -7096,13 +7127,22 @@ class SettingsActivity : Activity() {
         photoFetchStatus = "جاري جلب صور عشوائية جديدة لبطاقة الصور..."
         rerenderKeepFocus("pc:fetch")
         val spNow = SettingsStore.prefs(this)
+        val srcId = SettingsStore.getStringSafely(spNow, SettingsStore.KEY_WALLPAPER_SOURCE, "all")
         val existing = parseJsonArrayPref(spNow, SettingsStore.KEY_PHOTOCARDIMAGES)
         val seenUrls = HashSet<String>()
         for (i in 0 until existing.length()) {
             existing.optString(i, "").trim().takeIf { it.isNotBlank() }?.let { seenUrls.add(it) }
         }
         ioExecutor.execute {
-            val picked = fetchRandomOnlineImages(seenUrls, desiredCount = 8, fallbackSeedsCount = 4)
+            val picked = SettingsStore.fetchWallpaperBatch(
+                context = applicationContext,
+                sourceId = srcId,
+                desiredCount = 8,
+                replaceExisting = false,
+                extraExcludedUrls = seenUrls,
+                persistToWallpapers = false,
+                keepAutoRefillEnabled = true
+            )
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 var added = 0
@@ -7113,13 +7153,18 @@ class SettingsActivity : Activity() {
                     for (i in 0 until cur.length()) {
                         cur.optString(i, "").trim().takeIf { it.isNotBlank() }?.let { curUrls.add(it) }
                     }
+                    val addedList = ArrayList<String>()
                     picked.forEach { c ->
                         if (curUrls.add(c.url)) {
                             cur.put(c.url)
+                            addedList.add(c.url)
                             added++
                         }
                     }
-                    if (added > 0) savePref(SettingsStore.KEY_PHOTOCARDIMAGES, cur)
+                    if (added > 0) {
+                        savePref(SettingsStore.KEY_PHOTOCARDIMAGES, cur)
+                        SettingsStore.recordSeenWallpaperUrls(applicationContext, addedList, maxKeep = 500)
+                    }
                     photoFetchStatus = if (added > 0) "✓ تمت إضافة $added صورة جديدة إلى بطاقة الصور!"
                     else "لم يتم العثور على صور إضافية حالياً"
                 } else {

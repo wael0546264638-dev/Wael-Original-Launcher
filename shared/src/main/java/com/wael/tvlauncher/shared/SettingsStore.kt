@@ -45,6 +45,10 @@ object SettingsStore {
     const val KEY_AUTOROTATEWALLPAPERS = "autoRotateWallpapers"
     const val KEY_WALLPAPERTRANSITION = "wallpaperTransition"
     const val KEY_CUSTOMWALLPAPERS = "customWallpapers"
+    const val KEY_WALLPAPER_SOURCE = "wallpaperSource"
+    const val KEY_WALLPAPER_SEEN_URLS = "wallpaperSeenUrls"
+    const val KEY_WALLPAPER_AUTOREFILL = "wallpaperAutoRefill"
+    const val KEY_WALLPAPER_REDDIT_AFTER = "wallpaperRedditAfter"
     const val KEY_THEMECOLORMODE = "themeColorMode"
     const val KEY_TICKERADAPTIVECOLOR = "tickerAdaptiveColor"
     const val KEY_COLORPULLDEGREE = "colorPullDegree"
@@ -776,6 +780,8 @@ object SettingsStore {
         if (!sp.contains(KEY_WALLPAPERROTATEMINUTES)) e.putInt(KEY_WALLPAPERROTATEMINUTES, 5)
         if (!sp.contains(KEY_AUTOROTATEWALLPAPERS)) e.putBoolean(KEY_AUTOROTATEWALLPAPERS, true)
         if (!sp.contains(KEY_WALLPAPERTRANSITION)) e.putString(KEY_WALLPAPERTRANSITION, "fade")
+        if (!sp.contains(KEY_WALLPAPER_SOURCE)) e.putString(KEY_WALLPAPER_SOURCE, "all")
+        if (!sp.contains(KEY_WALLPAPER_AUTOREFILL)) e.putBoolean(KEY_WALLPAPER_AUTOREFILL, true)
         if (!sp.contains(KEY_CITYID)) e.putString(KEY_CITYID, "jericho")
         if (!sp.contains(KEY_LOCATION)) {
             e.putString(
@@ -1952,7 +1958,534 @@ object SettingsStore {
 
     fun getWallpaperCount(context: Context): Int = buildWallpaperSpecs(context).size
 
-    /** Advance KEY_WALLPAPERIDX to the next wallpaper smoothly and persist without causing Settings broadcasts. */
+    @Volatile
+    private var autoRefillInFlight: Boolean = false
+    @Volatile
+    private var lastAutoRefillAttemptMs: Long = 0L
+
+    data class OnlineWallpaperItem(
+        val name: String,
+        val url: String,
+        val thumbUrl: String,
+        val source: String
+    )
+
+    private fun makeWallpaperThumbUrl(url: String): String {
+        val u = url.trim()
+        return when {
+            u.contains("picsum.photos/seed/") -> u.replace("/1280/720", "/320/180")
+            u.contains("i.redd.it/") || u.contains("upload.wikimedia.org/") || u.contains("bing.com/") -> u
+            else -> u
+        }
+    }
+
+    /** Returns up to the last 500 seen wallpaper URLs to prevent repeating across refreshes. */
+    fun getSeenWallpaperUrls(context: Context): List<String> {
+        val sp = prefs(context)
+        val raw = getStringSafely(sp, KEY_WALLPAPER_SEEN_URLS, "[]")
+        return try {
+            val arr = org.json.JSONArray(raw)
+            ArrayList<String>(arr.length()).apply {
+                for (i in 0 until arr.length()) {
+                    val u = arr.optString(i, "").trim()
+                    if (u.startsWith("http", ignoreCase = true)) add(u)
+                }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /** Appends newly used URLs into the rolling anti-repeat history (capped at maxKeep = 500). */
+    fun recordSeenWallpaperUrls(context: Context, newUrls: Collection<String>, maxKeep: Int = 500) {
+        if (newUrls.isEmpty()) return
+        val existing = getSeenWallpaperUrls(context)
+        val merged = LinkedHashSet<String>(existing.size + newUrls.size)
+        for (u in existing) {
+            if (u.startsWith("http", ignoreCase = true)) merged.add(u)
+        }
+        for (raw in newUrls) {
+            val u = raw.trim()
+            if (u.startsWith("http", ignoreCase = true)) {
+                merged.remove(u)
+                merged.add(u)
+            }
+        }
+        val list = merged.toList()
+        val trimmed = if (list.size > maxKeep) list.subList(list.size - maxKeep, list.size) else list
+        val arr = org.json.JSONArray()
+        for (u in trimmed) arr.put(u)
+        updatePrefs(context, mapOf(KEY_WALLPAPER_SEEN_URLS to arr.toString()), broadcast = false)
+    }
+
+    /**
+     * LRU Disk Cache pruning for remote wallpaper images:
+     * Keeps active batch images intact and evicts oldest unused cached files beyond maxBytes/maxFiles.
+     */
+    fun pruneWallpaperDiskCache(
+        context: Context,
+        activeUrls: Set<String>,
+        maxBytes: Long = 28L * 1024L * 1024L,
+        maxFiles: Int = 36
+    ) {
+        try {
+            val dir = java.io.File(context.filesDir, "wallpaper_cache")
+            if (!dir.exists()) return
+            val activeNames = activeUrls
+                .filter { it.startsWith("http", ignoreCase = true) }
+                .map { remoteWallpaperCacheFile(context, it).name }
+                .toSet()
+            val files = dir.listFiles()?.filter { it.isFile }?.toMutableList() ?: return
+            // First drop obviously unused files if we're replacing or over limits
+            val unused = files.filter { it.name !in activeNames }.sortedBy { it.lastModified() }
+            var totalBytes = files.sumOf { it.length() }
+            var totalCount = files.size
+            for (f in unused) {
+                if (totalCount <= maxFiles && totalBytes <= maxBytes) break
+                val sz = f.length()
+                if (try { f.delete() } catch (_: Throwable) { false }) {
+                    totalBytes -= sz
+                    totalCount--
+                }
+            }
+        } catch (_: Throwable) { }
+    }
+
+    private fun readRedditCursorMap(sp: SharedPreferences): MutableMap<String, String> {
+        val out = LinkedHashMap<String, String>()
+        val raw = getStringSafely(sp, KEY_WALLPAPER_REDDIT_AFTER, "{}")
+        try {
+            val obj = org.json.JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optString(k, "").trim()
+                if (k.isNotBlank() && v.isNotBlank()) out[k] = v
+            }
+        } catch (_: Throwable) { }
+        return out
+    }
+
+    private fun saveRedditCursorMap(context: Context, cursors: Map<String, String>) {
+        val obj = org.json.JSONObject()
+        cursors.forEach { (k, v) -> if (v.isNotBlank()) obj.put(k, v) }
+        updatePrefs(context, mapOf(KEY_WALLPAPER_REDDIT_AFTER to obj.toString()), broadcast = false)
+    }
+
+    private fun httpGetJsonString(urlStr: String, timeoutMs: Int = 5500, userAgent: String = "WaelTVLauncher/1.1 (Android TV Wallpaper Engine)"): String {
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Accept", "application/json")
+            }
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } else ""
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) { }
+        }
+    }
+
+    private fun isLandscapeImageUrl(url: String): Boolean {
+        val u = url.trim().replace("&amp;", "&")
+        if (!u.startsWith("http", ignoreCase = true)) return false
+        val low = u.lowercase(java.util.Locale.ROOT)
+        if (low.contains("gallery") || low.contains("v.redd.it") || low.contains(".gif") || low.contains(".svg") || low.contains(".mp4")) return false
+        return low.contains(".jpg") || low.contains(".jpeg") || low.contains(".png") || low.contains(".webp") || low.contains("i.redd.it/") || low.contains("picsum.photos/")
+    }
+
+    /**
+     * Unified multi-source high-res landscape wallpaper fetcher with anti-repeat 500-URL history,
+     * Wikimedia Commons random Featured/Quality categories, Reddit cursor pagination + Arctic Shift
+     * fallback, Bing UHD, Wallhaven 4K, NASA, and dynamic Picsum fallback.
+     *
+     * When replaceExisting = true, local wallpapers (localwp://) are preserved, old online entries
+     * are cleanly replaced with the fresh batch, unused disk cache is pruned, and
+     * KEY_WALLPAPER_AUTOREFILL stays ENABLED (true) when keepAutoRefillEnabled = true!
+     */
+    fun fetchWallpaperBatch(
+        context: Context,
+        sourceId: String = getStringSafely(prefs(context), KEY_WALLPAPER_SOURCE, "all"),
+        desiredCount: Int = 12,
+        replaceExisting: Boolean = false,
+        extraExcludedUrls: Set<String> = emptySet(),
+        persistToWallpapers: Boolean = true,
+        keepAutoRefillEnabled: Boolean = true
+    ): List<OnlineWallpaperItem> {
+        val sp = prefs(context)
+        val rng = java.util.Random(System.nanoTime() xor System.currentTimeMillis())
+        val cb = System.currentTimeMillis()
+        val seenHistory = getSeenWallpaperUrls(context).toMutableSet()
+        seenHistory.addAll(extraExcludedUrls)
+
+        // Include currently active online wallpapers so we never pick duplicates on refresh
+        val existingArr = try {
+            org.json.JSONArray(getStringSafely(sp, KEY_CUSTOMWALLPAPERS, "[]"))
+        } catch (_: Throwable) { org.json.JSONArray() }
+        for (i in 0 until existingArr.length()) {
+            val u = existingArr.optJSONObject(i)?.optString("url", "")?.trim().orEmpty()
+            if (u.startsWith("http", ignoreCase = true) && !u.startsWith(LOCAL_WP_URL_PREFIX)) {
+                seenHistory.add(u)
+            }
+        }
+
+        val sessionSeen = HashSet<String>(seenHistory)
+        val candidates = ArrayList<OnlineWallpaperItem>()
+        fun addCandidate(name: String, url: String, thumbUrl: String, source: String) {
+            val u = url.trim().replace("&amp;", "&")
+            if (!u.startsWith("http", ignoreCase = true)) return
+            if (!sessionSeen.add(u)) return
+            val cleanThumb = thumbUrl.trim().replace("&amp;", "&").ifBlank { makeWallpaperThumbUrl(u) }
+            candidates.add(OnlineWallpaperItem(name.trim().ifBlank { "خلفية عالية الدقة" }.take(34), u, cleanThumb, source))
+        }
+
+        val normSource = sourceId.trim().lowercase(java.util.Locale.ROOT).ifBlank { "all" }
+        val useWallhaven = normSource == "all" || normSource == "wallhaven"
+        val useBing = normSource == "all" || normSource == "bing"
+        val useWikimedia = normSource == "all" || normSource == "wikimedia"
+        val useReddit = normSource == "all" || normSource == "reddit"
+        val useNasa = normSource == "all" || normSource == "nasa"
+
+        val randHexSeed = buildString {
+            val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+            repeat(6) { append(chars[rng.nextInt(chars.length)]) }
+        }
+
+        // 1) Wallhaven public search API (true random seed + randomized page + random query)
+        if (useWallhaven) {
+            val whQueries = listOf(
+                "mountain landscape", "ocean sunset", "forest sunlight", "desert dunes",
+                "waterfall nature", "aurora night", "alpine lake", "islamic architecture"
+            ).shuffled(rng).take(if (normSource == "wallhaven") 3 else 2)
+            for (q in whQueries) {
+                try {
+                    val page = 1 + rng.nextInt(10)
+                    val encQ = java.net.URLEncoder.encode(q, "UTF-8")
+                    val endpoint = "https://wallhaven.cc/api/v1/search?q=$encQ&categories=100&purity=100&atleast=1920x1080&ratios=16x9,16x10&sorting=random&seed=$randHexSeed&page=$page&cb=$cb"
+                    val body = httpGetJsonString(endpoint, timeoutMs = 4500)
+                    if (body.isNotBlank()) {
+                        val arr = org.json.JSONObject(body).optJSONArray("data")
+                        if (arr != null) {
+                            for (idx in (0 until arr.length()).shuffled(rng)) {
+                                val item = arr.optJSONObject(idx) ?: continue
+                                val fullUrl = item.optString("path", "")
+                                val smallThumb = item.optJSONObject("thumbs")?.optString("small", "").orEmpty()
+                                val dw = item.optInt("dimension_x", 0)
+                                val dh = item.optInt("dimension_y", 0)
+                                if (fullUrl.startsWith("http") && (dw == 0 || (dw > dh && dw >= 1280))) {
+                                    addCandidate("Wallhaven • ${q.substringBefore(' ')}", fullUrl, smallThumb.ifBlank { fullUrl }, "wallhaven")
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Throwable) { }
+            }
+        }
+
+        // 2) Bing UHD Wallpaper Feed (randomized index + randomized regional market)
+        if (useBing) {
+            val bingMarkets = listOf("en-US", "ar-EG", "de-DE", "ja-JP", "en-GB", "fr-FR").shuffled(rng)
+            val bingIndices = (0..7).shuffled(rng).take(if (normSource == "bing") 8 else 4)
+            for (i in bingIndices.indices) {
+                try {
+                    val idx = bingIndices[i]
+                    val mkt = bingMarkets[i % bingMarkets.size]
+                    val body = httpGetJsonString("https://bing.biturl.top/?resolution=UHD&format=json&index=$idx&mkt=$mkt&cb=$cb", timeoutMs = 4000)
+                    if (body.isNotBlank()) {
+                        val obj = org.json.JSONObject(body)
+                        val fullUrl = obj.optString("url", "")
+                        val title = obj.optString("copyright", "Bing UHD").substringBefore("(").trim()
+                        if (fullUrl.startsWith("http")) {
+                            addCandidate(title.ifBlank { "Bing UHD" }, fullUrl, makeWallpaperThumbUrl(fullUrl), "bing")
+                        }
+                    }
+                } catch (_: Throwable) { }
+            }
+        }
+
+        // 3) Wikimedia Commons (UPGRADED: generator=random on Featured & Quality Pictures + strict landscape width>=1280)
+        if (useWikimedia) {
+            val wmLimit = if (normSource == "wikimedia") 18 else 10
+            val wmUrls = listOf(
+                "https://commons.wikimedia.org/w/api.php?action=query&generator=random&grnnamespace=6&grnlimit=$wmLimit&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1920&format=json&cb=$cb",
+                "https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category:Featured_pictures_on_Wikimedia_Commons&gcmtype=file&gcmlimit=16&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1920&format=json&cb=$cb",
+                "https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category:Quality_images&gcmtype=file&gcmlimit=16&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1920&format=json&cb=$cb"
+            ).shuffled(rng)
+            val badTitleTokens = listOf("logo", "icon", "flag", "map", "diagram", "coat_of_arms", "scan", "stamp", "manuscript", "chart", "page", "document", "portrait", "poster")
+            for (wmUrl in wmUrls) {
+                try {
+                    val body = httpGetJsonString(wmUrl, timeoutMs = 5000)
+                    if (body.isBlank()) continue
+                    val pages = org.json.JSONObject(body).optJSONObject("query")?.optJSONObject("pages") ?: continue
+                    val keys = ArrayList<String>().apply { pages.keys().forEach { add(it) } }.shuffled(rng)
+                    for (k in keys) {
+                        val pageObj = pages.optJSONObject(k) ?: continue
+                        val rawTitle = pageObj.optString("title", "")
+                        val lowTitle = rawTitle.lowercase(java.util.Locale.ROOT)
+                        if (badTitleTokens.any { it in lowTitle }) continue
+                        val ii = pageObj.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                        val mime = ii.optString("mime", "").lowercase(java.util.Locale.ROOT)
+                        if (mime != "image/jpeg" && mime != "image/png" && mime != "image/webp") continue
+                        val iw = ii.optInt("width", 0)
+                        val ih = ii.optInt("height", 0)
+                        if (iw < 1280 || ih <= 0 || iw <= ih) continue
+                        val u = ii.optString("thumburl", "").ifBlank { ii.optString("url", "") }
+                        if (u.startsWith("http") && isLandscapeImageUrl(u)) {
+                            val title = rawTitle.replace("File:", "").substringBeforeLast('.').replace('_', ' ').take(26)
+                            addCandidate("ويكيميديا • $title", u, makeWallpaperThumbUrl(u), "wikimedia")
+                        }
+                    }
+                } catch (_: Throwable) { }
+                if (candidates.count { it.source == "wikimedia" } >= (if (normSource == "wikimedia") desiredCount else 4)) break
+            }
+            // Existing scenic Wikimedia search kept as extra fallback!
+            if (candidates.count { it.source == "wikimedia" } < (if (normSource == "wikimedia") 6 else 2)) {
+                val wmTopics = listOf(
+                    "mountain valley sunrise panorama",
+                    "ocean cliff sunset landscape",
+                    "islamic mosque courtyard architecture",
+                    "alpine lake pine forest",
+                    "sahara desert dunes twilight",
+                    "waterfall tropical canyon"
+                ).shuffled(rng).take(2)
+                for (topic in wmTopics) {
+                    try {
+                        val offset = rng.nextInt(45)
+                        val q = java.net.URLEncoder.encode(topic, "UTF-8")
+                        val wmUrl = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrnamespace=6&gsrlimit=10&gsroffset=$offset&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1920&format=json&cb=$cb"
+                        val body = httpGetJsonString(wmUrl, timeoutMs = 4500)
+                        if (body.isBlank()) continue
+                        val pages = org.json.JSONObject(body).optJSONObject("query")?.optJSONObject("pages") ?: continue
+                        val keys = ArrayList<String>().apply { pages.keys().forEach { add(it) } }.shuffled(rng)
+                        for (k in keys) {
+                            val pageObj = pages.optJSONObject(k) ?: continue
+                            val ii = pageObj.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                            val mime = ii.optString("mime", "").lowercase(java.util.Locale.ROOT)
+                            val iw = ii.optInt("width", 0)
+                            val ih = ii.optInt("height", 0)
+                            if (iw < 1280 || ih <= 0 || iw <= ih) continue
+                            if (mime.isNotBlank() && mime != "image/jpeg" && mime != "image/png" && mime != "image/webp") continue
+                            val u = ii.optString("thumburl", "").ifBlank { ii.optString("url", "") }
+                            if (u.startsWith("http") && isLandscapeImageUrl(u)) {
+                                val title = pageObj.optString("title", "معلم").replace("File:", "").substringBeforeLast('.').replace('_', ' ').take(24)
+                                addCandidate(title, u, makeWallpaperThumbUrl(u), "wikimedia")
+                            }
+                        }
+                    } catch (_: Throwable) { }
+                }
+            }
+        }
+
+        // 4) Reddit Wallpapers (r/EarthPorn, r/wallpapers, r/NaturePorn, r/MinimalWallpaper) with cursor pagination + Arctic Shift fallback
+        if (useReddit) {
+            val subs = listOf("EarthPorn", "wallpapers", "NaturePorn", "MinimalWallpaper").shuffled(rng)
+            val cursors = readRedditCursorMap(sp)
+            var cursorsChanged = false
+            val targetSubs = if (normSource == "reddit") subs else subs.take(2)
+            for (sub in targetSubs) {
+                var gotFromSub = 0
+                try {
+                    val after = cursors[sub].orEmpty()
+                    val afterParam = if (after.isNotBlank()) "&after=${java.net.URLEncoder.encode(after, "UTF-8")}" else ""
+                    val url = "https://www.reddit.com/r/$sub/hot.json?limit=25$afterParam"
+                    val body = httpGetJsonString(url, timeoutMs = 5500, userAgent = "android:com.wael.tvlauncher:v1.1.0 (by /u/wael_tv_launcher)")
+                    if (body.isNotBlank()) {
+                        val dataObj = org.json.JSONObject(body).optJSONObject("data")
+                        val nextAfter = dataObj?.optString("after", "").orEmpty().takeIf { it != "null" }.orEmpty()
+                        if (nextAfter.isNotBlank()) {
+                            cursors[sub] = nextAfter
+                        } else if (after.isNotBlank()) {
+                            cursors.remove(sub)
+                        }
+                        cursorsChanged = true
+                        val children = dataObj?.optJSONArray("children")
+                        if (children != null) {
+                            for (i in (0 until children.length()).shuffled(rng)) {
+                                val post = children.optJSONObject(i)?.optJSONObject("data") ?: continue
+                                if (post.optBoolean("over_18", false) || post.optBoolean("is_video", false) || post.optBoolean("is_gallery", false)) continue
+                                if (post.optBoolean("stickied", false)) continue
+                                val imgUrl = post.optString("url_overridden_by_dest", post.optString("url", "")).trim()
+                                if (!isLandscapeImageUrl(imgUrl)) continue
+                                val srcObj = post.optJSONObject("preview")?.optJSONArray("images")?.optJSONObject(0)?.optJSONObject("source")
+                                val pw = srcObj?.optInt("width", 0) ?: 0
+                                val ph = srcObj?.optInt("height", 0) ?: 0
+                                if (pw > 0 && ph > 0 && (pw <= ph || pw < 1280)) continue
+                                val title = post.optString("title", "Reddit").replace(Regex("\\[[^\\]]*\\]"), "").trim().take(28)
+                                addCandidate("r/$sub • $title", imgUrl, imgUrl, "reddit")
+                                gotFromSub++
+                            }
+                        }
+                    }
+                } catch (_: Throwable) { }
+
+                // Arctic Shift fallback mirror when reddit.com is rate-limited or empty
+                if (gotFromSub == 0) {
+                    try {
+                        val arcticUrl = "https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=$sub&limit=25&sort=desc"
+                        val body = httpGetJsonString(arcticUrl, timeoutMs = 5500)
+                        if (body.isNotBlank()) {
+                            val dataArr = org.json.JSONObject(body).optJSONArray("data")
+                            if (dataArr != null) {
+                                for (i in (0 until dataArr.length()).shuffled(rng)) {
+                                    val post = dataArr.optJSONObject(i) ?: continue
+                                    if (post.optBoolean("over_18", false) || post.optBoolean("is_video", false) || post.optBoolean("is_gallery", false)) continue
+                                    val imgUrl = post.optString("url", "").trim()
+                                    if (!isLandscapeImageUrl(imgUrl)) continue
+                                    val srcObj = post.optJSONObject("preview")?.optJSONArray("images")?.optJSONObject(0)?.optJSONObject("source")
+                                    val pw = srcObj?.optInt("width", 0) ?: 0
+                                    val ph = srcObj?.optInt("height", 0) ?: 0
+                                    if (pw > 0 && ph > 0 && (pw <= ph || pw < 1280)) continue
+                                    val title = post.optString("title", "Reddit").replace(Regex("\\[[^\\]]*\\]"), "").trim().take(28)
+                                    addCandidate("r/$sub • $title", imgUrl, imgUrl, "reddit")
+                                    gotFromSub++
+                                }
+                            }
+                        }
+                    } catch (_: Throwable) { }
+                }
+            }
+            if (cursorsChanged) saveRedditCursorMap(context, cursors)
+        }
+
+        // 5) NASA Image & Video Library (randomized cosmic topic + random page)
+        if (useNasa) {
+            try {
+                val nasaTopic = listOf("nebula", "aurora", "earth from space", "galaxy", "cosmos").shuffled(rng).first()
+                val page = 1 + rng.nextInt(5)
+                val nasaUrl = "https://images-api.nasa.gov/search?q=${java.net.URLEncoder.encode(nasaTopic, "UTF-8")}&media_type=image&page=$page&page_size=12&cb=$cb"
+                val body = httpGetJsonString(nasaUrl, timeoutMs = 4500)
+                if (body.isNotBlank()) {
+                    val items = org.json.JSONObject(body).optJSONObject("collection")?.optJSONArray("items")
+                    if (items != null) {
+                        for (idx in (0 until items.length()).shuffled(rng).take(if (normSource == "nasa") 10 else 4)) {
+                            val item = items.optJSONObject(idx) ?: continue
+                            val href = item.optJSONArray("links")?.optJSONObject(0)?.optString("href", "").orEmpty()
+                            val title = item.optJSONArray("data")?.optJSONObject(0)?.optString("title", "فضاء") ?: "فضاء"
+                            if (href.startsWith("http") && !href.endsWith(".srt")) {
+                                addCandidate("NASA • ${title.take(18)}", href, href, "nasa")
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) { }
+        }
+
+        val picked = candidates.shuffled(rng).take(desiredCount).toMutableList()
+
+        // 6) Fallback dynamic random Picsum seeds (always unique via timestamp + random nonce)
+        if (picked.size < desiredCount) {
+            val needed = minOf(if (picked.isEmpty()) desiredCount else 4, desiredCount - picked.size)
+            for (i in 0 until needed) {
+                val randNum = 100000 + rng.nextInt(899999)
+                val seed = "w${cb % 1000000}-$randNum-$i"
+                val full = "https://picsum.photos/seed/$seed/1280/720"
+                val thumb = "https://picsum.photos/seed/$seed/320/180"
+                if (sessionSeen.add(full)) {
+                    picked.add(OnlineWallpaperItem("لقطة متجددة #${1 + rng.nextInt(999)}", full, thumb, "picsum"))
+                }
+            }
+        }
+
+        if (picked.isNotEmpty() && persistToWallpapers) {
+            val stamp = System.currentTimeMillis()
+            val curArr = try {
+                org.json.JSONArray(getStringSafely(sp, KEY_CUSTOMWALLPAPERS, "[]"))
+            } catch (_: Throwable) { org.json.JSONArray() }
+
+            val outArr = org.json.JSONArray()
+            var firstNewOnlineCustomIdx = -1
+            if (replaceExisting) {
+                // Keep all local device wallpapers, cleanly replace previous online batch!
+                for (i in 0 until curArr.length()) {
+                    val o = curArr.optJSONObject(i) ?: continue
+                    val u = o.optString("url", "").trim()
+                    if (u.startsWith(LOCAL_WP_URL_PREFIX)) {
+                        outArr.put(o)
+                    }
+                }
+                firstNewOnlineCustomIdx = outArr.length()
+            } else {
+                for (i in 0 until curArr.length()) {
+                    curArr.optJSONObject(i)?.let { outArr.put(it) }
+                }
+            }
+
+            val existingOutUrls = HashSet<String>()
+            for (i in 0 until outArr.length()) {
+                outArr.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() }?.let { existingOutUrls.add(it) }
+            }
+            val addedUrls = ArrayList<String>()
+            picked.forEachIndexed { idx, item ->
+                if (existingOutUrls.add(item.url)) {
+                    outArr.put(org.json.JSONObject().apply {
+                        put("id", "wp-$stamp-$idx")
+                        put("name", item.name)
+                        put("url", item.url)
+                        put("thumbUrl", item.thumbUrl)
+                        put("source", item.source)
+                    })
+                    addedUrls.add(item.url)
+                }
+            }
+
+            // Record into rolling 500-URL seen history across ALL wallpaper sources
+            recordSeenWallpaperUrls(context, addedUrls, maxKeep = 500)
+
+            val updates = LinkedHashMap<String, Any>()
+            updates[KEY_CUSTOMWALLPAPERS] = outArr.toString()
+            if (replaceExisting && firstNewOnlineCustomIdx >= 0 && addedUrls.isNotEmpty()) {
+                updates[KEY_WALLPAPERIDX] = BUNDLED_WALLPAPER_ASSETS.size + firstNewOnlineCustomIdx
+            }
+            // Mandatory rule: Manual or automatic refresh ALWAYS keeps auto-refill enabled!
+            if (keepAutoRefillEnabled) {
+                updates[KEY_WALLPAPER_AUTOREFILL] = true
+            }
+            updatePrefs(context, updates, broadcast = false)
+
+            // Prune unused cached remote wallpapers cleanly after replacement
+            val activeUrls = HashSet<String>()
+            for (i in 0 until outArr.length()) {
+                val u = outArr.optJSONObject(i)?.optString("url", "").orEmpty()
+                if (u.startsWith("http", ignoreCase = true) && !u.startsWith(LOCAL_WP_URL_PREFIX)) activeUrls.add(u)
+            }
+            pruneWallpaperDiskCache(context, activeUrls)
+        }
+
+        return picked
+    }
+
+    /** Silently triggers a background replacement refill when the active wallpaper batch ends. */
+    fun maybeTriggerAutoRefillAsync(context: Context) {
+        val sp = prefs(context)
+        if (!getBooleanSafely(sp, KEY_WALLPAPER_AUTOREFILL, true)) return
+        val now = System.currentTimeMillis()
+        if (autoRefillInFlight || (now - lastAutoRefillAttemptMs) < 120_000L) return
+        autoRefillInFlight = true
+        lastAutoRefillAttemptMs = now
+        val appCtx = context.applicationContext
+        val src = getStringSafely(sp, KEY_WALLPAPER_SOURCE, "all")
+        Thread {
+            try {
+                fetchWallpaperBatch(
+                    context = appCtx,
+                    sourceId = src,
+                    desiredCount = 12,
+                    replaceExisting = true,
+                    persistToWallpapers = true,
+                    keepAutoRefillEnabled = true
+                )
+            } catch (_: Throwable) {
+            } finally {
+                autoRefillInFlight = false
+            }
+        }.start()
+    }
+
+    /** Advance KEY_WALLPAPERIDX to the next wallpaper smoothly and auto-refill batch on wrap-around. */
     fun advanceWallpaperIndex(context: Context): Int {
         val sp = prefs(context)
         val total = getWallpaperCount(context).coerceAtLeast(1)
@@ -1960,6 +2493,10 @@ object SettingsStore {
         val next = if (total > 1) (cur + 1) % total else 0
         if (next != cur) {
             updatePrefs(context, mapOf(KEY_WALLPAPERIDX to next), broadcast = false)
+        }
+        // Automatically refill a brand-new unseen batch when wrapping around past end of current batch
+        if ((next == 0 && total > BUNDLED_WALLPAPER_ASSETS.size) || (total > BUNDLED_WALLPAPER_ASSETS.size && cur == total - 1)) {
+            maybeTriggerAutoRefillAsync(context)
         }
         return next
     }
