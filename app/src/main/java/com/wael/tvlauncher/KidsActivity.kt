@@ -16,6 +16,8 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.PlaybackParams
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -30,7 +32,9 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -43,6 +47,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.VideoView
 import com.wael.tvlauncher.shared.NativeResourcePool
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
@@ -226,8 +231,16 @@ class KidsActivity : Activity() {
     private var isPlaying = false
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var cloudTtsPlayer: MediaPlayer? = null
+    private var cloudTtsGen = 0
     private var quranPlayer: MediaPlayer? = null
     private var videoWebView: WebView? = null
+    private var nativeVideoView: VideoView? = null
+    private var videoNativePaused = false
+    private var videoRetryCount = 0
+    private var videoLoadToken = 0
+    private var failedVideoIds = LinkedHashSet<String>()
+    private var videoStartConfirmed = false
 
     // Break Timer state
     private var timerSecondsLeft = -1
@@ -245,25 +258,27 @@ class KidsActivity : Activity() {
         }
     }
 
-    // Stories state (Split Story Scene Layout + Cloud Pagination)
+    // Stories state (Full Illustrated Storybook Page + Cloud Pagination)
     private var storiesCatalog: List<KidsDataEngine.KidsStory> = emptyList()
     private var storyCategory = "religious"
     private var storyCloudPage = mutableMapOf("religious" to 0, "adventure" to 0, "educational" to 0)
     private var storyHasMore = mutableMapOf("religious" to true, "adventure" to true, "educational" to true)
     private var storyLoadingMore = false
+    private var storyDrawerOpen = true
     private var currentStory: KidsDataEngine.KidsStory? = null
     private var currentParagraphIdx = 0
-    private var storyFontSp = 21f
+    private var storyFontSp = 22f
     private var storyParagraphViews = ArrayList<TextView>()
     private var storyScroll: ScrollView? = null
     private var storySceneImgView: ImageView? = null
     private var storySceneFallbackView: LinearLayout? = null
+    private var storySceneBackdropView: StorybookCanvasView? = null
     private var storySceneEmojiTv: TextView? = null
     private var storySceneCaptionTv: TextView? = null
     private var storySceneCounterTv: TextView? = null
     private var storySceneReqToken = ""
 
-    // Videos state (Cloud discovery + Pagination)
+    // Videos state (Cloud discovery + Pagination + Auto-Failover)
     private var videoCategory = "educational"
     private var videoCatalog: List<KidsDataEngine.SafeVideo> = emptyList()
     private var videoQueryPage = mutableMapOf("educational" to 0, "religious" to 0, "story" to 0)
@@ -510,14 +525,26 @@ class KidsActivity : Activity() {
         }
     }
 
+    private fun stopSpeechOnly() {
+        cloudTtsGen++
+        try { cloudTtsPlayer?.stop() } catch (_: Throwable) { }
+        try { cloudTtsPlayer?.release() } catch (_: Throwable) { }
+        cloudTtsPlayer = null
+        try { tts?.stop() } catch (_: Throwable) { }
+    }
+
     private fun stopActiveMedia() {
         isPlaying = false
+        videoLoadToken++
         learnAutoTourRunnable?.let { handler.removeCallbacks(it) }
         learnAutoTourRunnable = null
-        try { tts?.stop() } catch (_: Throwable) { }
+        stopSpeechOnly()
         try { quranPlayer?.stop() } catch (_: Throwable) { }
         try { quranPlayer?.release() } catch (_: Throwable) { }
         quranPlayer = null
+        try { nativeVideoView?.stopPlayback() } catch (_: Throwable) { }
+        nativeVideoView = null
+        videoNativePaused = false
         try {
             videoWebView?.onPause()
             videoWebView?.loadUrl("about:blank")
@@ -579,7 +606,7 @@ class KidsActivity : Activity() {
             KidsSection.STORIES -> {
                 if (currentStory == null) currentStory = storiesCatalog.firstOrNull { it.category == storyCategory } ?: storiesCatalog.firstOrNull()
                 if (isPlaying) {
-                    try { tts?.stop() } catch (_: Throwable) { }
+                    stopSpeechOnly()
                     isPlaying = false
                     controlStatusTxt.text = "متوقف مؤقتاً"
                 } else {
@@ -587,16 +614,31 @@ class KidsActivity : Activity() {
                 }
             }
             KidsSection.VIDEOS -> {
+                val nvv = nativeVideoView
                 val wv = videoWebView
-                if (wv == null) {
-                    val first = curatedVideos.firstOrNull { it.category == videoCategory } ?: curatedVideos.first()
+                if (nvv != null) {
+                    if (isPlaying) {
+                        try { nvv.pause() } catch (_: Throwable) { }
+                        isPlaying = false
+                        videoNativePaused = true
+                        controlStatusTxt.text = "متوقف مؤقتاً"
+                    } else {
+                        try { nvv.start() } catch (_: Throwable) { }
+                        isPlaying = true
+                        videoNativePaused = false
+                        controlStatusTxt.text = "يعمل الآن: ${currentVideo?.title.orEmpty()}"
+                    }
+                } else if (wv == null) {
+                    val first = KidsDataEngine.getCachedVideos(this, videoCategory).firstOrNull()
+                        ?: curatedVideos.first()
+                    videoRetryCount = 0
                     openSafeVideo(first)
                 } else {
                     isPlaying = !isPlaying
                     val js = if (isPlaying) {
-                        "document.querySelector('video')?.play();document.querySelector('iframe')?.contentWindow?.postMessage('{\"event\":\"command\",\"func\":\"playVideo\",\"args\":[]}','*');"
+                        "if(window.ytPlayer && ytPlayer.playVideo){ytPlayer.playVideo();}document.querySelector('video')?.play();"
                     } else {
-                        "document.querySelector('video')?.pause();document.querySelector('iframe')?.contentWindow?.postMessage('{\"event\":\"command\",\"func\":\"pauseVideo\",\"args\":[]}','*');"
+                        "if(window.ytPlayer && ytPlayer.pauseVideo){ytPlayer.pauseVideo();}document.querySelector('video')?.pause();"
                     }
                     try { wv.evaluateJavascript(js, null) } catch (_: Throwable) { }
                     controlStatusTxt.text = if (isPlaying) "يعمل الآن: ${currentVideo?.title.orEmpty()}" else "متوقف مؤقتاً"
@@ -759,316 +801,407 @@ class KidsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     // 1. STORIES ENCYCLOPEDIA
     // ---------------------------------------------------------------------------------------------
-    // 1. STORIES ENCYCLOPEDIA — SPLIT STORY SCENE LAYOUT (50% Text + 50% Illustrated Scene)
+    // 1. STORIES ENCYCLOPEDIA — FULL ILLUSTRATED STORYBOOK PAGE (كتاب قصص مصوّر حقيقي)
     // ---------------------------------------------------------------------------------------------
     private fun renderStories() {
         contentArea.removeAllViews()
         storyParagraphViews.clear()
+        storySceneImgView = null
+        storySceneFallbackView = null
+        storySceneBackdropView = null
+        storySceneEmojiTv = null
+        storySceneCaptionTv = null
+        storySceneCounterTv = null
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-
-        // Right sidebar: categories + story list + pagination (hidden in fullscreen)
-        val side = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (isFullscreen) View.GONE else View.VISIBLE
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = GradientDrawable().apply {
-                cornerRadius = dpF(20f)
-                setColor(0xA614233C.toInt())
-                setStroke(dp(1.5f), 0x66FB923C.toInt())
-            }
-        }
-        val catRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        listOf("religious" to "الأنبياء", "adventure" to "مغامرات", "educational" to "تربوية").forEach { (id, lbl) ->
-            val b = makeCompactChip(lbl, COL_ORANGE_DEEP, storyCategory == id) {
-                storyCategory = id
-                storiesCatalog = KidsDataEngine.getCachedStories(this, id)
-                currentStory = storiesCatalog.firstOrNull()
-                currentParagraphIdx = 0
-                renderStories()
-            }
-            catRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(3) })
-        }
-        side.addView(catRow)
 
         val filtered = KidsDataEngine.getCachedStories(this, storyCategory).also { storiesCatalog = it }
         if (currentStory == null || filtered.none { it.id == currentStory?.id }) {
             currentStory = filtered.firstOrNull()
             currentParagraphIdx = 0
         }
-        side.addView(TextView(this).apply {
-            text = "📚 ${toEastern(filtered.size.toString())} قصة متاحة"
-            textSize = 11f
-            setTextColor(0xFFFDE68A.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(2))
-        })
 
-        val listSv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        filtered.forEach { st ->
-            val sel = st.id == currentStory?.id
-            val row = TextView(this).apply {
-                text = "${st.emoji}  ${st.title}"
-                textSize = 12.5f
-                typeface = loadBold()
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                setTextColor(Color.WHITE)
-                setPadding(dp(10), dp(9), dp(10), dp(9))
-                isFocusable = true
-                isFocusableInTouchMode = true
-                isClickable = true
-                applyBounceFocus(this, if (sel) COL_ORANGE_DEEP else 0xFF283B5E.toInt(), selected = sel)
-                setOnClickListener {
-                    stopActiveMedia()
-                    currentStory = st
-                    currentParagraphIdx = 0
-                    saveStoryProgress()
-                    renderStories()
-                    playStoryFrom(0)
+        // Collapsible compact story shelf (hidden in fullscreen or when toggled closed for full-page reading)
+        if (!isFullscreen && storyDrawerOpen) {
+            val side = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+                background = GradientDrawable().apply {
+                    cornerRadius = dpF(20f)
+                    setColor(0xB814233C.toInt())
+                    setStroke(dp(1.5f), 0x77FBBF24.toInt())
                 }
             }
-            listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
-        }
-        // Pagination button: load more cloud stories from Arabic Wikipedia
-        val hasMore = storyHasMore[storyCategory] != false
-        val loadMoreBtn = makeBounceBtn(
-            when {
-                storyLoadingMore -> "⏳ جارٍ التحميل..."
-                hasMore -> "➕ تحميل المزيد من القصص"
-                else -> "✓ تم تحميل المكتبة"
-            },
-            COL_TEAL, COL_TEAL_DEEP
-        ) {
-            if (storyLoadingMore) return@makeBounceBtn
-            storyLoadingMore = true
-            renderStories()
-            val cat = storyCategory
-            val nextPage = storyCloudPage[cat] ?: 0
-            KidsDataEngine.fetchStoriesPageAsync(this, cat, nextPage, pageSize = 8) { updated, more ->
-                handler.post {
-                    storyLoadingMore = false
-                    storyCloudPage[cat] = nextPage + 1
-                    storyHasMore[cat] = more
-                    if (storyCategory == cat && currentSection == KidsSection.STORIES) {
-                        storiesCatalog = updated
-                        Toast.makeText(this, "تم تحديث المكتبة: ${updated.size} قصة", Toast.LENGTH_SHORT).show()
-                        renderStories()
-                    }
-                }
-            }
-        }
-        listCol.addView(loadMoreBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(4) })
-
-        listSv.addView(listCol)
-        side.addView(listSv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(6) })
-        root.addView(side, LinearLayout.LayoutParams(dp(235), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(10) })
-
-        // Split Story Stage: 50% Reading Text (Start/Right) + 50% Illustrated Scene (End/Left)
-        val splitStage = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-
-        // SIDE 1 (50%): Large Vocalized Arabic Text Reader
-        val reader = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(12))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xD91A2B4C.toInt(), 0xD9121E36.toInt())).apply {
-                cornerRadius = dpF(22f)
-                setStroke(dp(2), 0xAAFB923C.toInt())
-            }
-        }
-        // SIDE 2 (50%): Illustrated Story Scene Panel (auto-swaps per paragraph!)
-        val sceneCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xE6221C44.toInt(), 0xE60F243B.toInt())).apply {
-                cornerRadius = dpF(22f)
-                setStroke(dp(2), 0xAAFBBF24.toInt())
-            }
-        }
-
-        val st = currentStory
-        if (st != null) {
-            val topHdr = LinearLayout(this).apply {
+            val catRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                gravity = Gravity.CENTER
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
-            topHdr.addView(TextView(this).apply {
-                text = "${st.emoji}  ${st.title}"
-                textSize = 17.5f
-                typeface = loadBold()
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                setTextColor(COL_GOLD)
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            topHdr.addView(makeBounceBtn("A−", COL_TEAL, COL_TEAL_DEEP) {
-                storyFontSp = (storyFontSp - 2f).coerceAtLeast(15f)
-                renderStories()
-            })
-            topHdr.addView(View(this), LinearLayout.LayoutParams(dp(5), 1))
-            topHdr.addView(makeBounceBtn("A+", COL_EMERALD, COL_EMERALD_DEEP) {
-                storyFontSp = (storyFontSp + 2f).coerceAtMost(30f)
-                renderStories()
-            })
-            reader.addView(topHdr)
+            listOf("religious" to "الأنبياء", "adventure" to "مغامرات", "educational" to "تربوية").forEach { (id, lbl) ->
+                val b = makeCompactChip(lbl, COL_ORANGE_DEEP, storyCategory == id) {
+                    storyCategory = id
+                    storiesCatalog = KidsDataEngine.getCachedStories(this, id)
+                    currentStory = storiesCatalog.firstOrNull()
+                    currentParagraphIdx = 0
+                    renderStories()
+                }
+                b.textSize = 11.5f
+                b.setPadding(dp(6), dp(6), dp(6), dp(6))
+                catRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(3) })
+            }
+            side.addView(catRow)
 
-            val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-            storyScroll = sv
-            val pCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            st.paragraphs.forEachIndexed { idx, para ->
-                val tv = TextView(this).apply {
-                    text = para
-                    textSize = storyFontSp
-                    typeface = loadArabicReaderFont()
-                    setLineSpacing(dpF(7f), 1.25f)
+            side.addView(TextView(this).apply {
+                text = "📚 ${toEastern(filtered.size.toString())} كتاب مصوّر"
+                textSize = 11f
+                setTextColor(0xFFFDE68A.toInt())
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4), 0, dp(2))
+            })
+
+            val listSv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+            val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            filtered.forEach { stItem ->
+                val sel = stItem.id == currentStory?.id
+                val row = TextView(this).apply {
+                    text = "${stItem.emoji}  ${stItem.title}"
+                    textSize = 12f
+                    typeface = loadBold()
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
                     setTextColor(Color.WHITE)
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    setPadding(dp(9), dp(8), dp(9), dp(8))
                     isFocusable = true
                     isFocusableInTouchMode = true
                     isClickable = true
-                    background = paragraphBg(idx == currentParagraphIdx)
-                    setOnClickListener { playStoryFrom(idx) }
+                    applyBounceFocus(this, if (sel) COL_ORANGE_DEEP else 0xFF283B5E.toInt(), selected = sel)
+                    setOnClickListener {
+                        stopActiveMedia()
+                        currentStory = stItem
+                        currentParagraphIdx = 0
+                        saveStoryProgress()
+                        renderStories()
+                    }
                 }
-                storyParagraphViews.add(tv)
-                pCol.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(9) })
+                listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
             }
-            pCol.addView(TextView(this).apply {
-                text = "💡 العبرة الجميلة: ${st.moral}"
-                textSize = (storyFontSp - 3.5f).coerceAtLeast(13.5f)
-                typeface = loadBold()
-                setTextColor(0xFF1F1600.toInt())
-                setPadding(dp(14), dp(10), dp(14), dp(10))
-                background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(COL_GOLD, COL_ORANGE)).apply {
-                    cornerRadius = dpF(16f)
-                }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
-            sv.addView(pCol)
-            reader.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
-
-            // Illustrated Scene Panel content
-            val sceneHdr = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-            }
-            sceneHdr.addView(TextView(this).apply {
-                text = "🎨 مشهد الأحداث المصوّر"
-                textSize = 14f
-                typeface = loadBold()
-                setTextColor(COL_GOLD)
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val counterTv = TextView(this).apply {
-                textSize = 12f
-                typeface = loadBold()
-                setTextColor(Color.WHITE)
-                setPadding(dp(10), dp(3), dp(10), dp(3))
-                background = pillBg(COL_PURPLE_DEEP, Color.WHITE, 1)
-            }
-            storySceneCounterTv = counterTv
-            sceneHdr.addView(counterTv)
-            sceneCard.addView(sceneHdr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
-
-            val sceneFrame = FrameLayout(this).apply {
-                clipToOutline = true
-                outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(0xFF1E3A5F.toInt(), 0xFF3B1D5A.toInt())
-                ).apply {
-                    cornerRadius = dpF(18f)
-                    setStroke(dp(1.5f), 0x88FFFFFF.toInt())
+            val hasMore = storyHasMore[storyCategory] != false
+            val loadMoreBtn = makeBounceBtn(
+                when {
+                    storyLoadingMore -> "⏳ جارٍ التحميل..."
+                    hasMore -> "➕ تحميل المزيد من القصص"
+                    else -> "✓ تم تحميل المكتبة"
+                },
+                COL_TEAL, COL_TEAL_DEEP
+            ) {
+                if (storyLoadingMore) return@makeBounceBtn
+                storyLoadingMore = true
+                renderStories()
+                val cat = storyCategory
+                val nextPage = storyCloudPage[cat] ?: 0
+                KidsDataEngine.fetchStoriesPageAsync(this, cat, nextPage, pageSize = 8) { updated, more ->
+                    handler.post {
+                        storyLoadingMore = false
+                        storyCloudPage[cat] = nextPage + 1
+                        storyHasMore[cat] = more
+                        if (storyCategory == cat && currentSection == KidsSection.STORIES) {
+                            storiesCatalog = updated
+                            Toast.makeText(this, "تم تحديث المكتبة: ${updated.size} قصة", Toast.LENGTH_SHORT).show()
+                            renderStories()
+                        }
+                    }
                 }
             }
-            val fallbackBox = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(18), dp(18), dp(18), dp(18))
-            }
-            val emTv = TextView(this).apply {
-                text = st.emoji
-                textSize = 72f
-                gravity = Gravity.CENTER
-            }
-            storySceneEmojiTv = emTv
-            fallbackBox.addView(emTv)
-            fallbackBox.addView(TextView(this).apply {
-                text = "جارٍ تجهيز مشهد القصة المصوّر..."
-                textSize = 13.5f
-                typeface = loadBold()
-                setTextColor(0xFFE0F2FE.toInt())
-                gravity = Gravity.CENTER
-                setPadding(0, dp(8), 0, 0)
-            })
-            storySceneFallbackView = fallbackBox
-            sceneFrame.addView(fallbackBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            listCol.addView(loadMoreBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(4) })
+            listSv.addView(listCol)
+            side.addView(listSv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(6) })
+            root.addView(side, LinearLayout.LayoutParams(dp(210), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(10) })
+        }
 
-            val imgView = ImageView(this).apply {
+        // FULL-BLEED ILLUSTRATED STORYBOOK PAGE
+        val st = currentStory
+        val bookFrame = FrameLayout(this).apply {
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF1F3B63.toInt(), 0xFF3E2260.toInt())
+            ).apply {
+                cornerRadius = dpF(26f)
+                setStroke(dp(3), COL_GOLD)
+            }
+        }
+
+        if (st != null) {
+            val safeIdx = currentParagraphIdx.coerceIn(0, (st.paragraphs.size - 1).coerceAtLeast(0))
+            currentParagraphIdx = safeIdx
+            val isLastPage = safeIdx == st.paragraphs.lastIndex
+
+            // Layer 1: Gorgeous Painted Storybook Canvas Backdrop (always visible immediately / offline!)
+            val paintedBackdrop = StorybookCanvasView(this).apply {
+                setTheme(st.category, safeIdx)
+            }
+            storySceneBackdropView = paintedBackdrop
+            bookFrame.addView(paintedBackdrop, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+            // Layer 2: Full-Bleed Online Colorful Cartoon Illustration (CENTER_CROP with smooth crossfade!)
+            val fullArtImg = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 alpha = 0f
             }
-            storySceneImgView = imgView
-            sceneFrame.addView(imgView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            storySceneImgView = fullArtImg
+            bookFrame.addView(fullArtImg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-            sceneCard.addView(sceneFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-            val capTv = TextView(this).apply {
-                textSize = 13f
-                typeface = loadArabicReaderFont()
-                setTextColor(0xFFFDE68A.toInt())
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER
-                setPadding(dp(6), dp(8), dp(6), dp(6))
+            // Layer 3: Subtle cinematic top & bottom readability vignette so artwork shines while Arabic text stays crisp
+            val topVig = View(this).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(0xB8091529.toInt(), 0x33091529.toInt(), Color.TRANSPARENT)
+                )
             }
-            storySceneCaptionTv = capTv
-            sceneCard.addView(capTv)
+            bookFrame.addView(topVig, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96), Gravity.TOP))
 
-            val sceneNav = LinearLayout(this).apply {
+            val botVig = View(this).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.BOTTOM_TOP,
+                    intArrayOf(0xDD0A1426.toInt(), 0x990A1426.toInt(), 0x220A1426.toInt(), Color.TRANSPARENT)
+                )
+            }
+            bookFrame.addView(botVig, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(290), Gravity.BOTTOM))
+
+            // Small floating status chip while illustration downloads (doesn't cover the painted storybook sky!)
+            val loadingChip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                background = pillBg(0x990F172A.toInt(), 0x88FBBF24.toInt(), 1)
+            }
+            val emSmall = TextView(this).apply { text = st.emoji; textSize = 14f }
+            storySceneEmojiTv = emSmall
+            loadingChip.addView(emSmall)
+            loadingChip.addView(TextView(this).apply {
+                text = "  جارٍ رسم لوحة الصفحة..."
+                textSize = 11f
+                typeface = loadBold()
+                setTextColor(0xFFFDE68A.toInt())
+            })
+            storySceneFallbackView = loadingChip
+            bookFrame.addView(loadingChip, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(62)
+                marginEnd = dp(16)
+            })
+
+            // Layer 4: Top Storybook Header Bar (Title, Page Counter, Audio, Shelf Toggle, Font Zoom)
+            val topRibbon = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(16), dp(10), dp(16), dp(6))
+            }
+            if (!isFullscreen) {
+                topRibbon.addView(makeBounceBtn(if (storyDrawerOpen) "◧ إخفاء القائمة" else "📚 قائمة القصص", COL_PURPLE, COL_PURPLE_DEEP) {
+                    storyDrawerOpen = !storyDrawerOpen
+                    renderStories()
+                }.apply {
+                    textSize = 11.5f
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+            }
+            topRibbon.addView(TextView(this).apply {
+                text = "${st.emoji}  ${st.title}"
+                textSize = 16.5f
+                typeface = loadBold()
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(COL_GOLD)
+                setShadowLayer(6f, 0f, 2f, Color.BLACK)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            val counterTv = TextView(this).apply {
+                text = "صفحة ${toEastern((safeIdx + 1).toString())} / ${toEastern(st.paragraphs.size.toString())}"
+                textSize = 12f
+                typeface = loadBold()
+                setTextColor(Color.WHITE)
+                setPadding(dp(11), dp(4), dp(11), dp(4))
+                background = pillBg(0xB37C3AED.toInt(), COL_GOLD, 1)
+            }
+            storySceneCounterTv = counterTv
+            topRibbon.addView(counterTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+
+            topRibbon.addView(makeBounceBtn("A−", COL_TEAL, COL_TEAL_DEEP) {
+                storyFontSp = (storyFontSp - 2f).coerceAtLeast(16f)
+                renderStories()
+            }.apply { textSize = 11.5f; setPadding(dp(9), dp(5), dp(9), dp(5)) })
+            topRibbon.addView(View(this), LinearLayout.LayoutParams(dp(4), 1))
+            topRibbon.addView(makeBounceBtn("A+", COL_EMERALD, COL_EMERALD_DEEP) {
+                storyFontSp = (storyFontSp + 2f).coerceAtMost(32f)
+                renderStories()
+            }.apply { textSize = 11.5f; setPadding(dp(9), dp(5), dp(9), dp(5)) })
+            bookFrame.addView(topRibbon, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+
+            // Layer 5: Soft Frosted Glass Reading Panel integrated at the bottom of the illustrated page!
+            val bottomDock = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(16), dp(8), dp(16), dp(12))
+            }
+
+            val glassTextBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(20), dp(13), dp(20), dp(13))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(0xB8111D33.toInt(), 0xCC0D182C.toInt())
+                ).apply {
+                    cornerRadius = dpF(20f)
+                    setStroke(dp(1.5f), 0xAAFBBF24.toInt())
+                }
+            }
+            val storyParaTv = TextView(this).apply {
+                text = st.paragraphs[safeIdx]
+                textSize = if (isFullscreen) storyFontSp + 3f else storyFontSp
+                typeface = loadArabicReaderFont()
+                setLineSpacing(dpF(7f), 1.28f)
+                setTextColor(0xFFFFFBF0.toInt())
+                gravity = Gravity.CENTER
+                setShadowLayer(4f, 0f, 1.5f, 0xCC000000.toInt())
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                setOnClickListener { playStoryFrom(safeIdx) }
+            }
+            storyParagraphViews.add(storyParaTv)
+            storySceneCaptionTv = storyParaTv
+            glassTextBox.addView(storyParaTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+            if (isLastPage) {
+                glassTextBox.addView(TextView(this).apply {
+                    text = "💡 العبرة الجميلة: ${st.moral}"
+                    textSize = (storyFontSp - 5f).coerceAtLeast(13.5f)
+                    typeface = loadBold()
+                    setTextColor(0xFF1F1600.toInt())
+                    gravity = Gravity.CENTER
+                    setPadding(dp(14), dp(7), dp(14), dp(7))
+                    background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(COL_GOLD, COL_ORANGE)).apply {
+                        cornerRadius = dpF(999f)
+                    }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+            }
+            bottomDock.addView(glassTextBox)
+
+            // Remote-friendly Storybook Page-Turn Controls + Dot Indicators
+            val pageNav = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(4), dp(9), dp(4), 0)
+            }
+            val prevBtn = makeBounceBtn("◀ الصفحة السابقة", COL_ORANGE, COL_ORANGE_DEEP) {
+                if (safeIdx > 0) turnStoryPage(safeIdx - 1, autoRead = isPlaying)
+            }.apply {
+                alpha = if (safeIdx > 0) 1f else 0.45f
+                textSize = 13f
+                setPadding(dp(16), dp(9), dp(16), dp(9))
+            }
+            pageNav.addView(prevBtn)
+
+            val readPageBtn = makeBounceBtn(if (isPlaying) "⏸ إيقاف القراءة" else "🔊 قراءة الصفحة", COL_TEAL, COL_TEAL_DEEP) {
+                if (isPlaying) {
+                    stopSpeechOnly()
+                    isPlaying = false
+                    updatePlayPauseButton()
+                    renderStories()
+                } else {
+                    playStoryFrom(safeIdx)
+                }
+            }.apply {
+                textSize = 13f
+                setPadding(dp(16), dp(9), dp(16), dp(9))
+            }
+            pageNav.addView(readPageBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+
+            val dotsRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
-            sceneNav.addView(makeBounceBtn("◀ المشهد السابق", COL_ORANGE, COL_ORANGE_DEEP) {
-                if (currentParagraphIdx > 0) playStoryFrom(currentParagraphIdx - 1)
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-            sceneNav.addView(makeBounceBtn("المشهد التالي ▶", COL_EMERALD, COL_EMERALD_DEEP) {
-                if (currentParagraphIdx + 1 < st.paragraphs.size) playStoryFrom(currentParagraphIdx + 1)
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            sceneCard.addView(sceneNav)
+            for (p in st.paragraphs.indices) {
+                val activeDot = p == safeIdx
+                val dot = View(this).apply {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dpF(999f)
+                        setColor(if (activeDot) COL_GOLD else 0x88FFFFFF.toInt())
+                    }
+                    isFocusable = true
+                    isClickable = true
+                    setOnClickListener { turnStoryPage(p, autoRead = isPlaying) }
+                }
+                dotsRow.addView(dot, LinearLayout.LayoutParams(dp(if (activeDot) 24 else 9), dp(9)).apply {
+                    marginStart = dp(4); marginEnd = dp(4)
+                })
+            }
+            pageNav.addView(dotsRow, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-            controlStatusTxt.text = "قصة: ${st.title} (${toEastern((currentParagraphIdx + 1).toString())}/${toEastern(st.paragraphs.size.toString())})"
-            updateStoryScenePanel(st, currentParagraphIdx)
+            val nextBtn = makeBounceBtn(
+                if (isLastPage) "⭐ إنهاء القصة" else "الصفحة التالية ▶",
+                if (isLastPage) COL_GOLD else COL_EMERALD,
+                if (isLastPage) COL_GOLD_DEEP else COL_EMERALD_DEEP
+            ) {
+                if (isLastPage) {
+                    addStars(2, "أتممت قراءة قصة «${st.title}»!")
+                    turnStoryPage(0, autoRead = false)
+                } else {
+                    turnStoryPage(safeIdx + 1, autoRead = isPlaying)
+                }
+            }.apply {
+                textSize = 13f
+                setPadding(dp(16), dp(9), dp(16), dp(9))
+            }
+            pageNav.addView(nextBtn)
+            bottomDock.addView(pageNav)
+
+            bookFrame.addView(bottomDock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+            controlStatusTxt.text = "كتاب مصوّر: ${st.title} • صفحة ${toEastern((safeIdx + 1).toString())}/${toEastern(st.paragraphs.size.toString())}"
+
+            // Load artwork for current page & prefetch next page art silently for instant flips!
+            updateStoryScenePanel(st, safeIdx)
+            if (safeIdx + 1 < st.paragraphs.size) {
+                val nextQ = st.sceneQueries.getOrNull(safeIdx + 1)?.takeIf { it.isNotBlank() } ?: st.title
+                KidsDataEngine.prefetchSceneImage(this, "", nextQ)
+            }
+            nextBtn.post { if (!storyDrawerOpen || isFullscreen) nextBtn.requestFocus() }
         }
 
-        splitStage.addView(reader, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(10) })
-        splitStage.addView(sceneCard, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        root.addView(splitStage, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        root.addView(bookFrame, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun turnStoryPage(targetIdx: Int, autoRead: Boolean) {
+        val st = currentStory ?: return
+        val safeIdx = targetIdx.coerceIn(0, (st.paragraphs.size - 1).coerceAtLeast(0))
+        stopSpeechOnly()
+        currentParagraphIdx = safeIdx
+        saveStoryProgress()
+        renderStories()
+        if (autoRead) {
+            playStoryFrom(safeIdx)
+        }
     }
 
     private fun updateStoryScenePanel(st: KidsDataEngine.KidsStory, paragraphIdx: Int) {
         val safeIdx = paragraphIdx.coerceIn(0, (st.paragraphs.size - 1).coerceAtLeast(0))
-        val sceneEmojis = listOf(st.emoji, "🌟", "🌈", "✨", "🌿", "🦋")
-        storySceneCounterTv?.text = "مشهد ${toEastern((safeIdx + 1).toString())} / ${toEastern(st.paragraphs.size.toString())}"
-        storySceneCaptionTv?.text = st.paragraphs.getOrNull(safeIdx).orEmpty().take(92)
-        storySceneEmojiTv?.text = sceneEmojis[safeIdx % sceneEmojis.size]
+        storySceneCounterTv?.text = "صفحة ${toEastern((safeIdx + 1).toString())} / ${toEastern(st.paragraphs.size.toString())}"
+        storySceneBackdropView?.setTheme(st.category, safeIdx)
         val imgView = storySceneImgView ?: return
-        val fallback = storySceneFallbackView
+        val loadingChip = storySceneFallbackView
         val token = "${st.id}_$safeIdx"
         storySceneReqToken = token
         val direct = if (safeIdx == 0) st.imageUrl else ""
-        val query = st.sceneQueries.getOrNull(safeIdx)?.takeIf { it.isNotBlank() } ?: st.title
-        fallback?.visibility = View.VISIBLE
+        val query = st.sceneQueries.getOrNull(safeIdx)?.takeIf { it.isNotBlank() } ?: "${st.title} joyful children scene"
+        loadingChip?.visibility = View.VISIBLE
         imgView.animate().cancel()
         KidsDataEngine.loadSceneImageAsync(this, directUrl = direct, sceneQuery = query) { bmp ->
             handler.post {
@@ -1076,11 +1209,11 @@ class KidsActivity : Activity() {
                 if (bmp != null && !bmp.isRecycled) {
                     imgView.setImageBitmap(bmp)
                     imgView.alpha = 0f
-                    imgView.animate().alpha(1f).setDuration(380L).start()
-                    fallback?.visibility = View.GONE
+                    imgView.animate().alpha(1f).setDuration(460L).start()
+                    loadingChip?.visibility = View.GONE
                 } else {
                     imgView.alpha = 0f
-                    fallback?.visibility = View.VISIBLE
+                    loadingChip?.visibility = View.GONE
                 }
             }
         }
@@ -1095,38 +1228,36 @@ class KidsActivity : Activity() {
     private fun playStoryFrom(index: Int) {
         val st = currentStory ?: return
         val safeIdx = index.coerceIn(0, (st.paragraphs.size - 1).coerceAtLeast(0))
+        val pageChanged = safeIdx != currentParagraphIdx
         currentParagraphIdx = safeIdx
         saveStoryProgress()
-        storyParagraphViews.forEachIndexed { i, tv ->
-            tv.background = paragraphBg(i == safeIdx)
-            if (i == safeIdx) storyScroll?.smoothScrollTo(0, (tv.top - dp(24)).coerceAtLeast(0))
+        if (pageChanged) {
+            renderStories()
+        } else {
+            storySceneCounterTv?.text = "صفحة ${toEastern((safeIdx + 1).toString())} / ${toEastern(st.paragraphs.size.toString())}"
         }
-        updateStoryScenePanel(st, safeIdx)
         isPlaying = true
         updatePlayPauseButton()
-        controlStatusTxt.text = "يُقرأ الآن: فقرة ${toEastern((safeIdx + 1).toString())}/${toEastern(st.paragraphs.size.toString())}"
+        controlStatusTxt.text = "🎙 قراءة طبيعية: صفحة ${toEastern((safeIdx + 1).toString())}/${toEastern(st.paragraphs.size.toString())}"
 
-        if (!ttsReady) {
-            Toast.makeText(this, "تم تمييز الفقرة (محرك الصوت غير متاح على هذا التلفاز)", Toast.LENGTH_SHORT).show()
-            return
-        }
-        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onError(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) {
-                handler.post {
-                    if (!isPlaying || currentSection != KidsSection.STORIES) return@post
-                    if (currentParagraphIdx + 1 < st.paragraphs.size) {
-                        playStoryFrom(currentParagraphIdx + 1)
-                    } else {
-                        isPlaying = false
-                        updatePlayPauseButton()
-                        addStars(2, "أتممت قصة «${st.title}»!")
-                    }
-                }
+        val text = st.paragraphs[safeIdx]
+        // Pre-fetch next page's first sentence audio for seamless transitions
+        st.paragraphs.getOrNull(safeIdx + 1)?.let { nextPara ->
+            KidsDataEngine.splitArabicIntoTtsChunks(nextPara).firstOrNull()?.let {
+                KidsDataEngine.prefetchNaturalArabicTts(this, it)
             }
-        })
-        speakArabic(st.paragraphs[safeIdx], "story_${st.id}_$safeIdx")
+        }
+        speakNaturalArabicChunks(text) {
+            if (!isPlaying || currentSection != KidsSection.STORIES) return@speakNaturalArabicChunks
+            if (currentParagraphIdx + 1 < st.paragraphs.size) {
+                playStoryFrom(currentParagraphIdx + 1)
+            } else {
+                isPlaying = false
+                updatePlayPauseButton()
+                addStars(2, "أتممت قصة «${st.title}»!")
+                renderStories()
+            }
+        }
     }
 
     private fun saveStoryProgress() {
@@ -1232,6 +1363,8 @@ class KidsActivity : Activity() {
         }
 
         val playerFrame = FrameLayout(this).apply {
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             background = GradientDrawable().apply {
                 cornerRadius = dpF(20f)
                 setColor(0xFF0A1220.toInt())
@@ -1240,12 +1373,102 @@ class KidsActivity : Activity() {
         }
         val active = currentVideo
         if (active != null) {
-            val wv = buildLockedSafeWebView(active)
-            videoWebView = wv
-            playerFrame.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            val myToken = ++videoLoadToken
+            videoStartConfirmed = false
+            val loadingOverlay = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(0xFF0A1220.toInt())
+            }
+            loadingOverlay.addView(TextView(this).apply { text = active.emoji; textSize = 52f; gravity = Gravity.CENTER })
+            val statusTv = TextView(this).apply {
+                text = "جارٍ تجهيز الفيديو الآمن..."
+                textSize = 16.5f
+                typeface = loadBold()
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(dp(18), dp(10), dp(18), dp(4))
+            }
+            loadingOverlay.addView(statusTv)
+            loadingOverlay.addView(TextView(this).apply {
+                text = active.title
+                textSize = 13f
+                setTextColor(0xFFBAE6FD.toInt())
+                gravity = Gravity.CENTER
+                setPadding(dp(20), 0, dp(20), 0)
+            })
+            playerFrame.addView(loadingOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
             controlStatusTxt.text = "فيديو آمن: ${active.title}"
             isPlaying = true
             updatePlayPauseButton()
+
+            if (active.archiveId.isNotBlank() || active.directMp4Url.isNotBlank()) {
+                val playMp4: (String) -> Unit = { mp4Url ->
+                    if (!isFinishing && !isDestroyed && videoLoadToken == myToken && currentSection == KidsSection.VIDEOS) {
+                        val vv = VideoView(this).apply {
+                            setOnPreparedListener { mp ->
+                                if (videoLoadToken != myToken) return@setOnPreparedListener
+                                videoStartConfirmed = true
+                                videoRetryCount = 0
+                                mp.isLooping = false
+                                loadingOverlay.visibility = View.GONE
+                                start()
+                                this@KidsActivity.isPlaying = true
+                                updatePlayPauseButton()
+                            }
+                            setOnErrorListener { _, _, _ ->
+                                if (videoLoadToken == myToken) autoSwitchToNextWorkingVideo(active)
+                                true
+                            }
+                            setOnCompletionListener {
+                                if (videoLoadToken == myToken) {
+                                    addStars(1, "أحسنت! شاهدت فيديو تعليمياً")
+                                    autoSwitchToNextWorkingVideo(active, isNaturalEnd = true)
+                                }
+                            }
+                        }
+                        nativeVideoView = vv
+                        playerFrame.addView(vv, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+                        vv.setVideoURI(Uri.parse(mp4Url))
+                    }
+                }
+                if (active.directMp4Url.isNotBlank()) {
+                    playMp4(active.directMp4Url)
+                } else {
+                    KidsDataEngine.resolveArchiveMp4Async(this, active.archiveId) { url ->
+                        handler.post {
+                            if (videoLoadToken != myToken) return@post
+                            if (!url.isNullOrBlank()) playMp4(url) else autoSwitchToNextWorkingVideo(active)
+                        }
+                    }
+                }
+            } else {
+                // Pre-flight YouTube oEmbed check BEFORE mounting iframe so unavailable videos skip instantly!
+                KidsDataEngine.verifyYouTubeEmbeddableAsync(active.youtubeId) { ok ->
+                    handler.post {
+                        if (isFinishing || isDestroyed || videoLoadToken != myToken || currentSection != KidsSection.VIDEOS) return@post
+                        if (!ok) {
+                            statusTv.text = "جارٍ التحويل تلقائياً لفيديو متاح..."
+                            autoSwitchToNextWorkingVideo(active)
+                            return@post
+                        }
+                        val wv = buildLockedSafeWebView(active, myToken) {
+                            loadingOverlay.visibility = View.GONE
+                            videoStartConfirmed = true
+                            videoRetryCount = 0
+                        }
+                        videoWebView = wv
+                        playerFrame.addView(wv, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                        // Safety timeout: if YouTube player fails silently without triggering playback, auto-advance
+                        handler.postDelayed({
+                            if (videoLoadToken == myToken && currentSection == KidsSection.VIDEOS && !videoStartConfirmed) {
+                                loadingOverlay.visibility = View.GONE
+                            }
+                        }, 4500L)
+                    }
+                }
+            }
         } else {
             val placeholder = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1261,7 +1484,7 @@ class KidsActivity : Activity() {
                 setPadding(0, dp(8), 0, 0)
             })
             placeholder.addView(TextView(this).apply {
-                text = "بدون إعلانات • بدون تعليقات • بدون اقتراحات عشوائية"
+                text = "بدون إعلانات • بدون تعليقات • مع فحص تلقائي للروابط"
                 textSize = 13f
                 setTextColor(0xFFBAE6FD.toInt())
                 gravity = Gravity.CENTER
@@ -1274,37 +1497,134 @@ class KidsActivity : Activity() {
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    private fun openSafeVideo(video: KidsDataEngine.SafeVideo) {
+    private fun openSafeVideo(video: KidsDataEngine.SafeVideo, resetRetry: Boolean = true) {
         stopActiveMedia()
+        if (resetRetry) videoRetryCount = 0
         currentVideo = video
         kidsPrefs.edit().putString("last_video_id", video.id).apply()
         renderVideos()
     }
 
+    private fun autoSwitchToNextWorkingVideo(failed: KidsDataEngine.SafeVideo, isNaturalEnd: Boolean = false) {
+        if (!isNaturalEnd) failedVideoIds.add(failed.id)
+        val pool = KidsDataEngine.getCachedVideos(this, videoCategory)
+        if (pool.isEmpty()) return
+        val maxRetries = minOf(pool.size, 8)
+        if (!isNaturalEnd && videoRetryCount >= maxRetries) {
+            Toast.makeText(this, "تم تجربة جميع الفيديوهات — يمكنك جلب المزيد أونلاين", Toast.LENGTH_SHORT).show()
+            controlStatusTxt.text = "تحقق من اتصال الإنترنت لتشغيل الفيديوهات"
+            isPlaying = false
+            updatePlayPauseButton()
+            return
+        }
+        if (!isNaturalEnd) videoRetryCount++
+        val idx = pool.indexOfFirst { it.id == failed.id }.coerceAtLeast(0)
+        val candidates = (1..pool.size).map { pool[(idx + it) % pool.size] }
+        val next = candidates.firstOrNull { it.id !in failedVideoIds } ?: candidates.first()
+        if (!isNaturalEnd) {
+            controlStatusTxt.text = "جارٍ التحويل تلقائياً لفيديو متاح: ${next.title}"
+            Toast.makeText(this, "جارٍ تشغيل فيديو بديل متاح...", Toast.LENGTH_SHORT).show()
+        }
+        openSafeVideo(next, resetRetry = isNaturalEnd)
+    }
+
     @Suppress("SetJavaScriptEnabled")
-    private fun buildLockedSafeWebView(video: KidsDataEngine.SafeVideo): WebView {
-        val safeUrl = "https://www.youtube-nocookie.com/embed/${video.youtubeId}?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1&fs=0&disablekb=0"
+    private fun buildLockedSafeWebView(
+        video: KidsDataEngine.SafeVideo,
+        loadToken: Int,
+        onReady: () -> Unit
+    ): WebView {
+        val originHost = "https://com.wael.tvlauncher"
+        val vid = video.youtubeId
         return WebView(this).apply {
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.cacheMode = WebSettings.LOAD_DEFAULT
+            settings.userAgentString = "Mozilla/5.0 (Linux; Android 12; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            addJavascriptInterface(object {
+                @JavascriptInterface
+                fun onPlayerReady() {
+                    handler.post {
+                        if (videoLoadToken == loadToken && currentSection == KidsSection.VIDEOS) onReady()
+                    }
+                }
+                @JavascriptInterface
+                fun onPlayerError(code: Int) {
+                    handler.post {
+                        if (videoLoadToken == loadToken && currentSection == KidsSection.VIDEOS) {
+                            autoSwitchToNextWorkingVideo(video)
+                        }
+                    }
+                }
+                @JavascriptInterface
+                fun onPlayerEnded() {
+                    handler.post {
+                        if (videoLoadToken == loadToken && currentSection == KidsSection.VIDEOS) {
+                            addStars(1, "أحسنت! شاهدت فيديو تعليمياً")
+                            autoSwitchToNextWorkingVideo(video, isNaturalEnd = true)
+                        }
+                    }
+                }
+            }, "AndroidBridge")
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val u = request?.url?.toString().orEmpty()
-                    return !u.startsWith("https://www.youtube-nocookie.com/embed/${video.youtubeId}")
+                    return !(u.startsWith("https://www.youtube.com/embed/") || u.startsWith("https://www.youtube-nocookie.com/embed/"))
+                }
+                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                    if (request?.isForMainFrame == true && videoLoadToken == loadToken) {
+                        handler.post { autoSwitchToNextWorkingVideo(video) }
+                    }
                 }
             }
             val html = """
-                <!DOCTYPE html><html dir="rtl"><head><meta name="viewport" content="width=device-width,initial-scale=1">
-                <style>html,body{margin:0;padding:0;background:#000;width:100%;height:100%;overflow:hidden;}iframe{width:100%;height:100%;border:0;}</style>
+                <!DOCTYPE html><html dir="rtl"><head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <meta name="referrer" content="strict-origin-when-cross-origin">
+                <style>html,body,#player,iframe{margin:0;padding:0;background:#000;width:100%;height:100%;overflow:hidden;border:0;}</style>
                 </head><body>
-                <iframe src="$safeUrl" allow="autoplay; encrypted-media" allowfullscreen="false"></iframe>
+                <div id="player"></div>
+                <script>
+                var tag = document.createElement('script');
+                tag.src = 'https://www.youtube.com/iframe_api';
+                tag.onerror = function(){ try{ AndroidBridge.onPlayerError(999); }catch(e){} };
+                document.head.appendChild(tag);
+                var ytPlayer;
+                function onYouTubeIframeAPIReady() {
+                  try {
+                    ytPlayer = new YT.Player('player', {
+                      width: '100%', height: '100%',
+                      videoId: '$vid',
+                      playerVars: {
+                        autoplay: 1, controls: 1, rel: 0, modestbranding: 1,
+                        iv_load_policy: 3, playsinline: 1, fs: 0, hl: 'ar',
+                        origin: '$originHost'
+                      },
+                      events: {
+                        onReady: function(e){
+                          try { e.target.playVideo(); AndroidBridge.onPlayerReady(); } catch(err){}
+                        },
+                        onStateChange: function(e){
+                          if (e.data === 0) { try{ AndroidBridge.onPlayerEnded(); }catch(err){} }
+                          if (e.data === 1) { try{ AndroidBridge.onPlayerReady(); }catch(err){} }
+                        },
+                        onError: function(e){
+                          try { AndroidBridge.onPlayerError(e.data || 150); } catch(err){}
+                        }
+                      }
+                    });
+                  } catch(err) {
+                    try{ AndroidBridge.onPlayerError(998); }catch(e){}
+                  }
+                }
+                </script>
                 </body></html>
             """.trimIndent()
-            loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
+            loadDataWithBaseURL("$originHost/", html, "text/html", "utf-8", null)
         }
     }
 
@@ -2346,14 +2666,124 @@ class KidsActivity : Activity() {
                 if (status == TextToSpeech.SUCCESS) {
                     val res = tts?.setLanguage(Locale("ar"))
                     ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
+                    if (ttsReady && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        val bestArVoice = tts?.voices
+                            ?.filter { it.locale.language == "ar" }
+                            ?.sortedByDescending { it.quality }
+                            ?.firstOrNull()
+                        if (bestArVoice != null) {
+                            try { tts?.voice = bestArVoice } catch (_: Throwable) { }
+                        }
+                    }
                     tts?.setSpeechRate(0.88f)
-                    tts?.setPitch(1.04f)
+                    tts?.setPitch(1.03f)
                 }
             }
         } catch (_: Throwable) { ttsReady = false }
     }
 
+    /**
+     * Natural Cloud Neural Arabic TTS with short sentence chunking, disk caching, next-chunk pre-fetch,
+     * 0.90x child-friendly speech pace, and seamless fallback to on-device Android TTS when offline.
+     */
+    private fun speakNaturalArabicChunks(text: String, onAllDone: (() -> Unit)? = null) {
+        stopSpeechOnly()
+        val chunks = KidsDataEngine.splitArabicIntoTtsChunks(text, maxLen = 140)
+        if (chunks.isEmpty()) {
+            onAllDone?.invoke()
+            return
+        }
+        val myGen = cloudTtsGen
+
+        fun fallbackLocalTts(remainingText: String) {
+            if (myGen != cloudTtsGen || isFinishing || isDestroyed) return
+            if (!ttsReady) {
+                onAllDone?.invoke()
+                return
+            }
+            val uttId = "kids_fb_${System.currentTimeMillis()}"
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onError(utteranceId: String?) {
+                    if (utteranceId == uttId) handler.post {
+                        if (myGen == cloudTtsGen) onAllDone?.invoke()
+                    }
+                }
+                override fun onDone(utteranceId: String?) {
+                    if (utteranceId == uttId) handler.post {
+                        if (myGen == cloudTtsGen) onAllDone?.invoke()
+                    }
+                }
+            })
+            speakLocalAndroidTts(remainingText, uttId)
+        }
+
+        fun playChunk(idx: Int) {
+            if (myGen != cloudTtsGen || isFinishing || isDestroyed) return
+            if (idx >= chunks.size) {
+                onAllDone?.invoke()
+                return
+            }
+            val chunk = chunks[idx]
+            chunks.getOrNull(idx + 1)?.let { KidsDataEngine.prefetchNaturalArabicTts(this, it) }
+            KidsDataEngine.fetchNaturalArabicTtsFileAsync(this, chunk) { mp3File ->
+                handler.post {
+                    if (myGen != cloudTtsGen || isFinishing || isDestroyed) return@post
+                    if (mp3File == null || !mp3File.exists()) {
+                        fallbackLocalTts(chunks.subList(idx, chunks.size).joinToString(" "))
+                        return@post
+                    }
+                    try {
+                        cloudTtsPlayer?.release()
+                        val mp = MediaPlayer().apply {
+                            setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build()
+                            )
+                            setDataSource(mp3File.absolutePath)
+                            setOnPreparedListener { ready ->
+                                if (myGen != cloudTtsGen) {
+                                    try { ready.release() } catch (_: Throwable) { }
+                                    return@setOnPreparedListener
+                                }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    try {
+                                        ready.playbackParams = PlaybackParams().setSpeed(0.90f)
+                                    } catch (_: Throwable) { }
+                                }
+                                ready.start()
+                            }
+                            setOnCompletionListener {
+                                handler.post {
+                                    if (myGen == cloudTtsGen) playChunk(idx + 1)
+                                }
+                            }
+                            setOnErrorListener { _, _, _ ->
+                                handler.post {
+                                    if (myGen == cloudTtsGen) fallbackLocalTts(chunks.subList(idx, chunks.size).joinToString(" "))
+                                }
+                                true
+                            }
+                            prepareAsync()
+                        }
+                        cloudTtsPlayer = mp
+                    } catch (_: Throwable) {
+                        fallbackLocalTts(chunks.subList(idx, chunks.size).joinToString(" "))
+                    }
+                }
+            }
+        }
+        playChunk(0)
+    }
+
     private fun speakArabic(text: String, uttId: String = "kids_${System.currentTimeMillis()}") {
+        if (text.isBlank()) return
+        speakNaturalArabicChunks(text, onAllDone = null)
+    }
+
+    private fun speakLocalAndroidTts(text: String, uttId: String) {
         if (!ttsReady || text.isBlank()) return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -2508,6 +2938,127 @@ class KidsActivity : Activity() {
             bubbles.forEach { (geom, col) ->
                 paint.color = col
                 canvas.drawCircle(geom[0] * w, geom[1] * h, geom[2] * minD, paint)
+            }
+        }
+    }
+
+    /** Painted whimsical children's storybook landscape drawn natively (shown immediately & offline). */
+    private class StorybookCanvasView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var category = "religious"
+        private var pageIdx = 0
+
+        fun setTheme(cat: String, idx: Int) {
+            category = cat
+            pageIdx = idx
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat().coerceAtLeast(1f)
+            val h = height.toFloat().coerceAtLeast(1f)
+
+            val skyColors = when (category) {
+                "religious" -> when (pageIdx % 3) {
+                    0 -> intArrayOf(0xFF1A2A6C.toInt(), 0xFF3E4C9A.toInt(), 0xFFF2C97D.toInt())
+                    1 -> intArrayOf(0xFF102A43.toInt(), 0xFF2B5876.toInt(), 0xFF7B9EBB.toInt())
+                    else -> intArrayOf(0xFF2D3A8C.toInt(), 0xFF8C5383.toInt(), 0xFFF9B872.toInt())
+                }
+                "adventure" -> when (pageIdx % 3) {
+                    0 -> intArrayOf(0xFF0EA5E9.toInt(), 0xFF38BDF8.toInt(), 0xFFBAE6FD.toInt())
+                    1 -> intArrayOf(0xFF065F73.toInt(), 0xFF0EA5A4.toInt(), 0xFF99F6E4.toInt())
+                    else -> intArrayOf(0xFF1D4ED8.toInt(), 0xFF7C3AED.toInt(), 0xFFF472B6.toInt())
+                }
+                else -> when (pageIdx % 3) {
+                    0 -> intArrayOf(0xFF0284C7.toInt(), 0xFF67E8F9.toInt(), 0xFFFEF9C3.toInt())
+                    1 -> intArrayOf(0xFF059669.toInt(), 0xFF34D399.toInt(), 0xFFECFCCB.toInt())
+                    else -> intArrayOf(0xFFF59E0B.toInt(), 0xFFFCD34D.toInt(), 0xFFFFEDD5.toInt())
+                }
+            }
+            paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h, skyColors, null, android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, w, h, paint)
+            paint.shader = null
+
+            // Sun or Crescent Moon glow
+            val orbX = w * (if (pageIdx % 2 == 0) 0.22f else 0.78f)
+            val orbY = h * 0.24f
+            paint.color = 0x44FEF08A.toInt()
+            canvas.drawCircle(orbX, orbY, minOf(w, h) * 0.16f, paint)
+            paint.color = if (category == "religious" && pageIdx % 2 == 0) 0xFFFFFBEB.toInt() else 0xFFFDE047.toInt()
+            canvas.drawCircle(orbX, orbY, minOf(w, h) * 0.085f, paint)
+            if (category == "religious" && pageIdx % 2 == 0) {
+                paint.color = skyColors[0]
+                canvas.drawCircle(orbX + minOf(w, h) * 0.032f, orbY - minOf(w, h) * 0.02f, minOf(w, h) * 0.072f, paint)
+            }
+
+            // Twinkling stars
+            paint.color = 0xAAFFFFFF.toInt()
+            val starSeeds = floatArrayOf(0.12f, 0.14f, 0.34f, 0.18f, 0.56f, 0.11f, 0.68f, 0.23f, 0.87f, 0.15f, 0.44f, 0.28f)
+            for (i in starSeeds.indices step 2) {
+                canvas.drawCircle(starSeeds[i] * w, starSeeds[i + 1] * h, if (i % 4 == 0) 4f else 2.6f, paint)
+            }
+
+            // Soft storybook clouds
+            paint.color = 0x40FFFFFF.toInt()
+            fun drawCloud(cx: Float, cy: Float, s: Float) {
+                canvas.drawCircle(cx, cy, 26f * s, paint)
+                canvas.drawCircle(cx - 24f * s, cy + 8f * s, 20f * s, paint)
+                canvas.drawCircle(cx + 26f * s, cy + 8f * s, 22f * s, paint)
+            }
+            drawCloud(w * 0.30f, h * 0.28f, 1.4f)
+            drawCloud(w * 0.68f, h * 0.20f, 1.2f)
+
+            // Layered colorful rolling hills / waves
+            val farHillCol = when (category) {
+                "religious" -> 0xCC3B4A7D.toInt()
+                "adventure" -> 0xCC0D6E8A.toInt()
+                else -> 0xCC16A34A.toInt()
+            }
+            paint.color = farHillCol
+            val hill1 = Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, h * 0.62f)
+                quadTo(w * 0.28f, h * 0.44f, w * 0.56f, h * 0.60f)
+                quadTo(w * 0.82f, h * 0.72f, w, h * 0.52f)
+                lineTo(w, h)
+                close()
+            }
+            canvas.drawPath(hill1, paint)
+
+            val nearHillCol = when (category) {
+                "religious" -> 0xE6223054.toInt()
+                "adventure" -> 0xE60B4F6C.toInt()
+                else -> 0xE615803D.toInt()
+            }
+            paint.color = nearHillCol
+            val hill2 = Path().apply {
+                moveTo(0f, h)
+                lineTo(0f, h * 0.72f)
+                quadTo(w * 0.36f, h * 0.80f, w * 0.66f, h * 0.62f)
+                quadTo(w * 0.88f, h * 0.54f, w, h * 0.68f)
+                lineTo(w, h)
+                close()
+            }
+            canvas.drawPath(hill2, paint)
+
+            // Subtle decorative trees / dome silhouette for storybook warmth
+            paint.color = 0xAA0F172A.toInt()
+            if (category == "religious") {
+                val dx = w * 0.50f
+                val dy = h * 0.57f
+                canvas.drawArc(dx - 38f, dy - 38f, dx + 38f, dy + 38f, 180f, 180f, true, paint)
+                canvas.drawRect(dx - 52f, dy - 2f, dx + 52f, dy + 22f, paint)
+                canvas.drawRect(dx + 58f, dy - 56f, dx + 70f, dy + 22f, paint)
+                canvas.drawCircle(dx + 64f, dy - 58f, 7f, paint)
+            } else {
+                listOf(0.16f to 0.60f, 0.84f to 0.58f).forEach { (tx, ty) ->
+                    val cx = w * tx
+                    val cy = h * ty
+                    canvas.drawRect(cx - 5f, cy, cx + 5f, cy + 44f, paint)
+                    canvas.drawCircle(cx, cy - 10f, 26f, paint)
+                    canvas.drawCircle(cx - 18f, cy + 2f, 18f, paint)
+                    canvas.drawCircle(cx + 18f, cy + 2f, 18f, paint)
+                }
             }
         }
     }

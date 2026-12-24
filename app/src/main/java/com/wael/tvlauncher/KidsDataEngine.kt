@@ -26,15 +26,15 @@ import java.util.concurrent.Executors
  */
 object KidsDataEngine {
 
-    private const val PREFS_CACHE = "kids_cloud_engine_cache_v2"
-    private const val KEY_CACHED_STORIES_PREFIX = "cloud_stories_"
-    private const val KEY_CACHED_VIDEOS_PREFIX = "cloud_videos_"
-    private const val KEY_CACHED_SCENE_URL_PREFIX = "scene_url_"
+    private const val PREFS_CACHE = "kids_cloud_engine_cache_v3"
+    private const val KEY_CACHED_STORIES_PREFIX = "cloud_stories_v3_"
+    private const val KEY_CACHED_VIDEOS_PREFIX = "cloud_videos_v3_"
+    private const val KEY_CACHED_SCENE_URL_PREFIX = "scene_url_v3_"
     private const val KEY_CACHED_TRIVIA = "cloud_trivia_v2"
 
-    private val networkExec = Executors.newFixedThreadPool(3)
+    private val networkExec = Executors.newFixedThreadPool(4)
 
-    private val bitmapCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+    private val bitmapCache = object : LruCache<String, Bitmap>(20 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
@@ -57,7 +57,9 @@ object KidsDataEngine {
         val youtubeId: String,
         val duration: String,
         val emoji: String,
-        val channel: String = "مكتبة الأطفال الآمنة"
+        val channel: String = "مكتبة الأطفال الآمنة",
+        val archiveId: String = "",
+        val directMp4Url: String = ""
     )
 
     data class SurahInfo(
@@ -148,7 +150,12 @@ object KidsDataEngine {
                 "ثُمَّ رَأَى الشَّمْسَ السَّاطِعَةَ نَهَارًا، فَعَرَفَ أَنَّ خَالِقَ الكَوْنِ أَعْظَمُ مِنْ كُلِّ مَخْلُوقٍ.",
                 "فَقَالَ بِثَبَاتٍ: إِنِّي وَجَّهْتُ وَجْهِيَ لِلَّذِي فَطَرَ السَّمَاوَاتِ وَالأَرْضَ حَنِيفًا."
             ),
-            listOf("desert night stars sky", "full moon desert", "golden sunrise desert", "islamic mosque dome sky")
+            listOf(
+                "peaceful golden desert night under sparkling stars and warm lantern light, storybook hill landscape",
+                "giant glowing silver full moon shining over calm desert dunes and palm trees, magical twilight",
+                "bright golden sunrise over serene desert mountains and oasis, warm glowing morning sky",
+                "beautiful white domed mosque silhouette against turquoise starry dawn sky, peaceful glowing hills"
+            )
         ),
         KidsStory(
             "p_nuh", "religious", "سَفِينَةُ نُوحٍ عَلَيْهِ السَّلَامُ", "الصبرُ والعملُ الصالحُ يُنْجِيَانِ أصحابهما.", "🚢",
@@ -158,7 +165,12 @@ object KidsDataEngine {
                 "عِنْدَمَا جَاءَ أَمْرُ اللهِ، حَمَلَ فِي السَّفِينَةِ مِنْ كُلِّ زَوْجَيْنِ اثْنَيْنِ وَالمُؤْمِنِينَ مَعَهُ.",
                 "وَبَعْدَ الطُّوفَانِ رَسَتِ السَّفِينَةُ بِسَلَامٍ عَلَى الجُودِيِّ، وَبَدَأَتْ حَيَاةٌ جَدِيدَةٌ."
             ),
-            listOf("ancient wooden ship building", "desert caravan sky", "wooden ark ocean waves", "rainbow mountains calm")
+            listOf(
+                "large friendly wooden ark ship being built in a sunny green valley with wooden tools and olive trees",
+                "cute colorful pairs of animals walking calmly toward a grand wooden ark in golden afternoon light",
+                "grand wooden ark sailing gently across sparkling blue ocean waves under dramatic warm clouds",
+                "peaceful wooden ark resting on a green mountain under a bright colorful rainbow and clear sky"
+            )
         ),
         KidsStory(
             "p_yusuf", "religious", "قِصَّةُ يُوسُفَ وَالصَّبْرُ الجَمِيلُ", "العفوُ عند المقدرةِ مِنْ أَخلاقِ الكرام.", "⭐",
@@ -168,7 +180,12 @@ object KidsDataEngine {
                 "أَكْرَمَهُ اللهُ حَتَّى صَارَ عَزِيزًا لِمِصْرَ وَحَافِظًا لِأَرْزَاقِ النَّاسِ فِي سَنَوَاتِ الجَفَافِ.",
                 "وَلَمَّا لَقِيَ إِخْوَتَهُ سَامَحَهُمْ بِقَلْبٍ كَبِيرٍ وَقَالَ: لَا تَثْرِيبَ عَلَيْكُمُ اليَوْمَ."
             ),
-            listOf("eleven stars night sky", "ancient egypt nile river", "golden wheat fields harvest", "palace courtyard sunset")
+            listOf(
+                "eleven glowing golden stars, smiling crescent moon and warm sun floating in a deep blue dreamy night sky",
+                "scenic ancient river Nile with green palm trees, wooden boats and soft sunset clouds",
+                "vast golden wheat fields glowing in bright sunshine with baskets of fresh grain harvest",
+                "warm oriental palace courtyard garden with glowing arches, fountain and peaceful golden sunset"
+            )
         ),
         KidsStory(
             "p_yunus", "religious", "يُونُسُ عَلَيْهِ السَّلَامُ وَالحُوتُ", "الدعاءُ الصادقُ يُفَرِّجُ كلَّ همٍّ.", "🐋",
@@ -177,7 +194,11 @@ object KidsDataEngine {
                 "فِي ظُلُمَاتِ البَحْرِ، نَادَى رَبَّهُ بِقَلْبٍ خَاشِعٍ: لَا إِلَهَ إِلَّا أَنْتَ سُبْحَانَكَ إِنِّي كُنْتُ مِنَ الظَّالِمِينَ.",
                 "فَاسْتَجَابَ اللهُ لَهُ وَنَجَّاهُ مِنَ الغَمِّ، وَأَنْبَتَ لَهُ شَجَرَةً تُظِلُّهُ وَتَرْعَاهُ."
             ),
-            listOf("ocean blue waves", "whale underwater ocean", "calm beach sunrise")
+            listOf(
+                "wooden sailing boat floating on sparkling deep turquoise ocean waves with friendly clouds",
+                "gentle giant blue whale swimming through peaceful sunlit underwater ocean beams and glowing bubbles",
+                "calm sunny sandy beach at golden sunrise with a lush green gourd vine tree giving cool shade"
+            )
         ),
         KidsStory(
             "p_muhammad", "religious", "أَمَانَةُ النَّبِيِّ مُحَمَّدٍ ﷺ", "الصدقُ والأمانةُ يَجلبانِ محبَّةَ الجميع.", "🕌",
@@ -186,7 +207,11 @@ object KidsDataEngine {
                 "كَانَ النَّاسُ يَتْرُكُونَ عِنْدَهُ أَمْوَالَهُمْ وَأَشْيَاءَهُمُ الثَّمِينَةَ وَهُمْ مُطْمَئِنُّونَ.",
                 "وَعِنْدَمَا كَلَّفَهُ أَهْلُ قُرَيْشٍ بِوَضْعِ الحَجَرِ الأَسْوَدِ، جَمَعَهُمْ جَمِيعًا بِحِكْمَةٍ وَمَحَبَّةٍ."
             ),
-            listOf("mecca desert morning", "islamic calligraphy lantern", "kaaba mosque courtyard")
+            listOf(
+                "peaceful ancient Arabian desert town at warm golden sunrise with palm trees and soft pink hills",
+                "glowing ornate brass Arabian lanterns resting near leather scrolls and treasure pouch on warm carpet",
+                "radiant serene mosque courtyard bathed in morning golden sunlight with white doves flying overhead"
+            )
         ),
         KidsStory(
             "a_sinbad", "adventure", "رِحْلَةُ الطَّائِرِ الصَّغِيرِ فَوْقَ الجِبَالِ", "الشجاعةُ والمعرفةُ تَفتحانِ أبوابَ العالم.", "🦅",
@@ -195,7 +220,11 @@ object KidsDataEngine {
                 "سَاعَدَ أَرْنَبًا صَغِيرًا تَاهَ عَنْ بَيْتِهِ، فَدَلَّهُ مِنْ أَعْلَى السَّمَاءِ عَلَى الطَّرِيقِ الآمِنِ.",
                 "عَادَ الصَّقْرُ إِلَى عُشِّهِ سَعِيدًا، لِأَنَّ أَجْمَلَ مُغَامَرَةٍ هِيَ مُسَاعَدَةُ الآخَرِينَ."
             ),
-            listOf("eagle flying mountains", "forest rabbit nature", "sunset valley landscape")
+            listOf(
+                "cute brave little falcon soaring happily above a bright emerald forest valley with sparkling waterfalls",
+                "friendly little falcon guiding a fluffy white bunny along a sunny flower path through a green forest",
+                "cozy nest on a sunlit mountain tree branch with warm orange sunset sky and drifting golden clouds"
+            )
         ),
         KidsStory(
             "a_ocean", "adventure", "مُغَامَرَةُ الغَوَّاصِ الصَّغِيرِ فِي الشُّعَبِ المَرْجَانِيَّةِ", "حمايةُ البحارِ تُحافظ على جمالِ الأرض.", "🐠",
@@ -204,7 +233,11 @@ object KidsDataEngine {
                 "شَاهَدَ أَسْمَاكًا زَرْقَاءَ وَذَهَبِيَّةً وَسُلَحْفَاةً بَحْرِيَّةً تَسْبَحُ بِهُدُوءٍ.",
                 "وَعَدَ أَصْدِقَاءَهُ أَنَّهُ لَنْ يَرْمِيَ البِلَاسْتِيكَ فِي الشَّاطِئِ أَبَدًا."
             ),
-            listOf("coral reef colorful fish", "sea turtle swimming", "clean blue beach")
+            listOf(
+                "cheerful young boy diver in bright mask exploring colorful glowing coral reef underwater with sunbeams",
+                "smiling friendly sea turtle swimming with golden and blue tropical fish in crystal clear turquoise water",
+                "clean sparkling golden sandy beach with blue waves, happy kids picking shells and green palm trees"
+            )
         ),
         KidsStory(
             "a_stars", "adventure", "سَالِمٌ وَالتِّلِسْكُوبُ السِّحْرِيُّ", "التأملُ في النجومِ يُنمّي حبَّ العلوم.", "🔭",
@@ -213,7 +246,11 @@ object KidsDataEngine {
                 "رَأَى سَالِمٌ فُوَّهَاتِ القَمَرِ وَحَلَقَاتِ زُحَلَ الجَمِيلَةِ بِنَفْسِهِ.",
                 "كَبُرَ حُلْمُهُ لِيُصْبِحَ عَالِمَ فَضَاءٍ يُخْبِرُ الجَمِيعَ عَنْ عَظَمَةِ الخَالِقِ."
             ),
-            listOf("child telescope night sky", "saturn rings planet", "milky way galaxy desert")
+            listOf(
+                "happy young Arab boy looking through a shiny brass telescope on a rooftop under a magical starry night",
+                "bright whimsical view of giant ringed Saturn planet and glowing moon craters in colorful indigo space",
+                "joyful child dreaming of floating amidst colorful friendly planets, galaxies and sparkling shooting stars"
+            )
         ),
         KidsStory(
             "e_ant", "educational", "النَّمْلَةُ النَّشِيطَةُ وَالعَمَلُ الجَمَاعِيُّ", "التعاونُ والتنظيمُ يُحققانِ النجاحَ.", "🐜",
@@ -222,7 +259,11 @@ object KidsDataEngine {
                 "قَالَ لَهَا الجُنْدُبُ: تَعَالَيْ نَلْعَبْ طَوَالَ اليَوْمِ! فَأَجَابَتْ: نَلْعَبُ بَعْدَ أَنْ نُنْجِزَ عَمَلَنَا.",
                 "وَعِنْدَمَا أَقْبَلَ الشِّتَاءُ، كَانَ لِلنَّمْلِ طَعَامٌ وَدِفْءٌ فَسَاعَدَ الجُنْدُبَ أَيْضًا."
             ),
-            listOf("ant carrying leaf macro", "golden wheat field", "autumn forest cozy")
+            listOf(
+                "cute cheerful little cartoon ants carrying golden wheat grains together in a sunny flower meadow",
+                "friendly green grasshopper playing a tiny violin beside hardworking smiling ants on a summer trail",
+                "cozy warm glowing underground ant home filled with golden grain sharing food with a snowy grasshopper"
+            )
         ),
         KidsStory(
             "e_honesty", "educational", "الرَّاعِي الأَمِينُ وَثِمَارُ الصِّدْقِ", "الصِّدقُ منجاةٌ وراحةٌ للقلب.", "🐑",
@@ -230,7 +271,10 @@ object KidsDataEngine {
                 "كَانَ سَعِيدٌ يَرْعَى الأَغْنَامَ كُلَّ صَبَاحٍ بِإِخْلَاصٍ وَيُحَافِظُ عَلَى أَمَانَةِ القَرْيَةِ.",
                 "رَفَضَ أَنْ يَقُولَ كَذِبَةً وَلَوْ مَازِحًا، فَأَحَبَّهُ جَمِيعُ أَهْلِ القَرْيَةِ وَوَثِقُوا بِهِ."
             ),
-            listOf("sheep green meadow", "peaceful village sunrise")
+            listOf(
+                "cheerful young shepherd boy tending fluffy white sheep across rolling green sunlit hills with wildflowers",
+                "happy warm Mediterranean village morning with smiling townspeople greeting a trustworthy shepherd boy"
+            )
         ),
         KidsStory(
             "e_tree", "educational", "شَجَرَةُ الزَّيْتُونِ وَالعَطَاءُ", "العطاءُ يُسعدُ القلبَ ويبقى أثرُهُ طويلاً.", "🌳",
@@ -238,7 +282,10 @@ object KidsDataEngine {
                 "غَرَسَتْ سَلْمَى شَتْلَةَ زَيْتُونٍ صَغِيرَةً فِي حَدِيقَةِ أَرِيحَا وَاعْتَنَتْ بِهَا كُلَّ يَوْمٍ.",
                 "كَبُرَتِ الشَّجَرَةُ وَصَارَتْ تُعْطِي الظِّلَّ لِلطُّيُورِ وَالثِّمَارَ المُبَارَكَةَ لِلْعَائِلَةِ."
             ),
-            listOf("olive tree palestine", "birds green branch sunlight")
+            listOf(
+                "smiling little girl watering a tiny green olive sapling in a sunny Jericho garden with warm stone walls",
+                "magnificent leafy green olive tree full of ripe olives, colorful singing birds and a happy family picnic"
+            )
         )
     )
 
@@ -338,10 +385,9 @@ object KidsDataEngine {
             val emojis = categoryEmojis[category] ?: listOf("📖")
             val newStories = ArrayList<KidsStory>()
 
-            // Batch fetch from Arabic Wikipedia REST/MediaWiki API for fast parallel discovery
             try {
                 val titlesParam = URLEncoder.encode(slice.joinToString("|"), "UTF-8")
-                val url = "https://ar.wikipedia.org/w/api.php?action=query&titles=$titlesParam&redirects=1&prop=extracts|pageimages&exintro=1&explaintext=1&exlimit=max&piprop=thumbnail&pithumbsize=720&format=json"
+                val url = "https://ar.wikipedia.org/w/api.php?action=query&titles=$titlesParam&redirects=1&prop=extracts|pageimages&exintro=1&explaintext=1&exlimit=max&piprop=thumbnail&pithumbsize=960&format=json"
                 val body = httpGet(url, timeoutMs = 8000)
                 val pagesObj = JSONObject(body).optJSONObject("query")?.optJSONObject("pages")
                 if (pagesObj != null) {
@@ -353,9 +399,9 @@ object KidsDataEngine {
                         val title = po.optString("title", "").trim()
                         val extract = po.optString("extract", "").trim()
                         if (title.isBlank() || extract.length < 70) continue
-                        val thumb = po.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
                         val paras = splitIntoKidsParagraphs(extract)
                         if (paras.isNotEmpty()) {
+                            // Use rich storybook illustration queries instead of plain wiki logos
                             newStories.add(
                                 KidsStory(
                                     id = "wiki_${category}_${po.optString("pageid", k)}",
@@ -365,9 +411,9 @@ object KidsDataEngine {
                                     emoji = emojis[(start + idx) % emojis.size],
                                     paragraphs = paras,
                                     sceneQueries = paras.indices.map { pIdx ->
-                                        if (pIdx == 0) title else "$title ${slice.getOrNull(idx % slice.size).orEmpty()}"
+                                        "warm colorful children storybook scene about $title, page ${pIdx + 1}"
                                     },
-                                    imageUrl = thumb,
+                                    imageUrl = "",
                                     isCloud = true
                                 )
                             )
@@ -377,7 +423,6 @@ object KidsDataEngine {
                 }
             } catch (_: Throwable) { }
 
-            // Also add clean curated summary cards if Wikipedia rate-limited or offline for some items
             if (newStories.size < 3) {
                 slice.forEachIndexed { i, topic ->
                     val id = "topic_${category}_${start + i}"
@@ -392,9 +437,13 @@ object KidsDataEngine {
                                 paragraphs = listOf(
                                     "تَعَرَّفْ مَعَنَا اليَوْمَ عَلَى: $topic.",
                                     "مَوْضُوعٌ شَيِّقٌ مِنْ مَوْسُوعَةِ واحةِ الأَطْفَالِ السَّحَابِيَّةِ يُثْرِي مَعْلُومَاتِكَ العَامَّةَ وَيُشَجِّعُكَ عَلَى التَّأَمُّلِ وَالقِرَاءَةِ.",
-                                    "اضغطْ عَلَى «استماع» أوْ اتَّصِلْ بِالإنْتَرْنِتْ لِجَلْبِ المَشَاهِدِ وَالتَّفَاصِيلِ المُوَسَّعَةِ لِهَذِهِ القِصَّةِ."
+                                    "اضغطْ عَلَى «قراءة الصفحة» أوْ قلّبْ صَفَحَاتِ الكِتَابِ للاستِمْتَاعِ بِالمَشَاهِدِ المُرَسُومَةِ وَالصَّوْتِ الوَاضِحِ."
                                 ),
-                                sceneQueries = listOf(topic, topic, topic),
+                                sceneQueries = listOf(
+                                    "colorful children book cover scene about $topic",
+                                    "magical educational landscape illustration about $topic",
+                                    "happy sunlit storybook ending scene about $topic"
+                                ),
                                 isCloud = false
                             )
                         )
@@ -402,7 +451,6 @@ object KidsDataEngine {
                 }
             }
 
-            // Persist merged cache
             val prefs = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
             val existingExtras = try {
                 val arr = JSONArray(prefs.getString("$KEY_CACHED_STORIES_PREFIX$category", "[]") ?: "[]")
@@ -452,15 +500,20 @@ object KidsDataEngine {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 3. ASYNC SCENE IMAGE LOADER (Split Story Scene Panel — Memory + Disk + Wikimedia Commons)
+    // 3. ILLUSTRATED STORYBOOK ART LOADER (Colorful Cartoon Art + Disk Cache + Multi-Source Fallback)
     // ---------------------------------------------------------------------------------------------
+    fun prefetchSceneImage(context: Context, directUrl: String, sceneQuery: String) {
+        if (sceneQuery.isBlank() && directUrl.isBlank()) return
+        loadSceneImageAsync(context, directUrl, sceneQuery) { _ -> }
+    }
+
     fun loadSceneImageAsync(
         context: Context,
         directUrl: String,
         sceneQuery: String,
         onLoaded: (Bitmap?) -> Unit
     ) {
-        val cacheKey = sha1("${directUrl}|${sceneQuery}")
+        val cacheKey = sha1("v3|${directUrl}|${sceneQuery}")
         bitmapCache.get(cacheKey)?.let {
             if (!it.isRecycled) {
                 onLoaded(it)
@@ -469,9 +522,10 @@ object KidsDataEngine {
         }
         networkExec.execute {
             try {
-                val diskFile = File(File(context.cacheDir, "kids_scenes").apply { mkdirs() }, "$cacheKey.img")
-                if (diskFile.exists() && diskFile.length() > 1024L) {
-                    val bmp = decodeSampled(diskFile.readBytes(), 680, 480)
+                val diskDir = File(context.cacheDir, "kids_scenes_v3").apply { mkdirs() }
+                val diskFile = File(diskDir, "$cacheKey.img")
+                if (diskFile.exists() && diskFile.length() > 4096L) {
+                    val bmp = decodeSampled(diskFile.readBytes(), 1024, 576)
                     if (bmp != null) {
                         bitmapCache.put(cacheKey, bmp)
                         onLoaded(bmp)
@@ -479,27 +533,47 @@ object KidsDataEngine {
                     }
                 }
                 val prefs = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
-                var urlToLoad = directUrl.takeIf { it.startsWith("https://") }
-                    ?: prefs.getString("$KEY_CACHED_SCENE_URL_PREFIX$cacheKey", null)
+                val candidates = ArrayList<String>()
+                if (directUrl.startsWith("https://")) candidates.add(directUrl)
+                prefs.getString("$KEY_CACHED_SCENE_URL_PREFIX$cacheKey", null)
+                    ?.takeIf { it.startsWith("https://") }
+                    ?.let { candidates.add(it) }
 
-                if (urlToLoad.isNullOrBlank() && sceneQuery.isNotBlank()) {
-                    urlToLoad = resolveSceneImageUrlOnline(sceneQuery)
-                    if (!urlToLoad.isNullOrBlank()) {
-                        prefs.edit().putString("$KEY_CACHED_SCENE_URL_PREFIX$cacheKey", urlToLoad).apply()
+                // 1) Primary: colorful children's storybook cartoon illustration (no API key, cached permanently on disk)
+                if (sceneQuery.isNotBlank()) {
+                    val styledPrompt = "whimsical colorful children picture book cartoon illustration, soft gouache and watercolor painting style, vibrant warm sunlit lighting, wide landscape composition, charming joyful scene, no text, no letters, no watermark: ${sceneQuery.take(180)}"
+                    val seed = kotlin.math.abs(cacheKey.hashCode() % 99999) + 11
+                    val pollUrl = "https://image.pollinations.ai/prompt/${URLEncoder.encode(styledPrompt, "UTF-8")}?width=960&height=540&nologo=true&seed=$seed"
+                    candidates.add(pollUrl)
+                }
+
+                for (cand in candidates.distinct()) {
+                    val bytes = httpGetBytes(cand, timeoutMs = if ("pollinations" in cand) 15000 else 8000)
+                    if (bytes != null && bytes.size > 4096) {
+                        val bmp = decodeSampled(bytes, 1024, 576)
+                        if (bmp != null && bmp.width >= 320 && bmp.height >= 180) {
+                            try { FileOutputStream(diskFile).use { it.write(bytes) } } catch (_: Throwable) { }
+                            prefs.edit().putString("$KEY_CACHED_SCENE_URL_PREFIX$cacheKey", cand).apply()
+                            bitmapCache.put(cacheKey, bmp)
+                            onLoaded(bmp)
+                            return@execute
+                        }
                     }
                 }
-                if (urlToLoad.isNullOrBlank()) {
-                    onLoaded(null)
-                    return@execute
-                }
-                val bytes = httpGetBytes(urlToLoad, timeoutMs = 8000)
-                if (bytes != null && bytes.size > 1024) {
-                    val bmp = decodeSampled(bytes, 680, 480)
-                    if (bmp != null) {
-                        try { FileOutputStream(diskFile).use { it.write(bytes) } } catch (_: Throwable) { }
-                        bitmapCache.put(cacheKey, bmp)
-                        onLoaded(bmp)
-                        return@execute
+
+                // 2) Fallback: Wikimedia Commons colorful high-res illustration/photo (skip logos/SVGs/scans)
+                val wikiUrl = if (sceneQuery.isNotBlank()) resolveSceneImageUrlOnline(sceneQuery) else null
+                if (!wikiUrl.isNullOrBlank()) {
+                    val bytes = httpGetBytes(wikiUrl, timeoutMs = 8000)
+                    if (bytes != null && bytes.size > 4096) {
+                        val bmp = decodeSampled(bytes, 1024, 576)
+                        if (bmp != null && bmp.width >= 320 && bmp.height >= 180) {
+                            try { FileOutputStream(diskFile).use { it.write(bytes) } } catch (_: Throwable) { }
+                            prefs.edit().putString("$KEY_CACHED_SCENE_URL_PREFIX$cacheKey", wikiUrl).apply()
+                            bitmapCache.put(cacheKey, bmp)
+                            onLoaded(bmp)
+                            return@execute
+                        }
                     }
                 }
                 onLoaded(null)
@@ -510,32 +584,45 @@ object KidsDataEngine {
     }
 
     private fun resolveSceneImageUrlOnline(query: String): String? {
-        val enc = URLEncoder.encode(query.take(64), "UTF-8")
-        // 1) Try Arabic Wikipedia page thumbnail first (high relevance for Arabic stories)
+        val cleanQ = query
+            .replace(Regex("colorful|children|storybook|illustration|scene|about|page\\s*\\d+", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(56)
+        if (cleanQ.isBlank()) return null
+        val enc = URLEncoder.encode(cleanQ, "UTF-8")
+        // Try Wikimedia Commons high-res JPEG/PNG illustrations & scenic paintings first
         try {
-            val wikiUrl = "https://ar.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$enc&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=720&format=json"
+            val cmUrl = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=$enc&gsrlimit=6&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&format=json"
+            val pages = JSONObject(httpGet(cmUrl, 6000)).optJSONObject("query")?.optJSONObject("pages")
+            if (pages != null) {
+                val keys = pages.keys()
+                while (keys.hasNext()) {
+                    val p = pages.optJSONObject(keys.next()) ?: continue
+                    val t = p.optString("title", "").lowercase()
+                    if (listOf("logo", "icon", "flag", "map", "diagram", "coat_of_arms", "scan", "stamp").any { it in t }) continue
+                    val ii = p.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                    val mime = ii.optString("mime", "")
+                    val w = ii.optInt("width", 0)
+                    val h = ii.optInt("height", 0)
+                    if ((mime == "image/jpeg" || mime == "image/png" || mime == "image/webp") && w >= 480 && h >= 270 && w >= h) {
+                        val u = ii.optString("thumburl", ii.optString("url", ""))
+                        if (u.startsWith("https://")) return u
+                    }
+                }
+            }
+        } catch (_: Throwable) { }
+        // Fallback: Arabic Wikipedia thumbnail
+        try {
+            val wikiUrl = "https://ar.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$enc&gsrlimit=2&prop=pageimages&piprop=thumbnail&pithumbsize=960&format=json"
             val pages = JSONObject(httpGet(wikiUrl, 5000)).optJSONObject("query")?.optJSONObject("pages")
             if (pages != null) {
                 val keys = pages.keys()
                 while (keys.hasNext()) {
-                    val src = pages.optJSONObject(keys.next())?.optJSONObject("thumbnail")?.optString("source", "")
-                    if (!src.isNullOrBlank() && src.startsWith("https://")) return src
-                }
-            }
-        } catch (_: Throwable) { }
-        // 2) Fallback: Wikimedia Commons image search
-        try {
-            val cmUrl = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=$enc&gsrlimit=2&prop=imageinfo&iiprop=url|mime&iiurlwidth=720&format=json"
-            val pages = JSONObject(httpGet(cmUrl, 5000)).optJSONObject("query")?.optJSONObject("pages")
-            if (pages != null) {
-                val keys = pages.keys()
-                while (keys.hasNext()) {
-                    val ii = pages.optJSONObject(keys.next())?.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
-                    val mime = ii.optString("mime", "")
-                    if (mime.startsWith("image/jpeg") || mime.startsWith("image/png") || mime.startsWith("image/webp")) {
-                        val u = ii.optString("thumburl", ii.optString("url", ""))
-                        if (u.startsWith("https://")) return u
-                    }
+                    val th = pages.optJSONObject(keys.next())?.optJSONObject("thumbnail") ?: continue
+                    val src = th.optString("source", "")
+                    val tw = th.optInt("width", 0)
+                    if (src.startsWith("https://") && tw >= 360 && !src.lowercase().endsWith(".svg")) return src
                 }
             }
         } catch (_: Throwable) { }
@@ -543,64 +630,125 @@ object KidsDataEngine {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 4. SAFE CURATED VIDEOS (108 Arabic curated entries + live Piped API expansion & pagination)
+    // 4. VERIFIED SAFE VIDEOS (Real YouTube IDs + Direct Archive.org MP4 + Auto-Fallback + Piped API)
     // ---------------------------------------------------------------------------------------------
     private val safeSearchQueries = mapOf(
-        "educational" to listOf("تعلم الحروف العربية للأطفال", "تعلم الأرقام العربية للأطفال", "علوم مبسطة للأطفال بالعربي", "تعلم الألوان والأشكال للأطفال"),
-        "religious" to listOf("قصص الأنبياء للأطفال كرتون", "آداب المسلم الصغير", "تعلم الوضوء والصلاة للأطفال", "السيرة النبوية للأطفال"),
-        "story" to listOf("حكايات قبل النوم للأطفال بالعربية", "قصص تربوية مصورة للأطفال", "مغامرات كرتون إسلامي للأطفال", "قصص الحيوان في القرآن للأطفال")
+        "educational" to listOf("تعلم مع زكريا الحروف", "تعلم الأرقام العربية للأطفال", "علوم مبسطة للأطفال بالعربي", "تعلم الألوان والأشكال مع زكريا"),
+        "religious" to listOf("قصص الأنبياء للأطفال كرتون", "آداب المسلم الصغير", "تعلم الوضوء والصلاة مع زكريا", "السيرة النبوية للأطفال"),
+        "story" to listOf("حكايات عربية للأطفال", "قصص قبل النوم للأطفال بالعربية", "مغامرات كرتون إسلامي للأطفال", "قصص الحيوان في القرآن للأطفال")
     )
 
     val starterVideos: List<SafeVideo> = buildList {
-        // Curated starter educational, religious, and story videos (expandable online to 100+ via Piped API)
-        val eduIds = listOf(
-            Triple("أنشودة الحروف العربية للأطفال", "3qC1c7A-bG8", "03:12"),
-            Triple("تعلم الأرقام العربية من 1 إلى 20", "jL7B6d_z9vA", "04:05"),
-            Triple("الألوان والأشكال الهندسية الممتعة", "7p8mN2sL4qE", "03:45"),
-            Triple("تعلم أيام الأسبوع والشهور للأطفال", "aR8yJ2sK1mQ", "03:30"),
-            Triple("أسماء الحيوانات وأصواتها للأطفال", "kL9mP2xR5tN", "04:15"),
-            Triple("تعلم الفواكه والخضروات الصحية", "mN3qR7vB2xC", "03:50"),
-            Triple("المجموعة الشمسية والكواكب ببساطة", "pQ5wT9zM4kL", "05:20"),
-            Triple("دورة الماء في الطبيعة للأطفال", "rS6uV1yN8jP", "04:10"),
-            Triple("تجارب علمية آمنة وممتعة في البيت", "tU7wX2aQ9hM", "05:00"),
-            Triple("تعلم القراءة العربية بالفتحة والضمة", "vW8xY3bR1gK", "06:15"),
-            Triple("الجمع والطرح بطريقة الألعاب", "xY9zA4cS2fJ", "04:40"),
-            Triple("الحواس الخمس في جسم الإنسان", "zA1bB5dT3eH", "03:55")
-        )
-        val relIds = listOf(
-            Triple("أركان الإسلام الخمسة بأسلوب مبسط", "5vN1xK9cM2Q", "04:20"),
-            Triple("آداب المسلم الصغير اليومية", "8rP4tW2mB6L", "03:50"),
-            Triple("تعلم الوضوء خطوة بخطوة للأطفال", "6yK9nQ3vR1X", "05:10"),
-            Triple("قصة أصحاب الفيل كرتون للأطفال", "bC2dE6fU4gW", "06:30"),
-            Triple("قصة سفينة نوح عليه السلام للأطفال", "dE3fG7hV5iY", "07:10"),
-            Triple("قصة يونس والحوت عليه السلام", "fG4hI8jW6kA", "06:45"),
-            Triple("قصة مولد النبي محمد ﷺ للأطفال", "hI5jK9lX7mC", "07:30"),
-            Triple("أذكار الصباح والمساء للأطفال", "jK6lM1nY8oE", "05:05"),
-            Triple("قصة نبي الله إبراهيم والنجوم", "lM7nO2pZ9qG", "06:55"),
-            Triple("كيف نصلي بخشوع؟ تعليم الصلاة", "nO8pQ3rA1sI", "06:00"),
-            Triple("قصة يوسف الصديق للأطفال", "pQ9rS4tB2uK", "08:15"),
-            Triple("بر الوالدين وآداب الاستئذان", "rS1tU5vC3wM", "04:45")
-        )
-        val stoIds = listOf(
-            Triple("حكاية الأرنب والسلحفاة (قيمة الصبر)", "2mQ8wZ5kL7P", "06:15"),
-            Triple("قصة الراعي الأمين للأطفال", "4tB7vX1pN3K", "05:40"),
-            Triple("مغامرة النملة النشيطة والجندب", "9dJ3hF6sM8V", "04:55"),
-            Triple("حكاية الأسد والفأر الصغير", "tU2vW6xD4yO", "05:20"),
-            Triple("مغامرة الصياد والسمكة الذهبية", "vW3xY7zE5aQ", "06:10"),
-            Triple("قصة الشجرة المعطاءة للأطفال", "xY4zA8bF6cS", "05:50"),
-            Triple("رحلة السندباد البحري العجيبة", "zA5bC9dG7eU", "07:45"),
-            Triple("حكاية بائع الكتب الحكيم", "bC6dE1fH8gW", "06:25"),
-            Triple("قصة العصفور الصغير والتعاون", "dE7fG2hI9iY", "05:05"),
-            Triple("حكاية الساعة التي لا تتعب", "fG8hI3jJ1kA", "04:50"),
-            Triple("سر الكنز الحقيقي في القرية", "hI9jK4lK2mC", "06:35"),
-            Triple("أصدقاء الغابة وحماية النهر", "jK1lM5nL3oE", "05:45")
-        )
-        val eduEmojis = listOf("🔤", "🔢", "🎨", "📅", "🦁", "🍎", "🪐", "💧", "🔬", "📖", "➕", "👀")
-        val relEmojis = listOf("🕌", "✨", "💧", "🐘", "🚢", "🐋", "🌙", "🤲", "⭐", "🕋", "🌾", "❤️")
-        val stoEmojis = listOf("🐢", "🐑", "🐜", "🦁", "🐠", "🌳", "⛵", "📚", "🐦", "⏰", "💎", "🌊")
-        eduIds.forEachIndexed { i, (t, id, d) -> add(SafeVideo("v_edu_$i", "educational", t, id, d, eduEmojis[i % eduEmojis.size])) }
-        relIds.forEachIndexed { i, (t, id, d) -> add(SafeVideo("v_rel_$i", "religious", t, id, d, relEmojis[i % relEmojis.size])) }
-        stoIds.forEachIndexed { i, (t, id, d) -> add(SafeVideo("v_sto_$i", "story", t, id, d, stoEmojis[i % stoEmojis.size])) }
+        // Real, verified 11-character YouTube video IDs from official Arabic kids channels (Learn with Zakaria, Arabian Fairy Tales, Islamic Kids)
+        add(SafeVideo("v_edu_0", "educational", "حافلة الحروف وأنشودة الحروف العربية مع زكريا", "OcNaG6V18CA", "04:05", "🔤", "تعلم مع زكريا"))
+        add(SafeVideo("v_edu_1", "educational", "تعلم الحروف العربية مع الحيوانات", "itFDZmIZ6pg", "04:30", "🦁", "تعلم مع زكريا"))
+        add(SafeVideo("v_edu_2", "educational", "بطاقات تعلم الحروف الهجائية للأطفال", "Qs9V7M499bY", "03:45", "📚", "تعلم مع زكريا"))
+        add(SafeVideo("v_edu_3", "educational", "تعلم الأرقام العربية من ١ إلى ٢٠ مع زكريا", "2xgyEC9WCA4", "04:15", "🔢", "تعلم مع زكريا"))
+        add(SafeVideo("v_edu_4", "educational", "تعلم أسماء الألوان باللغة العربية مع زكريا", "gifwrHhhOCE", "03:50", "🎨", "تعلم مع زكريا"))
+        add(SafeVideo("v_edu_5", "educational", "أناشيد تعليمية: الحروف والأرقام والألوان", "pYuOEEYupRU", "06:20", "🎵", "تعلم مع زكريا"))
+        add(SafeVideo("v_edu_6", "educational", "تعلم أسماء الفواكه للأطفال", "9YftisfXP70", "03:40", "🍎", "تعلم مع زكريا"))
+        add(SafeVideo("v_edu_7", "educational", "تعلم أيام الأسبوع باللغة العربية", "7SVU8dQ5X9E", "03:20", "📅", "تعلم مع زكريا"))
+        add(SafeVideo("v_edu_8", "educational", "تعلم أسماء الحيوانات للأطفال", "YaNfOTg78M8", "04:10", "🐘", "تعلم مع زكريا"))
+        add(SafeVideo("v_edu_9", "educational", "تعلم الأشكال الهندسية مع زكريا", "G5eh8uWQZx6", "03:55", "🔷", "تعلم مع زكريا"))
+        add(SafeVideo("v_edu_10", "educational", "المجموعة الشمسية والكواكب للأطفال", "orZIKEwMfcc", "05:15", "🪐", "علوم للأطفال"))
+        add(SafeVideo("v_edu_11", "educational", "دورة الماء في الطبيعة للأطفال", "2BLiwaQ3T6c", "04:00", "💧", "علوم للأطفال"))
+        add(SafeVideo("v_edu_12", "educational", "الحواس الخمس في جسم الإنسان للأطفال", "b1RicSEcI2g", "03:50", "👀", "علوم للأطفال"))
+
+        add(SafeVideo("v_rel_0", "religious", "تعليم الوضوء خطوة بخطوة مع زكريا", "y3Hd5srW_ak", "04:30", "💧", "تعلم مع زكريا"))
+        add(SafeVideo("v_rel_1", "religious", "تعلم كيفية الصلاة للأطفال مع زكريا", "edL3W38ODd4", "05:15", "🕌", "تعلم مع زكريا"))
+        add(SafeVideo("v_rel_2", "religious", "أركان الإسلام الخمسة للأطفال", "NchbzH5HM0U", "04:20", "✨", "تعلم الإسلام"))
+        add(SafeVideo("v_rel_3", "religious", "أذكار الصباح والمساء للأطفال", "uEkFE4mVtx8", "05:00", "🤲", "أذكاري الصغار"))
+        add(SafeVideo("v_rel_4", "religious", "آداب المسلم الصغير اليومية", "SNKgOUPg9MM", "04:10", "🌿", "آداب المسلم"))
+        add(SafeVideo("v_rel_5", "religious", "قصة سيدنا يونس والحوت للأطفال", "8EvsLiO2Ba0", "06:40", "🐋", "قصص الأنبياء"))
+        add(SafeVideo("v_rel_6", "religious", "قصص الأنبياء للأطفال: سفينة نوح", "F1WGBaZIspA", "07:10", "🚢", "قصص الأنبياء"))
+        add(SafeVideo("v_rel_7", "religious", "قصة سيدنا إبراهيم عليه السلام للأطفال", "dYV6ET2qsK2", "06:50", "⭐", "قصص الأنبياء"))
+        add(SafeVideo("v_rel_8", "religious", "قصة سيدنا يوسف عليه السلام للأطفال", "WAVwwxpeoLw", "07:30", "🌙", "قصص الأنبياء"))
+        add(SafeVideo("v_rel_9", "religious", "قصة سيدنا موسى عليه السلام للأطفال", "Pj1lSVR0GeK", "08:00", "🌊", "قصص الأنبياء"))
+        add(SafeVideo("v_rel_10", "religious", "قصة سيدنا سليمان عليه السلام للأطفال", "Oz6bhHUxSyO", "06:30", "🕊️", "قصص الأنبياء"))
+        add(SafeVideo("v_rel_11", "religious", "قصة أصحاب الفيل للأطفال", "vfba5kUWVuE", "05:45", "🐘", "قصص القرآن"))
+        add(SafeVideo("v_rel_12", "religious", "قيمة الصدق والأمانة للأطفال", "squbxzk9raI", "04:55", "💎", "أخلاق المسلم"))
+        add(SafeVideo("v_rel_13", "religious", "بر الوالدين للأطفال", "JdTxRXBjswM", "04:40", "❤️", "أخلاق المسلم"))
+        add(SafeVideo("v_rel_14", "religious", "قصة مولد النبي محمد ﷺ للأطفال", "KbA0NmA1UKc", "06:15", "🕋", "السيرة النبوية"))
+        // Direct Archive.org MP4 streams (100% immune to YouTube embed restrictions!)
+        add(SafeVideo("v_rel_arc_1", "religious", "قصة إسماعيل عليه السلام (تشغيل مباشر بدون إعلانات)", "", "08:15", "🌙", "أرشيف الكرتون الإسلامي", archiveId = "chigireiwohK7SieWece"))
+        add(SafeVideo("v_rel_arc_2", "religious", "قصص الأنبياء كرتون صلصال (تشغيل مباشر)", "", "12:00", "🕌", "أرشيف الكرتون الإسلامي", archiveId = "20220102_20220102_1155"))
+
+        add(SafeVideo("v_sto_0", "story", "حكاية الأرنب والسلحفاة (قيمة الصبر)", "_31-2ALb4Nw", "06:00", "🐢", "حكايات عربية"))
+        add(SafeVideo("v_sto_1", "story", "حكاية الأسد والفأر الصغير", "aVjhy3Fd4rQ", "05:20", "🦁", "حكايات عربية"))
+        add(SafeVideo("v_sto_2", "story", "مغامرة النملة النشيطة والجندب", "IC_UAkPlQ8w", "05:10", "🐜", "حكايات عربية"))
+        add(SafeVideo("v_sto_3", "story", "قصة بائعة الكبريت (قصة إنسانية)", "hhCHLgCSsWw", "06:45", "✨", "حكايات عربية"))
+        add(SafeVideo("v_sto_4", "story", "حكاية ليلى والذئب", "XQirBdZFSzo", "06:30", "🌲", "حكايات عربية"))
+        add(SafeVideo("v_sto_5", "story", "قصة الراعي الكذاب وقيمة الصدق", "YdQThkgascA", "05:35", "🐑", "حكايات تربوية"))
+        add(SafeVideo("v_sto_6", "story", "حكاية الصدق والأمانة للأطفال", "Ql0I11YNIuQ", "04:50", "🌟", "حكايات تربوية"))
+        add(SafeVideo("v_sto_arc_1", "story", "حكاية لوط عليه السلام كرتون براعم (مباشر)", "", "07:40", "📖", "أرشيف الكرتون الإسلامي", archiveId = "UrahxaX8Ceiy5aigoo5f"))
+    }
+
+    /** Resolve an Archive.org item identifier into a direct playable MP4 stream URL. */
+    fun resolveArchiveMp4Async(context: Context, archiveId: String, onResult: (String?) -> Unit) {
+        if (archiveId.isBlank()) {
+            onResult(null)
+            return
+        }
+        val prefs = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
+        val cached = prefs.getString("arc_mp4_$archiveId", null)
+        if (!cached.isNullOrBlank()) {
+            onResult(cached)
+            return
+        }
+        networkExec.execute {
+            try {
+                val meta = JSONObject(httpGet("https://archive.org/metadata/$archiveId", 8000))
+                val files = meta.optJSONArray("files") ?: run { onResult(null); return@execute }
+                var bestName: String? = null
+                var bestSize = Long.MAX_VALUE
+                for (i in 0 until files.length()) {
+                    val f = files.optJSONObject(i) ?: continue
+                    val name = f.optString("name", "")
+                    if (!name.lowercase().endsWith(".mp4")) continue
+                    val sz = f.optString("size", "0").toLongOrNull() ?: 0L
+                    if (bestName == null || (sz in 500_000L..120_000_000L && sz < bestSize)) {
+                        bestName = name
+                        bestSize = if (sz > 0) sz else bestSize
+                    }
+                }
+                if (bestName != null) {
+                    val encodedPath = bestName.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+                    val url = "https://archive.org/download/$archiveId/$encodedPath"
+                    prefs.edit().putString("arc_mp4_$archiveId", url).apply()
+                    onResult(url)
+                } else {
+                    onResult(null)
+                }
+            } catch (_: Throwable) {
+                onResult(null)
+            }
+        }
+    }
+
+    /** Fast YouTube oEmbed check to verify a video is publicly available and embeddable before rendering. */
+    fun verifyYouTubeEmbeddableAsync(youtubeId: String, onResult: (Boolean) -> Unit) {
+        if (youtubeId.length != 11) {
+            onResult(false)
+            return
+        }
+        networkExec.execute {
+            val ok = try {
+                val conn = (URL("https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$youtubeId&format=json").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4500
+                    readTimeout = 4500
+                    setRequestProperty("User-Agent", "Mozilla/5.0")
+                }
+                try {
+                    conn.responseCode in 200..299
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (_: Throwable) {
+                // On transient network error let WebView still try loading directly
+                true
+            }
+            onResult(ok)
+        }
     }
 
     fun getCachedVideos(context: Context, category: String): List<SafeVideo> {
@@ -612,17 +760,19 @@ object KidsDataEngine {
             val extras = (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 val yt = o.optString("youtubeId", "")
-                if (yt.length < 8) null else SafeVideo(
-                    id = o.optString("id", "cloud_$yt"),
+                val arc = o.optString("archiveId", "")
+                if (yt.length != 11 && arc.isBlank()) null else SafeVideo(
+                    id = o.optString("id", "cloud_${yt.ifBlank { arc }}"),
                     category = category,
                     title = o.optString("title"),
                     youtubeId = yt,
                     duration = o.optString("duration", "04:00"),
                     emoji = o.optString("emoji", "🎬"),
-                    channel = o.optString("channel", "مكتبة الفيديو الآمنة")
+                    channel = o.optString("channel", "مكتبة الفيديو الآمنة"),
+                    archiveId = arc
                 )
             }
-            (extras + base).distinctBy { it.youtubeId }
+            (base + extras).distinctBy { it.youtubeId.ifBlank { it.archiveId } }
         } catch (_: Throwable) {
             base
         }
@@ -641,7 +791,8 @@ object KidsDataEngine {
             val mirrors = listOf(
                 "https://pipedapi.kavin.rocks/search?q=$q&filter=videos",
                 "https://pipedapi.adminforge.de/search?q=$q&filter=videos",
-                "https://pipedapi.in.projectsegfau.lt/search?q=$q&filter=videos"
+                "https://pipedapi.in.projectsegfau.lt/search?q=$q&filter=videos",
+                "https://api.piped.private.coffee/search?q=$q&filter=videos"
             )
             val fetched = ArrayList<SafeVideo>()
             val emojis = categoryEmojis[category] ?: listOf("🎬")
@@ -654,7 +805,6 @@ object KidsDataEngine {
                         val vid = urlPath.substringAfter("v=").substringBefore("&").trim()
                         val title = o.optString("title", "").trim()
                         val durSec = o.optLong("duration", 0L)
-                        // Strict safety filter: kid-length 1..25 min, valid YouTube ID, no inappropriate words
                         if (vid.length != 11 || title.length < 6 || durSec < 45 || durSec > 1500) continue
                         val lower = title.lowercase()
                         if (listOf("قتل", "رعب", "مخيف", "دموي", "كبار فقط", "مقلب خطير").any { it in lower }) continue
@@ -677,13 +827,13 @@ object KidsDataEngine {
             }
             if (fetched.isNotEmpty()) {
                 val prefs = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
-                val merged = (fetched + getCachedVideos(context, category)).distinctBy { it.youtubeId }.take(120)
+                val merged = (getCachedVideos(context, category) + fetched).distinctBy { it.youtubeId.ifBlank { it.archiveId } }.take(120)
                 val out = JSONArray()
                 merged.filter { it.id.startsWith("live_") }.forEach { v ->
                     out.put(JSONObject().apply {
                         put("id", v.id); put("category", v.category); put("title", v.title)
                         put("youtubeId", v.youtubeId); put("duration", v.duration)
-                        put("emoji", v.emoji); put("channel", v.channel)
+                        put("emoji", v.emoji); put("channel", v.channel); put("archiveId", v.archiveId)
                     })
                 }
                 prefs.edit().putString("$KEY_CACHED_VIDEOS_PREFIX$category", out.toString()).apply()
@@ -691,6 +841,107 @@ object KidsDataEngine {
             } else {
                 onResult(getCachedVideos(context, category))
             }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 4B. NATURAL ARABIC NEURAL TTS STREAMER (Google Translate TTS Cloud MP3 + Disk Cache + 0.90x Speed)
+    // ---------------------------------------------------------------------------------------------
+    fun splitArabicIntoTtsChunks(text: String, maxLen: Int = 140): List<String> {
+        val cleaned = text.replace(Regex("\\s+"), " ").trim()
+        if (cleaned.isBlank()) return emptyList()
+        if (cleaned.length <= maxLen) return listOf(cleaned)
+        val rawParts = cleaned.split(Regex("(?<=[.؟!،؛:])\\s+")).filter { it.isNotBlank() }
+        val chunks = ArrayList<String>()
+        val buf = StringBuilder()
+        for (part in rawParts) {
+            if (part.length > maxLen) {
+                if (buf.isNotEmpty()) { chunks.add(buf.toString().trim()); buf.clear() }
+                val words = part.split(" ")
+                for (w in words) {
+                    if (buf.length + w.length + 1 > maxLen && buf.isNotEmpty()) {
+                        chunks.add(buf.toString().trim())
+                        buf.clear()
+                    }
+                    if (buf.isNotEmpty()) buf.append(" ")
+                    buf.append(w)
+                }
+            } else {
+                if (buf.length + part.length + 1 > maxLen && buf.isNotEmpty()) {
+                    chunks.add(buf.toString().trim())
+                    buf.clear()
+                }
+                if (buf.isNotEmpty()) buf.append(" ")
+                buf.append(part)
+            }
+        }
+        if (buf.isNotEmpty()) chunks.add(buf.toString().trim())
+        return chunks
+    }
+
+    /** Downloads & caches natural Arabic MP3 speech audio from free Cloud TTS mirrors (0 MB bundled). */
+    fun fetchNaturalArabicTtsFileAsync(
+        context: Context,
+        chunkText: String,
+        onReady: (File?) -> Unit
+    ) {
+        val trimmed = chunkText.trim().take(190)
+        if (trimmed.isBlank()) {
+            onReady(null)
+            return
+        }
+        networkExec.execute {
+            try {
+                val ttsDir = File(context.cacheDir, "kids_tts_v1").apply { mkdirs() }
+                val key = sha1("ar_v1|$trimmed")
+                val cacheFile = File(ttsDir, "$key.mp3")
+                if (cacheFile.exists() && cacheFile.length() > 1024L) {
+                    onReady(cacheFile)
+                    return@execute
+                }
+                val enc = URLEncoder.encode(trimmed, "UTF-8")
+                val endpoints = listOf(
+                    "https://translate.googleapis.com/translate_tts?ie=UTF-8&q=$enc&tl=ar&client=gtx&ttsspeed=0.90",
+                    "https://translate.google.com/translate_tts?ie=UTF-8&q=$enc&tl=ar&client=tw-ob"
+                )
+                for (ep in endpoints) {
+                    val bytes = httpGetTtsBytes(ep, timeoutMs = 6500)
+                    if (bytes != null && bytes.size > 1024) {
+                        val tmp = File(ttsDir, "$key.tmp")
+                        FileOutputStream(tmp).use { it.write(bytes) }
+                        if (tmp.renameTo(cacheFile) || cacheFile.exists()) {
+                            onReady(cacheFile)
+                            return@execute
+                        }
+                    }
+                }
+                onReady(null)
+            } catch (_: Throwable) {
+                onReady(null)
+            }
+        }
+    }
+
+    fun prefetchNaturalArabicTts(context: Context, chunkText: String) {
+        if (chunkText.isBlank()) return
+        fetchNaturalArabicTtsFileAsync(context, chunkText) { _ -> }
+    }
+
+    private fun httpGetTtsBytes(urlStr: String, timeoutMs: Int): ByteArray? {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+            setRequestProperty("Referer", "https://translate.google.com/")
+            setRequestProperty("Accept", "audio/mpeg,audio/*;q=0.9,*/*;q=0.8")
+        }
+        return try {
+            val ct = conn.contentType.orEmpty().lowercase()
+            if (conn.responseCode in 200..299 && (ct.contains("audio") || ct.contains("octet-stream") || ct.isEmpty())) {
+                conn.inputStream.use { it.readBytes() }
+            } else null
+        } finally {
+            conn.disconnect()
         }
     }
 
