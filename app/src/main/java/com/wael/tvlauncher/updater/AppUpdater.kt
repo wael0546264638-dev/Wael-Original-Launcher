@@ -463,7 +463,8 @@ object AppUpdater {
                     } else {
                         val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                         val releases = JSONArray(body)
-                        for (i in 0 until releases.length() && info == null) {
+                        for (i in 0 until releases.length()) {
+                            if (info != null) break
                             val rel = releases.optJSONObject(i) ?: continue
                             if (rel.optBoolean("draft", false)) continue
                             val tagName = rel.optString("tag_name", "1.1.0").trim().removePrefix("v")
