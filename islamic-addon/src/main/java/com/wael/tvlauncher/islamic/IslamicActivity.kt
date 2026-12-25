@@ -870,7 +870,7 @@ class IslamicActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(24), dp(22), dp(24), dp(24))
-            background = bgGradient(0xDD0A2E23.toInt(), 0xEE051A14.toInt(), 20, 0x88FFD54F, 2)
+            background = bgGradient(0xDD0A2E23.toInt(), 0xEE051A14.toInt(), 20, (0x88FFD54FL).toInt(), 2)
         }
         body.addView(TextView(this).apply {
             text = "﴿${a.text}﴾ (${a.number})"
@@ -1458,7 +1458,7 @@ class IslamicActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(18), dp(18), dp(18), dp(18))
-            background = bgGradient(Color.parseColor("#3B1F4D"), Color.parseColor("#1D0E29"), 22, 0x99FFD54F, 2)
+            background = bgGradient(Color.parseColor("#3B1F4D"), Color.parseColor("#1D0E29"), 22, (0x99FFD54FL).toInt(), 2)
         }
         val dhikrTv = TextView(this).apply {
             text = dhikrs[dhikrIdx]
