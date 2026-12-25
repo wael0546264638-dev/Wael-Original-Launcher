@@ -1183,6 +1183,7 @@ class KidsActivity : Activity() {
     private var kidsVideoWebView: android.webkit.WebView? = null
     private var videoRightPane: LinearLayout? = null
     private var videoControlBar: LinearLayout? = null
+    private var videoFsBtn: TextView? = null
 
     private fun renderVideos() {
         contentArea.removeAllViews()
@@ -1276,7 +1277,8 @@ class KidsActivity : Activity() {
         val playPauseBtn = ctrlBtn("⏯ تشغيل/إيقاف") { webView.evaluateJavascript("ytToggle()", null) }
         val fwd10Btn = ctrlBtn("⏩ +10s") { webView.evaluateJavascript("ytSeek(10)", null) }
         val nextBtn = ctrlBtn("⏭ التالي") { playAdjacentVideo(1) }
-        val fsBtn = ctrlBtn("⛶ ملء الشاشة") { toggleVideoFullscreen(rightPane, controlBar, videoFrame, fsBtn) }
+        val fsBtn = ctrlBtn("⛶ ملء الشاشة") { toggleVideoFullscreen(rightPane, controlBar, videoFrame) }
+        videoFsBtn = fsBtn
 
         controlBar.addView(listToggleBtn)
         controlBar.addView(prevBtn)
@@ -1420,7 +1422,7 @@ function ytSeek(d){ if(player&&player.seekTo){ try { var t=player.getCurrentTime
         loadPlayerCallback?.invoke(shown[newIdx])
     }
 
-    private fun toggleVideoFullscreen(rightPane: LinearLayout, controlBar: LinearLayout, videoFrame: FrameLayout, fsBtn: TextView) {
+    private fun toggleVideoFullscreen(rightPane: LinearLayout, controlBar: LinearLayout, videoFrame: FrameLayout) {
         isFullscreen = !isFullscreen
         if (isFullscreen) {
             rightPane.visibility = View.GONE
@@ -1429,14 +1431,14 @@ function ytSeek(d){ if(player&&player.seekTo){ try { var t=player.getCurrentTime
             topActionBarWrap.visibility = View.GONE
             (navRow.parent as? View)?.visibility = View.GONE
             exitFullscreenOverlayBtn.visibility = View.VISIBLE
-            fsBtn.text = "🗗 إظهار القوائم"
+            videoFsBtn?.text = "🗗 إظهار القوائم"
         } else {
             rightPane.visibility = View.VISIBLE
             controlBar.visibility = View.VISIBLE
             headerBar.visibility = View.VISIBLE
             topActionBarWrap.visibility = View.GONE
             exitFullscreenOverlayBtn.visibility = View.GONE
-            fsBtn.text = "⛶ ملء الشاشة"
+            videoFsBtn?.text = "⛶ ملء الشاشة"
         }
         applyImmersive()
     }
