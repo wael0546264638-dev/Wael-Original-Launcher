@@ -1123,7 +1123,7 @@ class OnboardingActivity : Activity() {
                 setTextColor(Color.WHITE)
             }
             val subTitle = TextView(this@OnboardingActivity).apply {
-                text = "7 صفحات تفاعلية تستعرض 14 ميزة كاملة بمعاينات حية نيتف: الأداء، الألوان التكيفية، البطاقات، الساعة، الأشرطة، شاشة التوقف، والمكتبة الإسلامية"
+                text = "9 صفحات تفاعلية تستعرض 18 ميزة كاملة بمعاينات حية نيتف: الأداء، الألوان التكيفية، البطاقات، الساعة، الأشرطة، شاشة التوقف، المكتبة الإسلامية، ونظام الإضافات"
                 textSize = 12.2f
                 setTextColor(Color.rgb(226, 232, 240))
                 setPadding(0, dp(3), 0, 0)
@@ -1131,7 +1131,7 @@ class OnboardingActivity : Activity() {
             titleCol.addView(mainTitle)
             titleCol.addView(subTitle)
             val actionBadge = TextView(this@OnboardingActivity).apply {
-                text = "ابدأ الجولة (7 صفحات) ◀"
+                text = "ابدأ الجولة (9 صفحات) ◀"
                 textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
@@ -1363,6 +1363,25 @@ class OnboardingActivity : Activity() {
                     title = "التعليم التفاعلي، الألعاب، النجوم والحماية الأبوية",
                     description = "صفحات تفاعلية للحروف والأرقام والألوان بنطق عربي فوري، 3 ألعاب ذكاء بالريموت (الذاكرة، بنك +200 سؤال ولغز، أين الحرف)، عدّاد نجوم ذهبية واحتفالات، مع قفل حماية أبوي ومؤقت راحة.",
                     accentHex = "#EC4899"
+                )
+            ),
+            TourPage(
+                pageTitle = "نظام الإضافات الاختيارية (Add-ons)",
+                first = TourFeature(
+                    id = 16,
+                    iconRes = R.drawable.ic_sec_kids,
+                    badge = "Add-ons",
+                    title = "الإضافات الاختيارية الذكية",
+                    description = "واحة الأطفال، المكتبة الإسلامية الشاملة، الخلفيات الحية السينمائية، وأدوات صيانة التلفاز تُثبّت فقط عند الحاجة، ليبقى اللانشر خفيفاً وسريعاً دون إثقال بالميزات غير المستخدمة.",
+                    accentHex = "#38BDF8"
+                ),
+                second = TourFeature(
+                    id = 17,
+                    iconRes = R.drawable.ic_sec_detail,
+                    badge = "تثبيت/حذف",
+                    title = "تثبيت أو حذف بضغطة زر",
+                    description = "من شبكة التطبيقات (Apps Grid) أو قسم الإضافات في الإعدادات، ثبّت أو أزل أي إضافة بضغطة واحدة عبر نافذة الحذف الرسمية، مع تحديث فوري لحالة التبويب دون إعادة تشغيل اللانشر.",
+                    accentHex = "#34D399"
                 )
             )
         )
@@ -2209,7 +2228,7 @@ class OnboardingActivity : Activity() {
             curIdx = idx.coerceIn(0, pages.size - 1)
             val p = pages[curIdx]
             pageCounterTv.text = "الصفحة ${curIdx + 1} من ${pages.size}"
-            pageTitleTv.text = "${p.pageTitle}  •  ميزتان في كل صفحة (14 ميزة كاملة)"
+            pageTitleTv.text = "${p.pageTitle}  •  ميزتان في كل صفحة (18 ميزة كاملة)"
 
             featuresHost.removeAllViews()
             featuresHost.addView(buildFeatureCard(p.first), LinearLayout.LayoutParams(MATCH, 0, 1f).apply { bottomMargin = dp(10) })

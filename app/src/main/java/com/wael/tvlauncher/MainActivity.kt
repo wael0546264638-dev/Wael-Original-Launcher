@@ -1152,7 +1152,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val rp = glassPill("الإذاعة", R.drawable.ic_pill_radio) { toggleRadioQuick() }.apply { tag = "radio" }
         radioPill = rp
         toolsInline.addView(rp)
-        val wp = glassPill("الواي فاي", R.drawable.ic_pill_wifi) {
+        val wp = glassPill("غير متصل", R.drawable.ic_pill_wifi) {
             collapseToolsIfUnpinned()
             openWifiSettingsSafe()
         }.apply { tag = "wifi" }
