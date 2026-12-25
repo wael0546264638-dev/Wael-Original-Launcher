@@ -1099,7 +1099,7 @@ class IslamicActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(20), dp(14), dp(20), dp(14))
-            background = bgGradient(0xEE3B1D50.toInt(), 0xEE210E30.toInt(), 20, 0x99FFD54F, 2)
+            background = bgGradient(0xEE3B1D50.toInt(), 0xEE210E30.toInt(), 20, (0x99FFD54FL).toInt(), 2)
         }
         val countTv = TextView(this).apply {
             text = "${phrases[phraseIdx]}  ·  العدّاد: $count"
