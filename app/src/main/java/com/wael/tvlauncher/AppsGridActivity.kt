@@ -452,9 +452,14 @@ class AppsGridActivity : Activity() {
                     pct >= 0 -> (0.62f + 0.38f * (pct / 100f)).coerceIn(0.62f, 1.0f)
                     else -> 0.58f
                 }
-                val cm = android.graphics.ColorMatrix().apply { setSaturation(sat) }
-                holder.iv.colorFilter = android.graphics.ColorMatrixColorFilter(cm)
-                holder.iv.alpha = alphaVal
+                if (installed) {
+                    holder.iv.clearColorFilter()
+                    holder.iv.alpha = 1.0f
+                } else {
+                    val cm = android.graphics.ColorMatrix().apply { setSaturation(sat) }
+                    holder.iv.colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+                    holder.iv.alpha = alphaVal
+                }
                 holder.label.text = when {
                     installed -> item.label
                     pct >= 0 -> "${item.label} ($pct%)"
@@ -817,6 +822,13 @@ class AppsGridActivity : Activity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::appsAdapter.isInitialized) {
+            try { appsAdapter.notifyDataSetChanged() } catch (_: Throwable) { }
+        }
     }
 
     override fun onPause() {

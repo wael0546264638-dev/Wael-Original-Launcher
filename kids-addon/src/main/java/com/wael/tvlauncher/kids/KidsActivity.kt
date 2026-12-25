@@ -239,7 +239,7 @@ class KidsActivity : Activity() {
         )
     )
 
-    // 12 native D-Pad mini-games (100% Native, no WebView)
+    // 22 native D-Pad mini-games (100% Native, ZERO WebView)
     private val gameTabs: List<Pair<String, String>> = listOf(
         "memory" to "🧠 مطابقة الذاكرة",
         "quiz" to "❓ اختبر ذكاءك",
@@ -250,9 +250,19 @@ class KidsActivity : Activity() {
         "count" to "🍎 عدّ الفواكه",
         "order" to "🔢 ترتيب الأرقام",
         "word" to "🖼️ تكوين الكلمة",
-        "odd" to "🔍 أوجد المختلف",
+        "odd" to "🔍 أوجد الدخيل",
         "colors" to "🎨 لعبة الألوان",
-        "shapes" to "🔷 لعبة الأشكال"
+        "shapes" to "🔷 لعبة الأشكال",
+        "compare" to "⚖️ مقارنة الأعداد",
+        "math" to "➕ الجمع والطرح",
+        "classify" to "🧺 تصنيف الكائنات",
+        "prophets" to "🕌 قصص الأنبياء",
+        "spacequiz" to "🚀 علوم والفضاء",
+        "speed" to "⚡ تحدي السرعة",
+        "quranfill" to "📖 أكمل الآية",
+        "wuduorder" to "💧 ترتيب الوضوء",
+        "firstletter" to "🔤 أول حرف",
+        "championship" to "🏆 بطولة النجوم"
     )
 
     private fun getQuizBank(difficulty: String = "all", category: String = "all"): List<KidsDataEngine.QuizQuestion> =
@@ -1013,86 +1023,150 @@ class KidsActivity : Activity() {
     // HOME
     // ---------------------------------------------------------------------------------------------
     private fun renderHome() {
-        val grid = GridLayout(this).apply {
-            columnCount = 3
-            rowCount = 3
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(4), dp(2), dp(4), dp(2))
         }
 
         data class HomeCard(val sec: KidsSection, val emoji: String, val title: String, val sub: String, val c1: Int, val c2: Int)
-        val cards = listOf(
+        val mainCards = listOf(
             HomeCard(KidsSection.STORIES, "📚", "موسوعة القصص", "قصص الأنبياء، مغامرات وتربوية بصوت عربي", COL_ORANGE, COL_ORANGE_DEEP),
             HomeCard(KidsSection.ARCHIVE, "📖", "اقرأ لي يا ماما", "المكتبة الخضراء ومكتبة سمير صفحة بصفحة", COL_TEAL, COL_TEAL_DEEP),
-            HomeCard(KidsSection.LEARNING, "🔤", "الصفحات التفاعلية", "الحروف، الأرقام، الألوان والأشكال بالصوت", COL_EMERALD, COL_EMERALD_DEEP),
-            HomeCard(KidsSection.QURAN, "📖", "معلم القرآن الصغير", "جزء عمّ والمعوذات مع تكرار الآية بالمنشاوي", COL_PURPLE, COL_PURPLE_DEEP),
-            HomeCard(KidsSection.GAMES, "🎮", "ألعاب الذكاء", "الذاكرة، اختبر ذكاءك، وأين الحرف والرقم", COL_ROSE, COL_ROSE_DEEP),
-            HomeCard(KidsSection.VIDEOS, "🎬", "فيديوهات آمنة", "فيديوهات تعليمية وإسلامية مباشرة بدون إعلانات", COL_TEAL, COL_TEAL_DEEP),
-            HomeCard(KidsSection.HOME, "🏆", "نجومي وأوسمتي", "${toEastern(getStars().toString())} نجمة • ${badgeTitle(getStars())}", COL_GOLD, COL_GOLD_DEEP)
+            HomeCard(KidsSection.LEARNING, "🔤", "الصفحات التفاعلية", "الحروف، الأرقام، الفضاء، الحيوانات بالصوت", COL_EMERALD, COL_EMERALD_DEEP),
+            HomeCard(KidsSection.QURAN, "🌙", "معلم القرآن الصغير", "جزء عمّ والمعوذات مع تكرار الآية بالمنشاوي", COL_PURPLE, COL_PURPLE_DEEP),
+            HomeCard(KidsSection.GAMES, "🎮", "ألعاب الذكاء (٢٢ لعبة)", "الذاكرة، الرياضيات، الوضوء، بطولة النجوم", COL_ROSE, COL_ROSE_DEEP),
+            HomeCard(KidsSection.VIDEOS, "🎬", "فيديوهات آمنة", "تعليمية، دينية وقصصية مباشرة بدون إعلانات", 0xFF0284C7.toInt(), 0xFF0C4A6E.toInt())
         )
 
         var firstCard: View? = null
-        cards.forEachIndexed { idx, c ->
-            val card = LinearLayout(this).apply {
+        fun buildCard(c: HomeCard, idx: Int): LinearLayout {
+            return LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 isFocusable = true
                 isFocusableInTouchMode = true
                 isClickable = true
                 isSoundEffectsEnabled = false
-                setPadding(dp(18), dp(20), dp(18), dp(20))
+                clipChildren = false
+                clipToPadding = false
+                setPadding(dp(14), dp(14), dp(14), dp(14))
                 val normalBg = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(c.c1, c.c2)).apply {
-                    cornerRadius = dpF(26f)
-                    setStroke(dp(2.5f), 0x66FFFFFF)
+                    cornerRadius = dpF(24f)
+                    setStroke(dp(2.5f), 0x80FFFFFF.toInt())
                 }
                 val focusBg = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(c.c1, c.c2)).apply {
-                    cornerRadius = dpF(26f)
+                    cornerRadius = dpF(24f)
                     setStroke(dp(4.5f), Color.WHITE)
                 }
                 background = normalBg
                 setOnFocusChangeListener { v, f ->
                     v.background = if (f) focusBg else normalBg
-                    bounceView(v, if (f) 1.06f else 1.0f)
+                    bounceView(v, if (f) 1.05f else 1.0f)
                 }
-                setOnClickListener {
-                    if (idx == 6) {
-                        triggerCelebration("لديك ${toEastern(getStars().toString())} نجمة ذهبية! ${badgeTitle(getStars())}")
-                    } else {
-                        showSection(c.sec)
-                    }
-                }
-            }
-            card.addView(TextView(this).apply {
-                text = c.emoji
-                textSize = 46f
-                gravity = Gravity.CENTER
-            })
-            card.addView(TextView(this).apply {
-                text = c.title
-                textSize = 20f
-                typeface = loadBold()
-                setTextColor(if (idx == 6) 0xFF1F1600.toInt() else Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(0, dp(8), 0, dp(4))
-            })
-            card.addView(TextView(this).apply {
-                text = c.sub
-                textSize = 12.5f
-                setTextColor(if (idx == 6) 0xFF3B2800.toInt() else 0xF2FFFFFF.toInt())
-                gravity = Gravity.CENTER
-                maxLines = 2
-            })
+                setOnClickListener { showSection(c.sec) }
 
-            val lp = GridLayout.LayoutParams().apply {
-                width = 0
-                height = 0
-                columnSpec = GridLayout.spec(idx % 3, 1f)
-                rowSpec = GridLayout.spec(idx / 3, 1f)
-                setMargins(dp(9), dp(9), dp(9), dp(9))
+                addView(TextView(context).apply {
+                    text = c.emoji
+                    textSize = 36f
+                    includeFontPadding = false
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+                addView(TextView(context).apply {
+                    text = c.title
+                    textSize = 19.5f
+                    typeface = loadBold()
+                    includeFontPadding = false
+                    setTextColor(Color.WHITE)
+                    setShadowLayer(4f, 0f, 2f, 0xCC000000.toInt())
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(8)
+                })
+
+                addView(TextView(context).apply {
+                    text = c.sub
+                    textSize = 12.5f
+                    includeFontPadding = false
+                    setTextColor(0xF5FFFFFF.toInt())
+                    setShadowLayer(3f, 0f, 1f, 0x99000000.toInt())
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(5)
+                })
+
+                if (idx == 0) firstCard = this
             }
-            grid.addView(card, lp)
-            if (idx == 0) firstCard = card
         }
-        contentArea.addView(grid, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // 2 spacious rows of 3 large cards
+        for (rowIdx in 0..1) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                gravity = Gravity.CENTER
+            }
+            for (colIdx in 0..2) {
+                val cardIdx = rowIdx * 3 + colIdx
+                val card = buildCard(mainCards[cardIdx], cardIdx)
+                row.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins(dp(7), dp(6), dp(7), dp(6))
+                })
+            }
+            outer.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+
+        // Sleek golden stars & badges banner along the bottom
+        val starsBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            isSoundEffectsEnabled = false
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            val normalBg = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(COL_GOLD, COL_GOLD_DEEP)).apply {
+                cornerRadius = dpF(20f)
+                setStroke(dp(2), 0xB3FFFFFF.toInt())
+            }
+            val focusBg = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(COL_GOLD, COL_GOLD_DEEP)).apply {
+                cornerRadius = dpF(20f)
+                setStroke(dp(4), Color.WHITE)
+            }
+            background = normalBg
+            setOnFocusChangeListener { v, f ->
+                v.background = if (f) focusBg else normalBg
+                bounceView(v, if (f) 1.03f else 1.0f)
+            }
+            setOnClickListener {
+                triggerCelebration("لديك ${toEastern(getStars().toString())} نجمة ذهبية! ${badgeTitle(getStars())}")
+            }
+            addView(TextView(context).apply {
+                text = "🏆"
+                textSize = 26f
+                includeFontPadding = false
+                setPadding(dp(10), 0, dp(10), 0)
+            })
+            addView(TextView(context).apply {
+                text = "نجومي وأوسمتي:  ${toEastern(getStars().toString())} نجمة ذهبية  •  ${badgeTitle(getStars())}"
+                textSize = 16.5f
+                typeface = loadBold()
+                includeFontPadding = false
+                setTextColor(0xFF1F1600.toInt())
+                gravity = Gravity.CENTER
+            })
+        }
+        outer.addView(starsBanner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(7), dp(6), dp(7), dp(4))
+        })
+
+        contentArea.addView(outer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         firstCard?.post { firstCard?.requestFocus() }
     }
 
@@ -1160,19 +1234,40 @@ class KidsActivity : Activity() {
         playerPane.addView(status)
 
         var activeVideoId = ""
+        var videoWatchToken = 0
         fun playVideo(v: KidsDataEngine.SafeVideo) {
-            if (v.directMp4Url.startsWith("https://")) {
+            if (v.directMp4Url.startsWith("http://") || v.directMp4Url.startsWith("https://")) {
                 activeVideoId = v.id
+                val myToken = ++videoWatchToken
+                try { videoView.stopPlayback() } catch (_: Throwable) { }
                 status.text = "⏳ جارٍ تشغيل: ${v.title}"
                 videoView.setOnPreparedListener { mp ->
-                    try { mp.start() } catch (_: Throwable) { }
+                    if (myToken != videoWatchToken) return@setOnPreparedListener
+                    try {
+                        mp.isLooping = false
+                        mp.start()
+                    } catch (_: Throwable) { }
                     status.text = "▶ ${v.emoji} ${v.title} • ${v.channel}"
                 }
                 videoView.setOnErrorListener { _, _, _ ->
+                    if (myToken != videoWatchToken) return@setOnErrorListener true
                     status.text = "تعذّر تشغيل هذا المقطع حالياً — اختر مقطعاً آخر من القائمة اليمنى"
                     true
                 }
-                videoView.setVideoURI(Uri.parse(v.directMp4Url))
+                try {
+                    videoView.setVideoURI(Uri.parse(v.directMp4Url))
+                } catch (_: Throwable) {
+                    status.text = "تعذّر فتح رابط المقطع — اختر مقطعاً آخر"
+                }
+                // Stall watchdog: never hang silently on a slow remote server
+                handler.postDelayed({
+                    if (myToken == videoWatchToken && currentSection == KidsSection.VIDEOS && !isFinishing && !isDestroyed) {
+                        val playingNow = try { videoView.isPlaying } catch (_: Throwable) { false }
+                        if (!playingNow && status.text.toString().startsWith("⏳")) {
+                            status.text = "اتصال بطيء بالمقطع — اضغط على مقطع آخر من القائمة اليمنى"
+                        }
+                    }
+                }, 14000L)
             } else {
                 status.text = "رابط الفيديو غير متاح"
             }
@@ -1672,8 +1767,8 @@ class KidsActivity : Activity() {
         val query = st.sceneQueries.getOrNull(safeIdx).orEmpty()
         val paraText = st.paragraphs.getOrNull(safeIdx).orEmpty()
 
-        // Real illustrated page images from Bloom Library Arabic / Hindawi (page-by-page pictures over the canvas base)
-        if (query.startsWith("bloom:") || query.startsWith("hindawi:")) {
+        // Real illustrated page images from Bloom Library Arabic / Hindawi / Global Storybooks
+        if (query.startsWith("bloom:") || query.startsWith("hindawi:") || query.startsWith("gsb:")) {
             val pageUrl = query.substringAfter(':')
             if (pageUrl.startsWith("https://")) {
                 loadRealPageBitmap(st, safeIdx, token, pageUrl, query, paraText, imgView, loadingChip)
@@ -3011,6 +3106,16 @@ class KidsActivity : Activity() {
             "odd" -> renderSmartGame(stage, "odd")
             "colors" -> renderSmartGame(stage, "colors")
             "shapes" -> renderSmartGame(stage, "shapes")
+            "compare" -> renderExtraGame(stage, "compare")
+            "math" -> renderExtraGame(stage, "math")
+            "classify" -> renderExtraGame(stage, "classify")
+            "prophets" -> renderExtraGame(stage, "prophets")
+            "spacequiz" -> renderExtraGame(stage, "spacequiz")
+            "speed" -> renderSpeedChallengeGame(stage)
+            "quranfill" -> renderExtraGame(stage, "quranfill")
+            "wuduorder" -> renderWuduOrderGame(stage)
+            "firstletter" -> renderExtraGame(stage, "firstletter")
+            "championship" -> renderExtraGame(stage, "championship")
             else -> renderMemoryGame(stage)
         }
         root.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -3768,6 +3873,413 @@ class KidsActivity : Activity() {
         }
         stage.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         showPuzzle()
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 10 NEW NATIVE D-PAD GAMES (Total 22 Games — compare, math, classify, prophets, spacequiz,
+    // speed, quranfill, wuduorder, firstletter, championship)
+    // ---------------------------------------------------------------------------------------------
+    private data class ExtraQ(val badge: String, val big: String, val prompt: String, val options: List<String>, val correct: String, val speak: String)
+
+    private fun renderExtraGame(stage: FrameLayout, kind: String) {
+        var wins = 0
+        var round = 0
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val titleTv = TextView(this).apply {
+            textSize = 18f
+            typeface = loadBold()
+            setTextColor(COL_GOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(6))
+        }
+        val bigTv = TextView(this).apply {
+            textSize = 42f
+            typeface = loadBold()
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dpF(20f)
+                setColor(0x33FFFFFF)
+                setStroke(dp(2), COL_GOLD)
+            }
+        }
+        val promptTv = TextView(this).apply {
+            textSize = 20f
+            typeface = loadBold()
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val optGrid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        val fbTv = TextView(this).apply {
+            textSize = 17f
+            typeface = loadBold()
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        }
+        col.addView(titleTv)
+        col.addView(bigTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        col.addView(promptTv)
+        col.addView(optGrid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        col.addView(fbTv)
+
+        val prophetQs = listOf(
+            ExtraQ("🕌 قصص الأنبياء", "🚢", "مَنِ النَّبِيُّ الَّذِي بَنَى السَّفِينَةَ العَظِيمَةَ؟", listOf("نوح عليه السلام", "يونس عليه السلام", "موسى عليه السلام", "سليمان عليه السلام"), "نوح عليه السلام", "من النبي الذي بنى السفينة العظيمة؟"),
+            ExtraQ("🕌 قصص الأنبياء", "🐋", "مَنِ النَّبِيُّ الَّذِي دَعَا اللهَ فِي بَطْنِ الحُوتِ؟", listOf("يونس عليه السلام", "إبراهيم عليه السلام", "يوسف عليه السلام", "داود عليه السلام"), "يونس عليه السلام", "من النبي الذي دعا الله في بطن الحوت؟"),
+            ExtraQ("🕌 قصص الأنبياء", "🔥", "مَنِ النَّبِيُّ الَّذِي جَعَلَ اللهُ النَّارَ عَلَيْهِ بَرْدًا وَسَلَامًا؟", listOf("إبراهيم عليه السلام", "عيسى عليه السلام", "آدم عليه السلام", "صالح عليه السلام"), "إبراهيم عليه السلام", "من النبي الذي جعل الله النار عليه بردا وسلاما؟"),
+            ExtraQ("🕌 قصص الأنبياء", "🌊", "مَنِ النَّبِيُّ الَّذِي انْفَلَقَ لَهُ البَحْرُ بِإِذْنِ اللهِ؟", listOf("موسى عليه السلام", "هود عليه السلام", "نوح عليه السلام", "شعيب عليه السلام"), "موسى عليه السلام", "من النبي الذي انفلق له البحر بإذن الله؟"),
+            ExtraQ("🕌 قصص الأنبياء", "🐜", "مَنِ النَّبِيُّ الَّذِي سَمِعَ كَلَامَ النَّمْلَةِ وَتَبَسَّمَ؟", listOf("سليمان عليه السلام", "يعقوب عليه السلام", "إسماعيل عليه السلام", "زكريا عليه السلام"), "سليمان عليه السلام", "من النبي الذي سمع كلام النملة وتبسم؟"),
+            ExtraQ("🕌 قصص الأنبياء", "⭐", "مَنِ النَّبِيُّ الَّذِي رَأَى أَحَدَ عَشَرَ كَوْكَبًا؟", listOf("يوسف عليه السلام", "إسحاق عليه السلام", "لوط عليه السلام", "إدريس عليه السلام"), "يوسف عليه السلام", "من النبي الذي رأى أحد عشر كوكبا؟"),
+            ExtraQ("🕌 السيرة النبوية", "🕋", "بِمَاذَا كَانَ يُلَقَّبُ نَبِيُّنَا مُحَمَّدٌ ﷺ قَبْلَ البِعْثَةِ؟", listOf("الصادق الأمين", "الفاروق", "سيف الله", "ذو النورين"), "الصادق الأمين", "بماذا كان يلقب نبينا محمد صلى الله عليه وسلم؟")
+        )
+        val spaceQs = listOf(
+            ExtraQ("🚀 علوم والفضاء", "🔴", "أَيُّ كَوْكَبٍ يُسَمَّى الكَوْكَبَ الأَحْمَرَ؟", listOf("المريخ", "الزهرة", "المشتري", "زحل"), "المريخ", "أي كوكب يسمى الكوكب الأحمر؟"),
+            ExtraQ("🚀 علوم والفضاء", "🪐", "أَيُّ كَوْكَبٍ لَهُ حَلَقَاتٌ لَامِعَةٌ جَمِيلَةٌ؟", listOf("زحل", "عطارد", "الأرض", "نبتون"), "زحل", "أي كوكب له حلقات لامعة جميلة؟"),
+            ExtraQ("🚀 علوم والفضاء", "🌍", "أَيُّ كَوْكَبٍ نَعِيشُ عَلَيْهِ وَفِيهِ المَاءُ العَذْبُ؟", listOf("الأرض", "المريخ", "الزهرة", "أورانوس"), "الأرض", "أي كوكب نعيش عليه؟"),
+            ExtraQ("🚀 علوم والفضاء", "☀️", "مَا هُوَ أَقْرَبُ نَجْمٍ إِلَى كَوْكَبِ الأَرْضِ؟", listOf("الشمس", "القمر", "المشتري", "زحل"), "الشمس", "ما هو أقرب نجم إلى كوكب الأرض؟"),
+            ExtraQ("🚀 علوم والفضاء", "🐘", "أَيُّ حَيَوَانٍ هُوَ الأَكْبَرُ عَلَى اليَابِسَةِ؟", listOf("الفيل", "الأسد", "الغزال", "الثعلب"), "الفيل", "أي حيوان هو الأكبر على اليابسة؟"),
+            ExtraQ("🚀 علوم والفضاء", "🐝", "مَا الحَشَرَةُ الَّتِي تَصْنَعُ العَسَلَ اللَّذِيذَ؟", listOf("النحلة", "النملة", "الفراشة", "الجندب"), "النحلة", "ما الحشرة التي تصنع العسل اللذيذ؟"),
+            ExtraQ("🚀 علوم والفضاء", "🌳", "مَاذَا تَحْتَاجُ النَّبَاتَاتُ لِتَكْبُرَ؟", listOf("الماء والشمس", "الظلام فقط", "البلاستيك", "الصوت العالي"), "الماء والشمس", "ماذا تحتاج النباتات لتكبر؟")
+        )
+        val quranQs = listOf(
+            ExtraQ("📖 أكمل الآية", "سورة الإخلاص", "قُلْ هُوَ اللَّهُ ...", listOf("أَحَدٌ", "صَمَدٌ", "فَلَقٍ", "كَوْثَرَ"), "أَحَدٌ", "أكمل الآية: قل هو الله"),
+            ExtraQ("📖 أكمل الآية", "سورة الفلق", "قُلْ أَعُوذُ بِرَبِّ ...", listOf("الْفَلَقِ", "النَّاسِ", "الْعَصْرِ", "الْفِيلِ"), "الْفَلَقِ", "أكمل الآية: قل أعوذ برب"),
+            ExtraQ("📖 أكمل الآية", "سورة الكوثر", "إِنَّا أَعْطَيْنَاكَ ...", listOf("الْكَوْثَرَ", "الْعَصْرَ", "الْمَاعُونَ", "النَّصْرَ"), "الْكَوْثَرَ", "أكمل الآية: إنا أعطيناك"),
+            ExtraQ("📖 أكمل الآية", "سورة النصر", "إِذَا جَاءَ نَصْرُ اللَّهِ ...", listOf("وَالْفَتْحُ", "وَالْقَمَرُ", "وَالنَّجْمُ", "وَالْفَجْرُ"), "وَالْفَتْحُ", "أكمل الآية: إذا جاء نصر الله"),
+            ExtraQ("📖 أكمل الآية", "سورة العصر", "إِنَّ الْإِنسَانَ لَفِي ...", listOf("خُسْرٍ", "فَلَقٍ", "نَصْرٍ", "فَجْرٍ"), "خُسْرٍ", "أكمل الآية: إن الإنسان لفي"),
+            ExtraQ("📖 أكمل الآية", "سورة الناس", "مِنَ الْجِنَّةِ ...", listOf("وَالنَّاسِ", "وَالْأَرْضِ", "وَاللَّيْلِ", "وَالنَّهَارِ"), "وَالنَّاسِ", "أكمل الآية: من الجنة"),
+            ExtraQ("📖 أكمل الآية", "سورة الفاتحة", "الْحَمْدُ لِلَّهِ رَبِّ ...", listOf("الْعَالَمِينَ", "الْفَلَقِ", "السَّمَاءِ", "الْبَحْرِ"), "الْعَالَمِينَ", "أكمل الآية: الحمد لله رب")
+        )
+        val classifyPool = listOf(
+            "🦁 أسد" to "حيوان", "🐘 فيل" to "حيوان", "🐬 دولفين" to "حيوان", "🐰 أرنب" to "حيوان",
+            "🍎 تفاحة" to "فاكهة", "🍌 موزة" to "فاكهة", "🍇 عنب" to "فاكهة", "🍓 فراولة" to "فاكهة",
+            "🥕 جزر" to "خضار", "🥒 خيار" to "خضار", "🥦 بروكلي" to "خضار", "🍅 طماطم" to "خضار",
+            "🚗 سيارة" to "مركبة", "✈️ طائرة" to "مركبة", "🚢 سفينة" to "مركبة", "🚂 قطار" to "مركبة"
+        )
+        val firstLetterPool = listOf(
+            Triple("🍎", "أ", "تفاحة") to listOf("ت", "ب", "م", "س"),
+            Triple("🦁", "أ", "أسد") to listOf("أ", "ج", "ن", "ق"),
+            Triple("🐪", "ج", "جمل") to listOf("ج", "خ", "ب", "ف"),
+            Triple("🐟", "س", "سمكة") to listOf("س", "ص", "ر", "د"),
+            Triple("🌙", "ق", "قمر") to listOf("ق", "ك", "ل", "و"),
+            Triple("☀️", "ش", "شمس") to listOf("ش", "س", "ع", "هـ"),
+            Triple("🐘", "ف", "فيل") to listOf("ف", "ق", "غ", "ط"),
+            Triple("🐝", "ن", "نحلة") to listOf("ن", "م", "ي", "ز")
+        )
+
+        fun buildQuestion(effectiveKind: String): ExtraQ = when (effectiveKind) {
+            "compare" -> {
+                val a = 1 + rng.nextInt(15)
+                val b = 1 + rng.nextInt(15)
+                val ans = when {
+                    a > b -> "أكبر من (>)"
+                    a < b -> "أصغر من (<)"
+                    else -> "يساوي (=)"
+                }
+                ExtraQ(
+                    "⚖️ مقارنة الأعداد",
+                    "${toEastern(a.toString())}   ؟   ${toEastern(b.toString())}",
+                    "اختر الإشارة الصحيحة بين العددين:",
+                    listOf("أكبر من (>)", "أصغر من (<)", "يساوي (=)"),
+                    ans,
+                    "العدد $a مقارنة مع العدد $b"
+                )
+            }
+            "math" -> {
+                val isAdd = rng.nextBoolean()
+                val a = if (isAdd) 1 + rng.nextInt(9) else 4 + rng.nextInt(9)
+                val b = if (isAdd) 1 + rng.nextInt(9) else 1 + rng.nextInt(a - 1)
+                val ans = if (isAdd) a + b else a - b
+                val op = if (isAdd) "+" else "−"
+                val distractors = mutableSetOf(ans)
+                while (distractors.size < 4) distractors.add((ans + rng.nextInt(7) - 3).coerceAtLeast(0))
+                val appleRow = if (isAdd && a <= 6 && b <= 6) "🍎".repeat(a) + "  +  " + "🍏".repeat(b) else "${toEastern(a.toString())}  $op  ${toEastern(b.toString())}  =  ؟"
+                ExtraQ(
+                    "➕ الجمع والطرح بالصور",
+                    appleRow,
+                    "كم يساوي ${toEastern(a.toString())} $op ${toEastern(b.toString())}؟",
+                    distractors.map { toEastern(it.toString()) }.shuffled(rng),
+                    toEastern(ans.toString()),
+                    if (isAdd) "كم يساوي $a زائد $b؟" else "كم يساوي $a ناقص $b؟"
+                )
+            }
+            "classify" -> {
+                val (item, cat) = classifyPool[rng.nextInt(classifyPool.size)]
+                ExtraQ("🧺 تصنيف الكائنات", item, "إلى أي مجموعة ينتمي هذا الشيء؟", listOf("حيوان", "فاكهة", "خضار", "مركبة"), cat, "إلى أي مجموعة ينتمي ${item.substringAfter(' ')}؟")
+            }
+            "prophets" -> prophetQs[round % prophetQs.size]
+            "spacequiz" -> spaceQs[round % spaceQs.size]
+            "quranfill" -> quranQs[round % quranQs.size]
+            "firstletter" -> {
+                val (triple, opts) = firstLetterPool[round % firstLetterPool.size]
+                val (emo, _, word) = triple
+                ExtraQ("🔤 أول حرف في الكلمة", emo, "بأي حرف تبدأ كلمة «$word»؟", opts.shuffled(rng), opts.first(), "بأي حرف تبدأ كلمة $word؟")
+            }
+            else -> {
+                val pool = listOf("compare", "math", "classify", "prophets", "spacequiz", "quranfill", "firstletter")
+                buildQuestion(pool[round % pool.size]).copy(badge = "🏆 بطولة النجوم الشاملة")
+            }
+        }
+
+        fun showRound() {
+            val q = buildQuestion(kind)
+            titleTv.text = "${q.badge}   •   النقاط: ${toEastern(wins.toString())}"
+            bigTv.text = q.big
+            bigTv.textSize = if (q.big.length > 14) 26f else 42f
+            promptTv.text = q.prompt
+            fbTv.text = ""
+            optGrid.removeAllViews()
+            speakArabic(q.speak)
+
+            val cols = intArrayOf(COL_TEAL_DEEP, COL_ORANGE_DEEP, COL_EMERALD_DEEP, COL_PURPLE_DEEP)
+            val rows = q.options.shuffled(rng).chunked(2)
+            var firstBtn: View? = null
+            rows.forEachIndexed { rIdx, pair ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                }
+                pair.forEachIndexed { cIdx, opt ->
+                    val btn = TextView(this).apply {
+                        text = opt
+                        textSize = if (opt.length > 14) 17f else 22f
+                        typeface = loadBold()
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.WHITE)
+                        setShadowLayer(2f, 0f, 1f, 0xAA000000.toInt())
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        isClickable = true
+                        isSoundEffectsEnabled = false
+                        setPadding(dp(12), dp(14), dp(12), dp(14))
+                        applyBounceFocus(this, cols[(rIdx * 2 + cIdx) % cols.size], selected = false)
+                        setOnClickListener {
+                            if (opt == q.correct) {
+                                wins++
+                                round++
+                                fbTv.text = "🌟 أحسنت يا بطل! الإجابة الصحيحة: «${q.correct}»"
+                                fbTv.setTextColor(COL_EMERALD)
+                                speakArabic("أحسنت يا بطل! إجابة رائعة")
+                                if (wins % 3 == 0) addStars(3, "إنجاز رائع في ${q.badge}!")
+                                handler.postDelayed({
+                                    if (activeGameTab == kind && currentSection == KidsSection.GAMES) showRound()
+                                }, 1250L)
+                            } else {
+                                fbTv.text = "💡 ليست «$opt»، فكّر وجرّب مرة أخرى!"
+                                fbTv.setTextColor(COL_GOLD)
+                                speakArabic("حاول مرة أخرى")
+                                bounceView(this, 0.92f)
+                                handler.postDelayed({ bounceView(this, 1.0f) }, 160L)
+                            }
+                        }
+                    }
+                    if (firstBtn == null) firstBtn = btn
+                    row.addView(btn, LinearLayout.LayoutParams(0, dp(72), 1f).apply {
+                        setMargins(dp(8), dp(6), dp(8), dp(6))
+                    })
+                }
+                optGrid.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            firstBtn?.post { firstBtn?.requestFocus() }
+        }
+
+        stage.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        showRound()
+    }
+
+    private fun renderSpeedChallengeGame(stage: FrameLayout) {
+        var score = 0
+        var timeLeft = 20
+        var targetIdx = rng.nextInt(9)
+        var running = true
+        val emojis = listOf("⭐", "🍎", "🎈", "🦋", "🍓", "🌸", "🚀", "🎁", "💎")
+        val targetEmo = emojis[rng.nextInt(emojis.size)]
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val hud = TextView(this).apply {
+            textSize = 19f
+            typeface = loadBold()
+            setTextColor(COL_GOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        val grid = GridLayout(this).apply { columnCount = 3; rowCount = 3 }
+        val tiles = ArrayList<TextView>(9)
+
+        fun updateGrid() {
+            hud.text = "⚡ اضغط على «$targetEmo» بأسرع وقت!   •   النقاط: ${toEastern(score.toString())}   •   الوقت: ${toEastern(timeLeft.toString())} ث"
+            tiles.forEachIndexed { idx, tv ->
+                val isTarget = idx == targetIdx
+                tv.text = if (isTarget) targetEmo else "🌿"
+                applyBounceFocus(tv, if (isTarget) 0xFFD97706.toInt() else 0xFF1E3A5F.toInt(), selected = false)
+            }
+        }
+
+        for (i in 0 until 9) {
+            val tv = TextView(this).apply {
+                textSize = 38f
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                isSoundEffectsEnabled = false
+                setOnClickListener {
+                    if (!running) {
+                        score = 0; timeLeft = 20; running = true; targetIdx = rng.nextInt(9); updateGrid()
+                        return@setOnClickListener
+                    }
+                    if (i == targetIdx) {
+                        score++
+                        targetIdx = (targetIdx + 1 + rng.nextInt(8)) % 9
+                        if (score == 10) addStars(3, "سريع كالبرق!")
+                        updateGrid()
+                    } else {
+                        bounceView(this, 0.88f)
+                        handler.postDelayed({ bounceView(this, 1.0f) }, 140L)
+                    }
+                }
+            }
+            tiles.add(tv)
+            grid.addView(tv, GridLayout.LayoutParams().apply {
+                width = 0; height = 0
+                columnSpec = GridLayout.spec(i % 3, 1f)
+                rowSpec = GridLayout.spec(i / 3, 1f)
+                setMargins(dp(8), dp(8), dp(8), dp(8))
+            })
+        }
+
+        col.addView(hud)
+        col.addView(grid, LinearLayout.LayoutParams(dp(420), 0, 1f))
+        stage.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        updateGrid()
+        tiles.firstOrNull()?.post { tiles.firstOrNull()?.requestFocus() }
+
+        val ticker = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed || currentSection != KidsSection.GAMES || activeGameTab != "speed") return
+                if (running) {
+                    timeLeft--
+                    if (timeLeft <= 0) {
+                        running = false
+                        hud.text = "🏁 انتهى الوقت! نتيجتك: ${toEastern(score.toString())} — اضغط أي مربع لإعادة التحدي"
+                        addStars(if (score >= 8) 3 else 1, "أنهيت تحدي السرعة!")
+                    } else {
+                        hud.text = "⚡ اضغط على «$targetEmo» بأسرع وقت!   •   النقاط: ${toEastern(score.toString())}   •   الوقت: ${toEastern(timeLeft.toString())} ث"
+                    }
+                }
+                handler.postDelayed(this, 1000L)
+            }
+        }
+        handler.postDelayed(ticker, 1000L)
+    }
+
+    private fun renderWuduOrderGame(stage: FrameLayout) {
+        val steps = listOf(
+            "١. النية وبسم الله وغسل الكفين",
+            "٢. المضمضة والاستنشاق ثلاثاً",
+            "٣. غسل الوجه كاملاً ثلاثاً",
+            "٤. غسل اليدين إلى المرفقين",
+            "٥. مسح الرأس والأذنين",
+            "٦. غسل الرجلين إلى الكعبين"
+        )
+        var nextExpected = 0
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val titleTv = TextView(this).apply {
+            text = "💧 رتّب خطوات الوضوء بالترتيب الصحيح! (اضغط الخطوة رقم ١ أولاً)"
+            textSize = 18.5f
+            typeface = loadBold()
+            setTextColor(COL_GOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        val fbTv = TextView(this).apply {
+            textSize = 16.5f
+            typeface = loadBold()
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        val grid = GridLayout(this).apply { columnCount = 2; rowCount = 3 }
+
+        fun rebuild() {
+            nextExpected = 0
+            grid.removeAllViews()
+            fbTv.text = "اختر الخطوة الأولى للوضوء..."
+            fbTv.setTextColor(0xFFBAE6FD.toInt())
+            val shuffled = steps.indices.toList().shuffled(rng)
+            var first: View? = null
+            shuffled.forEachIndexed { idx, stepIdx ->
+                val cleanLbl = steps[stepIdx].substringAfter(". ")
+                val btn = TextView(this).apply {
+                    text = cleanLbl
+                    textSize = 16.5f
+                    typeface = loadBold()
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    isSoundEffectsEnabled = false
+                    applyBounceFocus(this, COL_TEAL_DEEP, selected = false)
+                    setOnClickListener {
+                        if (stepIdx == nextExpected) {
+                            text = "✓ ${steps[stepIdx]}"
+                            applyBounceFocus(this, COL_EMERALD_DEEP, selected = true)
+                            isEnabled = false
+                            nextExpected++
+                            speakArabic("أحسنت! $cleanLbl")
+                            if (nextExpected >= steps.size) {
+                                fbTv.text = "🎉 ما شاء الله! رتّبت خطوات الوضوء كلها بشكل صحيح!"
+                                fbTv.setTextColor(COL_EMERALD)
+                                addStars(4, "بطل الوضوء الصحيح!")
+                                handler.postDelayed({
+                                    if (activeGameTab == "wuduorder" && currentSection == KidsSection.GAMES) rebuild()
+                                }, 1800L)
+                            } else {
+                                fbTv.text = "ممتاز! اختر الخطوة رقم ${toEastern((nextExpected + 1).toString())} الآن"
+                                fbTv.setTextColor(COL_EMERALD)
+                            }
+                        } else {
+                            fbTv.text = "💡 هذه ليست الخطوة التالية! ابحث عن الخطوة رقم ${toEastern((nextExpected + 1).toString())}"
+                            fbTv.setTextColor(COL_GOLD)
+                            speakArabic("حاول مرة أخرى بالترتيب الصحيح")
+                        }
+                    }
+                }
+                if (first == null) first = btn
+                grid.addView(btn, GridLayout.LayoutParams().apply {
+                    width = 0; height = 0
+                    columnSpec = GridLayout.spec(idx % 2, 1f)
+                    rowSpec = GridLayout.spec(idx / 2, 1f)
+                    setMargins(dp(8), dp(6), dp(8), dp(6))
+                })
+            }
+            first?.post { first?.requestFocus() }
+        }
+
+        col.addView(titleTv)
+        col.addView(fbTv)
+        col.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        stage.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rebuild()
     }
 
     // ---------------------------------------------------------------------------------------------

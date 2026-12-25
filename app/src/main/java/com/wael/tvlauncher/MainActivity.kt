@@ -177,6 +177,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiCallbackRegistered = false
     private var wifiLocationPermissionRequested = false
+    private var lastConnectedWifiSsid: String? = null
     private var screenOffOverlay: View? = null
     private var sleepDimOverlay: View? = null
     private val sleepModeListener = object : SleepModeManager.Listener {
@@ -2161,19 +2162,49 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         if (wifiCallbackRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
         try {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-            val cb = object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
+            val cb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                object : ConnectivityManager.NetworkCallback(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) {
+                    override fun onAvailable(network: Network) {
+                        runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
+                    }
+                    override fun onLost(network: Network) {
+                        lastConnectedWifiSsid = null
+                        runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
+                    }
+                    override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                        try {
+                            val info = networkCapabilities.transportInfo as? android.net.wifi.WifiInfo
+                            decodeWifiSsid(info?.ssid)?.let { lastConnectedWifiSsid = it }
+                        } catch (_: Throwable) { }
+                        runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
+                    }
                 }
-                override fun onLost(network: Network) {
-                    runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
-                }
-                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                    runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
+            } else {
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
+                    }
+                    override fun onLost(network: Network) {
+                        lastConnectedWifiSsid = null
+                        runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
+                    }
+                    override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            try {
+                                val info = networkCapabilities.transportInfo as? android.net.wifi.WifiInfo
+                                decodeWifiSsid(info?.ssid)?.let { lastConnectedWifiSsid = it }
+                            } catch (_: Throwable) { }
+                        }
+                        runOnUiThread { if (!isFinishing && !isDestroyed) updateWifiStatusIndicator() }
+                    }
                 }
             }
             wifiCallback = cb
-            cm.registerNetworkCallback(NetworkRequest.Builder().build(), cb)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                cm.registerDefaultNetworkCallback(cb)
+            } else {
+                cm.registerNetworkCallback(NetworkRequest.Builder().build(), cb)
+            }
             wifiCallbackRegistered = true
         } catch (_: Throwable) { }
     }
@@ -2199,6 +2230,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
     private fun resolveConnectedSsid(): String? {
         return try {
+            if (!lastConnectedWifiSsid.isNullOrBlank()) return lastConnectedWifiSsid
             if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
                 checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 if (!wifiLocationPermissionRequested) {
@@ -2213,11 +2245,16 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 val caps = if (net != null) cm?.getNetworkCapabilities(net) else null
                 val wifiInfo = caps?.transportInfo as? android.net.wifi.WifiInfo
                 val ssid = decodeWifiSsid(wifiInfo?.ssid)
-                if (!ssid.isNullOrBlank()) return ssid
+                if (!ssid.isNullOrBlank()) {
+                    lastConnectedWifiSsid = ssid
+                    return ssid
+                }
             }
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
             @Suppress("DEPRECATION")
-            decodeWifiSsid(wm.connectionInfo?.ssid)
+            val wmSsid = decodeWifiSsid(wm.connectionInfo?.ssid)
+            if (!wmSsid.isNullOrBlank()) lastConnectedWifiSsid = wmSsid
+            wmSsid
         } catch (_: Throwable) {
             null
         }
