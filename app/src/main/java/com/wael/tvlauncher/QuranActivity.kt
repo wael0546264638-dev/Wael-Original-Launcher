@@ -187,7 +187,11 @@ class QuranActivity : Activity() {
         val prefs = SettingsStore.prefs(this)
         val savedReciter = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_MUSHAFRECITERID, "alafasy")
         reciterIdx = RECITERS.indexOfFirst { it.id == savedReciter }.coerceAtLeast(0)
-        val initialSuraIntent = if (intent.hasExtra("sura")) intent.getIntExtra("sura", 1).coerceIn(1, 114) else null
+        val initialSuraIntent = when {
+            intent.hasExtra("surahNumber") -> intent.getIntExtra("surahNumber", 1).coerceIn(1, 114)
+            intent.hasExtra("sura") -> intent.getIntExtra("sura", 1).coerceIn(1, 114)
+            else -> null
+        }
         val initialAyahIntent = intent.getIntExtra("ayah", 1).coerceAtLeast(1)
         val savedPage = SettingsStore.getIntSafely(prefs, "khatmah_page", 1).coerceIn(1, 604)
         currentPage = savedPage
@@ -218,11 +222,11 @@ class QuranActivity : Activity() {
         toolbar.addView(reciterBtn)
         fullscreenBtn = pillButton("ملء الشاشة") { setFullscreen(!isFullscreenMode) }
         toolbar.addView(fullscreenBtn)
-        val kahfDone = SettingsStore.getBooleanSafely(prefs, "kahf_done", false)
+        val kahfDone = SettingsStore.isKahfDoneToday(this)
         kahfBtn = pillButton(if (kahfDone) "الكهف ✓" else "الكهف") {
             goToPage(293)
             SettingsStore.updatePrefs(this, mapOf("kahf_done" to true), broadcast = false)
-            kahfBtn.text = "الكهف ✓"
+            kahfBtn.text = "الكهف"
         }
         toolbar.addView(kahfBtn)
         shell.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -734,7 +738,12 @@ class QuranActivity : Activity() {
         )
         if (currentSura == 18 && currentPage >= 304) {
             updates["kahf_done"] = true
+            val wasDone = SettingsStore.isKahfDoneToday(this)
+            SettingsStore.markKahfDoneToday(this)
             kahfBtn.text = "الكهف ✓"
+            if (!wasDone) {
+                android.widget.Toast.makeText(this, "✓ تقبّل الله قراءتك لسورة الكهف", android.widget.Toast.LENGTH_LONG).show()
+            }
         }
         SettingsStore.updatePrefs(this, updates, broadcast = false)
     }

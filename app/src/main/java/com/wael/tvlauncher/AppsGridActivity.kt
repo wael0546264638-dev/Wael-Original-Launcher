@@ -48,10 +48,10 @@ class AppsGridActivity : Activity() {
         val label: String,
         val resolveInfo: ResolveInfo,
         val isFav: Boolean,
-        val isKids: Boolean = false
+        val addonSpec: com.wael.tvlauncher.updater.AppUpdater.AddonSpec? = null
     )
 
-    private var kidsIcon: Drawable? = null
+    private val addonBannerCache = HashMap<String, Drawable>()
 
     private val allApps = mutableListOf<ResolveInfo>()
     private val shownApps = mutableListOf<AppItem>()
@@ -254,16 +254,27 @@ class AppsGridActivity : Activity() {
         val pm = packageManager
         val favs = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKFAVORITES, "")
             .split(",").filter { it.isNotBlank() }.toSet()
-        val baseApps = allApps.filter { it.activityInfo.packageName != KIDS_PKG }
+        val addonPkgs = com.wael.tvlauncher.updater.AppUpdater.ADDONS.map { it.pkg }.toSet()
+        val baseApps = allApps.filter { it.activityInfo.packageName !in addonPkgs }
         val filtered = if (favoritesOnly) {
             baseApps.filter { it.activityInfo.packageName in favs }
         } else {
             baseApps
         }
         val newList = ArrayList<AppItem>()
-        val showKids = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_KIDS_SHOW_IN_APPSGRID, true)
-        if (showKids && (!favoritesOnly || KIDS_PKG in favs)) {
-            newList.add(AppItem(pkg = KIDS_PKG, label = "واحة الأطفال", resolveInfo = ResolveInfo(), isFav = KIDS_PKG in favs, isKids = true))
+        com.wael.tvlauncher.updater.AppUpdater.ADDONS.forEach { spec ->
+            val showInGrid = SettingsStore.getBooleanSafely(prefs, spec.showKey, true)
+            if (showInGrid && (!favoritesOnly || spec.pkg in favs)) {
+                newList.add(
+                    AppItem(
+                        pkg = spec.pkg,
+                        label = spec.title,
+                        resolveInfo = ResolveInfo(),
+                        isFav = spec.pkg in favs,
+                        addonSpec = spec
+                    )
+                )
+            }
         }
         filtered.forEach { ri ->
             val pkg = ri.activityInfo.packageName
@@ -413,9 +424,10 @@ class AppsGridActivity : Activity() {
             holder.box.elevation = dp(if (hasFocus) 10 else 2).toFloat()
             holder.label.setTextColor(if (hasFocus) accentColor else Color.WHITE)
 
-            if (item.isKids) {
-                holder.iv.setImageDrawable(getKidsIcon())
-                applyIconScale(holder.iv, false)
+            val addon = item.addonSpec
+            if (addon != null) {
+                holder.iv.setImageDrawable(getAddonBanner(addon))
+                applyIconScale(holder.iv, true)
             } else {
             val memEntry = DockIconCache.getMemoryEntry(pkg)
             val cached = drawableCache.get(pkg) ?: memEntry?.let {
@@ -456,10 +468,10 @@ class AppsGridActivity : Activity() {
                 }
             }
             holder.itemView.setOnClickListener {
-                if (item.isKids) openKidsAddon() else launchApp(item.resolveInfo)
+                if (addon != null) openAddon(addon) else launchApp(item.resolveInfo)
             }
             holder.itemView.setOnLongClickListener {
-                if (item.isKids) showKidsMenu(holder.itemView) else showAppMenu(item.resolveInfo, holder.itemView)
+                if (addon != null) showAddonMenu(addon, holder.itemView) else showAppMenu(item.resolveInfo, holder.itemView)
                 true
             }
             holder.itemView.setOnKeyListener { _, keyCode, event ->
@@ -468,7 +480,7 @@ class AppsGridActivity : Activity() {
                 if (curPos == RecyclerView.NO_POSITION) return@setOnKeyListener false
                 when (keyCode) {
                     KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
-                        if (item.isKids) showKidsMenu(holder.itemView) else showAppMenu(item.resolveInfo, holder.itemView)
+                        if (addon != null) showAddonMenu(addon, holder.itemView) else showAppMenu(item.resolveInfo, holder.itemView)
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -530,71 +542,89 @@ class AppsGridActivity : Activity() {
         var boundPkg: String = ""
     }
 
-    private fun isKidsInstalled(): Boolean = try {
-        packageManager.getPackageInfo(KIDS_PKG, 0)
+    private fun isAddonInstalled(pkg: String): Boolean = try {
+        packageManager.getPackageInfo(pkg, 0)
         true
     } catch (_: Throwable) { false }
 
-    private fun getKidsIcon(): Drawable {
-        kidsIcon?.let { return it }
-        val size = (96 * resources.displayMetrics.density).toInt().coerceAtLeast(96)
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    /** 100% Full-Bleed rich native TV banner artwork filling the entire card with zero padding. */
+    private fun getAddonBanner(spec: com.wael.tvlauncher.updater.AppUpdater.AddonSpec): Drawable {
+        addonBannerCache[spec.id]?.let { return it }
+        val w = (280 * resources.displayMetrics.density).toInt().coerceAtLeast(320)
+        val h = (162 * resources.displayMetrics.density).toInt().coerceAtLeast(180)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), intArrayOf(0xFFFF8A00.toInt(), 0xFFEC4899.toInt(), 0xFF8B5CF6.toInt()), null, android.graphics.Shader.TileMode.CLAMP)
+        val (colors, emojiChar, badgeText) = when (spec.id) {
+            "kids" -> Triple(intArrayOf(0xFFFF7A00.toInt(), 0xFFEC4899.toInt(), 0xFF7C3AED.toInt()), "🧸", "قصص • تعلّم • ألعاب")
+            "games" -> Triple(intArrayOf(0xFF0EA5E9.toInt(), 0xFF2563EB.toInt(), 0xFF4F46E5.toInt()), "🎮", "ألعاب عائلية نيتف")
+            "islamic" -> Triple(intArrayOf(0xFF047857.toInt(), 0xFF065F46.toInt(), 0xFF115E59.toInt()), "🕌", "تفسير • سيرة • أذكار")
+            else -> Triple(intArrayOf(0xFF1E3A8A.toInt(), 0xFF0E7490.toInt(), 0xFF0F766E.toInt()), "🌌", "خلفيات 4K حية")
         }
-        val r = size * 0.24f
-        c.drawRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), r, r, bg)
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), colors, null, android.graphics.Shader.TileMode.CLAMP)
+        }
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bg)
+        // Decorative glowing circles across banner
+        val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26FFFFFF }
+        c.drawCircle(w * 0.16f, h * 0.22f, h * 0.36f, glow)
+        c.drawCircle(w * 0.88f, h * 0.78f, h * 0.44f, glow)
         val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = size * 0.035f
-            color = 0x88FFFFFF.toInt()
+            strokeWidth = h * 0.02f
+            color = 0x45FFFFFF
         }
-        c.drawRoundRect(RectF(ring.strokeWidth / 2f, ring.strokeWidth / 2f, size - ring.strokeWidth / 2f, size - ring.strokeWidth / 2f), r, r, ring)
+        c.drawCircle(w * 0.5f, h * 0.42f, h * 0.31f, ring)
         val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = size * 0.54f
+            textSize = h * 0.42f
             textAlign = Paint.Align.CENTER
         }
-        val emojiChar = "🧸"
-        val y = size / 2f - (emoji.descent() + emoji.ascent()) / 2f
-        try { c.drawText(emojiChar, size / 2f, y, emoji) } catch (_: Throwable) { }
+        val ey = h * 0.42f - (emoji.descent() + emoji.ascent()) / 2f
+        try { c.drawText(emojiChar, w * 0.5f, ey, emoji) } catch (_: Throwable) { }
+        // Crisp dark bottom gradient scrim for readable badge
+        val scrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(0f, h * 0.62f, 0f, h.toFloat(), 0x00000000, 0xA8000000.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        }
+        c.drawRect(0f, h * 0.62f, w.toFloat(), h.toFloat(), scrim)
+        val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = h * 0.135f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        try { c.drawText(badgeText, w * 0.5f, h * 0.88f, titleP) } catch (_: Throwable) { }
+        // Installed indicator dot
+        if (isAddonInstalled(spec.pkg)) {
+            val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(74, 222, 128) }
+            c.drawCircle(w * 0.91f, h * 0.14f, h * 0.05f, dot)
+        }
         val d = BitmapDrawable(resources, bmp)
-        kidsIcon = d
+        addonBannerCache[spec.id] = d
         return d
     }
 
-    private fun openKidsAddon() {
+    private fun openAddon(spec: com.wael.tvlauncher.updater.AppUpdater.AddonSpec) {
         try {
-            SettingsStore.recordAppLaunch(this, KIDS_PKG)
-            val launch = packageManager.getLaunchIntentForPackage(KIDS_PKG)
-                ?: packageManager.getLeanbackLaunchIntentForPackage(KIDS_PKG)
+            SettingsStore.recordAppLaunch(this, spec.pkg)
+            val launch = packageManager.getLaunchIntentForPackage(spec.pkg)
+                ?: packageManager.getLeanbackLaunchIntentForPackage(spec.pkg)
             if (launch != null) {
                 startActivity(launch)
             } else {
-                showKidsInstallDialog()
+                showAddonInstallDialog(spec)
             }
         } catch (_: Throwable) {
-            showKidsInstallDialog()
+            showAddonInstallDialog(spec)
         }
     }
 
-    private fun showKidsInstallDialog() {
-        val lines = listOf(
-            "📚 قصص مصوّرة وناطقة مع تشغيل تلقائي متواصل",
-            "📖 اقرأ لي يا ماما: المكتبة الخضراء ومكتبة سمير صفحة بصفحة",
-            "🔤 بطاقات تعليمية تفاعلية مع أصوات الحيوانات الحقيقية",
-            "🕋 تحفيظ القرآن بأسلوب المصحف المتصل",
-            "🎮 ١٢ لعبة تعليمية نيتف للريموت",
-            "🛡️ قفل حماية أبوي ومؤقت راحة ونجوم وأوسمة"
-        )
-        val msg = "إضافة مستقلة خفيفة (100% نيتف بدون WebView).\n\n" + lines.joinToString("\n") +
-            "\n\nسيتم تحميل Wael-Kids-Addon.apk من إصدارات GitHub وتثبيته."
+    private fun showAddonInstallDialog(spec: com.wael.tvlauncher.updater.AppUpdater.AddonSpec) {
+        val msg = "${spec.description}\n\nسيتم تحميل ${spec.apkFileName} مباشرة من إصدارات GitHub الرسمية وتثبيته بأمان."
         val dlg = android.app.AlertDialog.Builder(this)
-            .setTitle("🌟 واحة الأطفال")
+            .setTitle(spec.title)
             .setMessage(msg)
             .setNegativeButton("لاحقاً", null)
-            .setPositiveButton("تثبيت الإضافة الآن") { _, _ ->
-                com.wael.tvlauncher.updater.AppUpdater.installKidsAddon(this, accentColor)
+            .setPositiveButton("تثبيت الإضافة الآن من GitHub") { _, _ ->
+                com.wael.tvlauncher.updater.AppUpdater.installAddon(this, spec.apkFileName, spec.title, accentColor)
             }
             .create()
         dlg.setOnShowListener {
@@ -606,34 +636,37 @@ class AppsGridActivity : Activity() {
             } catch (_: Throwable) { }
         }
         dlg.setOnDismissListener {
-            restoreFocusToTile(KIDS_PKG, shownApps.indexOfFirst { it.pkg == KIDS_PKG }.coerceAtLeast(0))
+            restoreFocusToTile(spec.pkg, shownApps.indexOfFirst { it.pkg == spec.pkg }.coerceAtLeast(0))
         }
         dlg.show()
     }
 
-    private fun showKidsMenu(anchor: View) {
-        val tileIdx = shownApps.indexOfFirst { it.pkg == KIDS_PKG }.coerceAtLeast(0)
-        val installed = isKidsInstalled()
+    private fun showAddonMenu(spec: com.wael.tvlauncher.updater.AppUpdater.AddonSpec, anchor: View) {
+        val tileIdx = shownApps.indexOfFirst { it.pkg == spec.pkg }.coerceAtLeast(0)
+        val installed = isAddonInstalled(spec.pkg)
         val labels = if (installed) {
-            arrayOf("فتح واحة الأطفال", "معلومات الإضافة", "إلغاء تثبيت الإضافة")
+            arrayOf("فتح ${spec.title}", "معلومات الإضافة", "إلغاء تثبيت الإضافة")
         } else {
-            arrayOf("تثبيت الإضافة الآن", "معلومات الإضافة")
+            arrayOf("تثبيت الإضافة الآن من GitHub", "إخفاء من الشبكة")
         }
-        CompactAppMenu.show(this, anchor, "واحة الأطفال", labels, { which ->
+        CompactAppMenu.show(this, anchor, spec.title, labels, { which ->
             if (installed) {
                 when (which) {
-                    0 -> openKidsAddon()
-                    1 -> try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$KIDS_PKG"))) } catch (_: Throwable) { }
-                    2 -> try { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$KIDS_PKG"))) } catch (_: Throwable) { }
+                    0 -> openAddon(spec)
+                    1 -> try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${spec.pkg}"))) } catch (_: Throwable) { }
+                    2 -> try { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${spec.pkg}"))) } catch (_: Throwable) { }
                 }
             } else {
                 when (which) {
-                    0 -> com.wael.tvlauncher.updater.AppUpdater.installKidsAddon(this, accentColor)
-                    1 -> try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/wael0546264638-dev/Wael-Original-Launcher/releases"))) } catch (_: Throwable) { }
+                    0 -> com.wael.tvlauncher.updater.AppUpdater.installAddon(this, spec.apkFileName, spec.title, accentColor)
+                    1 -> {
+                        SettingsStore.updatePrefs(this, mapOf(spec.showKey to false), broadcast = false)
+                        applyFilter()
+                    }
                 }
             }
         }, {
-            restoreFocusToTile(KIDS_PKG, tileIdx)
+            restoreFocusToTile(spec.pkg, tileIdx)
         })
     }
 

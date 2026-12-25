@@ -476,12 +476,14 @@ class KidsActivity : Activity() {
         }
         titleWrap.addView(badgeIcon, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(10) })
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(TextView(this).apply {
+        val mainTitleTv = TextView(this).apply {
+            tag = "kids_header_title"
             text = "واحة الأطفال"
             textSize = 21f
             typeface = loadBold()
             setTextColor(Color.WHITE)
-        })
+        }
+        texts.addView(mainTitleTv)
         texts.addView(TextView(this).apply {
             text = "تعلّم والعب واقرأ واستمتع بأمان"
             textSize = 11.5f
@@ -851,6 +853,17 @@ class KidsActivity : Activity() {
         fullscreenBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
         updateAutoReadButtonStyle()
 
+        val headerTitleTv = headerBar.findViewWithTag<TextView>("kids_header_title")
+        headerTitleTv?.text = when (sec) {
+            KidsSection.HOME -> "واحة الأطفال"
+            KidsSection.STORIES -> "📚 مكتبة القصص المصوّرة والناطقة"
+            KidsSection.ARCHIVE -> "📖 اقرأ لي يا ماما — كتب التراث المصوّرة"
+            KidsSection.LEARNING -> "🔤 بطاقات التعلّم التفاعلي"
+            KidsSection.QURAN -> "🕋 تحفيظ القرآن الكريم"
+            KidsSection.VIDEOS -> "🎬 فيديوهات آمنة للأطفال"
+            KidsSection.GAMES -> "🎮 الألعاب التعليمية"
+        }
+
         when (sec) {
             KidsSection.HOME -> renderHome()
             KidsSection.STORIES -> renderStories()
@@ -1082,62 +1095,117 @@ class KidsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     // SAFE NATIVE VIDEOS (VideoView / MediaPlayer, no WebView)
     // ---------------------------------------------------------------------------------------------
+    private var activeVideoCat: String = "تعليمية"
+
     private fun renderVideos() {
         contentArea.removeAllViews()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        val title = TextView(this).apply {
-            text = "🎬 فيديوهات آمنة للأطفال (MP4 مباشر)"
-            textSize = 18f
-            typeface = loadBold()
-            setTextColor(Color.WHITE)
+        val catRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(0, 0, 0, dp(8))
         }
-        root.addView(title)
+        val cats = listOf("تعليمية" to "🔬 تعليمية", "دينية" to "🕌 دينية", "قصصية" to "📖 قصصية")
+        val catBtns = mutableListOf<TextView>()
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        // Left/Main pane: Native VideoView (ZERO WebView)
+        val playerPane = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), 0, dp(10), 0)
+        }
+        val videoFrame = FrameLayout(this).apply {
+            clipToOutline = true
+            background = GradientDrawable().apply {
+                cornerRadius = dpF(16f)
+                setColor(0xFF060C18.toInt())
+                setStroke(dp(2), COL_TEAL)
+            }
+        }
         val videoView = VideoView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360))
+            isFocusable = true
         }
         kidsVideoView = videoView
         val mc = MediaController(this)
         videoView.setMediaController(mc)
-        mc.setAnchorView(videoView)
-        root.addView(videoView)
+        mc.setAnchorView(videoFrame)
+        videoFrame.addView(videoView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         val status = TextView(this).apply {
-            text = "اختر فيديو من القائمة"
-            textSize = 13f
+            text = "اختر فيديو آمناً من القائمة الجانبية"
+            textSize = 13.5f
+            typeface = loadBold()
             setTextColor(0xFFBAE6FD.toInt())
-            setPadding(0, dp(8), 0, dp(8))
+            setPadding(dp(6), dp(8), dp(6), dp(4))
         }
-        root.addView(status)
-        val listScroll = ScrollView(this)
+        playerPane.addView(videoFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        playerPane.addView(status)
+
+        // Side pane: Curated video list beside VideoView
+        val listScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         listScroll.addView(listCol)
-        root.addView(listScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        body.addView(playerPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.55f))
+        body.addView(listScroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+
+        fun playVideo(v: KidsDataEngine.SafeVideo) {
+            if (v.directMp4Url.startsWith("https://")) {
+                status.text = "⏳ جارٍ تشغيل: ${v.title}"
+                videoView.setOnPreparedListener { mp ->
+                    try { mp.start() } catch (_: Throwable) { }
+                    status.text = "▶ ${v.emoji} ${v.title} • ${v.channel}"
+                }
+                videoView.setOnErrorListener { _, _, _ ->
+                    status.text = "تعذّر تشغيل هذا المقطع حالياً — جرّب فيديو آخر"
+                    true
+                }
+                videoView.setVideoURI(Uri.parse(v.directMp4Url))
+            } else {
+                status.text = "رابط الفيديو غير متاح"
+            }
+        }
+
+        var allVideos: List<KidsDataEngine.SafeVideo> = emptyList()
+        fun populateList(autoPlayFirst: Boolean) {
+            listCol.removeAllViews()
+            val shown = allVideos.filter { it.category == activeVideoCat }
+            shown.forEach { v ->
+                val row = makeBounceBtn("${v.emoji}  ${v.title}", COL_TEAL, COL_TEAL_DEEP) {
+                    playVideo(v)
+                }
+                listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+            }
+            if (autoPlayFirst && shown.isNotEmpty()) playVideo(shown.first())
+        }
+
+        cats.forEach { (id, lbl) ->
+            val chip = makeCompactChip(lbl, COL_TEAL_DEEP, activeVideoCat == id) {
+                activeVideoCat = id
+                catBtns.forEachIndexed { idx, b ->
+                    val sel = cats[idx].first == activeVideoCat
+                    applyBounceFocus(b, if (sel) COL_TEAL_DEEP else 0xFF1E3250.toInt(), selected = sel)
+                }
+                populateList(autoPlayFirst = true)
+            }
+            catBtns.add(chip)
+            catRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        }
+        root.addView(catRow)
+        root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         KidsDataEngine.fetchSafeNativeVideosAsync { videos ->
             handler.post {
                 if (isFinishing || isDestroyed || currentSection != KidsSection.VIDEOS) return@post
-                listCol.removeAllViews()
-                videos.forEach { v ->
-                    val row = makeBounceBtn("▶ ${v.title}", COL_TEAL, COL_TEAL_DEEP) {
-                        if (v.directMp4Url.startsWith("https://")) {
-                            videoView.setVideoURI(Uri.parse(v.directMp4Url))
-                            videoView.setOnPreparedListener { videoView.start() }
-                            status.text = "▶ ${v.title}"
-                        } else {
-                            status.text = "تعذّر تشغيل هذا الفيديو"
-                        }
-                    }
-                    listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
-                }
-                if (videos.isNotEmpty() && videos.first().directMp4Url.startsWith("https://")) {
-                    videoView.setVideoURI(Uri.parse(videos.first().directMp4Url))
-                    videoView.setOnPreparedListener { videoView.start() }
-                    status.text = "▶ ${videos.first().title}"
-                }
+                allVideos = videos
+                populateList(autoPlayFirst = true)
             }
         }
     }
@@ -1615,12 +1683,11 @@ class KidsActivity : Activity() {
             handler.post {
                 if (isFinishing || isDestroyed || storySceneReqToken != token) return@post
                 if (bmp != null && !bmp.isRecycled) {
-                    // Portrait illustrated pages must show whole without cropping; wide art fills the whole frame.
+                    // Portrait illustrated pages show whole without cropping; wide art fills the whole frame.
                     imgView.scaleType = if (bmp.width < bmp.height) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+                    imgView.visibility = View.VISIBLE
                     imgView.setImageBitmap(bmp)
-                    imgView.alpha = 0f
-                    imgView.animate().alpha(1f).setDuration(420L).start()
-                    // Hide the fallback vector canvas as soon as the real storybook art is visible.
+                    imgView.alpha = 1.0f
                     storySceneBackdropView?.visibility = View.GONE
                     loadingChip?.visibility = View.GONE
                 } else {
@@ -1704,71 +1771,166 @@ class KidsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     // 2. ARCHIVE.ORG CLASSIC ILLUSTRATED BOOKS ("اقرأ لي يا ماما") — ONE PAGE IN MEMORY ONLY
     // ---------------------------------------------------------------------------------------------
+    private fun showArchiveBookPickerDialog() {
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            background = GradientDrawable().apply {
+                cornerRadius = dpF(20f)
+                setColor(0xF20F1C33.toInt())
+                setStroke(dp(2), COL_TEAL)
+            }
+        }
+        box.addView(TextView(this).apply {
+            text = "📚 اختيار الكتاب المصوّر (كتب الأطفال)"
+            textSize = 18f
+            typeface = loadBold()
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(10))
+        })
+        val seriesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun fillBooks() {
+            listCol.removeAllViews()
+            if (archiveBooksLoading) {
+                listCol.addView(TextView(this).apply {
+                    text = "⏳ جارٍ البحث في مكتبة الأطفال..."
+                    textSize = 13.5f
+                    setTextColor(0xFFBAE6FD.toInt())
+                    setPadding(0, dp(16), 0, dp(16))
+                })
+                return
+            }
+            if (archiveBooks.isEmpty()) {
+                listCol.addView(TextView(this).apply {
+                    text = "لا توجد كتب متاحة حالياً — تحقق من الإنترنت"
+                    textSize = 13.5f
+                    setTextColor(0xFFCBD5E1.toInt())
+                    setPadding(0, dp(16), 0, dp(16))
+                })
+                return
+            }
+            archiveBooks.forEach { book ->
+                val sel = archiveBook?.identifier == book.identifier
+                val row = makeBounceBtn("📘  ${book.title}", if (sel) COL_EMERALD else COL_TEAL, if (sel) COL_EMERALD_DEEP else COL_TEAL_DEEP) {
+                    dlg.dismiss()
+                    openArchiveBook(book)
+                }
+                listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+            }
+        }
+        listOf("green" to "📗 المكتبة الخضراء", "samir" to "📘 مكتبة سمير").forEach { (id, lbl) ->
+            val chip = makeCompactChip(lbl, COL_TEAL_DEEP, archiveSeries == id) {
+                archiveSeries = id
+                archiveBooks = emptyList()
+                archiveBooksLoading = true
+                fillBooks()
+                KidsDataEngine.searchArchiveSeriesAsync(id) { books ->
+                    handler.post {
+                        if (isFinishing || isDestroyed) return@post
+                        archiveBooksLoading = false
+                        archiveBooks = books
+                        fillBooks()
+                    }
+                }
+            }
+            seriesRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        }
+        box.addView(seriesRow)
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        sv.addView(listCol)
+        box.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)))
+        fillBooks()
+        box.addView(makeBounceBtn("إغلاق", COL_ROSE, COL_ROSE_DEEP) { dlg.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        dlg.setContentView(box)
+        dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.64f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dlg.show()
+    }
+
     private fun renderArchive() {
         contentArea.removeAllViews()
+        archiveListCol = null
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
         if (!isFullscreen) {
-            val catRow = LinearLayout(this).apply {
+            val topRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
-            listOf("green" to "📗 المكتبة الخضراء", "samir" to "📘 مكتبة سمير").forEach { (id, lbl) ->
-                val chip = makeCompactChip(lbl, COL_TEAL_DEEP, archiveSeries == id) {
-                    archiveSeries = id
-                    archiveBooks = emptyList()
-                    archiveBook = null
-                    renderArchive()
-                    loadArchiveSeries(id)
-                }
-                catRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+            val pickBookBtn = makeBounceBtn("📚 اختيار الكتاب", COL_GOLD, COL_GOLD_DEEP) {
+                showArchiveBookPickerDialog()
             }
-            catRow.addView(TextView(this).apply {
-                text = "🧸 اقرأ لطفلك صفحة بصفحة — تُحمّل صفحة واحدة فقط في الذاكرة"
-                textSize = 11.5f
+            topRow.addView(pickBookBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
+            val bookLabel = TextView(this).apply {
+                text = archiveBook?.title ?: "اضغط «اختيار الكتاب» — استخدم ◄ ► لتقليب الصفحات و OK لملء الشاشة"
+                textSize = 13f
                 typeface = loadBold()
                 setTextColor(COL_EMERALD)
-                gravity = Gravity.END
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            root.addView(catRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
-        }
-
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-
-        if (!isFullscreen) {
-            val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            archiveListCol = listCol
-            populateArchiveBookList()
-            val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-            sv.addView(listCol)
-            body.addView(sv, LinearLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(12) })
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            topRow.addView(bookLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            root.addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
 
         val pageFrame = FrameLayout(this).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
             clipToOutline = true
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             background = GradientDrawable().apply {
-                cornerRadius = dpF(20f)
+                cornerRadius = dpF(if (isFullscreen) 0f else 20f)
                 setColor(0xFF0A1220.toInt())
-                setStroke(dp(2), COL_TEAL)
+                setStroke(dp(if (isFullscreen) 0 else 2), COL_TEAL)
+            }
+            setOnFocusChangeListener { v, f ->
+                if (!isFullscreen) {
+                    (v.background as? GradientDrawable)?.setStroke(dp(if (f) 3 else 2), if (f) COL_GOLD else COL_TEAL)
+                }
+            }
+            setOnClickListener { toggleFullscreen() }
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val nextIdx = (archivePageIdx + 1).coerceAtMost((archivePageCount - 1).coerceAtLeast(archivePageIdx + 1))
+                        loadArchivePage(nextIdx)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        val prevIdx = (archivePageIdx - 1).coerceAtLeast(0)
+                        loadArchivePage(prevIdx)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        toggleFullscreen()
+                        true
+                    }
+                    else -> false
+                }
             }
         }
         val pageImg = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4))
         }
         archiveImage = pageImg
         pageFrame.addView(pageImg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val statusTv = TextView(this).apply {
-            text = if (archiveBook == null) "اختر كتاباً من القائمة" else "جارٍ تحميل الصفحة..."
+            text = if (archiveBook == null) "اضغط «اختيار الكتاب» لبدء القراءة المصوّرة" else "جارٍ تحميل الصفحة..."
             textSize = 16f
             typeface = loadBold()
             setTextColor(0xFFBAE6FD.toInt())
@@ -1785,22 +1947,22 @@ class KidsActivity : Activity() {
             setTextColor(Color.WHITE)
             setPadding(dp(12), dp(4), dp(12), dp(4))
             background = pillBg(0xCC0F172A.toInt(), COL_GOLD, 1)
-            visibility = View.GONE
+            visibility = if (isFullscreen) View.GONE else View.GONE
         }
         archivePageTv = pageTv
         pageFrame.addView(pageTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
 
-        body.addView(pageFrame, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(pageFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         if (archiveBooks.isEmpty()) loadArchiveSeries(archiveSeries)
         val current = archiveBook
         if (current != null) {
-            pageTv.visibility = View.VISIBLE
+            if (!isFullscreen) pageTv.visibility = View.VISIBLE
             pageTv.text = "صفحة ${toEastern((archivePageIdx + 1).toString())}"
             loadArchivePage(archivePageIdx)
         }
+        pageFrame.post { pageFrame.requestFocus() }
     }
 
     private fun populateArchiveBookList() {
@@ -2405,8 +2567,20 @@ class KidsActivity : Activity() {
             }
             currentSurahAyahs.forEachIndexed { idx, txt ->
                 val dispNum = toEastern((if (currentSurah.startAyah > 1) currentSurah.startAyah + idx else idx + 1).toString())
+                val rawVerse = "$txt ﴿$dispNum﴾"
+                val spanVerse = android.text.SpannableStringBuilder(rawVerse).apply {
+                    val mStart = rawVerse.lastIndexOf('﴿')
+                    if (mStart >= 0) {
+                        setSpan(
+                            android.text.style.ForegroundColorSpan(0xFFFFD54F.toInt()),
+                            mStart,
+                            rawVerse.length,
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                }
                 val tv = TextView(this).apply {
-                    text = "$txt ﴿$dispNum﴾"
+                    text = spanVerse
                     textSize = if (isFullscreen) 32f else 26f
                     typeface = loadArabicReaderFont()
                     gravity = Gravity.CENTER
@@ -3859,13 +4033,16 @@ class KidsActivity : Activity() {
     private fun showBreakRestScreen() {
         breakScreenShown = true
         stopActiveMedia()
+        // Focus trap: prevent D-Pad from leaking into controls behind the rest screen.
+        mainCol.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         val overlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xF80B1830.toInt(), 0xF81B1848.toInt()))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFC0B1830.toInt(), 0xFC1B1848.toInt()))
             isClickable = true
-            isFocusable = true
+            isFocusable = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         overlay.addView(TextView(this).apply { text = "🌙✨"; textSize = 64f; gravity = Gravity.CENTER })
         overlay.addView(TextView(this).apply {
@@ -3883,20 +4060,24 @@ class KidsActivity : Activity() {
             gravity = Gravity.CENTER
         })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(22), 0, 0) }
-        row.addView(makeBounceBtn("⏱ تمديد ١٥ دقيقة (للوالدين)", COL_EMERALD, COL_EMERALD_DEEP) {
+        val btnExtend = makeBounceBtn("⏱ تمديد ١٥ دقيقة (للوالدين)", COL_EMERALD, COL_EMERALD_DEEP) {
             showParentalGateDialog("تمديد وقت المشاهدة") {
+                mainCol.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
                 rootFrame.removeView(overlay)
                 breakScreenShown = false
                 timerSecondsLeft = 15 * 60
                 updateTimerBadge()
                 handler.postDelayed(timerRunnable, 1000L)
             }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(12) })
-        row.addView(makeBounceBtn("↩ خروج للرئيسية", COL_ROSE, COL_ROSE_DEEP) {
+        }
+        val btnExitToHome = makeBounceBtn("↩ خروج للرئيسية", COL_ROSE, COL_ROSE_DEEP) {
             requestExitWithParentalGate()
-        })
+        }
+        row.addView(btnExtend, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(12) })
+        row.addView(btnExitToHome)
         overlay.addView(row)
         rootFrame.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        overlay.post { btnExitToHome.requestFocus() }
     }
 
     // ---------------------------------------------------------------------------------------------

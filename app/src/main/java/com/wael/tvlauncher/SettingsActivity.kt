@@ -102,7 +102,7 @@ class SettingsActivity : Activity() {
             SectionDef("ticker", R.drawable.ic_sec_ticker, "شريط الأخبار والعملات", "السرعة، الأقسام، أزواج العملات والسلع والمعادن"),
             SectionDef("fonts", R.drawable.ic_sec_fonts, "الخطوط والأحجام", "خط الواجهة، القرآن، الساعة، الوزن ومقياس الخط"),
             SectionDef("notifications", R.drawable.ic_sec_notifications, "الإشعارات", "المهام، الأعياد، المناسبات، التكرار وساعات الهدوء"),
-            SectionDef("kids", R.drawable.ic_sec_kids, "واحة الأطفال", "إضافة مستقلة تُثبَّت وتُلغى من شبكة التطبيقات"),
+            SectionDef("kids", R.drawable.ic_sec_kids, "الإضافات", "واحة الأطفال، متجر الألعاب، المكتبة الإسلامية والخلفيات الحية"),
             SectionDef("device", R.drawable.ic_pill_device, "إعدادات الجهاز", "النظام، الواي فاي، العرض، الصوت، الشاشة وعنوان الشبكة"),
             SectionDef("setup", R.drawable.ic_sec_setup, "الإعداد المتقدم", "معالج التثبيت، اللانشر الافتراضي، شاشة التوقف والأذونات"),
             SectionDef("backup", R.drawable.ic_sec_backup, "النسخ والتهيئة", "حفظ، تصدير واستيراد JSON، الفحص الذاتي وإعادة الضبط"),
@@ -5955,32 +5955,94 @@ class SettingsActivity : Activity() {
         Toast.makeText(this, "✓ تم تطبيق $label", Toast.LENGTH_SHORT).show()
     }
 
+    private var activeAddonSubTab: String = "kids"
+
     private fun renderKidsCornerSection(sp: SharedPreferences) {
-        val installed = try {
-            packageManager.getPackageInfo("com.wael.tvlauncher.kids", 0)
-            true
-        } catch (_: Throwable) { false }
+        val addons = com.wael.tvlauncher.updater.AppUpdater.ADDONS
+        val tabRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        addons.forEach { spec ->
+            val selected = spec.id == activeAddonSubTab
+            val installed = try { packageManager.getPackageInfo(spec.pkg, 0); true } catch (_: Throwable) { false }
+            val badge = if (installed) "✓ " else ""
+            val btn = makeActionBtn(
+                "$badge${spec.title}",
+                focusTag = "addon_tab:${spec.id}"
+            ) {
+                activeAddonSubTab = spec.id
+                rerenderKeepFocus("addon_tab:${spec.id}")
+            }
+            if (selected) {
+                btn.background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(accentColor)
+                }
+                btn.setTextColor(Color.rgb(15, 23, 42))
+            }
+            tabRow.addView(btn)
+        }
+        detailContainer.addView(tabRow)
+
+        val spec = addons.firstOrNull { it.id == activeAddonSubTab } ?: addons.first()
+        val installed = try { packageManager.getPackageInfo(spec.pkg, 0); true } catch (_: Throwable) { false }
         addInfoCard(
-            "واحة الأطفال — إضافة مستقلة (Wael-Kids-Addon.apk)",
-            (if (installed) "✅ الإضافة مثبتة على التلفاز.\n" else "⬇️ الإضافة غير مثبتة بعد.\n") +
-                "تظهر واحة الأطفال كأيقونة داخل شبكة التطبيقات، ويمكن تثبيتها من هناك أو إلغاؤها كأي تطبيق مستقل."
+            "${spec.title} (${spec.apkFileName})",
+            (if (installed) "✅ الإضافة مثبتة على الجهاز وتعمل بشكل مستقل.\n" else "⬇️ الإضافة غير مثبتة بعد — يمكن تثبيتها مباشرة من GitHub.\n") +
+                spec.description
         )
-        addToggleRow("إظهار واحة الأطفال في شبكة التطبيقات", SettingsStore.KEY_KIDS_SHOW_IN_APPSGRID, true)
-        val openRow = newFlowRow(hGapDp = 6, vGapDp = 5)
-        openRow.addView(makeActionBtn("📱 فتح شبكة التطبيقات", focusTag = "kids:grid") {
-            startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
-        })
+        addToggleRow("إظهار «${spec.title}» في شبكة التطبيقات", spec.showKey, true)
+
         if (installed) {
-            openRow.addView(makeActionBtn("🗑️ إلغاء تثبيت الإضافة", focusTag = "kids:uninstall") {
+            when (spec.id) {
+                "kids" -> {
+                    val stars = SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_STARS, 0)
+                    addToggleRow("تفعيل قفل الحماية الأبوية", SettingsStore.KEY_KIDS_PARENTAL_LOCK, false)
+                    addStepperRow("مؤقت الراحة للأطفال (دقيقة)", SettingsStore.KEY_KIDS_TIMER_MINUTES, 30, 5, 120, 5)
+                    addInfoCard("نجوم التشجيع", "الرصيد الحالي: $stars نجمة ذهبية")
+                    val kRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+                    kRow.addView(makeActionBtn("تصفير النجوم", focusTag = "kids:resetStars") {
+                        confirmResetKidsStars(stars)
+                    })
+                    detailContainer.addView(kRow)
+                }
+                "livewallpapers" -> {
+                    addChoiceChips(
+                        "مصدر الخلفيات الحية",
+                        listOf("nature" to "طبيعة", "ocean" to "بحار ومحيطات", "desert" to "صحراء وجبال", "space" to "سماء وفضاء"),
+                        SettingsStore.getStringSafely(sp, SettingsStore.KEY_LIVEWP_SOURCE, "nature")
+                    ) { savePref(SettingsStore.KEY_LIVEWP_SOURCE, it) }
+                    addChoiceChips(
+                        "الصوت المرافق",
+                        listOf("none" to "بدون صوت", "rain" to "مطر", "ocean" to "أمواج"),
+                        SettingsStore.getStringSafely(sp, SettingsStore.KEY_LIVEWP_SOUND, "none")
+                    ) { savePref(SettingsStore.KEY_LIVEWP_SOUND, it) }
+                    addStepperRow("مؤقت إيقاف الخلفية الحية (دقيقة)", SettingsStore.KEY_LIVEWP_TIMER_MIN, 0, 0, 180, 15)
+                }
+            }
+        }
+
+        val openRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        if (installed) {
+            openRow.addView(makeActionBtn("🚀 فتح ${spec.title}", focusTag = "addon:open:${spec.id}") {
+                val launch = packageManager.getLaunchIntentForPackage(spec.pkg)
+                    ?: packageManager.getLeanbackLaunchIntentForPackage(spec.pkg)
+                if (launch != null) startActivity(launch)
+            })
+            openRow.addView(makeActionBtn("🔄 تحديث الإضافة", focusTag = "addon:update:${spec.id}") {
+                com.wael.tvlauncher.updater.AppUpdater.installAddon(this, spec.apkFileName, spec.title, accentColor)
+            })
+            openRow.addView(makeActionBtn("🗑️ إلغاء التثبيت", focusTag = "addon:uninstall:${spec.id}") {
                 try {
-                    startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:com.wael.tvlauncher.kids")))
+                    startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${spec.pkg}")))
                 } catch (_: Throwable) { }
             })
         } else {
-            openRow.addView(makeActionBtn("⬇️ تثبيت الإضافة الآن", focusTag = "kids:install") {
-                com.wael.tvlauncher.updater.AppUpdater.installKidsAddon(this, accentColor)
+            openRow.addView(makeActionBtn("⬇️ تثبيت الإضافة الآن من GitHub", focusTag = "addon:install:${spec.id}") {
+                com.wael.tvlauncher.updater.AppUpdater.installAddon(this, spec.apkFileName, spec.title, accentColor)
             })
         }
+        openRow.addView(makeActionBtn("📱 فتح شبكة التطبيقات", focusTag = "addon:grid") {
+            startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
+        })
         detailContainer.addView(openRow)
     }
 

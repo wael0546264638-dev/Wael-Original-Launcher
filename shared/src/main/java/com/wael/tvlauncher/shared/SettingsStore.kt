@@ -366,6 +366,16 @@ object SettingsStore {
     const val KEY_KIDS_STARS = "kidsStarsCount"
     const val KEY_SHOW_SMART_GREETING = "showSmartGreeting"
     const val KEY_ACTIVE_THEME_PRESET = "activeThemePreset"
+    const val KEY_FAMILY_PROFILES = "familyProfilesJson"
+    const val KEY_ACTIVE_PROFILE_ID = "activeProfileId"
+    const val KEY_KAHF_DONE_DATE = "kahfDoneDate"
+    const val KEY_ADDON_SHOW_GAMES = "addonShowGamesGrid"
+    const val KEY_ADDON_SHOW_ISLAMIC = "addonShowIslamicGrid"
+    const val KEY_ADDON_SHOW_LIVE_WP = "addonShowLiveWpGrid"
+    const val KEY_LIVEWP_SOURCE = "liveWpSource"
+    const val KEY_LIVEWP_SOUND = "liveWpSound"
+    const val KEY_LIVEWP_TIMER_MIN = "liveWpTimerMin"
+    const val KEY_SLEEP_AUDIO_ID = "sleepAudioId"
     const val LOCAL_WP_URL_PREFIX = "https://appassets.androidplatform.net/local-wp/"
 
     fun isHomeSetupCompleted(context: Context): Boolean {
@@ -1176,7 +1186,12 @@ object SettingsStore {
     /** Keys owned by sub-activities/background workers that never change Home screen rendering. */
     fun isNonHomeKey(key: String): Boolean {
         return key == "kahf_done" ||
+            key == KEY_KAHF_DONE_DATE ||
             key == "khatmah_page" ||
+            key == KEY_SLEEP_AUDIO_ID ||
+            key == KEY_LIVEWP_SOURCE ||
+            key == KEY_LIVEWP_SOUND ||
+            key == KEY_LIVEWP_TIMER_MIN ||
             key == KEY_ACTIVESURAHNUM ||
             key == KEY_MUSHAFRECITERID ||
             key == KEY_MUSHAFFULLSCREEN ||
@@ -2936,5 +2951,213 @@ object SettingsStore {
             if (c.getInt("accent_rgb", 0) == color) return
             c.edit().putInt("accent_rgb", color).apply()
         } catch (_: Throwable) { }
+    }
+
+    // ---- Family Profiles (v1.2.0) ----
+    data class FamilyProfile(
+        val id: String,
+        val name: String,
+        val greetingName: String,
+        val icon: String,
+        val dockFavorites: String,
+        val showMainCard: Boolean
+    )
+
+    private fun defaultFamilyProfiles(): List<FamilyProfile> = listOf(
+        FamilyProfile(
+            id = "main",
+            name = "الملف الرئيسي",
+            greetingName = "أبو وائل",
+            icon = "👤",
+            dockFavorites = "",
+            showMainCard = true
+        ),
+        FamilyProfile(
+            id = "family",
+            name = "العائلة",
+            greetingName = "العائلة الكريمة",
+            icon = "👨‍👩‍👧‍👦",
+            dockFavorites = "",
+            showMainCard = true
+        ),
+        FamilyProfile(
+            id = "kids",
+            name = "الأطفال",
+            greetingName = "أبطالنا الصغار",
+            icon = "🧸",
+            dockFavorites = "com.wael.tvlauncher.kids,com.wael.tvlauncher.games",
+            showMainCard = false
+        )
+    )
+
+    fun getFamilyProfiles(context: Context): List<FamilyProfile> {
+        val raw = getStringSafely(prefs(context), KEY_FAMILY_PROFILES, "")
+        if (raw.isBlank()) return defaultFamilyProfiles()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            val list = ArrayList<FamilyProfile>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id", "").trim()
+                val name = o.optString("name", "").trim()
+                if (id.isEmpty() || name.isEmpty()) continue
+                list.add(
+                    FamilyProfile(
+                        id = id,
+                        name = name,
+                        greetingName = o.optString("greetingName", name).ifBlank { name },
+                        icon = o.optString("icon", "👤").ifBlank { "👤" },
+                        dockFavorites = o.optString("dockFavorites", ""),
+                        showMainCard = o.optBoolean("showMainCard", true)
+                    )
+                )
+            }
+            if (list.isEmpty()) defaultFamilyProfiles() else list
+        } catch (_: Throwable) {
+            defaultFamilyProfiles()
+        }
+    }
+
+    private fun serializeFamilyProfiles(list: List<FamilyProfile>): String {
+        val arr = org.json.JSONArray()
+        for (p in list) {
+            val o = org.json.JSONObject()
+            o.put("id", p.id)
+            o.put("name", p.name)
+            o.put("greetingName", p.greetingName)
+            o.put("icon", p.icon)
+            o.put("dockFavorites", p.dockFavorites)
+            o.put("showMainCard", p.showMainCard)
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    fun getActiveProfile(context: Context): FamilyProfile {
+        val profiles = getFamilyProfiles(context)
+        val activeId = getStringSafely(prefs(context), KEY_ACTIVE_PROFILE_ID, "main")
+        return profiles.firstOrNull { it.id == activeId } ?: profiles.first()
+    }
+
+    fun setActiveProfile(context: Context, profileId: String) {
+        val profiles = getFamilyProfiles(context)
+        val target = profiles.firstOrNull { it.id == profileId } ?: profiles.first()
+        val sp = prefs(context)
+        val curId = getStringSafely(sp, KEY_ACTIVE_PROFILE_ID, "main")
+        // Snapshot current dock favorites & main card state into outgoing profile before switching.
+        val updated = profiles.map { p ->
+            if (p.id == curId) {
+                p.copy(
+                    dockFavorites = getStringSafely(sp, KEY_DOCKFAVORITES, p.dockFavorites),
+                    showMainCard = getBooleanSafely(sp, KEY_SHOWMAINCARD, p.showMainCard)
+                )
+            } else {
+                p
+            }
+        }
+        val next = updated.firstOrNull { it.id == target.id } ?: target
+        updatePrefs(
+            context,
+            mapOf(
+                KEY_FAMILY_PROFILES to serializeFamilyProfiles(updated),
+                KEY_ACTIVE_PROFILE_ID to next.id,
+                KEY_DOCKFAVORITES to next.dockFavorites,
+                KEY_SHOWMAINCARD to next.showMainCard
+            ),
+            broadcast = true,
+            persist = true,
+            commitSync = true
+        )
+    }
+
+    fun saveFamilyProfile(context: Context, profile: FamilyProfile) {
+        val list = getFamilyProfiles(context).toMutableList()
+        val idx = list.indexOfFirst { it.id == profile.id }
+        if (idx >= 0) list[idx] = profile else list.add(profile)
+        updatePrefs(
+            context,
+            mapOf(KEY_FAMILY_PROFILES to serializeFamilyProfiles(list)),
+            broadcast = true,
+            persist = true,
+            commitSync = true
+        )
+    }
+
+    fun deleteFamilyProfile(context: Context, profileId: String): Boolean {
+        if (profileId == "main") return false
+        val list = getFamilyProfiles(context).filterNot { it.id == profileId }
+        if (list.isEmpty()) return false
+        val activeId = getStringSafely(prefs(context), KEY_ACTIVE_PROFILE_ID, "main")
+        val nextActive = if (activeId == profileId) list.first().id else activeId
+        updatePrefs(
+            context,
+            mapOf(
+                KEY_FAMILY_PROFILES to serializeFamilyProfiles(list),
+                KEY_ACTIVE_PROFILE_ID to nextActive
+            ),
+            broadcast = true,
+            persist = true,
+            commitSync = true
+        )
+        return true
+    }
+
+    // ---- Friday Surah Al-Kahf auto-reminder (v1.2.0) ----
+    private fun todayDateKey(context: Context): String {
+        val tzId = try {
+            val locRaw = getStringSafely(prefs(context), KEY_LOCATION, "")
+            org.json.JSONObject(locRaw).optString("timeZone", "auto")
+        } catch (_: Throwable) { "auto" }
+        val tz = PrayerTimeCalculator.resolveTimeZone(tzId)
+        val cal = java.util.Calendar.getInstance(tz)
+        return String.format(
+            java.util.Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(java.util.Calendar.YEAR),
+            cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    fun isKahfDoneToday(context: Context): Boolean {
+        return getStringSafely(prefs(context), KEY_KAHF_DONE_DATE, "") == todayDateKey(context)
+    }
+
+    fun markKahfDoneToday(context: Context) {
+        updatePrefs(
+            context,
+            mapOf(
+                KEY_KAHF_DONE_DATE to todayDateKey(context),
+                "kahf_done" to true
+            ),
+            broadcast = true,
+            persist = true,
+            commitSync = true
+        )
+    }
+
+    /** True only on Fridays from Fajr until end of Friday prayer / Asr window if not already completed today. */
+    fun isFridayKahfWindow(context: Context): Boolean {
+        if (isKahfDoneToday(context)) return false
+        val sp = prefs(context)
+        val locRaw = getStringSafely(sp, KEY_LOCATION, "")
+        val loc = try { org.json.JSONObject(locRaw) } catch (_: Throwable) { org.json.JSONObject() }
+        val tzId = loc.optString("timeZone", "auto")
+        val tz = PrayerTimeCalculator.resolveTimeZone(tzId)
+        val cal = java.util.Calendar.getInstance(tz)
+        if (cal.get(java.util.Calendar.DAY_OF_WEEK) != java.util.Calendar.FRIDAY) return false
+        val nowMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        return try {
+            val lat = loc.optDouble("lat", 31.8667)
+            val lon = loc.optDouble("lon", 35.45)
+            val method = getIntSafely(sp, KEY_PRAYERMETHOD, 4)
+            val offsets = getStringSafely(sp, KEY_PRAYEROFFSETS, "{}")
+            val prayers = PrayerTimeCalculator.calculate(lat, lon, tzId, method, cal.timeInMillis, offsets)
+            val fajrMin = prayers.firstOrNull { it.id == "fajr" }?.minutes ?: (5 * 60)
+            val asrMin = prayers.firstOrNull { it.id == "asr" }?.minutes ?: (15 * 60 + 30)
+            nowMin in fajrMin..asrMin
+        } catch (_: Throwable) {
+            nowMin in (5 * 60)..(15 * 60 + 30)
+        }
     }
 }

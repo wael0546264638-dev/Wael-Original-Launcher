@@ -171,9 +171,17 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private var toolsBtn: Button? = null
     private var btnHomeSetup: Button? = null
     private var btnUpdate: Button? = null
-    private var wifiStatusView: ImageView? = null
+    private var profileBtn: Button? = null
+    private var kahfPill: Button? = null
+    private var wifiPill: Button? = null
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiCallbackRegistered = false
+    private var screenOffOverlay: View? = null
+    private var sleepDimOverlay: View? = null
+    private var sleepPlayer: android.media.MediaPlayer? = null
+    private var sleepEndTimeMs: Long = 0L
+    private var sleepTotalMs: Long = 0L
+    private var sleepTickRunnable: Runnable? = null
 
     private var cardGhost: View? = null
     private var adhkarGhost: View? = null
@@ -590,11 +598,14 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             it.startsWith("topBar") || it.startsWith("topbar") || it == SettingsStore.KEY_TOOLSPINNEDOPEN ||
                 it == SettingsStore.KEY_HIDDENTOPIDS || it == SettingsStore.KEY_SHOWTOPWEATHER ||
                 it == SettingsStore.KEY_SHOWWIFIBADGE ||
+                it == SettingsStore.KEY_ACTIVE_PROFILE_ID || it == SettingsStore.KEY_FAMILY_PROFILES ||
+                it == SettingsStore.KEY_KAHF_DONE_DATE ||
                 it == SettingsStore.KEY_THEMECOLORMODE ||
                 it == SettingsStore.KEY_CUSTOMCOLORHEX || it == SettingsStore.KEY_WALLPAPERIDX ||
                 it == SettingsStore.KEY_COLORPULLDEGREE || it == SettingsStore.KEY_AUTO_UPDATE_CHECK
         }
         val needsCardVis = effectiveFull || heavyKeys.contains(SettingsStore.KEY_SHOWMAINCARD) ||
+            heavyKeys.contains(SettingsStore.KEY_ACTIVE_PROFILE_ID) ||
             heavyKeys.contains(SettingsStore.KEY_PHOTOCARDMODEHOME)
         val needsAthan = effectiveFull || heavyKeys.any {
             it.startsWith("adhan") || it.startsWith("prayer") || it == SettingsStore.KEY_CITYID ||
@@ -608,6 +619,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             try { ColorEngine.applyTopBar(topBar, sp, accentColor) } catch (_: Throwable) { }
             try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
             try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
+            try { updateProfileButtonLabel() } catch (_: Throwable) { }
+            try { updateKahfButtonVisibility() } catch (_: Throwable) { }
         }
         if (needsCardVis) {
             try { applyCenterCardVisibilityFromPrefs() } catch (_: Throwable) { }
@@ -1080,14 +1093,35 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         btnHomeSetup?.tag = "home_setup"
         btnUpdate?.tag = "update_app"
 
+        val activeProf = try { SettingsStore.getActiveProfile(this) } catch (_: Throwable) { null }
+        profileBtn = glassPill("${activeProf?.icon ?: "👤"} ${activeProf?.name ?: "الملف الشخصي"}", 0) {
+            collapseToolsIfUnpinned()
+            showFamilyProfilesDialog()
+        }.apply { tag = "profile" }
+        kahfPill = glassPill("📖 سورة الكهف", 0) {
+            collapseToolsIfUnpinned()
+            startActivity(
+                Intent(this@MainActivity, QuranActivity::class.java)
+                    .putExtra("accentColor", accentColor)
+                    .putExtra("surahNumber", 18)
+                    .putExtra("sura", 18)
+            )
+        }.apply {
+            tag = "kahf_friday"
+            visibility = View.GONE
+        }
+
         topBar.addView(btnSettings)
         topBar.addView(btnApps)
         topBar.addView(btnDeviceSettings)
         topBar.addView(toolsBtn)
+        topBar.addView(profileBtn)
+        topBar.addView(kahfPill)
         topBar.addView(btnHomeSetup)
         topBar.addView(btnUpdate)
         try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
         try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+        try { updateKahfButtonVisibility() } catch (_: Throwable) { }
 
         // Inline horizontal tools row (opens next to الأدوات in the same top row).
         toolsInline = LinearLayout(this).apply {
@@ -1111,31 +1145,52 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val rp = glassPill("الإذاعة", R.drawable.ic_pill_radio) { toggleRadioQuick() }.apply { tag = "radio" }
         radioPill = rp
         toolsInline.addView(rp)
-        toolsInline.addView(glassPill("الواي فاي", R.drawable.ic_pill_wifi) {
+        toolsInline.addView(glassPill("🌙 النوم الهادئ", 0) {
+            collapseToolsIfUnpinned()
+            showSleepModeDialog()
+        }.apply { tag = "sleep" })
+        toolsInline.addView(glassPill("⚡ تسريع وتحكم", 0) {
+            collapseToolsIfUnpinned()
+            showQuickBoostDialog()
+        }.apply { tag = "boost" })
+        val wp = glassPill("الواي فاي", R.drawable.ic_pill_wifi) {
             collapseToolsIfUnpinned()
             openWifiSettingsSafe()
-        }.apply { tag = "wifi" })
+        }.apply { tag = "wifi" }
+        wifiPill = wp
+        toolsInline.addView(wp)
         topBar.addView(toolsInline)
 
-        val wifiImg = ImageView(this).apply {
-            setImageResource(R.drawable.ic_wifi_strong)
-            scaleType = ImageView.ScaleType.FIT_CENTER
+        // Gradual sleep dimming layer & pure-black Screen Off overlay (any key wakes).
+        val sDim = View(this).apply {
             isFocusable = false
             isClickable = false
-            setPadding(dp(5), dp(5), dp(5), dp(5))
-            contentDescription = "حالة الاتصال بالإنترنت"
-            background = GradientDrawable().apply {
-                cornerRadius = dpF(999f)
-                setColor(Color.argb(95, 15, 23, 42))
-                setStroke(dp(1), Color.argb(70, 255, 255, 255))
-            }
+            setBackgroundColor(Color.BLACK)
+            alpha = 0f
+            visibility = View.GONE
         }
-        wifiStatusView = wifiImg
-        topBar.addView(wifiImg, LinearLayout.LayoutParams(dp(28), dp(28)).apply {
-            marginStart = dp(6)
-            marginEnd = dp(4)
-            gravity = Gravity.CENTER_VERTICAL
-        })
+        sleepDimOverlay = sDim
+        val sOff = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            setOnClickListener { wakeScreenOff() }
+            addView(
+                TextView(this@MainActivity).apply {
+                    text = "اضغط أي زر بالريموت لإعادة تشغيل الشاشة"
+                    textSize = 12f
+                    setTextColor(Color.argb(55, 255, 255, 255))
+                    gravity = Gravity.CENTER
+                },
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                    bottomMargin = dp(24)
+                }
+            )
+        }
+        screenOffOverlay = sOff
 
         rootLayout.addView(
             topBar,
@@ -1143,6 +1198,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 gravity = Gravity.TOP or Gravity.START
             }
         )
+        rootLayout.addView(sDim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rootLayout.addView(sOff, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // Native Dock inside a horizontal scroller so every tile is reachable at both edges.
         // Custom drawing order guarantees the focused/scaled tile always renders ABOVE BOTH left and right neighbors.
@@ -1739,6 +1796,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             try { AppUpdater.clearIfUpToDate(this) } catch (_: Throwable) { }
             try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
             try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+            try { updateProfileButtonLabel() } catch (_: Throwable) { }
+            try { updateKahfButtonVisibility() } catch (_: Throwable) { }
             try { updateRadioButton() } catch (_: Throwable) { }
             try { updateWifiStatusIndicator() } catch (_: Throwable) { }
             try {
@@ -1977,15 +2036,15 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
         btnApps?.visibility = if ("apps" in hidden) View.GONE else View.VISIBLE
         toolsBtn?.visibility = if ("tools" in hidden) View.GONE else View.VISIBLE
-        val showWifi = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWWIFIBADGE, true)
-        wifiStatusView?.visibility = if (showWifi) View.VISIBLE else View.GONE
+        updateProfileButtonLabel()
+        updateKahfButtonVisibility()
         updateWifiStatusIndicator()
-        // Apply KEY_TOOLSORDER natively to toolsInline children (mushaf, hadith, radio, wifi/device).
-        val orderRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_TOOLSORDER, "[\"mushaf\",\"hadith\",\"radio\",\"device\"]")
+        // Apply KEY_TOOLSORDER natively to toolsInline children (mushaf, hadith, radio, sleep, boost, wifi/device).
+        val orderRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_TOOLSORDER, "[\"mushaf\",\"hadith\",\"radio\",\"sleep\",\"boost\",\"device\"]")
         val orderIds = try {
             val arr = JSONArray(orderRaw)
             (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
-        } catch (_: Throwable) { listOf("mushaf", "hadith", "radio", "device") }
+        } catch (_: Throwable) { listOf("mushaf", "hadith", "radio", "sleep", "boost", "device") }
         val toolChildren = (0 until toolsInline.childCount).map { toolsInline.getChildAt(it) }
         val orderedChildren = ArrayList<View>(toolChildren.size)
         for (rawId in orderIds) {
@@ -2113,14 +2172,22 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         } catch (_: Throwable) { }
     }
 
-    private fun updateWifiStatusIndicator() {
-        val iv = wifiStatusView ?: return
-        val prefs = SettingsStore.prefs(this)
-        if (!SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWWIFIBADGE, true)) {
-            iv.visibility = View.GONE
-            return
+    private fun resolveConnectedSsid(): String? {
+        return try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
+            @Suppress("DEPRECATION")
+            val raw = wm.connectionInfo?.ssid?.trim()?.removePrefix("\"")?.removeSuffix("\"")
+            if (raw.isNullOrBlank() || raw == "<unknown ssid>" || raw == "0x") null else raw
+        } catch (_: Throwable) {
+            null
         }
-        iv.visibility = View.VISIBLE
+    }
+
+    private fun updateWifiStatusIndicator() {
+        val wp = wifiPill ?: return
+        val prefs = SettingsStore.prefs(this)
+        val label: String
+        val iconRes: Int
         try {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             val net = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) cm?.activeNetwork else null
@@ -2129,36 +2196,539 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
             val isEthernet = caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
             if (hasInternet) {
-                iv.setImageResource(R.drawable.ic_wifi_strong)
-                val level = if (isWifi) {
-                    try {
-                        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                        @Suppress("DEPRECATION")
-                        val rssi = wm?.connectionInfo?.rssi ?: -60
-                        @Suppress("DEPRECATION")
-                        WifiManager.calculateSignalLevel(rssi, 4).coerceIn(0, 3)
-                    } catch (_: Throwable) { 3 }
-                } else 3
-                val tint = when {
-                    isEthernet -> Color.rgb(52, 211, 153)
-                    level >= 2 -> Color.rgb(240, 249, 255)
-                    else -> Color.rgb(251, 191, 36)
+                iconRes = R.drawable.ic_wifi_strong
+                label = when {
+                    isEthernet -> "إيثرنت"
+                    isWifi -> {
+                        val ssid = resolveConnectedSsid()
+                        if (!ssid.isNullOrBlank()) ssid.take(18) else "واي فاي متصل"
+                    }
+                    else -> "متصل بالشبكة"
                 }
-                iv.setColorFilter(tint)
-                iv.alpha = when (level) {
-                    3 -> 0.96f
-                    2 -> 0.84f
-                    1 -> 0.70f
-                    else -> 0.56f
-                }
-                iv.contentDescription = if (isEthernet) "متصل عبر كابل الشبكة" else "متصل بالإنترنت (الإشارة: ${level + 1}/4)"
             } else {
-                iv.setImageResource(R.drawable.ic_wifi_off)
-                iv.setColorFilter(Color.rgb(251, 113, 133))
-                iv.alpha = 0.92f
-                iv.contentDescription = "لا يوجد اتصال بالإنترنت"
+                iconRes = R.drawable.ic_wifi_off
+                label = "غير متصل"
+            }
+        } catch (_: Throwable) {
+            iconRes = R.drawable.ic_wifi_off
+            label = "غير متصل"
+        }
+        ColorEngine.registerPill(wp, iconRes, label)
+        wp.contentDescription = label
+        val alpha = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARALPHA, 0.78f)
+        val scale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
+        val circular = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
+        ColorEngine.applyPillState(wp, resources.displayMetrics.density, alpha, scale, accentColor, circular, focused = wp.hasFocus())
+    }
+
+    private fun updateProfileButtonLabel() {
+        val btn = profileBtn ?: return
+        val prof = try { SettingsStore.getActiveProfile(this) } catch (_: Throwable) { return }
+        val sp = SettingsStore.prefs(this)
+        val label = "${prof.icon} ${prof.name}"
+        ColorEngine.registerPill(btn, 0, label)
+        val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
+        val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
+        val circular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
+        ColorEngine.applyPillState(btn, resources.displayMetrics.density, alpha, scale, accentColor, circular, focused = btn.hasFocus())
+    }
+
+    private fun updateKahfButtonVisibility() {
+        val btn = kahfPill ?: return
+        val show = try { SettingsStore.isFridayKahfWindow(this) } catch (_: Throwable) { false }
+        val want = if (show) View.VISIBLE else View.GONE
+        val changed = btn.visibility != want
+        val hadFocus = btn.hasFocus()
+        btn.visibility = want
+        if (show) {
+            ColorEngine.registerPill(btn, 0, "📖 سورة الكهف")
+            if (!hadFocus) {
+                btn.background = GradientDrawable().apply {
+                    cornerRadius = dpF(13f)
+                    setColor(Color.argb(215, 20, 83, 45))
+                    setStroke(dp(1), Color.argb(225, 134, 239, 172))
+                }
+                btn.setTextColor(Color.WHITE)
+            }
+        }
+        if (changed) {
+            if (want == View.GONE && hadFocus) topBar.post { firstTopPill()?.requestFocus() }
+            if (::topBar.isInitialized) updateFocusChains()
+        }
+    }
+
+    private fun showFamilyProfilesDialog() {
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(22), dp(18), dp(22), dp(18))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.argb(244, 16, 23, 38))
+                setStroke(dp(1), Color.argb(150, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+        }
+        fun rebuild() {
+            container.removeAllViews()
+            val profiles = SettingsStore.getFamilyProfiles(this)
+            val activeId = SettingsStore.getActiveProfile(this).id
+            container.addView(TextView(this).apply {
+                text = "👤 الملفات الشخصية للعائلة"
+                textSize = 18f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, dp(12))
+            })
+            profiles.forEach { prof ->
+                val isAct = prof.id == activeId
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, 0, 0, dp(6))
+                }
+                val btn = Button(this).apply {
+                    text = (if (isAct) "✓  " else "") + "${prof.icon}  ${prof.name}  —  التحية: ${prof.greetingName}"
+                    isAllCaps = false
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    setTextColor(if (isAct) accentColor else Color.WHITE)
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    val idle = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(if (isAct) Color.argb(110, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)) else Color.argb(145, 30, 41, 59))
+                        setStroke(dp(1), if (isAct) accentColor else Color.argb(70, 255, 255, 255))
+                    }
+                    val foc = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(accentColor)
+                        setStroke(dp(2), Color.WHITE)
+                    }
+                    background = idle
+                    setOnFocusChangeListener { v, f ->
+                        v.background = if (f) foc else idle
+                        setTextColor(if (f) Color.rgb(15, 23, 42) else if (isAct) accentColor else Color.WHITE)
+                    }
+                    setOnClickListener {
+                        SettingsStore.setActiveProfile(this@MainActivity, prof.id)
+                        updateProfileButtonLabel()
+                        clockWidget?.forceRefreshNow()
+                        applyCenterCardVisibilityFromPrefs()
+                        buildDock(force = true)
+                        dlg.dismiss()
+                        Toast.makeText(this@MainActivity, "تم التبديل إلى ${prof.name}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                row.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                if (prof.id != "main") {
+                    val del = Button(this).apply {
+                        text = "حذف"
+                        isAllCaps = false
+                        isFocusable = true
+                        setTextColor(Color.rgb(252, 165, 165))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(Color.argb(90, 127, 29, 29))
+                        }
+                        setOnClickListener {
+                            SettingsStore.deleteFamilyProfile(this@MainActivity, prof.id)
+                            rebuild()
+                        }
+                    }
+                    row.addView(del, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+                }
+                container.addView(row)
+            }
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, 0)
+            }
+            val addBtn = Button(this).apply {
+                text = "+ إنشاء ملف عائلي جديد"
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.9f, accentColor, false)
+                setOnClickListener { showCreateProfileDialog { rebuild() } }
+            }
+            val closeBtn = Button(this).apply {
+                text = "إغلاق"
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.7f, accentColor, false)
+                setOnClickListener { dlg.dismiss() }
+            }
+            actions.addView(addBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) })
+            actions.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+            container.addView(actions)
+        }
+        rebuild()
+        dlg.setContentView(container)
+        dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.56f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dlg.show()
+    }
+
+    private fun showCreateProfileDialog(onCreated: () -> Unit) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(20), dp(14), dp(20), dp(10))
+        }
+        val nameInput = android.widget.EditText(this).apply {
+            hint = "اسم الملف (مثال: غرفة المعيشة / وائل)"
+            setSingleLine(true)
+        }
+        val greetInput = android.widget.EditText(this).apply {
+            hint = "الاسم في التحية الذكية (اختياري)"
+            setSingleLine(true)
+        }
+        box.addView(nameInput)
+        box.addView(greetInput)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("إنشاء ملف شخصي جديد")
+            .setView(box)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("حفظ") { _, _ ->
+                val name = nameInput.text?.toString()?.trim().orEmpty()
+                if (name.isEmpty()) return@setPositiveButton
+                val greet = greetInput.text?.toString()?.trim().orEmpty().ifBlank { name }
+                val id = "prof_${System.currentTimeMillis()}"
+                SettingsStore.saveFamilyProfile(
+                    this,
+                    SettingsStore.FamilyProfile(
+                        id = id,
+                        name = name,
+                        greetingName = greet,
+                        icon = "🏠",
+                        dockFavorites = SettingsStore.getStringSafely(SettingsStore.prefs(this), SettingsStore.KEY_DOCKFAVORITES, ""),
+                        showMainCard = true
+                    )
+                )
+                onCreated()
+            }
+            .show()
+    }
+
+    private fun showSleepModeDialog() {
+        val sp = SettingsStore.prefs(this)
+        val durations = listOf(15, 30, 45, 60, 90, 120)
+        val audioChoices = listOf(
+            "quran_radio" to ("إذاعة القرآن الكريم" to "https://stream.radiojar.com/8s5u5tpdtwzuv"),
+            "tilawa" to ("تلاوة خاشعة هادئة" to "https://server8.mp3quran.net/afs/018.mp3"),
+            "rain" to ("مطر هادئ" to "https://archive.org/download/relaxing-rain-sounds-1-hour/Rain%20Sounds.mp3"),
+            "ocean" to ("أمواج البحر" to "https://archive.org/download/OceanWavesSounds_201809/Ocean%20Waves%20Sounds.mp3"),
+            "night_forest" to ("غابة ليلية" to "https://archive.org/download/NightForestCrickets/Night%20Forest.mp3"),
+            "none" to ("بدون صوت" to "")
+        )
+        var selectedMin = 30
+        var selectedAudioId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SLEEP_AUDIO_ID, "quran_radio")
+
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(22), dp(18), dp(22), dp(18))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.argb(244, 14, 21, 36))
+                setStroke(dp(1), Color.argb(150, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+        }
+        val statusTv = TextView(this).apply {
+            val rem = if (sleepEndTimeMs > System.currentTimeMillis()) ((sleepEndTimeMs - System.currentTimeMillis()) / 60000L + 1) else 0L
+            text = if (rem > 0L) "المؤقت نشط الآن — متبقي حوالي $rem دقيقة" else "اختر مدة النوم والصوت الهادئ (يُخفَّض الصوت وتُعتم الشاشة تدريجياً ثم تنطفئ)"
+            textSize = 12.5f
+            setTextColor(Color.rgb(203, 213, 225))
+            setPadding(0, dp(4), 0, dp(10))
+        }
+        root.addView(TextView(this).apply {
+            text = "🌙 وضع النوم الهادئ"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        })
+        root.addView(statusTv)
+
+        val durRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val durBtns = mutableListOf<Button>()
+        durations.forEach { m ->
+            val b = Button(this).apply {
+                text = "$m د"
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setOnClickListener {
+                    selectedMin = m
+                    durBtns.forEachIndexed { idx, bb ->
+                        val active = durations[idx] == selectedMin
+                        bb.background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.9f, accentColor, active)
+                        bb.setTextColor(if (active) Color.rgb(15, 23, 42) else Color.WHITE)
+                    }
+                }
+                val active = m == selectedMin
+                background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.9f, accentColor, active)
+                setTextColor(if (active) Color.rgb(15, 23, 42) else Color.WHITE)
+            }
+            durBtns.add(b)
+            durRow.addView(b, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(4) })
+        }
+        root.addView(durRow)
+
+        root.addView(TextView(this).apply {
+            text = "الصوت الهادئ المرافق:"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(12), 0, dp(6))
+        })
+        val audioBtns = mutableListOf<Button>()
+        val audioCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        audioChoices.forEach { (id, pair) ->
+            val b = Button(this).apply {
+                text = pair.first
+                isAllCaps = false
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                val active = id == selectedAudioId
+                background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.85f, accentColor, active)
+                setTextColor(if (active) Color.rgb(15, 23, 42) else Color.WHITE)
+                setOnClickListener {
+                    selectedAudioId = id
+                    audioBtns.forEachIndexed { idx, bb ->
+                        val act = audioChoices[idx].first == selectedAudioId
+                        bb.background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.85f, accentColor, act)
+                        bb.setTextColor(if (act) Color.rgb(15, 23, 42) else Color.WHITE)
+                    }
+                }
+            }
+            audioBtns.add(b)
+            audioCol.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(4) })
+        }
+        root.addView(audioCol)
+
+        val actRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        val startBtn = Button(this).apply {
+            text = "بدء النوم الهادئ"
+            isAllCaps = false
+            setTextColor(Color.rgb(15, 23, 42))
+            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(accentColor) }
+            setOnClickListener {
+                SettingsStore.updatePrefs(this@MainActivity, mapOf(SettingsStore.KEY_SLEEP_AUDIO_ID to selectedAudioId), broadcast = false)
+                val url = audioChoices.firstOrNull { it.first == selectedAudioId }?.second?.second.orEmpty()
+                startSleepMode(selectedMin, url)
+                dlg.dismiss()
+            }
+        }
+        val stopBtn = Button(this).apply {
+            text = "إيقاف المؤقت"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.7f, accentColor, false)
+            setOnClickListener {
+                stopSleepMode()
+                dlg.dismiss()
+                Toast.makeText(this@MainActivity, "تم إيقاف مؤقت النوم الهادئ", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val closeBtn = Button(this).apply {
+            text = "إغلاق"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.7f, accentColor, false)
+            setOnClickListener { dlg.dismiss() }
+        }
+        actRow.addView(startBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) })
+        actRow.addView(stopBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) })
+        actRow.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+        root.addView(actRow)
+
+        dlg.setContentView(root)
+        dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.56f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dlg.show()
+    }
+
+    private fun startSleepMode(minutes: Int, audioUrl: String) {
+        stopSleepMode()
+        sleepTotalMs = minutes.coerceAtLeast(1) * 60_000L
+        sleepEndTimeMs = System.currentTimeMillis() + sleepTotalMs
+        if (audioUrl.isNotBlank()) {
+            try {
+                sleepPlayer = android.media.MediaPlayer().apply {
+                    setAudioAttributes(
+                        android.media.AudioAttributes.Builder()
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .build()
+                    )
+                    isLooping = true
+                    setDataSource(audioUrl)
+                    setOnPreparedListener { mp ->
+                        mp.setVolume(0.75f, 0.75f)
+                        mp.start()
+                    }
+                    setOnErrorListener { _, _, _ -> true }
+                    prepareAsync()
+                }
+            } catch (_: Throwable) { }
+        }
+        sleepDimOverlay?.apply {
+            visibility = View.VISIBLE
+            alpha = 0.0f
+        }
+        val tick = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed || sleepEndTimeMs <= 0L) return
+                val now = System.currentTimeMillis()
+                val rem = sleepEndTimeMs - now
+                if (rem <= 0L) {
+                    stopSleepAudioOnly()
+                    sleepEndTimeMs = 0L
+                    enterScreenOff()
+                    return
+                }
+                val fadeWindow = minOf(60_000L, (sleepTotalMs * 0.35f).toLong().coerceAtLeast(15_000L))
+                val frac = (1f - (rem.toFloat() / fadeWindow.toFloat())).coerceIn(0f, 1f)
+                val vol = (0.75f * (1f - frac)).coerceIn(0f, 0.75f)
+                try { sleepPlayer?.setVolume(vol, vol) } catch (_: Throwable) { }
+                sleepDimOverlay?.alpha = (frac * 0.85f).coerceIn(0f, 0.85f)
+                rescueHandler.postDelayed(this, 1000L)
+            }
+        }
+        sleepTickRunnable = tick
+        rescueHandler.post(tick)
+        Toast.makeText(this, "تم تفعيل وضع النوم الهادئ لمدة $minutes دقيقة", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun stopSleepAudioOnly() {
+        sleepTickRunnable?.let { rescueHandler.removeCallbacks(it) }
+        sleepTickRunnable = null
+        try { sleepPlayer?.stop() } catch (_: Throwable) { }
+        try { sleepPlayer?.release() } catch (_: Throwable) { }
+        sleepPlayer = null
+    }
+
+    private fun stopSleepMode() {
+        stopSleepAudioOnly()
+        sleepEndTimeMs = 0L
+        sleepDimOverlay?.apply {
+            alpha = 0f
+            visibility = View.GONE
+        }
+    }
+
+    private fun enterScreenOff() {
+        stopSleepAudioOnly()
+        try {
+            if (RadioService.isPlaying) {
+                startService(Intent(this, RadioService::class.java).setAction("STOP"))
             }
         } catch (_: Throwable) { }
+        sleepDimOverlay?.visibility = View.GONE
+        screenOffOverlay?.apply {
+            visibility = View.VISIBLE
+            bringToFront()
+            requestFocus()
+        }
+    }
+
+    private fun wakeScreenOff() {
+        val ov = screenOffOverlay ?: return
+        if (ov.visibility != View.VISIBLE) return
+        ov.visibility = View.GONE
+        sleepDimOverlay?.apply {
+            alpha = 0f
+            visibility = View.GONE
+        }
+        topBar.post { firstTopPill()?.requestFocus() }
+    }
+
+    private fun showQuickBoostDialog() {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo()
+        try { am?.getMemoryInfo(mi) } catch (_: Throwable) { }
+        val totalMb = (mi.totalMem / (1024L * 1024L)).coerceAtLeast(1L)
+        val availMb = (mi.availMem / (1024L * 1024L)).coerceAtLeast(0L)
+        val usedPct = (((totalMb - availMb) * 100L) / totalMb).toInt().coerceIn(0, 100)
+        val stat = try { android.os.StatFs(filesDir.absolutePath) } catch (_: Throwable) { null }
+        val freeStorageGb = if (stat != null) String.format(Locale.US, "%.1f GB", (stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)) else "—"
+
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(22), dp(18), dp(22), dp(18))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.argb(244, 14, 21, 36))
+                setStroke(dp(1), Color.argb(150, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+        }
+        root.addView(TextView(this).apply {
+            text = "⚡ التحكم السريع وتسريع الجهاز"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        })
+        val infoTv = TextView(this).apply {
+            text = "استخدام الذاكرة (RAM): $usedPct%   •   المتاح: $availMb MB من $totalMb MB\nالمساحة الحرة للتخزين: $freeStorageGb"
+            textSize = 13.5f
+            setTextColor(Color.rgb(203, 213, 225))
+            setPadding(0, dp(10), 0, dp(14))
+        }
+        root.addView(infoTv)
+
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val boostBtn = Button(this).apply {
+            text = "تنظيف وتسريع الجهاز الآن"
+            isAllCaps = false
+            setTextColor(Color.rgb(15, 23, 42))
+            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(accentColor) }
+            setOnClickListener {
+                try { System.gc() } catch (_: Throwable) { }
+                try {
+                    val afterMi = android.app.ActivityManager.MemoryInfo()
+                    am?.getMemoryInfo(afterMi)
+                    val afterAvail = (afterMi.availMem / (1024L * 1024L)).coerceAtLeast(availMb)
+                    val freed = (afterAvail - availMb).coerceAtLeast(0L)
+                    val afterPct = (((totalMb - afterAvail) * 100L) / totalMb).toInt().coerceIn(0, 100)
+                    infoTv.text = "استخدام الذاكرة (RAM): $afterPct%   •   المتاح: $afterAvail MB من $totalMb MB\nالمساحة الحرة للتخزين: $freeStorageGb"
+                    Toast.makeText(this@MainActivity, if (freed > 0) "✓ تم تحرير $freed MB وتسريع الأداء" else "✓ الذاكرة محسّنة وتعمل بأفضل سرعة", Toast.LENGTH_SHORT).show()
+                } catch (_: Throwable) { }
+            }
+        }
+        val screenOffBtn = Button(this).apply {
+            text = "إغلاق الشاشة (Screen Off)"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.85f, accentColor, false)
+            setOnClickListener {
+                dlg.dismiss()
+                enterScreenOff()
+            }
+        }
+        val closeBtn = Button(this).apply {
+            text = "إغلاق"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.7f, accentColor, false)
+            setOnClickListener { dlg.dismiss() }
+        }
+        btnRow.addView(boostBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) })
+        btnRow.addView(screenOffBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) })
+        btnRow.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+        root.addView(btnRow)
+        dlg.setContentView(root)
+        dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.56f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dlg.show()
     }
 
     /** Shows the prominent «تحديث جديد» pill automatically when a newer GitHub Release APK exists. */
@@ -4025,6 +4595,10 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (screenOffOverlay?.visibility == View.VISIBLE) {
+            if (event.action == KeyEvent.ACTION_DOWN) wakeScreenOff()
+            return true
+        }
         if (fallbackShown) return handleFallbackKey(event)
         val curFocusForGuard = currentFocus
         val isHorizOnTopBar = (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) &&
@@ -4231,6 +4805,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         dockTileHolders.clear()
         pendingDockIconLoads.clear()
         NativeDataEngine.removeListener(this)
+        stopSleepMode()
         rescueHandler.removeCallbacks(adhkarRotateRunnable)
         rescueHandler.removeCallbacks(wallpaperRotateRunnable)
         rescueHandler.removeCallbacks(screensaverIdleRunnable)

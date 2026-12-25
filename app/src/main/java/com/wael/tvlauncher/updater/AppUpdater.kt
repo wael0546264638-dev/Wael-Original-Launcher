@@ -48,8 +48,11 @@ object AppUpdater {
 
     private const val RELEASES_API_URL =
         "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=20"
+    private const val LATEST_RELEASE_API_URL =
+        "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+    private const val DEFAULT_RELEASE_TAG = "v1.2.0"
     private const val CHECK_INTERVAL_MS = 2L * 60L * 1000L // 2 minutes
-    private const val MIN_VALID_APK_BYTES = 1_000_000L
+    private const val MIN_VALID_APK_BYTES = 80_000L
     private const val MAX_REDIRECTS = 5
 
     private val ALLOWED_HOSTS = setOf(
@@ -439,74 +442,164 @@ object AppUpdater {
         }
     }
 
+    data class AddonSpec(
+        val id: String,
+        val pkg: String,
+        val apkFileName: String,
+        val title: String,
+        val shortSubtitle: String,
+        val description: String,
+        val showKey: String
+    )
+
+    val ADDONS: List<AddonSpec> = listOf(
+        AddonSpec(
+            id = "kids",
+            pkg = "com.wael.tvlauncher.kids",
+            apkFileName = "Wael-Kids-Addon.apk",
+            title = "واحة الأطفال",
+            shortSubtitle = "قصص مصورة · كتب · تعلّم · قرآن · ألعاب",
+            description = "إضافة مستقلة آمنة 100% نيتف بدون WebView تضم قصص الأنبياء والأخلاق، اقرأ لي يا ماما (المكتبة الخضراء ومكتبة سمير)، فيديوهات عربية مختارة، بطاقات تعليمية بأصوات الحيوانات، مصحف تحفيظ متصل، و12 لعبة للريموت.",
+            showKey = SettingsStore.KEY_KIDS_SHOW_IN_APPSGRID
+        ),
+        AddonSpec(
+            id = "games",
+            pkg = "com.wael.tvlauncher.games",
+            apkFileName = "Wael-Games-Addon.apk",
+            title = "متجر الألعاب العائلية",
+            shortSubtitle = "ألغاز وألعاب نيتف خفيفة للريموت",
+            description = "مجموعة ألعاب عائلية عربية 100% نيتف تعمل مباشرة بالريموت بدون إنترنت أو إعلانات، تشمل تحديات الذاكرة، الحساب السريع، الحروف، ومسابقات ثقافية جماعية.",
+            showKey = SettingsStore.KEY_ADDON_SHOW_GAMES
+        ),
+        AddonSpec(
+            id = "islamic",
+            pkg = "com.wael.tvlauncher.islamic",
+            apkFileName = "Wael-Islamic-Addon.apk",
+            title = "المكتبة الإسلامية والتفسير",
+            shortSubtitle = "تفاسير · فتاوى · أذكار · قصص السيرة",
+            description = "مكتبة إسلامية خفيفة ومرتبة للتلفاز تضم التفسير الميسر، الأربعين النووية، حصن المسلم، ومختارات من السيرة النبوية بخطوط عربية مريحة للعين.",
+            showKey = SettingsStore.KEY_ADDON_SHOW_ISLAMIC
+        ),
+        AddonSpec(
+            id = "livewallpapers",
+            pkg = "com.wael.tvlauncher.livewallpapers",
+            apkFileName = "Wael-LiveWallpapers-Addon.apk",
+            title = "الخلفيات الحية والطبيعة",
+            shortSubtitle = "مناظر 4K وأصوات طبيعة مريحة",
+            description = "معرض خلفيات طبيعة ومعالم متحركة عالية الدقة مع خيار تشغيل أصوات مطر وأمواج هادئة ومؤقت إيقاف تلقائي لشاشات التلفاز.",
+            showKey = SettingsStore.KEY_ADDON_SHOW_LIVE_WP
+        )
+    )
+
+    private fun findAssetInReleaseJson(rel: org.json.JSONObject, targetApkName: String): UpdateInfo? {
+        if (rel.optBoolean("draft", false)) return null
+        val tagName = rel.optString("tag_name", DEFAULT_RELEASE_TAG.removePrefix("v")).trim().removePrefix("v")
+        val assets = rel.optJSONArray("assets") ?: return null
+        for (j in 0 until assets.length()) {
+            val asset = assets.optJSONObject(j) ?: continue
+            val assetName = asset.optString("name", "").trim()
+            val downloadUrl = asset.optString("browser_download_url", "").trim()
+            if (assetName.equals(targetApkName, ignoreCase = true) &&
+                SAFE_APK_FILE_REGEX.matches(assetName) &&
+                isAllowedHttpsUrl(downloadUrl)
+            ) {
+                return UpdateInfo(
+                    buildNumber = 3,
+                    versionName = "v$tagName",
+                    assetName = assetName,
+                    downloadUrl = downloadUrl,
+                    notes = ""
+                )
+            }
+        }
+        return null
+    }
+
     /**
-     * Downloads and installs the standalone Kids Add-on APK (Wael-Kids-Addon.apk) from the latest
-     * GitHub Release using the same verified HTTPS pipeline as the launcher self-updater.
+     * Universal GitHub Releases installer for standalone add-on APKs.
+     * Checks releases/latest first, then releases list, then falls back to direct v1.2.0 asset URL.
      */
-    fun installKidsAddon(activity: Activity, accentColor: Int) {
+    fun installAddon(activity: Activity, apkFileName: String, title: String, accentColor: Int) {
         if (activity.isFinishing || activity.isDestroyed) return
+        if (!SAFE_APK_FILE_REGEX.matches(apkFileName)) {
+            Toast.makeText(activity, "اسم ملف الإضافة غير صالح", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!ensureCanInstallPackages(activity)) return
         executor.execute {
             var info: UpdateInfo? = null
-            var errorMsg = ""
+            // 1) Try /releases/latest first
             try {
                 val conn = openValidatedConnection(
-                    RELEASES_API_URL,
+                    LATEST_RELEASE_API_URL,
                     accept = "application/vnd.github+json",
-                    connectTimeoutMs = 8000,
-                    readTimeoutMs = 10000
+                    connectTimeoutMs = 7000,
+                    readTimeoutMs = 9000
                 )
                 try {
-                    val code = conn.responseCode
-                    if (code !in 200..299) {
-                        errorMsg = "تعذّر الوصول إلى GitHub (رمز $code)"
-                    } else {
+                    if (conn.responseCode in 200..299) {
                         val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                        val releases = JSONArray(body)
-                        for (i in 0 until releases.length()) {
-                            if (info != null) break
-                            val rel = releases.optJSONObject(i) ?: continue
-                            if (rel.optBoolean("draft", false)) continue
-                            val tagName = rel.optString("tag_name", "1.1.0").trim().removePrefix("v")
-                            val assets = rel.optJSONArray("assets") ?: continue
-                            for (j in 0 until assets.length()) {
-                                val asset = assets.optJSONObject(j) ?: continue
-                                val assetName = asset.optString("name", "").trim()
-                                val downloadUrl = asset.optString("browser_download_url", "").trim()
-                                if (assetName.equals("Wael-Kids-Addon.apk", ignoreCase = true) &&
-                                    SAFE_APK_FILE_REGEX.matches(assetName) &&
-                                    isAllowedHttpsUrl(downloadUrl)
-                                ) {
-                                    info = UpdateInfo(
-                                        buildNumber = 1,
-                                        versionName = "v$tagName",
-                                        assetName = assetName,
-                                        downloadUrl = downloadUrl,
-                                        notes = ""
-                                    )
-                                    break
-                                }
-                            }
-                        }
-                        if (info == null) errorMsg = "ملف الإضافة غير متاح في الإصدارات بعد"
+                        info = findAssetInReleaseJson(org.json.JSONObject(body), apkFileName)
                     }
                 } finally {
                     conn.disconnect()
                 }
-            } catch (t: Throwable) {
-                errorMsg = "تعذّر التحقق من الإضافة: ${t.message ?: "تحقق من الإنترنت"}"
+            } catch (_: Throwable) { }
+
+            // 2) Scan recent releases if not found in latest
+            if (info == null) {
+                try {
+                    val conn = openValidatedConnection(
+                        RELEASES_API_URL,
+                        accept = "application/vnd.github+json",
+                        connectTimeoutMs = 8000,
+                        readTimeoutMs = 10000
+                    )
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                            val releases = JSONArray(body)
+                            for (i in 0 until releases.length()) {
+                                val rel = releases.optJSONObject(i) ?: continue
+                                info = findAssetInReleaseJson(rel, apkFileName)
+                                if (info != null) break
+                            }
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                } catch (_: Throwable) { }
             }
+
+            // 3) Direct release asset fallback URL
+            if (info == null) {
+                val fallbackUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$DEFAULT_RELEASE_TAG/$apkFileName"
+                if (isAllowedHttpsUrl(fallbackUrl)) {
+                    info = UpdateInfo(
+                        buildNumber = 3,
+                        versionName = DEFAULT_RELEASE_TAG,
+                        assetName = apkFileName,
+                        downloadUrl = fallbackUrl,
+                        notes = title
+                    )
+                }
+            }
+
             val found = info
-            val err = errorMsg
             mainHandler.post {
                 if (activity.isFinishing || activity.isDestroyed) return@post
                 if (found != null) {
                     startDownloadAndInstall(activity, found, accentColor)
                 } else {
-                    Toast.makeText(activity, err.ifBlank { "تعذّر تحميل الإضافة" }, Toast.LENGTH_LONG).show()
+                    Toast.makeText(activity, "تعذّر العثور على $title في إصدارات GitHub", Toast.LENGTH_LONG).show()
                 }
             }
         }
+    }
+
+    /** Backwards-compatible wrapper for Kids Add-on installation. */
+    fun installKidsAddon(activity: Activity, accentColor: Int) {
+        installAddon(activity, "Wael-Kids-Addon.apk", "واحة الأطفال", accentColor)
     }
 
     /** Shows confirmation dialog, then downloads APK with a clear progress bar and opens the Android installer. */

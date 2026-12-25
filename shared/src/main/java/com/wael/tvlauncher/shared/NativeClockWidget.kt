@@ -471,17 +471,24 @@ class NativeClockWidget(
     }
 
     private fun computeSmartGreeting(cal: Calendar, hijri: HijriDateInfo): String {
+        val profile = try { SettingsStore.getActiveProfile(context) } catch (_: Throwable) { null }
+        val pName = profile?.greetingName?.trim().orEmpty()
+        val withName: (String) -> String = { base ->
+            if (pName.isNotEmpty() && !base.contains(pName)) "$base يا $pName" else base
+        }
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val timeGreeting = when (hour) {
+            in 5..11 -> withName("صباح الخير")
+            in 12..16 -> withName("طاب يومك")
+            in 17..20 -> withName("طاب مساؤك")
+            else -> withName("ليلة سعيدة")
+        }
         return when {
-            hijri.month == 9 -> "رمضان كريم · تقبّل الله طاعاتكم"
-            hijri.month == 10 && hijri.day in 1..3 -> "عيد فطر مبارك · كل عام وأنتم بخير"
-            hijri.month == 12 && hijri.day in 10..13 -> "عيد أضحى مبارك · كل عام وأنتم بخير"
-            cal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY -> "جمعة مباركة · صلّوا على النبي ﷺ"
-            else -> when (cal.get(Calendar.HOUR_OF_DAY)) {
-                in 5..11 -> "صباح الخير والبركة"
-                in 12..16 -> "طاب يومك بكل خير"
-                in 17..20 -> "طاب مساؤك"
-                else -> "ليلة هادئة ومباركة"
-            }
+            hijri.month == 9 -> "$timeGreeting · رمضان كريم"
+            hijri.month == 10 && hijri.day in 1..3 -> "$timeGreeting · عيد فطر مبارك"
+            hijri.month == 12 && hijri.day in 10..13 -> "$timeGreeting · عيد أضحى مبارك"
+            cal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY -> "$timeGreeting · جمعة مباركة"
+            else -> timeGreeting
         }
     }
 
