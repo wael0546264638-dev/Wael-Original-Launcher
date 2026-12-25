@@ -41,6 +41,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.VideoView
+import android.widget.MediaController
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -81,7 +83,7 @@ class KidsActivity : Activity() {
         const val COL_ROSE_DEEP = 0xFFE11D48.toInt()
     }
 
-    private enum class KidsSection { HOME, STORIES, ARCHIVE, LEARNING, QURAN, GAMES }
+    private enum class KidsSection { HOME, STORIES, ARCHIVE, LEARNING, QURAN, GAMES, VIDEOS }
 
     private data class LearnItem(
         val glyph: String,
@@ -275,6 +277,7 @@ class KidsActivity : Activity() {
     private lateinit var playPauseBtn: TextView
     private lateinit var resumeBtn: TextView
     private lateinit var autoReadToggleBtn: TextView
+    private lateinit var otherStoriesBtn: TextView
     private lateinit var fullscreenBtn: TextView
     private lateinit var exitFullscreenOverlayBtn: TextView
     private lateinit var controlStatusTxt: TextView
@@ -295,6 +298,7 @@ class KidsActivity : Activity() {
     private var storyFallbackTimer: Runnable? = null
     private var archiveBookPagesMap = mutableMapOf<String, List<String>>()
     private var quranPlayer: MediaPlayer? = null
+    private var kidsVideoView: VideoView? = null
 
     // Break Timer state
     private var timerSecondsLeft = -1
@@ -590,6 +594,7 @@ class KidsActivity : Activity() {
             }
 
         homeBackBtn = compactBarBtn("← الرئيسية", COL_GOLD, COL_GOLD_DEEP) { showSection(KidsSection.HOME) }
+        otherStoriesBtn = compactBarBtn("📚 قصص أخرى", COL_ORANGE, COL_ORANGE_DEEP) { showStoryPickerDialog() }
         prevActionBtn = compactBarBtn("◀ السابقة", COL_ORANGE, COL_ORANGE_DEEP) { navigatePrevUnified() }
         nextActionBtn = compactBarBtn("التالية ▶", COL_EMERALD, COL_EMERALD_DEEP) { navigateNextUnified() }
         playPauseBtn = compactBarBtn("▶ تشغيل", COL_TEAL, COL_TEAL_DEEP) { togglePlayPauseUnified() }
@@ -630,11 +635,11 @@ class KidsActivity : Activity() {
             }
         }
         controlsBar.addView(homeBackBtn, btnLp(7))
+        controlsBar.addView(otherStoriesBtn, btnLp(7))
         controlsBar.addView(prevActionBtn, btnLp(7))
         controlsBar.addView(nextActionBtn, btnLp(7))
         controlsBar.addView(playPauseBtn, btnLp(7))
         controlsBar.addView(resumeBtn, btnLp(7))
-        controlsBar.addView(autoReadToggleBtn, btnLp(7))
         controlsBar.addView(fullscreenBtn, btnLp(4))
 
         val barScroll = HorizontalScrollView(this).apply {
@@ -830,17 +835,18 @@ class KidsActivity : Activity() {
         contentArea.removeAllViews()
 
         val inSubSection = sec != KidsSection.HOME
-        // Hide the main navigation tab strip inside ALL sub-sections to maximize space & simplify D-Pad navigation
-        (navRow.parent as? View)?.visibility = if (inSubSection || isFullscreen) View.GONE else View.VISIBLE
+        // Hide the mini section strip everywhere: on HOME the big cards are the only navigation.
+        (navRow.parent as? View)?.visibility = View.GONE
         topActionBarWrap.visibility = if (inSubSection && !isFullscreen) View.VISIBLE else View.GONE
 
         // Tailor quick action buttons cleanly per sub-section
-        val isMediaSec = sec in setOf(KidsSection.STORIES, KidsSection.ARCHIVE, KidsSection.LEARNING, KidsSection.QURAN)
+        val isMediaSec = sec in setOf(KidsSection.STORIES, KidsSection.ARCHIVE, KidsSection.LEARNING, KidsSection.QURAN, KidsSection.VIDEOS)
         prevActionBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
         nextActionBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
         playPauseBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
         resumeBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
-        autoReadToggleBtn.visibility = if (sec == KidsSection.STORIES) View.VISIBLE else View.GONE
+        autoReadToggleBtn.visibility = View.GONE
+        otherStoriesBtn.visibility = if (sec == KidsSection.STORIES) View.VISIBLE else View.GONE
         fullscreenBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
         updateAutoReadButtonStyle()
 
@@ -850,6 +856,7 @@ class KidsActivity : Activity() {
             KidsSection.ARCHIVE -> renderArchive()
             KidsSection.LEARNING -> renderLearning()
             KidsSection.QURAN -> renderQuran()
+            KidsSection.VIDEOS -> renderVideos()
             KidsSection.GAMES -> {
                 controlStatusTxt.text = "اختر لعبة واستمتع بجمع النجوم الذهبية"
                 renderGames()
@@ -866,7 +873,7 @@ class KidsActivity : Activity() {
         isFullscreen = full
         val inSubSection = currentSection != KidsSection.HOME
         headerBar.visibility = if (full) View.GONE else View.VISIBLE
-        (navRow.parent as? View)?.visibility = if (full || inSubSection) View.GONE else View.VISIBLE
+        (navRow.parent as? View)?.visibility = View.GONE
         topActionBarWrap.visibility = if (full || !inSubSection) View.GONE else View.VISIBLE
         exitFullscreenOverlayBtn.visibility = if (full) View.VISIBLE else View.GONE
         mainCol.setPadding(
@@ -914,6 +921,12 @@ class KidsActivity : Activity() {
                     controlStatusTxt.text = "توقفت الجولة التلقائية"
                 } else {
                     startLearningAutoTour()
+                }
+            }
+            KidsSection.VIDEOS -> {
+                val vv = kidsVideoView
+                if (vv != null) {
+                    if (vv.isPlaying) { vv.pause(); isPlaying = false } else { vv.start(); isPlaying = true }
                 }
             }
             KidsSection.QURAN -> {
@@ -984,7 +997,7 @@ class KidsActivity : Activity() {
     private fun renderHome() {
         val grid = GridLayout(this).apply {
             columnCount = 3
-            rowCount = 2
+            rowCount = 3
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
@@ -995,6 +1008,7 @@ class KidsActivity : Activity() {
             HomeCard(KidsSection.LEARNING, "🔤", "الصفحات التفاعلية", "الحروف، الأرقام، الألوان والأشكال بالصوت", COL_EMERALD, COL_EMERALD_DEEP),
             HomeCard(KidsSection.QURAN, "📖", "معلم القرآن الصغير", "جزء عمّ والمعوذات مع تكرار الآية بالمنشاوي", COL_PURPLE, COL_PURPLE_DEEP),
             HomeCard(KidsSection.GAMES, "🎮", "ألعاب الذكاء", "الذاكرة، اختبر ذكاءك، وأين الحرف والرقم", COL_ROSE, COL_ROSE_DEEP),
+            HomeCard(KidsSection.VIDEOS, "🎬", "فيديوهات آمنة", "فيديوهات تعليمية وإسلامية مباشرة بدون إعلانات", COL_TEAL, COL_TEAL_DEEP),
             HomeCard(KidsSection.HOME, "🏆", "نجومي وأوسمتي", "${toEastern(getStars().toString())} نجمة • ${badgeTitle(getStars())}", COL_GOLD, COL_GOLD_DEEP)
         )
 
@@ -1022,7 +1036,7 @@ class KidsActivity : Activity() {
                     bounceView(v, if (f) 1.06f else 1.0f)
                 }
                 setOnClickListener {
-                    if (idx == 5) {
+                    if (idx == 6) {
                         triggerCelebration("لديك ${toEastern(getStars().toString())} نجمة ذهبية! ${badgeTitle(getStars())}")
                     } else {
                         showSection(c.sec)
@@ -1038,14 +1052,14 @@ class KidsActivity : Activity() {
                 text = c.title
                 textSize = 20f
                 typeface = loadBold()
-                setTextColor(if (idx == 5) 0xFF1F1600.toInt() else Color.WHITE)
+                setTextColor(if (idx == 6) 0xFF1F1600.toInt() else Color.WHITE)
                 gravity = Gravity.CENTER
                 setPadding(0, dp(8), 0, dp(4))
             })
             card.addView(TextView(this).apply {
                 text = c.sub
                 textSize = 12.5f
-                setTextColor(if (idx == 5) 0xFF3B2800.toInt() else 0xF2FFFFFF.toInt())
+                setTextColor(if (idx == 6) 0xFF3B2800.toInt() else 0xF2FFFFFF.toInt())
                 gravity = Gravity.CENTER
                 maxLines = 2
             })
@@ -1062,6 +1076,69 @@ class KidsActivity : Activity() {
         }
         contentArea.addView(grid, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         firstCard?.post { firstCard?.requestFocus() }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // SAFE NATIVE VIDEOS (VideoView / MediaPlayer, no WebView)
+    // ---------------------------------------------------------------------------------------------
+    private fun renderVideos() {
+        contentArea.removeAllViews()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val title = TextView(this).apply {
+            text = "🎬 فيديوهات آمنة للأطفال (MP4 مباشر)"
+            textSize = 18f
+            typeface = loadBold()
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(8))
+        }
+        root.addView(title)
+        val videoView = VideoView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360))
+        }
+        kidsVideoView = videoView
+        val mc = MediaController(this)
+        videoView.setMediaController(mc)
+        mc.setAnchorView(videoView)
+        root.addView(videoView)
+        val status = TextView(this).apply {
+            text = "اختر فيديو من القائمة"
+            textSize = 13f
+            setTextColor(0xFFBAE6FD.toInt())
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        root.addView(status)
+        val listScroll = ScrollView(this)
+        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listScroll.addView(listCol)
+        root.addView(listScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        KidsDataEngine.fetchSafeNativeVideosAsync { videos ->
+            handler.post {
+                if (isFinishing || isDestroyed || currentSection != KidsSection.VIDEOS) return@post
+                listCol.removeAllViews()
+                videos.forEach { v ->
+                    val row = makeBounceBtn("▶ ${v.title}", COL_TEAL, COL_TEAL_DEEP) {
+                        if (v.directMp4Url.startsWith("https://")) {
+                            videoView.setVideoURI(Uri.parse(v.directMp4Url))
+                            videoView.setOnPreparedListener { videoView.start() }
+                            status.text = "▶ ${v.title}"
+                        } else {
+                            status.text = "تعذّر تشغيل هذا الفيديو"
+                        }
+                    }
+                    listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+                }
+                if (videos.isNotEmpty() && videos.first().directMp4Url.startsWith("https://")) {
+                    videoView.setVideoURI(Uri.parse(videos.first().directMp4Url))
+                    videoView.setOnPreparedListener { videoView.start() }
+                    status.text = "▶ ${videos.first().title}"
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
