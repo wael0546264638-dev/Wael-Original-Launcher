@@ -102,7 +102,7 @@ class SettingsActivity : Activity() {
             SectionDef("ticker", R.drawable.ic_sec_ticker, "شريط الأخبار والعملات", "السرعة، الأقسام، أزواج العملات والسلع والمعادن"),
             SectionDef("fonts", R.drawable.ic_sec_fonts, "الخطوط والأحجام", "خط الواجهة، القرآن، الساعة، الوزن ومقياس الخط"),
             SectionDef("notifications", R.drawable.ic_sec_notifications, "الإشعارات", "المهام، الأعياد، المناسبات، التكرار وساعات الهدوء"),
-            SectionDef("kids", R.drawable.ic_sec_kids, "الإضافات", "واحة الأطفال، متجر الألعاب، المكتبة الإسلامية والخلفيات الحية"),
+            SectionDef("kids", R.drawable.ic_sec_kids, "الإضافات", "واحة الأطفال، المكتبة الإسلامية، الخلفيات الحية وأدوات صيانة التلفاز"),
             SectionDef("device", R.drawable.ic_pill_device, "إعدادات الجهاز", "النظام، الواي فاي، العرض، الصوت، الشاشة وعنوان الشبكة"),
             SectionDef("setup", R.drawable.ic_sec_setup, "الإعداد المتقدم", "معالج التثبيت، اللانشر الافتراضي، شاشة التوقف والأذونات"),
             SectionDef("backup", R.drawable.ic_sec_backup, "النسخ والتهيئة", "حفظ، تصدير واستيراد JSON، الفحص الذاتي وإعادة الضبط"),
@@ -3773,6 +3773,25 @@ class SettingsActivity : Activity() {
             rerenderKeepFocus("chip:قسم المظهر:$it")
         }
 
+        // Quick access controls moved from Home Top Bar (Calm Sleep Mode, Family Profiles, Friday Kahf toggle)
+        val extraRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        val activeProf = try { SettingsStore.getActiveProfile(this) } catch (_: Throwable) { null }
+        val sleepRem = try { SleepModeManager.remainingMinutes() } catch (_: Throwable) { 0 }
+        extraRow.addView(makeActionBtn(
+            if (sleepRem > 0) "🌙 النوم الهادئ (متبقي $sleepRem د)" else "🌙 وضع النوم الهادئ",
+            focusTag = "home:sleepMode"
+        ) {
+            showSettingsSleepModeDialog()
+        })
+        extraRow.addView(makeActionBtn(
+            "${activeProf?.icon ?: "👤"} الملفات العائلية (${activeProf?.name ?: "الرئيسي"})",
+            focusTag = "home:familyProfiles"
+        ) {
+            showSettingsFamilyProfilesDialog()
+        })
+        detailContainer.addView(extraRow)
+        addToggleRow("إظهار زر «📖 سورة الكهف» تلقائياً يوم الجمعة", SettingsStore.KEY_SHOW_FRIDAY_KAHF, true)
+
         if (appearanceSubTab == "clock") {
             renderAppearanceClockTab(sp)
             return
@@ -4736,6 +4755,17 @@ class SettingsActivity : Activity() {
         // 4) إعدادات الأذان العامة (نُقلت للأسفل)
         addSectionTitle("إعدادات الأذان العامة")
         addToggleRow("تفعيل تنبيه الأذان", SettingsStore.KEY_ADHANENABLED, true)
+        addChoiceChips(
+            "تشغيل الأذان في الخلفية",
+            listOf(
+                "always" to "تشغيل دائماً (حتى خارج اللانشر)",
+                "launcher_only" to "داخل اللانشر فقط (وإيقافه عند الخروج)"
+            ),
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "always")
+        ) {
+            savePref(SettingsStore.KEY_ADHAN_BACKGROUND_MODE, it)
+            rerenderKeepFocus("chip:تشغيل الأذان في الخلفية:$it")
+        }
         addChoiceChips(
             "نطاق تشغيل الأذان",
             listOf("both" to "الرئيسية + التوقف", "screensaver" to "شاشة التوقف", "main" to "الرئيسية فقط", "off" to "إيقاف"),
@@ -5956,14 +5986,34 @@ class SettingsActivity : Activity() {
     }
 
     private var activeAddonSubTab: String = "kids"
+    private var addonUpdateCache: Map<String, com.wael.tvlauncher.updater.AppUpdater.AddonUpdateResult> = emptyMap()
+    private var addonUpdateCheckedMs: Long = 0L
 
     private fun renderKidsCornerSection(sp: SharedPreferences) {
+        val now = System.currentTimeMillis()
+        if (now - addonUpdateCheckedMs > 60_000L) {
+            addonUpdateCheckedMs = now
+            com.wael.tvlauncher.updater.AppUpdater.checkAddonUpdatesAsync(this) { results ->
+                if (!isFinishing && !isDestroyed) {
+                    addonUpdateCache = results
+                    if (activeSectionId == "kids") rerenderKeepFocus("addon_tab:$activeAddonSubTab")
+                }
+            }
+        }
+
         val addons = com.wael.tvlauncher.updater.AppUpdater.ADDONS
+        if (addons.none { it.id == activeAddonSubTab }) activeAddonSubTab = addons.first().id
+
         val tabRow = newFlowRow(hGapDp = 6, vGapDp = 5)
         addons.forEach { spec ->
             val selected = spec.id == activeAddonSubTab
             val installed = try { packageManager.getPackageInfo(spec.pkg, 0); true } catch (_: Throwable) { false }
-            val badge = if (installed) "✓ " else ""
+            val upd = addonUpdateCache[spec.id]
+            val badge = when {
+                upd?.hasUpdate == true -> "⬆ "
+                installed -> "✓ "
+                else -> ""
+            }
             val btn = makeActionBtn(
                 "$badge${spec.title}",
                 focusTag = "addon_tab:${spec.id}"
@@ -5984,10 +6034,15 @@ class SettingsActivity : Activity() {
 
         val spec = addons.firstOrNull { it.id == activeAddonSubTab } ?: addons.first()
         val installed = try { packageManager.getPackageInfo(spec.pkg, 0); true } catch (_: Throwable) { false }
+        val upd = addonUpdateCache[spec.id]
+        val statusLine = when {
+            upd?.hasUpdate == true -> "⬆ تحديث متاح! الإصدار المثبّت: v${upd.installedVersionName} ← الجديد: ${upd.remoteVersionName}\n"
+            installed -> "✅ الإضافة مثبتة على الجهاز (${if (!upd?.installedVersionName.isNullOrBlank()) "v${upd?.installedVersionName}" else "أحدث إصدار"}).\n"
+            else -> "⬇️ الإضافة غير مثبتة بعد — تظهر بألوان هادئة في شبكة التطبيقات وتتلوّن تدريجياً أثناء التحميل.\n"
+        }
         addInfoCard(
             "${spec.title} (${spec.apkFileName})",
-            (if (installed) "✅ الإضافة مثبتة على الجهاز وتعمل بشكل مستقل.\n" else "⬇️ الإضافة غير مثبتة بعد — يمكن تثبيتها مباشرة من GitHub.\n") +
-                spec.description
+            statusLine + spec.description
         )
         addToggleRow("إظهار «${spec.title}» في شبكة التطبيقات", spec.showKey, true)
 
@@ -6007,12 +6062,12 @@ class SettingsActivity : Activity() {
                 "livewallpapers" -> {
                     addChoiceChips(
                         "مصدر الخلفيات الحية",
-                        listOf("nature" to "طبيعة", "ocean" to "بحار ومحيطات", "desert" to "صحراء وجبال", "space" to "سماء وفضاء"),
-                        SettingsStore.getStringSafely(sp, SettingsStore.KEY_LIVEWP_SOURCE, "nature")
+                        listOf("fireplace" to "مدفأة شتوية", "ocean" to "أمواج المحيط", "rain" to "مطر هادئ", "forest" to "شلالات الغابة", "space" to "سماء النجوم"),
+                        SettingsStore.getStringSafely(sp, SettingsStore.KEY_LIVEWP_SOURCE, "fireplace")
                     ) { savePref(SettingsStore.KEY_LIVEWP_SOURCE, it) }
                     addChoiceChips(
                         "الصوت المرافق",
-                        listOf("none" to "بدون صوت", "rain" to "مطر", "ocean" to "أمواج"),
+                        listOf("none" to "بدون صوت", "rain" to "مطر", "ocean" to "أمواج", "fire" to "نار دافئة"),
                         SettingsStore.getStringSafely(sp, SettingsStore.KEY_LIVEWP_SOUND, "none")
                     ) { savePref(SettingsStore.KEY_LIVEWP_SOUND, it) }
                     addStepperRow("مؤقت إيقاف الخلفية الحية (دقيقة)", SettingsStore.KEY_LIVEWP_TIMER_MIN, 0, 0, 180, 15)
@@ -6027,9 +6082,15 @@ class SettingsActivity : Activity() {
                     ?: packageManager.getLeanbackLaunchIntentForPackage(spec.pkg)
                 if (launch != null) startActivity(launch)
             })
-            openRow.addView(makeActionBtn("🔄 تحديث الإضافة", focusTag = "addon:update:${spec.id}") {
+            val updateLabel = if (upd?.hasUpdate == true) "⬆ تحديث الإضافة الآن (${upd.remoteVersionName})" else "🔄 فحص / إعادة تثبيت الإضافة"
+            val updateBtn = makeActionBtn(updateLabel, focusTag = "addon:update:${spec.id}") {
                 com.wael.tvlauncher.updater.AppUpdater.installAddon(this, spec.apkFileName, spec.title, accentColor)
-            })
+            }
+            if (upd?.hasUpdate == true) {
+                updateBtn.background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.parseColor("#16A34A")) }
+                updateBtn.setTextColor(Color.WHITE)
+            }
+            openRow.addView(updateBtn)
             openRow.addView(makeActionBtn("🗑️ إلغاء التثبيت", focusTag = "addon:uninstall:${spec.id}") {
                 try {
                     startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${spec.pkg}")))
@@ -6040,10 +6101,209 @@ class SettingsActivity : Activity() {
                 com.wael.tvlauncher.updater.AppUpdater.installAddon(this, spec.apkFileName, spec.title, accentColor)
             })
         }
+        openRow.addView(makeActionBtn("🔍 فحص تحديثات الإضافات", focusTag = "addon:checkAll") {
+            addonUpdateCheckedMs = 0L
+            Toast.makeText(this, "جارٍ مقارنة إصدارات الإضافات مع GitHub...", Toast.LENGTH_SHORT).show()
+            rerenderKeepFocus("addon:checkAll")
+        })
         openRow.addView(makeActionBtn("📱 فتح شبكة التطبيقات", focusTag = "addon:grid") {
             startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
         })
         detailContainer.addView(openRow)
+    }
+
+    private fun showSettingsSleepModeDialog() {
+        val sp = SettingsStore.prefs(this)
+        val durations = listOf(15, 30, 45, 60, 90, 120)
+        var selectedMin = 30
+        var selectedAudioId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SLEEP_AUDIO_ID, "quran_radio")
+
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(22), dp(18), dp(22), dp(18))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.argb(246, 14, 21, 36))
+                setStroke(dp(1), Color.argb(160, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+        }
+        val remNow = SleepModeManager.remainingMinutes()
+        root.addView(TextView(this).apply {
+            text = "🌙 وضع النوم الهادئ"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        })
+        root.addView(TextView(this).apply {
+            text = if (remNow > 0) "المؤقت نشط الآن — متبقي حوالي $remNow دقيقة" else "يُخفَّض صوت النظام الفعلي وتُعتم الشاشة تدريجياً ثم تنطفئ تلقائياً"
+            textSize = 12.5f
+            setTextColor(Color.rgb(203, 213, 225))
+            setPadding(0, dp(4), 0, dp(10))
+        })
+
+        val durRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        val durBtns = mutableListOf<TextView>()
+        durations.forEach { m ->
+            val b = makeActionBtn("$m دقيقة", focusTag = "sleep:dur:$m") {
+                selectedMin = m
+                durBtns.forEachIndexed { idx, tv ->
+                    val act = durations[idx] == selectedMin
+                    tv.background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(if (act) accentColor else Color.argb(130, 30, 41, 59))
+                    }
+                    tv.setTextColor(if (act) Color.rgb(15, 23, 42) else Color.WHITE)
+                }
+            }
+            if (m == selectedMin) {
+                b.background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(accentColor) }
+                b.setTextColor(Color.rgb(15, 23, 42))
+            }
+            durBtns.add(b)
+            durRow.addView(b)
+        }
+        root.addView(durRow)
+
+        root.addView(TextView(this).apply {
+            text = "الصوت الهادئ المرافق:"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(12), 0, dp(6))
+        })
+        val audioRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        val audioBtns = mutableListOf<TextView>()
+        SleepModeManager.AUDIO_OPTIONS.forEach { opt ->
+            val b = makeActionBtn(opt.label, focusTag = "sleep:aud:${opt.id}") {
+                selectedAudioId = opt.id
+                audioBtns.forEachIndexed { idx, tv ->
+                    val act = SleepModeManager.AUDIO_OPTIONS[idx].id == selectedAudioId
+                    tv.background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(if (act) accentColor else Color.argb(130, 30, 41, 59))
+                    }
+                    tv.setTextColor(if (act) Color.rgb(15, 23, 42) else Color.WHITE)
+                }
+            }
+            if (opt.id == selectedAudioId) {
+                b.background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(accentColor) }
+                b.setTextColor(Color.rgb(15, 23, 42))
+            }
+            audioBtns.add(b)
+            audioRow.addView(b)
+        }
+        root.addView(audioRow)
+
+        val actRow = newFlowRow(hGapDp = 8, vGapDp = 6)
+        actRow.setPadding(0, dp(14), 0, 0)
+        actRow.addView(makeActionBtn("بدء النوم الهادئ") {
+            SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_SLEEP_AUDIO_ID to selectedAudioId), broadcast = false)
+            SleepModeManager.start(this, selectedMin, selectedAudioId)
+            dlg.dismiss()
+            rerenderKeepFocus("home:sleepMode")
+            Toast.makeText(this, "تم تفعيل وضع النوم الهادئ لمدة $selectedMin دقيقة", Toast.LENGTH_SHORT).show()
+        })
+        actRow.addView(makeActionBtn("إيقاف المؤقت") {
+            SleepModeManager.stop(this)
+            dlg.dismiss()
+            rerenderKeepFocus("home:sleepMode")
+            Toast.makeText(this, "تم إيقاف مؤقت النوم الهادئ واستعادة الصوت", Toast.LENGTH_SHORT).show()
+        })
+        actRow.addView(makeActionBtn("إغلاق") { dlg.dismiss() })
+        root.addView(actRow)
+        dlg.setContentView(root)
+        dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.62f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dlg.show()
+    }
+
+    private fun showSettingsFamilyProfilesDialog() {
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(22), dp(18), dp(22), dp(18))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.argb(246, 14, 21, 36))
+                setStroke(dp(1), Color.argb(160, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+        }
+        fun rebuild() {
+            box.removeAllViews()
+            val profiles = SettingsStore.getFamilyProfiles(this)
+            val activeId = SettingsStore.getActiveProfile(this).id
+            box.addView(TextView(this).apply {
+                text = "👤 الملفات الشخصية للعائلة"
+                textSize = 18f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, dp(10))
+            })
+            profiles.forEach { prof ->
+                val isAct = prof.id == activeId
+                val r = newFlowRow(hGapDp = 6, vGapDp = 4)
+                r.addView(makeActionBtn((if (isAct) "✓ " else "") + "${prof.icon} ${prof.name} — التحية: ${prof.greetingName}") {
+                    SettingsStore.setActiveProfile(this, prof.id)
+                    dlg.dismiss()
+                    rerenderKeepFocus("home:familyProfiles")
+                    Toast.makeText(this, "تم التبديل إلى ${prof.name}", Toast.LENGTH_SHORT).show()
+                })
+                if (prof.id != "main") {
+                    r.addView(makeActionBtn("حذف") {
+                        SettingsStore.deleteFamilyProfile(this, prof.id)
+                        rebuild()
+                    })
+                }
+                box.addView(r)
+            }
+            val actRow = newFlowRow(hGapDp = 8, vGapDp = 5)
+            actRow.setPadding(0, dp(12), 0, 0)
+            actRow.addView(makeActionBtn("+ ملف جديد") {
+                val inputBox = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    setPadding(dp(20), dp(14), dp(20), dp(10))
+                }
+                val nameIn = android.widget.EditText(this).apply { hint = "اسم الملف (مثال: غرفة المعيشة)"; setSingleLine(true) }
+                val greetIn = android.widget.EditText(this).apply { hint = "الاسم في التحية الذكية"; setSingleLine(true) }
+                inputBox.addView(nameIn)
+                inputBox.addView(greetIn)
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("إنشاء ملف عائلي جديد")
+                    .setView(inputBox)
+                    .setNegativeButton("إلغاء", null)
+                    .setPositiveButton("حفظ") { _, _ ->
+                        val name = nameIn.text?.toString()?.trim().orEmpty()
+                        if (name.isEmpty()) return@setPositiveButton
+                        val greet = greetIn.text?.toString()?.trim().orEmpty().ifBlank { name }
+                        SettingsStore.saveFamilyProfile(
+                            this,
+                            SettingsStore.FamilyProfile(
+                                id = "prof_${System.currentTimeMillis()}",
+                                name = name,
+                                greetingName = greet,
+                                icon = "🏠",
+                                dockFavorites = SettingsStore.getStringSafely(SettingsStore.prefs(this), SettingsStore.KEY_DOCKFAVORITES, ""),
+                                showMainCard = true
+                            )
+                        )
+                        rebuild()
+                    }
+                    .show()
+            })
+            actRow.addView(makeActionBtn("إغلاق") { dlg.dismiss() })
+            box.addView(actRow)
+        }
+        rebuild()
+        dlg.setContentView(box)
+        dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.60f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dlg.show()
     }
 
     private fun confirmResetKidsStars(stars: Int) {

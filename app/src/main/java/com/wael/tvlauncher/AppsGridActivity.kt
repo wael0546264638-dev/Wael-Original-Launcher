@@ -52,6 +52,12 @@ class AppsGridActivity : Activity() {
     )
 
     private val addonBannerCache = HashMap<String, Drawable>()
+    private val addonProgressListener: (String, Int) -> Unit = { apkName, _ ->
+        val idx = shownApps.indexOfFirst { it.addonSpec?.apkFileName == apkName }
+        if (idx >= 0) {
+            appsAdapter.notifyItemChanged(idx)
+        }
+    }
 
     private val allApps = mutableListOf<ResolveInfo>()
     private val shownApps = mutableListOf<AppItem>()
@@ -199,7 +205,13 @@ class AppsGridActivity : Activity() {
         }
 
         setContentView(root)
+        com.wael.tvlauncher.updater.AppUpdater.addAddonProgressListener(addonProgressListener)
         loadAppsAsync()
+    }
+
+    override fun onDestroy() {
+        com.wael.tvlauncher.updater.AppUpdater.removeAddonProgressListener(addonProgressListener)
+        super.onDestroy()
     }
 
     private fun loadAppsAsync() {
@@ -426,9 +438,31 @@ class AppsGridActivity : Activity() {
 
             val addon = item.addonSpec
             if (addon != null) {
+                val installed = isAddonInstalled(addon.pkg)
+                val pct = com.wael.tvlauncher.updater.AppUpdater.getAddonProgress(addon.apkFileName)
                 holder.iv.setImageDrawable(getAddonBanner(addon))
                 applyIconScale(holder.iv, true)
+                val sat = when {
+                    installed -> 1.0f
+                    pct >= 0 -> (0.20f + 0.80f * (pct / 100f)).coerceIn(0.20f, 1.0f)
+                    else -> 0.22f
+                }
+                val alphaVal = when {
+                    installed -> 1.0f
+                    pct >= 0 -> (0.62f + 0.38f * (pct / 100f)).coerceIn(0.62f, 1.0f)
+                    else -> 0.58f
+                }
+                val cm = android.graphics.ColorMatrix().apply { setSaturation(sat) }
+                holder.iv.colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+                holder.iv.alpha = alphaVal
+                holder.label.text = when {
+                    installed -> item.label
+                    pct >= 0 -> "${item.label} ($pct%)"
+                    else -> "${item.label} ⬇"
+                }
             } else {
+                holder.iv.clearColorFilter()
+                holder.iv.alpha = 1.0f
             val memEntry = DockIconCache.getMemoryEntry(pkg)
             val cached = drawableCache.get(pkg) ?: memEntry?.let {
                 val p = Pair(it.drawable, it.hasBanner)
@@ -556,9 +590,9 @@ class AppsGridActivity : Activity() {
         val c = Canvas(bmp)
         val (colors, emojiChar, badgeText) = when (spec.id) {
             "kids" -> Triple(intArrayOf(0xFFFF7A00.toInt(), 0xFFEC4899.toInt(), 0xFF7C3AED.toInt()), "🧸", "قصص • تعلّم • ألعاب")
-            "games" -> Triple(intArrayOf(0xFF0EA5E9.toInt(), 0xFF2563EB.toInt(), 0xFF4F46E5.toInt()), "🎮", "ألعاب عائلية نيتف")
-            "islamic" -> Triple(intArrayOf(0xFF047857.toInt(), 0xFF065F46.toInt(), 0xFF115E59.toInt()), "🕌", "تفسير • سيرة • أذكار")
-            else -> Triple(intArrayOf(0xFF1E3A8A.toInt(), 0xFF0E7490.toInt(), 0xFF0F766E.toInt()), "🌌", "خلفيات 4K حية")
+            "islamic" -> Triple(intArrayOf(0xFF047857.toInt(), 0xFF065F46.toInt(), 0xFF115E59.toInt()), "🕌", "تفسير • حديث • رقية")
+            "cleaner" -> Triple(intArrayOf(0xFF0EA5E9.toInt(), 0xFF0284C7.toInt(), 0xFF1D4ED8.toInt()), "⚡", "سرعة • RAM • صيانة")
+            else -> Triple(intArrayOf(0xFF1E3A8A.toInt(), 0xFF0E7490.toInt(), 0xFF0F766E.toInt()), "🌌", "خلفيات فيديو حية")
         }
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), colors, null, android.graphics.Shader.TileMode.CLAMP)

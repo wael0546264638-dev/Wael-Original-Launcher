@@ -125,9 +125,9 @@ jobs:
             VER_CODE=$(( MAJOR * 10000 + MINOR * 100 + PATCH + 1 - 10000 ))
             if [ "$VER_CODE" -lt 1 ]; then VER_CODE=1; fi
           else
-            # Publish v1.2.0 (versionCode=3) alongside existing v1.0.0 and v1.1.0 releases without deleting or editing them.
-            VER_NAME="1.2.0"
-            VER_CODE=3
+            # Official clean launch baseline: v1.0.0 (versionCode=1).
+            VER_NAME="1.0.0"
+            VER_CODE=1
           fi
           TAG_NAME="v${VER_NAME}"
           APK_NAME="Wael-Original-${TAG_NAME}.apk"
@@ -139,34 +139,56 @@ jobs:
           echo "Prepared official release ${TAG_NAME} (versionCode=${VER_CODE}, runRel=${RUN_REL}, asset=${APK_NAME})"
 
       - name: Build signed release APKs (Launcher + 4 Standalone Add-ons)
-        run: gradle :app:assembleRelease :kids-addon:assembleRelease :games-addon:assembleRelease :islamic-addon:assembleRelease :livewallpapers-addon:assembleRelease -PappVersionCode=${APP_VERSION_CODE} -PappVersionName=${APP_VERSION_NAME} --no-daemon --stacktrace
+        run: gradle :app:assembleRelease :kids-addon:assembleRelease :cleaner-addon:assembleRelease :islamic-addon:assembleRelease :livewallpapers-addon:assembleRelease -PappVersionCode=${APP_VERSION_CODE} -PappVersionName=${APP_VERSION_NAME} --no-daemon --stacktrace
 
       - name: Name APKs and verify SHA-256 signatures
         run: |
           cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
           cp kids-addon/build/outputs/apk/release/kids-addon-release.apk "Wael-Kids-Addon.apk"
-          cp games-addon/build/outputs/apk/release/games-addon-release.apk "Wael-Games-Addon.apk"
+          cp cleaner-addon/build/outputs/apk/release/cleaner-addon-release.apk "Wael-Cleaner-Addon.apk"
           cp islamic-addon/build/outputs/apk/release/islamic-addon-release.apk "Wael-Islamic-Addon.apk"
           cp livewallpapers-addon/build/outputs/apk/release/livewallpapers-addon-release.apk "Wael-LiveWallpapers-Addon.apk"
-          for f in "${APK_NAME}" "Wael-Kids-Addon.apk" "Wael-Games-Addon.apk" "Wael-Islamic-Addon.apk" "Wael-LiveWallpapers-Addon.apk"; do
+          for f in "${APK_NAME}" "Wael-Kids-Addon.apk" "Wael-Cleaner-Addon.apk" "Wael-Islamic-Addon.apk" "Wael-LiveWallpapers-Addon.apk"; do
             echo "=== Verifying $f ==="
             "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$f"
           done
-          ls -lh "${APK_NAME}" "Wael-Kids-Addon.apk" "Wael-Games-Addon.apk" "Wael-Islamic-Addon.apk" "Wael-LiveWallpapers-Addon.apk"
+          ls -lh "${APK_NAME}" "Wael-Kids-Addon.apk" "Wael-Cleaner-Addon.apk" "Wael-Islamic-Addon.apk" "Wael-LiveWallpapers-Addon.apk"
+
+      - name: Clean up previous experimental releases and tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${RELEASE_TAG}" = "v1.0.0" ]; then
+            echo "Removing any old experimental releases/tags other than v1.0.0..."
+            OLD_TAGS="$(gh release list --limit 100 --json tagName -q '.[].tagName' || true)"
+            for t in $OLD_TAGS; do
+              if [ -n "$t" ] && [ "$t" != "v1.0.0" ]; then
+                echo "Deleting old release: $t"
+                gh release delete "$t" --yes --cleanup-tag || true
+              fi
+            done
+            REMOTE_TAGS="$(git ls-remote --tags origin | awk '{print $2}' | sed 's|refs/tags/||' | grep -v '\^{}' || true)"
+            for t in $REMOTE_TAGS; do
+              if [ -n "$t" ] && [ "$t" != "v1.0.0" ]; then
+                echo "Deleting old tag: $t"
+                git push origin --delete "$t" || true
+              fi
+            done
+          fi
 
       - name: Publish official GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          RELEASE_NOTES="الإصدار الرسمي ${RELEASE_TAG} (بناء #${APP_VERSION_CODE}) — اللانشر الخفيف 100% نيتف بدون WebView مع 4 إضافات مستقلة قابلة للتثبيت والإلغاء من الإعدادات وشبكة التطبيقات: Wael-Kids-Addon.apk • Wael-Games-Addon.apk • Wael-Islamic-Addon.apk • Wael-LiveWallpapers-Addon.apk (مع الإبقاء التام على v1.0.0 و v1.1.0). Commit ${GITHUB_SHA::7} على فرع ${GITHUB_REF_NAME}"
+          RELEASE_NOTES="الإصدار الافتتاحي الرسمي النظيف ${RELEASE_TAG} (بناء #${APP_VERSION_CODE}) — اللانشر الخفيف 100% نيتف بدون WebView مع 4 إضافات مستقلة قابلة للتثبيت والتحديث والإلغاء من الإعدادات وشبكة التطبيقات: Wael-Kids-Addon.apk (واحة الأطفال) • Wael-Islamic-Addon.apk (الواحة الإسلامية) • Wael-LiveWallpapers-Addon.apk (الخلفيات الحية) • Wael-Cleaner-Addon.apk (أدوات صيانة وتسريع التلفاز). Commit ${GITHUB_SHA::7} على فرع ${GITHUB_REF_NAME}"
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" "${APK_NAME}" "Wael-Kids-Addon.apk" "Wael-Games-Addon.apk" "Wael-Islamic-Addon.apk" "Wael-LiveWallpapers-Addon.apk" --clobber
+            gh release upload "${RELEASE_TAG}" "${APK_NAME}" "Wael-Kids-Addon.apk" "Wael-Cleaner-Addon.apk" "Wael-Islamic-Addon.apk" "Wael-LiveWallpapers-Addon.apk" --clobber
             gh release edit "${RELEASE_TAG}" \
               --title "Wael Original Launcher ${RELEASE_TAG}" \
               --notes "${RELEASE_NOTES}" \
               --latest
           else
-            gh release create "${RELEASE_TAG}" "${APK_NAME}" "Wael-Kids-Addon.apk" "Wael-Games-Addon.apk" "Wael-Islamic-Addon.apk" "Wael-LiveWallpapers-Addon.apk" \
+            gh release create "${RELEASE_TAG}" "${APK_NAME}" "Wael-Kids-Addon.apk" "Wael-Cleaner-Addon.apk" "Wael-Islamic-Addon.apk" "Wael-LiveWallpapers-Addon.apk" \
               --title "Wael Original Launcher ${RELEASE_TAG}" \
               --notes "${RELEASE_NOTES}" \
               --latest

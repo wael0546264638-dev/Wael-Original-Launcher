@@ -1,10 +1,17 @@
 package com.wael.tvlauncher.islamic
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Html
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -16,17 +23,27 @@ import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 /**
- * Standalone Native Islamic Library & Tafsir Add-on for Android TV (100% Native Kotlin, ZERO WebView).
+ * Cloud-Connected Native Islamic Library & Tafsir Add-on for Android TV
+ * (100% Native Kotlin, ZERO WebView).
  *
- * 4 Curated Arabic Sections:
- * 1) التفسير الميسر (Essential Surahs & Ayahs)
- * 2) الأربعين النووية (Authentic Hadiths)
- * 3) حصن المسلم (Interactive Adhkar & Tasbeeh Counter)
- * 4) محطات السيرة النبوية (Chronological Seerah Milestones)
+ * Sections:
+ * 1) التفسير الكامل (114 Surahs: الميسّر / السعدي / ابن كثير — Quran.com & AlQuran Cloud APIs)
+ * 2) موسوعة الحديث الشريف (الأربعون النووية كاملة أونلاين، رياض الصالحين، الصحيحين)
+ * 3) الرقية الشرعية الصوتية أونلاين (العفاسي / السديس / المعيقلي)
+ * 4) أسماء الله الحسنى الـ 99 + سبحة إلكترونية تفاعلية محفوظة
  */
 class IslamicActivity : Activity() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    private val prefs by lazy { getSharedPreferences("wael_islamic_prefs", Context.MODE_PRIVATE) }
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var headerTitleTv: TextView
@@ -34,150 +51,186 @@ class IslamicActivity : Activity() {
     private lateinit var fontBtn: TextView
     private lateinit var contentHost: FrameLayout
 
-    private enum class Section { HUB, TAFSIR, HADITH, ADHKAR, SEERAH }
+    private enum class Section { HUB, TAFSIR_INDEX, TAFSIR_SURAH, HADITH, RUQYAH, NAMES_TASBEEH }
     private var currentSection = Section.HUB
     private var fontScaleIdx = 1 // 0=normal, 1=large, 2=xlarge
 
-    private data class TafsirEntry(val title: String, val ayah: String, val tafsir: String, val benefit: String)
-    private data class HadithEntry(val number: Int, val title: String, val narrator: String, val text: String, val source: String, val lesson: String)
-    private data class DhikrEntry(val text: String, val count: Int, val reward: String)
-    private data class SeerahEntry(val year: String, val title: String, val details: String, val lesson: String)
     private data class HubItem(val icon: String, val title: String, val desc: String, val c1: Int, val c2: Int, val action: () -> Unit)
+    private data class SurahMeta(val number: Int, val name: String, val ayahs: Int, val type: String)
+    private data class TafsirAyah(val number: Int, val text: String, val tafsir: String)
+    private data class HadithItem(val number: Int, val text: String, val source: String, val lesson: String)
+    private data class RuqyahTrack(val title: String, val reciter: String, val url: String, val fallbackUrl: String)
+    private data class DivineName(val num: Int, val name: String, val meaning: String)
 
-    private val tafsirList = listOf(
-        TafsirEntry(
-            "سورة الفاتحة (أم الكتاب)",
-            "﴿بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ۝ الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ ۝ الرَّحْمَٰنِ الرَّحِيمِ ۝ مَالِكِ يَوْمِ الدِّينِ ۝ إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ ۝ اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ﴾",
-            "تُفتتح السورة بالبسملة استعانةً بالله، ثم الثناء عليه سبحانه بأنه رب الخلائق أجمعين والرحمن الرحيم ومالك يوم الجزاء. ويقرّ العبد بأن العبادة والاستعانة لا تكون إلا لله وحده، ويسأل الله الثبات على الطريق الواضح الموصل إلى رضاه.",
-            "أعظم سورة في القرآن الكريم، وتجمع بين التوحيد والثناء والدعاء."
+    private var surahList: List<SurahMeta> = emptyList()
+    private var activeSurah: SurahMeta? = null
+    private var activeTafsirSource = "muyassar" // muyassar, saadi, ibnkathir
+    private var activeTafsirAyahs: List<TafsirAyah> = emptyList()
+    private var activeAyahIdx = 0
+
+    private var activeHadithTab = "nawawi" // nawawi, riyad, sahih
+    private var ruqyahPlayer: MediaPlayer? = null
+    private var ruqyahPlayingUrl: String = ""
+
+    private val ruqyahTracks = listOf(
+        RuqyahTrack(
+            "الرقية الشرعية الكاملة",
+            "الشيخ مشاري راشد العفاسي",
+            "https://server8.mp3quran.net/afs/001.mp3",
+            "https://archive.org/download/roqia-alafasy/roqia-alafasy.mp3"
         ),
-        TafsirEntry(
-            "آية الكرسي (البقرة: ٢٥٥)",
-            "﴿اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ ۚ لَا تَأْخُذُهُ سِنَةٌ وَلَا نَوْمٌ ۚ لَهُ مَا فِي السَّمَاوَاتِ وَمَا فِي الْأَرْضِ ۗ وَسِعَ كُرْسِيُّهُ السَّمَاوَاتِ وَالْأَرْضَ ۖ وَلَا يَئُودُهُ حِفْظُهُمَا ۚ وَهُوَ الْعَلِيُّ الْعَظِيمُ﴾",
-            "تقرر آية الكرسي كمال توحيد الله وحياته الأبدية وقيوميته على خلقه؛ فهو لا يغفل ولا ينام، وملكه وعلمه شامل لكل ما في السماوات والأرض، ولا يثقله حفظهما سبحانه لعظمته وجلاله.",
-            "من قرأها دبر كل صلاة مكتوبة وعند النوم كان في حفظ الله تعالى."
+        RuqyahTrack(
+            "الرقية الشرعية (آيات السكينة والشفاء)",
+            "الشيخ عبد الرحمن السديس",
+            "https://server11.mp3quran.net/sds/002.mp3",
+            "https://server11.mp3quran.net/sds/001.mp3"
         ),
-        TafsirEntry(
-            "سورة الإخلاص",
-            "﴿قُلْ هُوَ اللَّهُ أَحَدٌ ۝ اللَّهُ الصَّمَدُ ۝ لَمْ يَلِدْ وَلَمْ يُولَدْ ۝ وَلَمْ يَكُنْ لَهُ كُفُوًا أَحَدٌ﴾",
-            "بيان خالص لوحدانية الله المطلقة؛ فهو المتفرد بالكمال، الصمد الذي تقصده الخلائق في حوائجها، المنزه عن الوالد والولد والشريك والمثيل.",
-            "تعدل ثلث القرآن في الأجر لتضمنها صفة الرحمن وتوحيده الخالص."
+        RuqyahTrack(
+            "الرقية الشرعية الكاملة (مريحة ومؤثرة)",
+            "الشيخ ماهر المعيقلي",
+            "https://server12.mp3quran.net/maher/002.mp3",
+            "https://server12.mp3quran.net/maher/001.mp3"
         ),
-        TafsirEntry(
-            "سورة الفلق وسورة الناس (المعوذتان)",
-            "﴿قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ ۝ مِنْ شَرِّ مَا خَلَقَ﴾ — ﴿قُلْ أَعُوذُ بِرَبِّ النَّاسِ ۝ مَلِكِ النَّاسِ ۝ إِلَٰهِ النَّاسِ﴾",
-            "يعلم الله عباده الاعتصام والالتجاء إليه وحده من الشرور الظاهرة في الكون كالغسق والحاسد، ومن الشرور الباطنة كالوسواس الذي يلقي الشكوك في الصدور.",
-            "حصن المؤمن صباحاً ومساءً وعند النوم."
+        RuqyahTrack(
+            "سورة البقرة كاملة (بركة وحصن للبيت)",
+            "الشيخ مشاري راشد العفاسي",
+            "https://server8.mp3quran.net/afs/002.mp3",
+            "https://server12.mp3quran.net/maher/002.mp3"
         ),
-        TafsirEntry(
-            "سورة العصر",
-            "﴿وَالْعَصْرِ ۝ إِنَّ الْإِنْسَانَ لَفِي خُسْرٍ ۝ إِلَّا الَّذِينَ آمَنُوا وَعَمِلُوا الصَّالِحَاتِ وَتَوَاصَوْا بِالْحَقِّ وَتَوَاصَوْا بِالصَّبْرِ﴾",
-            "يقسم الله بالزمن والعصر على أن الناس جميعاً في خسارة وهلاك إلا من اجتمعت فيه أربع صفات: الإيمان بالله، العمل الصالح، التواصي بالحق، والتواصي بالصبر عليه.",
-            "قال الإمام الشافعي رحمه الله: لو ما أنزل الله حجة على خلقه إلا هذه السورة لكفتهم."
+        RuqyahTrack(
+            "المعوذتان وسورة الإخلاص وآية الكرسي",
+            "الشيخ ماهر المعيقلي",
+            "https://server12.mp3quran.net/maher/112.mp3",
+            "https://server12.mp3quran.net/maher/113.mp3"
         ),
-        TafsirEntry(
-            "سورة الضحى",
-            "﴿وَالضُّحَىٰ ۝ وَاللَّيْلِ إِذَا سَجَىٰ ۝ مَا وَدَّعَكَ رَبُّكَ وَمَا قَلَىٰ ۝ وَلَسَوْفَ يُعْطِيكَ رَبُّكَ فَتَرْضَىٰ﴾",
-            "آيات مليئة بالرحمة والطمأنينة، تؤكد أن الله لم يترك نبيه ولن يبغضه، وأن العاقبة الطيبة والخير الواسع آتيان لا محالة، وتختم بالأمر بالإحسان إلى اليتيم والسائل والتحدث بنعم الله.",
-            "تشرح الصدر وتغرس اليقين بأن بعد العسر يسراً."
-        ),
-        TafsirEntry(
-            "سورة الشرح",
-            "﴿فَإِنَّ مَعَ الْعُسْرِ يُسْرًا ۝ إِنَّ مَعَ الْعُسْرِ يُسْرًا ۝ فَإِذَا فَرَغْتَ فَانْصَبْ ۝ وَإِلَىٰ رَبِّكَ فَارْغَبْ﴾",
-            "تذكير بنعمة انشراح الصدر ورفع الذكر، ثم وعد إلهي متكرر بأن مع كل ضيقٍ وشدةٍ فرجاً وتيسيراً من الله تعالى.",
-            "لن يغلب عسرٌ يُسرَين أبداً كما قال أهل التفسير."
-        ),
-        TafsirEntry(
-            "سورة الكوثر",
-            "﴿إِنَّا أَعْطَيْنَاكَ الْكَوْثَرَ ۝ فَصَلِّ لِرَبِّكَ وَانْحَرْ ۝ إِنَّ شَانِئَكَ هُوَ الْأَبْتَرُ﴾",
-            "بشرى للنبي ﷺ بالخير الكثير ونهر الكوثر في الجنة، وحث على شكر هذه النعمة بإخلاص الصلاة والنسك لله وحده، وأن مبغض الحق هو المنقطع الذكر.",
-            "شكر النعم يكون بالعبادة الصادقة والإحسان."
+        RuqyahTrack(
+            "سورة الفلق وسورة الناس للحفظ",
+            "الشيخ عبد الرحمن السديس",
+            "https://server11.mp3quran.net/sds/114.mp3",
+            "https://server11.mp3quran.net/sds/113.mp3"
         )
     )
 
-    private val hadithList = listOf(
-        HadithEntry(
-            1, "الأعمال بالنيات", "عن عمر بن الخطاب رضي الله عنه",
-            "«إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى، فَمَنْ كَانَتْ هِجْرَتُهُ إِلَى اللهِ وَرَسُولِهِ فَهِجْرَتُهُ إِلَى اللهِ وَرَسُولِهِ...»",
-            "متفق عليه (البخاري ومسلم)",
-            "صلاح العمل وقبوله متوقف على إخلاص النية لله تعالى."
-        ),
-        HadithEntry(
-            2, "الدين النصيحة", "عن تميم الداري رضي الله عنه",
-            "«الدِّينُ النَّصِيحَةُ». قُلْنَا: لِمَنْ؟ قَالَ: «لِلَّهِ، وَلِكِتَابِهِ، وَلِرَسُولِهِ، وَلأَئِمَّةِ الْمُسْلِمِينَ، وَعَامَّتِهِمْ».",
-            "رواه مسلم",
-            "النصيحة الصادقة وإرادة الخير للناس من جوهر الإسلام."
-        ),
-        HadithEntry(
-            3, "مراقبة الله وحسن الخلق", "عن أبي ذر ومعاذ بن جبل رضي الله عنهما",
-            "«اتَّقِ اللهَ حَيْثُمَا كُنْتَ، وَأَتْبِعِ السَّيِّئَةَ الْحَسَنَةَ تَمْحُهَا، وَخَالِقِ النَّاسَ بِخُلُقٍ حَسَنٍ».",
-            "رواه الترمذي",
-            "وصية جامعة تجمع حق الله في التقوى، وحق النفس في التوبة، وحق الناس في حسن الخلق."
-        ),
-        HadithEntry(
-            4, "ترك ما لا يعني المرء", "عن أبي هريرة رضي الله عنه",
-            "«مِنْ حُسْنِ إِسْلامِ الْمَرْءِ تَرْكُهُ مَا لا يَعْنِيهِ».",
-            "رواه الترمذي",
-            "الانشغال بما ينفع في الدنيا والآخرة علامة كمال الإيمان والحكمة."
-        ),
-        HadithEntry(
-            5, "محبة الخير للغير", "عن أنس بن مالك رضي الله عنه",
-            "«لا يُؤْمِنُ أَحَدُكُمْ حَتَّى يُحِبَّ لأَخِيهِ مَا يُحِبُّ لِنَفْسِهِ».",
-            "متفق عليه",
-            "سلامة الصدر من الحسد والغش وحب النفع للجميع أساس الأخوة الإيمانية."
-        ),
-        HadithEntry(
-            6, "حفظ اللسان وإكرام الضيف", "عن أبي هريرة رضي الله عنه",
-            "«مَنْ كَانَ يُؤْمِنُ بِاللهِ وَالْيَوْمِ الآخِرِ فَلْيَقُلْ خَيْراً أَوْ لِيَصْمُتْ، وَمَنْ كَانَ يُؤْمِنُ بِاللهِ وَالْيَوْمِ الآخِرِ فَلْيُكْرِمْ جَارَهُ، وَمَنْ كَانَ يُؤْمِنُ بِاللهِ وَالْيَوْمِ الآخِرِ فَلْيُكْرِمْ ضَيْفَهُ».",
-            "متفق عليه",
-            "آداب اجتماعية راقية ترتبط ارتباطاً وثيقاً بصدق الإيمان."
-        ),
-        HadithEntry(
-            7, "ضبط الغضب", "عن أبي هريرة رضي الله عنه",
-            "أَنَّ رَجُلاً قَالَ لِلنَّبِيِّ ﷺ: أَوْصِنِي. قَالَ: «لا تَغْضَبْ». فَرَدَّدَ مِرَاراً، قَالَ: «لا تَغْضَبْ».",
-            "رواه البخاري",
-            "الحلم وكظم الغيظ يحمي الإنسان من الندم ويصون العلاقات."
-        ),
-        HadithEntry(
-            8, "الإحسان إلى كل كائن", "عن أبي يعلى شداد بن أوس رضي الله عنه",
-            "«إِنَّ اللهَ كَتَبَ الإِحْسَانَ عَلَى كُلِّ شَيْءٍ...»",
-            "رواه مسلم",
-            "الإتقان والرحمة والإحسان منهج حياة شامل لكل عمل."
-        )
+    private val curatedRiyad = listOf(
+        HadithItem(1, "«مَنْ سَلَكَ طَرِيقًا يَلْتَمِسُ فِيهِ عِلْمًا، سَهَّلَ اللَّهُ لَهُ بِهِ طَرِيقًا إِلَى الْجَنَّةِ».", "رياض الصالحين · رواه مسلم", "فضل طلب العلم النافع وتيسير سبل الخير."),
+        HadithItem(2, "«الْكَلِمَةُ الطَّيِّبَةُ صَدَقَةٌ، وَبِكُلِّ خَطْوَةٍ تَمْشِيهَا إِلَى الصَّلَاةِ صَدَقَةٌ».", "رياض الصالحين · متفق عليه", "أبواب الخير ميسّرة في القول الحسن والعمل اليومي."),
+        HadithItem(3, "«يَسِّرُوا وَلَا تُعَسِّرُوا، وَبَشِّرُوا وَلَا تُنَفِّرُوا».", "رياض الصالحين · متفق عليه", "منهج الرفق والتبشير في الدعوة والتعامل."),
+        HadithItem(4, "«تَبَسُّمُكَ فِي وَجْهِ أَخِيكَ لَكَ صَدَقَةٌ».", "رياض الصالحين · رواه الترمذي", "البشاشة وحسن اللقاء من أعظم أسباب الألفة."),
+        HadithItem(5, "«مَا نَقَصَتْ صَدَقَةٌ مِنْ مَالٍ، وَمَا زَادَ اللَّهُ عَبْدًا بِعَفْوٍ إِلَّا عِزًّا».", "رياض الصالحين · رواه مسلم", "الصدقة والعفو والتواضع تزيد البركة والرفعة."),
+        HadithItem(6, "«الرَّاحِمُونَ يَرْحَمُهُمُ الرَّحْمَنُ، ارْحَمُوا مَنْ فِي الْأَرْضِ يَرْحَمْكُمْ مَنْ فِي السَّمَاءِ».", "رياض الصالحين · رواه الترمذي", "الرحمة بالخلق سبب عظيم لرحمة الله.")
     )
 
-    private val adhkarGroups: Map<String, List<DhikrEntry>> = linkedMapOf(
-        "أذكار الصباح والمساء" to listOf(
-            DhikrEntry("أَعُوذُ بِاللَّهِ مِنَ الشَّيْطَانِ الرَّجِيمِ: آية الكرسي (اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ...)", 1, "تحفظ قارئها بإذن الله حتى يمسي أو يصبح."),
-            DhikrEntry("سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، عَدَدَ خَلْقِهِ، وَرِضَا نَفْسِهِ، وَزِنَةَ عَرْشِهِ، وَمِدَادَ كَلِمَاتِهِ.", 3, "من أعظم الأذكار أجراً ومضاعفة."),
-            DhikrEntry("بِسْمِ اللَّهِ الَّذِي لَا يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلَا فِي السَّمَاءِ وَهُوَ السَّمِيعُ الْعَلِيمُ.", 3, "لم يضره شيء بإذن الله."),
-            DhikrEntry("رَضِيتُ بِاللَّهِ رَبًّا، وَبِالْإِسْلَامِ دِينًا، وَبِمُحَمَّدٍ ﷺ نَبِيًّا.", 3, "كان حقاً على الله أن يرضيه يوم القيامة."),
-            DhikrEntry("اللَّهُمَّ أَنْتَ رَبِّي لَا إِلَٰهَ إِلَّا أَنْتَ، خَلَقْتَنِي وَأَنَا عَبْدُكَ... (سيد الاستغفار).", 1, "من قالها موقناً بها فمات من يومه دخل الجنة.")
-        ),
-        "أذكار بعد الصلاة" to listOf(
-            DhikrEntry("أَسْتَغْفِرُ اللَّهَ (ثلاثاً)، اللَّهُمَّ أَنْتَ السَّلَامُ وَمِنْكَ السَّلَامُ، تَبَارَكْتَ يَا ذَا الْجَلَالِ وَالْإِكْرَامِ.", 1, "سنة ثابتة عقب كل صلاة مفروضة."),
-            DhikrEntry("سُبْحَانَ اللَّهِ", 33, "تغفر الخطايا وإن كانت مثل زبد البحر."),
-            DhikrEntry("الْحَمْدُ لِلَّهِ", 33, "تملأ الميزان شكراً لله."),
-            DhikrEntry("اللَّهُ أَكْبَرُ", 33, "إتمام التسبيح والتحميد والتكبير."),
-            DhikrEntry("لَا إِلَٰهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ.", 1, "تمام المئة.")
-        ),
-        "أذكار النوم وأدعية قرآنية" to listOf(
-            DhikrEntry("بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا.", 1, "تذكير بنعمة الاستيقاظ من النوم."),
-            DhikrEntry("رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ.", 3, "أكثر دعاء النبي ﷺ."),
-            DhikrEntry("رَبَّنَا لَا تُزِغْ قُلُوبَنَا بَعْدَ إِذْ هَدَيْتَنَا وَهَبْ لَنَا مِنْ لَدُنْكَ رَحْمَةً ۚ إِنَّكَ أَنْتَ الْوَهَّابُ.", 1, "دعاء الثبات على الهداية.")
-        )
+    private val curatedSahih = listOf(
+        HadithItem(1, "«إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى».", "صحيح البخاري ومسلم", "إخلاص النية أساس قبول كل طاعة."),
+        HadithItem(2, "«خَيْرُكُمْ مَنْ تَعَلَّمَ الْقُرْآنَ وَعَلَّمَهُ».", "صحيح البخاري", "شرف أهل القرآن وتعلمه وتعليمه."),
+        HadithItem(3, "«مَنْ لَا يَرْحَمُ النَّاسَ لَا يَرْحَمُهُ اللَّهُ».", "صحيح البخاري ومسلم", "الرحمة سمة المؤمن الصادق في بيته ومجتمعه."),
+        HadithItem(4, "«الْمُسْلِمُ مَنْ سَلِمَ الْمُسْلِمُونَ مِنْ لِسَانِهِ وَيَدِهِ».", "صحيح البخاري ومسلم", "حفظ اللسان وكف الأذى من كمال الإسلام."),
+        HadithItem(5, "«كَلِمَتَانِ خَفِيفَتَانِ عَلَى اللِّسَانِ، ثَقِيلَتَانِ فِي الْمِيزَانِ، حَبِيبَتَانِ إِلَى الرَّحْمَنِ: سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، سُبْحَانَ اللَّهِ الْعَظِيمِ».", "صحيح البخاري ومسلم", "ذكر يسير عظيم الأجر في الميزان."),
+        HadithItem(6, "«أَحَبُّ الْأَعْمَالِ إِلَى اللَّهِ أَدْوَمُهَا وَإِنْ قَلَّ».", "صحيح البخاري ومسلم", "الاستمرار على القليل أفضل من الانقطاع.")
     )
 
-    private val seerahList = listOf(
-        SeerahEntry("عام الفيل (571م)", "المولد المبارك والنشأة الكريمة", "وُلد النبي محمد ﷺ في مكة المكرمة يتيماً، وعاش بين قبائل العرب صافي الفطرة حتى عُرف بين قومه بلقب «الصادق الأمين» لحسن خلقه وأمانته.", "بناء الثقة والأمانة يسبق كل رسالة ناجحة."),
-        SeerahEntry("40 عاماً قبل الهجرة", "نزول الوحي وبداية الرسالة", "في غار حراء نزل جبريل عليه السلام بأول كلمات الوحي: ﴿اقْرَأْ بِاسْمِ رَبِّكَ الَّذِي خَلَقَ﴾ فبدأت رحلة نورٍ وإصلاح للبشرية جمعاء.", "العلم والقراءة والتدبر أول مفاتيح النهضة."),
-        SeerahEntry("السنة 10 من البعثة", "الإسراء والمعراج", "أُكرم النبي ﷺ برحلة الإسراء من المسجد الحرام إلى المسجد الأقصى المبارك ثم المعراج إلى السماوات العلى، وفيها فُرضت الصلوات الخمس رحمةً بالأمة.", "مكانة المسجد الأقصى العظيمة وكون الصلاة صلة مباشرة بالسماء."),
-        SeerahEntry("1 هـ (622م)", "الهجرة النبوية المباركة", "هاجر النبي ﷺ مع صاحبه أبي بكر الصديق رضي الله عنه إلى المدينة المنورة، وبنى مسجد قباء والمسجد النبوي، وآخى بين المهاجرين والأنصار، ووضع وثيقة المدينة.", "التخطيط الدقيق والتوكل على الله وبناء المجتمع المتآخي."),
-        SeerahEntry("2 هـ", "يوم بدر العظيم", "كان أول نصر حاسم في التاريخ الإسلامي؛ فقد ظهر فيه صدق الثبات والشورى والدعاء والرحمة بالأسرى رغم قلة العدد والعدة.", "النصر من عند الله مع الأخذ بالأسباب والتشاور."),
-        SeerahEntry("6 هـ", "صلح الحديبية", "عقد النبي ﷺ اتفاق سلامٍ سماه القرآن الكريم «فتحاً مبيناً»، فانتشرت الدعوة في أمنٍ وطمأنينة ودخل الناس في دين الله أفواجاً.", "الحكمة وبعد النظر وتغليب السلام حين يحقق المصلحة العليا."),
-        SeerahEntry("8 هـ", "فتح مكة والصفح الجميل", "دخل النبي ﷺ مكة متواضعاً خاشعاً شاكراً لله، وعفا عن أهلها بقوله الخالد: «اذْهَبُوا فَأَنْتُمُ الطُّلَقَاءُ».", "العفو عند المقدرة أسمى مراتب القوة والأخلاق."),
-        SeerahEntry("10 هـ", "حجة الوداع", "ألقى النبي ﷺ خطبة الوداع الجامعة التي أرست قواعد المساواة وحفظ الحقوق والدماء والأموال والإحسان إلى النساء والتآخي بين الناس.", "قيم إنسانية خالدة صالحة لكل زمان ومكان.")
-    )
+    private val fallbackNames: List<DivineName> = listOf(
+        DivineName(1, "الله", "الإله الحق المستحق للعبادة وحده"),
+        DivineName(2, "الرحمن", "ذو الرحمة الواسعة الشاملة لجميع الخلق"),
+        DivineName(3, "الرحيم", "الذي يوصل رحمته الخاصة بعباده المؤمنين"),
+        DivineName(4, "الملك", "المتصرف في ملكه كيف يشاء"),
+        DivineName(5, "القدوس", "المنزه عن كل نقص وعيب"),
+        DivineName(6, "السلام", "السالم من النقص والمانح للأمن والسلام"),
+        DivineName(7, "المؤمن", "المصدق لعباده والمؤمّن لهم من الخوف"),
+        DivineName(8, "المهيمن", "الرقيب الشاهد الحافظ لكل شيء"),
+        DivineName(9, "العزيز", "الغالب القوي الذي لا يُغلب"),
+        DivineName(10, "الجبار", "الذي يجبر القلوب ويقهر الظالمين"),
+        DivineName(11, "المتكبر", "المتعالي عن صفات المخلوقين"),
+        DivineName(12, "الخالق", "المبدع للخلق من العدم"),
+        DivineName(13, "البارئ", "الموجد للمخلوقات بريئة متقنة"),
+        DivineName(14, "المصور", "الذي صوّر المخلوقات في أحسن صورة"),
+        DivineName(15, "الغفار", "كثير المغفرة والستر للذنوب"),
+        DivineName(16, "القهار", "الذي خضعت له جميع المخلوقات"),
+        DivineName(17, "الوهاب", "كثير العطايا والمنن بلا عوض"),
+        DivineName(18, "الرزاق", "المتكفل بأرزاق جميع المخلوقات"),
+        DivineName(19, "الفتاح", "الذي يفتح أبواب الرحمة والفرج والعلم"),
+        DivineName(20, "العليم", "المحيط علمه بكل شيء ظاهراً وباطناً"),
+        DivineName(21, "القابض", "الذي يقبض الأرزاق والأرواح بحكمة"),
+        DivineName(22, "الباسط", "الذي يوسع الرزق والرحمة لمن يشاء"),
+        DivineName(23, "الخافض", "الذي يخفض أهل الباطل والطغيان"),
+        DivineName(24, "الرافع", "الذي يرفع درجات أهل الإيمان والعلم"),
+        DivineName(25, "المعز", "مانح العزة والكرامة لمن يشاء"),
+        DivineName(26, "المذل", "الذي يذل المتكبرين بعدله"),
+        DivineName(27, "السميع", "الذي يسمع جميع الأصوات على اختلافها"),
+        DivineName(28, "البصير", "الذي يرى كل شيء مهما دقّ"),
+        DivineName(29, "الحكم", "الفاصل بين عباده بالعدل المطلق"),
+        DivineName(30, "العدل", "المنزه عن الظلم في قضائه وحكمه"),
+        DivineName(31, "اللطيف", "البر بعباده والخبير بدقائق الأمور"),
+        DivineName(32, "الخبير", "العالم ببواطن الأشياء وحقائقها"),
+        DivineName(33, "الحليم", "الذي لا يعاجل العصاة بالعقوبة"),
+        DivineName(34, "العظيم", "ذو العظمة والجلال في ذاته وصفاته"),
+        DivineName(35, "الغفور", "الساتر للذنوب المتجاوز عنها"),
+        DivineName(36, "الشكور", "الذي يقبل اليسير من العمل ويجزي به الكثير"),
+        DivineName(37, "العلي", "ذو العلو المطلق فوق خلقه"),
+        DivineName(38, "الكبير", "الأعظم من كل شيء شأناً وقدراً"),
+        DivineName(39, "الحفيظ", "الحافظ لخلقه وأعمالهم من الضياع"),
+        DivineName(40, "المقيت", "الموصل لكل مخلوق قوته وحاجته"),
+        DivineName(41, "الحسيب", "الكافي لعباده والمحاسب لهم بالعدل"),
+        DivineName(42, "الجليل", "المتصف بصفات الجلال والكمال"),
+        DivineName(43, "الكريم", "الواسع الجود الكثير الخير"),
+        DivineName(44, "الرقيب", "المطلع الذي لا يغيب عنه شيء"),
+        DivineName(45, "المجيب", "الذي يستجيب دعاء من دعاه"),
+        DivineName(46, "الواسع", "واسع الرحمة والعلم والملك والغنى"),
+        DivineName(47, "الحكيم", "الذي يضع كل شيء في موضعه الصحيح"),
+        DivineName(48, "الودود", "المحب لأوليائه والمحبوب في قلوبهم"),
+        DivineName(49, "المجيد", "عظيم الشرف والكرم والجمال"),
+        DivineName(50, "الباعث", "باعث الموتى يوم القيامة والرسل للناس"),
+        DivineName(51, "الشهيد", "الحاضر المطّلع على كل فعل وقول"),
+        DivineName(52, "الحق", "الثابت وجوده الذي لا يزول"),
+        DivineName(53, "الوكيل", "الذي يُتوكل عليه في كل الأمور"),
+        DivineName(54, "القوي", "ذو القوة التامة المطلقة"),
+        DivineName(55, "المتين", "الشديد القوة الذي لا يعتريه ضعف"),
+        DivineName(56, "الولي", "الناصر والمحب والمعين لأوليائه"),
+        DivineName(57, "الحميد", "المحمود على كل حال لكماله"),
+        DivineName(58, "المحصي", "الذي أحصى كل شيء عدداً"),
+        DivineName(59, "المبدئ", "الذي بدأ خلق الأشياء كلها"),
+        DivineName(60, "المعيد", "الذي يعيد الخلق بعد الفناء"),
+        DivineName(61, "المحيي", "واهب الحياة للقلوب والأبدان"),
+        DivineName(62, "المميت", "مقدّر الموت بحكمة وعدل"),
+        DivineName(63, "الحي", "ذي الحياة الكاملة الأزلية الأبدية"),
+        DivineName(64, "القيوم", "القائم بنفسه والمقيم لشؤون خلقه"),
+        DivineName(65, "الواجد", "الغني الذي لا يعوزه شيء"),
+        DivineName(66, "الماجد", "ذو المجد والكرم والكمال"),
+        DivineName(67, "الواحد", "المتفرد في ربوبيته وألوهيته"),
+        DivineName(68, "الأحد", "الذي لا شريك له ولا نظير"),
+        DivineName(69, "الصمد", "الذي تقصده الخلائق في جميع حاجاتها"),
+        DivineName(70, "القادر", "الذي يقدر على كل شيء"),
+        DivineName(71, "المقتدر", "تامّ القدرة النافذ المشيئة"),
+        DivineName(72, "المقدم", "الذي يقدم من يشاء بحكمته"),
+        DivineName(73, "المؤخر", "الذي يؤخر ما يشاء بحكمته"),
+        DivineName(74, "الأول", "الذي ليس قبله شيء"),
+        DivineName(75, "الآخر", "الذي ليس بعده شيء"),
+        DivineName(76, "الظاهر", "العالي فوق كل شيء"),
+        DivineName(77, "الباطن", "القريب العالم بكل خفي"),
+        DivineName(78, "الوالي", "المالك المتصرف في كل أمر"),
+        DivineName(79, "المتعالي", "المنزه عن كل نقص وعيب"),
+        DivineName(80, "البر", "العظيم الإحسان واللطف بعباده"),
+        DivineName(81, "التواب", "الذي يقبل توبة التائبين ويعينهم عليها"),
+        DivineName(82, "المنتقم", "المنصف من الظالمين بعد الإنذار"),
+        DivineName(83, "العفو", "الماحي للسيئات المتجاوز عن الذنوب"),
+        DivineName(84, "الرؤوف", "شديد الرحمة والرفق بعباده"),
+        DivineName(85, "مالك الملك", "صاحب الملك المطلق يعطي وينزع بحكمة"),
+        DivineName(86, "ذو الجلال والإكرام", "صاحب العظمة والهيبة والإحسان الواسع"),
+        DivineName(87, "المقسط", "العادل المنصف للمظلومين"),
+        DivineName(88, "الجامع", "الذي يجمع الخلائق ليوم لا ريب فيه"),
+        DivineName(89, "الغني", "المستغني عن كل ما سواه"),
+        DivineName(90, "المغني", "الذي يغني من يشاء من عباده"),
+        DivineName(91, "المانع", "الذي يمنع الضر أو العطاء لحكمة"),
+        DivineName(92, "الضار", "الذي لا يقع نفع ولا ضر إلا بإذنه"),
+        DivineName(93, "النافع", "مانح الخير والنفع لمن يشاء"),
+        DivineName(94, "النور", "نور السماوات والأرض وهادي القلوب"),
+        DivineName(95, "الهادي", "المرشد إلى طريق الحق والخير"),
+        DivineName(96, "البديع", "المبدع للكون على غير مثال سابق"),
+        DivineName(97, "الباقي", "الدائم الذي لا يفنى أبداً"),
+        DivineName(98, "الوارث", "الباقي بعد فناء جميع المخلوقات"),
+        DivineName(99, "الرشيد", "الذي يرشد عباده إلى الصواب"),
+        DivineName(100, "الصبور", "الذي لا يعجل في العقوبة ويحلم عن عباده")
+    ).take(99).mapIndexed { i, d -> d.copy(num = i + 1) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -192,33 +245,36 @@ class IslamicActivity : Activity() {
         showHub()
     }
 
+    override fun onDestroy() {
+        stopRuqyah()
+        handler.removeCallbacksAndMessages(null)
+        io.shutdownNow()
+        super.onDestroy()
+    }
+
     private fun dp(v: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
     ).toInt()
 
     private fun textSp(base: Float): Float = when (fontScaleIdx) {
         0 -> base
-        1 -> base + 3f
-        else -> base + 7f
+        1 -> base + 2.5f
+        else -> base + 6f
     }
 
-    private fun bgGradient(startHex: Int, endHex: Int, radiusDp: Int = 18, strokeHex: Int = 0, strokeDp: Int = 0): GradientDrawable {
-        return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(startHex, endHex)).apply {
+    private fun bgGradient(c1: Int, c2: Int, radiusDp: Int = 18, stroke: Int = 0x38FFFFFF, strokeDp: Int = 1): GradientDrawable {
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(c1, c2)).apply {
             cornerRadius = dp(radiusDp).toFloat()
-            if (strokeDp > 0 && strokeHex != 0) setStroke(dp(strokeDp), strokeHex)
+            if (strokeDp > 0) setStroke(dp(strokeDp), stroke)
         }
     }
 
-    private fun styleFocusable(v: View, normalStart: Int, normalEnd: Int, focusStart: Int, focusEnd: Int, radiusDp: Int = 18, stroke: Int = Color.parseColor("#FFD54F")) {
+    private fun styleFocusable(v: View, c1: Int, c2: Int, f1: Int, f2: Int, radiusDp: Int = 18, stroke: Int = Color.parseColor("#FFD54F")) {
         v.isFocusable = true
-        v.background = bgGradient(normalStart, normalEnd, radiusDp, Color.argb(50, 255, 255, 255), 1)
+        v.background = bgGradient(c1, c2, radiusDp, 0x38FFFFFF, 1)
         v.setOnFocusChangeListener { view, hasFocus ->
-            view.background = if (hasFocus) {
-                bgGradient(focusStart, focusEnd, radiusDp, stroke, 3)
-            } else {
-                bgGradient(normalStart, normalEnd, radiusDp, Color.argb(50, 255, 255, 255), 1)
-            }
-            view.animate().scaleX(if (hasFocus) 1.03f else 1f).scaleY(if (hasFocus) 1.03f else 1f).setDuration(120).start()
+            view.background = if (hasFocus) bgGradient(f1, f2, radiusDp, stroke, 3) else bgGradient(c1, c2, radiusDp, 0x38FFFFFF, 1)
+            view.animate().scaleX(if (hasFocus) 1.03f else 1f).scaleY(if (hasFocus) 1.03f else 1f).setDuration(110).start()
         }
     }
 
@@ -238,69 +294,64 @@ class IslamicActivity : Activity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(28), dp(22), dp(28), dp(18))
+            setPadding(dp(26), dp(20), dp(26), dp(18))
         }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
         }
 
         backBtn = TextView(this).apply {
             text = "↩ خروج"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(20), dp(10), dp(20), dp(10))
+            setPadding(dp(18), dp(9), dp(18), dp(9))
             styleFocusable(this, Color.parseColor("#134235"), Color.parseColor("#0B2A22"), Color.parseColor("#1E6B55"), Color.parseColor("#124738"), 16)
             setOnClickListener { handleBack() }
         }
-        header.addView(backBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)))
+        header.addView(backBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)))
 
         headerTitleTv = TextView(this).apply {
-            text = "المكتبة الإسلامية والتفسير"
+            text = "📚 المكتبة الإسلامية والتفسير"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
             typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            setPadding(dp(18), 0, dp(18), 0)
+            setPadding(dp(16), 0, dp(16), 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         header.addView(headerTitleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         fontBtn = TextView(this).apply {
             text = "الخط: كبير"
             setTextColor(Color.parseColor("#FFE082"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setPadding(dp(16), dp(8), dp(16), dp(8))
             styleFocusable(this, Color.parseColor("#1A3F33"), Color.parseColor("#102921"), Color.parseColor("#2E6B55"), Color.parseColor("#1B4738"), 16)
             setOnClickListener {
                 fontScaleIdx = (fontScaleIdx + 1) % 3
-                text = "الخط: " + when (fontScaleIdx) {
-                    0 -> "عادي"
-                    1 -> "كبير"
-                    else -> "ضخم"
-                }
+                text = "الخط: " + when (fontScaleIdx) { 0 -> "عادي"; 1 -> "كبير"; else -> "ضخم" }
                 when (currentSection) {
-                    Section.TAFSIR -> showTafsir()
+                    Section.TAFSIR_SURAH -> renderCurrentTafsirAyah()
                     Section.HADITH -> showHadith()
-                    Section.ADHKAR -> showAdhkar()
-                    Section.SEERAH -> showSeerah()
                     else -> {}
                 }
             }
         }
-        header.addView(fontBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)))
+        header.addView(fontBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)))
         col.addView(header)
 
         contentHost = FrameLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-                topMargin = dp(18)
+                topMargin = dp(14)
             }
         }
         col.addView(contentHost)
@@ -310,13 +361,23 @@ class IslamicActivity : Activity() {
     }
 
     private fun handleBack() {
-        if (currentSection == Section.HUB) finish() else showHub()
+        when (currentSection) {
+            Section.HUB -> finish()
+            Section.TAFSIR_SURAH -> showTafsirIndex()
+            else -> showHub()
+        }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         handleBack()
     }
+
+    private fun brighten(color: Int): Int = Color.rgb(
+        (Color.red(color) * 1.28f).toInt().coerceAtMost(255),
+        (Color.green(color) * 1.28f).toInt().coerceAtMost(255),
+        (Color.blue(color) * 1.28f).toInt().coerceAtMost(255)
+    )
 
     private fun showHub() {
         currentSection = Section.HUB
@@ -325,17 +386,19 @@ class IslamicActivity : Activity() {
         fontBtn.visibility = View.GONE
         contentHost.removeAllViews()
 
+        val scroll = ScrollView(this).apply { isFillViewport = true }
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(8), dp(6), dp(8), dp(14))
         }
         wrap.addView(TextView(this).apply {
-            text = "مكتبة إسلامية خفيفة ومريحة للعين للقراءة على شاشة التلفاز"
+            text = "متصلة سحابياً بواجهات القرآن الكريم والحديث الشريف — مريحة للعين وبخطوط واضحة"
             setTextColor(Color.parseColor("#B2DFDB"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(22))
+            setPadding(0, 0, 0, dp(16))
         })
 
         val grid = GridLayout(this).apply {
@@ -343,12 +406,11 @@ class IslamicActivity : Activity() {
             rowCount = 2
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-
         val items = listOf(
-            HubItem("📖", "التفسير الميسر", "معاني السور القصيرة وآية الكرسي بفوائدها", Color.parseColor("#0D523B"), Color.parseColor("#062B1F")) { showTafsir() },
-            HubItem("📜", "الأربعين النووية", "مختارات من جوامع الكلم والأحاديث الصحيحة", Color.parseColor("#1D4E6B"), Color.parseColor("#0E293B")) { showHadith() },
-            HubItem("📿", "حصن المسلم (الأذكار)", "أذكار الصباح والمساء وبعد الصلاة مع عدّاد تسبيح", Color.parseColor("#5C4312"), Color.parseColor("#302208")) { showAdhkar() },
-            HubItem("🕌", "محطات السيرة النبوية", "أهم أحداث السيرة مرتبة زمنياً بالدروس والعبر", Color.parseColor("#47265A"), Color.parseColor("#241130")) { showSeerah() }
+            HubItem("📖", "التفسير الكامل (١١٤ سورة)", "الميسّر • السعدي • ابن كثير آيةً بآية أونلاين", Color.parseColor("#0D523B"), Color.parseColor("#062B1F")) { showTafsirIndex() },
+            HubItem("📜", "موسوعة الحديث الشريف", "الأربعون النووية كاملة • رياض الصالحين • الصحيحان", Color.parseColor("#1D4E6B"), Color.parseColor("#0E293B")) { showHadith() },
+            HubItem("🎧", "الرقية الشرعية الصوتية", "كاملة أونلاين بصوت العفاسي والسديس والمعيقلي", Color.parseColor("#5C4312"), Color.parseColor("#302208")) { showRuqyah() },
+            HubItem("✨", "أسماء الله الحسنى والسبحة", "٩٩ اسماً مع الشرح + سبحة تفاعلية محفوظة", Color.parseColor("#47265A"), Color.parseColor("#241130")) { showNamesAndTasbeeh() }
         )
 
         var first: View? = null
@@ -356,291 +418,798 @@ class IslamicActivity : Activity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(26), dp(24), dp(26), dp(24))
+                setPadding(dp(22), dp(22), dp(22), dp(22))
                 styleFocusable(this, item.c1, item.c2, brighten(item.c1), brighten(item.c2), 24)
                 setOnClickListener { item.action() }
             }
             card.addView(TextView(this).apply {
                 text = item.icon
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 44f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
                 gravity = Gravity.CENTER
             })
             card.addView(TextView(this).apply {
                 text = item.title
                 setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                setPadding(0, dp(10), 0, dp(6))
+                setPadding(0, dp(8), 0, dp(6))
             })
             card.addView(TextView(this).apply {
                 text = item.desc
                 setTextColor(Color.parseColor("#E0F2F1"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 gravity = Gravity.CENTER
+                setLineSpacing(dp(3).toFloat(), 1.08f)
             })
             grid.addView(card, GridLayout.LayoutParams().apply {
-                width = dp(405)
-                height = dp(196)
-                setMargins(dp(12), dp(12), dp(12), dp(12))
+                width = dp(410)
+                height = dp(208)
+                setMargins(dp(12), dp(10), dp(12), dp(10))
             })
             if (first == null) first = card
         }
         wrap.addView(grid)
-        contentHost.addView(wrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        first?.post { first?.requestFocus() }
-    }
-
-    private fun brighten(color: Int): Int {
-        return Color.rgb(
-            (Color.red(color) * 1.3f).toInt().coerceAtMost(255),
-            (Color.green(color) * 1.3f).toInt().coerceAtMost(255),
-            (Color.blue(color) * 1.3f).toInt().coerceAtMost(255)
-        )
-    }
-
-    private fun makeReadingCard(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        layoutDirection = View.LAYOUT_DIRECTION_RTL
-        setPadding(dp(26), dp(22), dp(26), dp(22))
-        styleFocusable(
-            this,
-            Color.argb(215, 11, 46, 36), Color.argb(235, 7, 30, 24),
-            Color.argb(235, 18, 66, 51), Color.argb(245, 10, 44, 34),
-            radiusDp = 22
-        )
-    }
-
-    private fun showTafsir() {
-        currentSection = Section.TAFSIR
-        backBtn.text = "↩ المكتبة"
-        headerTitleTv.text = "📖 التفسير الميسر"
-        fontBtn.visibility = View.VISIBLE
-        contentHost.removeAllViews()
-
-        val scroll = ScrollView(this)
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(6), dp(4), dp(6), dp(24))
-        }
-        var first: View? = null
-        tafsirList.forEach { entry ->
-            val card = makeReadingCard()
-            card.addView(TextView(this).apply {
-                text = entry.title
-                setTextColor(Color.parseColor("#FFD54F"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(18f))
-                typeface = Typeface.DEFAULT_BOLD
-            })
-            card.addView(TextView(this).apply {
-                text = entry.ayah
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(21f))
-                setLineSpacing(dp(8).toFloat(), 1.15f)
-                setPadding(0, dp(10), 0, dp(10))
-            })
-            card.addView(TextView(this).apply {
-                text = "التفسير: ${entry.tafsir}"
-                setTextColor(Color.parseColor("#E0F2F1"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(16f))
-                setLineSpacing(dp(6).toFloat(), 1.1f)
-            })
-            card.addView(TextView(this).apply {
-                text = "✦ فائدة: ${entry.benefit}"
-                setTextColor(Color.parseColor("#A5D6A7"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(15f))
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(0, dp(10), 0, 0)
-            })
-            list.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(14)
-            })
-            if (first == null) first = card
-        }
-        scroll.addView(list)
+        scroll.addView(wrap)
         contentHost.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         first?.post { first?.requestFocus() }
     }
 
+    // ------------------------------------------------------------------
+    // 1. CLOUD TAFSIR (ALL 114 SURAHS: MUYASSAR / SAADI / IBN KATHIR)
+    // ------------------------------------------------------------------
+    private fun showTafsirIndex() {
+        currentSection = Section.TAFSIR_INDEX
+        backBtn.text = "↩ المكتبة"
+        headerTitleTv.text = "📖 التفسير الكامل (١١٤ سورة)"
+        fontBtn.visibility = View.GONE
+        contentHost.removeAllViews()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        val srcRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, 0, 0, dp(10))
+        }
+        listOf(
+            "muyassar" to "التفسير الميسّر",
+            "saadi" to "تفسير السعدي",
+            "ibnkathir" to "تفسير ابن كثير"
+        ).forEach { (id, lbl) ->
+            val act = activeTafsirSource == id
+            val chip = TextView(this).apply {
+                text = lbl
+                setTextColor(if (act) Color.rgb(15, 23, 42) else Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(18), dp(8), dp(18), dp(8))
+                styleFocusable(
+                    this,
+                    if (act) Color.parseColor("#FFD54F") else Color.parseColor("#134235"),
+                    if (act) Color.parseColor("#FFC107") else Color.parseColor("#0B2A22"),
+                    Color.parseColor("#FFE082"), Color.parseColor("#FFB300"), 16
+                )
+                setOnClickListener {
+                    activeTafsirSource = id
+                    showTafsirIndex()
+                }
+            }
+            srcRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        }
+        root.addView(srcRow)
+
+        val gridHost = FrameLayout(this)
+        root.addView(gridHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        contentHost.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        if (surahList.isNotEmpty()) {
+            fillSurahGrid(gridHost, surahList)
+            return
+        }
+        val loading = TextView(this).apply {
+            text = "⏳ جارٍ جلب قائمة الـ ١١٤ سورة من السحابة..."
+            setTextColor(Color.parseColor("#FFE082"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.CENTER
+        }
+        gridHost.addView(loading, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        io.execute {
+            val loaded = fetchSurahList()
+            handler.post {
+                if (isFinishing || currentSection != Section.TAFSIR_INDEX) return@post
+                surahList = loaded
+                gridHost.removeAllViews()
+                if (loaded.isEmpty()) {
+                    gridHost.addView(TextView(this).apply {
+                        text = "تعذّر الاتصال بخادم القرآن — تحقق من الإنترنت ثم أعد المحاولة."
+                        setTextColor(Color.parseColor("#FCA5A5"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                        gravity = Gravity.CENTER
+                    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                } else {
+                    fillSurahGrid(gridHost, loaded)
+                }
+            }
+        }
+    }
+
+    private fun fillSurahGrid(host: FrameLayout, list: List<SurahMeta>) {
+        val sv = ScrollView(this)
+        val grid = GridLayout(this).apply {
+            columnCount = 4
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(4), dp(4), dp(4), dp(22))
+        }
+        var first: View? = null
+        list.forEach { s ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                styleFocusable(this, Color.parseColor("#0D3B2E"), Color.parseColor("#07221B"), Color.parseColor("#186A53"), Color.parseColor("#0E4A37"), 16)
+                setOnClickListener { openSurahTafsir(s) }
+            }
+            card.addView(TextView(this).apply {
+                text = "${s.number}. ${s.name}"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            card.addView(TextView(this).apply {
+                text = "${s.ayahs} آية · ${if (s.type.equals("Meccan", true)) "مكية" else "مدنية"}"
+                setTextColor(Color.parseColor("#B2DFDB"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                gravity = Gravity.CENTER
+            })
+            grid.addView(card, GridLayout.LayoutParams().apply {
+                width = dp(212)
+                height = dp(76)
+                setMargins(dp(6), dp(6), dp(6), dp(6))
+            })
+            if (first == null) first = card
+        }
+        sv.addView(grid)
+        host.addView(sv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        first?.post { first?.requestFocus() }
+    }
+
+    private fun openSurahTafsir(surah: SurahMeta) {
+        currentSection = Section.TAFSIR_SURAH
+        activeSurah = surah
+        activeAyahIdx = 0
+        backBtn.text = "↩ السور"
+        val srcTitle = when (activeTafsirSource) {
+            "saadi" -> "السعدي"
+            "ibnkathir" -> "ابن كثير"
+            else -> "الميسّر"
+        }
+        headerTitleTv.text = "${surah.name} — تفسير $srcTitle"
+        fontBtn.visibility = View.VISIBLE
+        contentHost.removeAllViews()
+
+        contentHost.addView(TextView(this).apply {
+            text = "⏳ جارٍ تحميل آيات ${surah.name} وتفسير $srcTitle..."
+            setTextColor(Color.parseColor("#FFE082"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.CENTER
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        io.execute {
+            val loaded = fetchSurahTafsir(surah.number, activeTafsirSource)
+            handler.post {
+                if (isFinishing || currentSection != Section.TAFSIR_SURAH) return@post
+                activeTafsirAyahs = loaded
+                activeAyahIdx = 0
+                if (loaded.isEmpty()) {
+                    contentHost.removeAllViews()
+                    contentHost.addView(TextView(this).apply {
+                        text = "تعذّر تحميل التفسير حالياً — تحقق من الإنترنت وحاول مجدداً."
+                        setTextColor(Color.parseColor("#FCA5A5"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                        gravity = Gravity.CENTER
+                    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                } else {
+                    renderCurrentTafsirAyah()
+                }
+            }
+        }
+    }
+
+    private fun renderCurrentTafsirAyah() {
+        val surah = activeSurah ?: return
+        val ayahs = activeTafsirAyahs
+        if (ayahs.isEmpty()) return
+        activeAyahIdx = activeAyahIdx.coerceIn(0, ayahs.lastIndex)
+        val a = ayahs[activeAyahIdx]
+
+        contentHost.removeAllViews()
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        val ctrl = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, 0, 0, dp(10))
+        }
+        val prevBtn = TextView(this).apply {
+            text = "◀ الآية السابقة"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            styleFocusable(this, Color.parseColor("#134235"), Color.parseColor("#0B2A22"), Color.parseColor("#1E6B55"), Color.parseColor("#124738"), 14)
+            setOnClickListener { if (activeAyahIdx > 0) { activeAyahIdx--; renderCurrentTafsirAyah() } }
+        }
+        val nextBtn = TextView(this).apply {
+            text = "الآية التالية ▶"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            styleFocusable(this, Color.parseColor("#134235"), Color.parseColor("#0B2A22"), Color.parseColor("#1E6B55"), Color.parseColor("#124738"), 14)
+            setOnClickListener { if (activeAyahIdx < ayahs.lastIndex) { activeAyahIdx++; renderCurrentTafsirAyah() } }
+        }
+        val counter = TextView(this).apply {
+            text = "${surah.name}  ·  آية ${a.number} من ${ayahs.size}"
+            setTextColor(Color.parseColor("#FFD54F"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        ctrl.addView(prevBtn)
+        ctrl.addView(counter, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        ctrl.addView(nextBtn)
+        col.addView(ctrl)
+
+        val sv = ScrollView(this)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(24), dp(22), dp(24), dp(26))
+            background = bgGradient(0xDD0A2E23.toInt(), 0xEE051A14.toInt(), 22, 0x77FFD54F, 2)
+        }
+        body.addView(TextView(this).apply {
+            text = "﴿${a.text}﴾ (${a.number})"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(23f))
+            setLineSpacing(dp(10).toFloat(), 1.2f)
+            setPadding(0, 0, 0, dp(16))
+        })
+        body.addView(View(this).apply { setBackgroundColor(0x44FFD54F) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { bottomMargin = dp(14) })
+        body.addView(TextView(this).apply {
+            text = a.tafsir.ifBlank { "لا يوجد تفسير نصي متاح لهذه الآية في المصدر المحدد." }
+            setTextColor(Color.parseColor("#E0F2F1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(17.5f))
+            setLineSpacing(dp(8).toFloat(), 1.18f)
+        })
+        sv.addView(body)
+        col.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        contentHost.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        nextBtn.post { nextBtn.requestFocus() }
+    }
+
+    private fun fetchSurahList(): List<SurahMeta> {
+        val out = mutableListOf<SurahMeta>()
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL("https://api.alquran.cloud/v1/surah").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 9000
+                readTimeout = 10_000
+                setRequestProperty("Accept", "application/json")
+            }
+            if (conn.responseCode in 200..299) {
+                val arr = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("data") ?: JSONArray()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    out.add(
+                        SurahMeta(
+                            number = o.optInt("number", i + 1),
+                            name = o.optString("name", "سورة ${i + 1}"),
+                            ayahs = o.optInt("numberOfAyahs", 0),
+                            type = o.optString("revelationType", "Meccan")
+                        )
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            conn?.disconnect()
+        }
+        return out
+    }
+
+    private fun fetchSurahTafsir(surahNum: Int, source: String): List<TafsirAyah> {
+        val out = mutableListOf<TafsirAyah>()
+        val ayahsText = mutableMapOf<Int, String>()
+        // 1) Fetch Uthmani ayahs + Muyassar from AlQuran Cloud
+        var conn: HttpURLConnection? = null
+        try {
+            val edition = if (source == "ibnkathir") "ar.jalalayn" else "ar.muyassar"
+            conn = (URL("https://api.alquran.cloud/v1/surah/$surahNum/editions/quran-uthmani,$edition").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 9000
+                readTimeout = 12_000
+                setRequestProperty("Accept", "application/json")
+            }
+            if (conn.responseCode in 200..299) {
+                val data = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("data") ?: JSONArray()
+                val uth = data.optJSONObject(0)?.optJSONArray("ayahs") ?: JSONArray()
+                val taf = data.optJSONObject(1)?.optJSONArray("ayahs") ?: JSONArray()
+                for (i in 0 until uth.length()) {
+                    val ao = uth.optJSONObject(i) ?: continue
+                    val num = ao.optInt("numberInSurah", i + 1)
+                    val txt = ao.optString("text", "")
+                    ayahsText[num] = txt
+                    val tafTxt = taf.optJSONObject(i)?.optString("text", "").orEmpty()
+                    out.add(TafsirAyah(num, txt, tafTxt))
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            conn?.disconnect()
+        }
+
+        // 2) For Saadi (91), Ibn Kathir (14), or Muyassar (16), upgrade via Quran.com API v4
+        val quranComId = when (source) {
+            "saadi" -> 91
+            "ibnkathir" -> 14
+            else -> 16
+        }
+        var c2: HttpURLConnection? = null
+        try {
+            val u = "https://api.quran.com/api/v4/tafsirs/$quranComId/by_chapter/$surahNum?per_page=300"
+            c2 = (URL(u).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 9000
+                readTimeout = 12_000
+                setRequestProperty("Accept", "application/json")
+            }
+            if (c2.responseCode in 200..299) {
+                val arr = JSONObject(c2.inputStream.bufferedReader().use { it.readText() }).optJSONArray("tafsirs") ?: JSONArray()
+                if (arr.length() > 0 && ayahsText.isNotEmpty()) {
+                    val byNum = mutableMapOf<Int, String>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val key = o.optString("verse_key", "")
+                        val vNum = key.substringAfter(":").toIntOrNull() ?: (i + 1)
+                        val rawHtml = o.optString("text", "")
+                        val plain = Html.fromHtml(rawHtml).toString().trim()
+                        if (plain.isNotBlank()) byNum[vNum] = plain
+                    }
+                    if (byNum.isNotEmpty()) {
+                        return out.map { it.copy(tafsir = byNum[it.number] ?: it.tafsir) }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            c2?.disconnect()
+        }
+        return out
+    }
+
+    // ------------------------------------------------------------------
+    // 2. HADITH ENCYCLOPEDIA (CLOUD NAWAWI + RIYAD + SAHIH)
+    // ------------------------------------------------------------------
     private fun showHadith() {
         currentSection = Section.HADITH
         backBtn.text = "↩ المكتبة"
-        headerTitleTv.text = "📜 الأربعين النووية"
+        headerTitleTv.text = "📜 موسوعة الحديث الشريف"
         fontBtn.visibility = View.VISIBLE
         contentHost.removeAllViews()
 
-        val scroll = ScrollView(this)
-        val list = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(6), dp(4), dp(6), dp(24))
         }
-        var first: View? = null
-        hadithList.forEach { h ->
-            val card = makeReadingCard()
-            card.addView(TextView(this).apply {
-                text = "الحديث ${h.number}: ${h.title}  ·  (${h.source})"
-                setTextColor(Color.parseColor("#FFD54F"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(17f))
-                typeface = Typeface.DEFAULT_BOLD
-            })
-            card.addView(TextView(this).apply {
-                text = "${h.narrator}: ${h.text}"
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(20f))
-                setLineSpacing(dp(7).toFloat(), 1.15f)
-                setPadding(0, dp(10), 0, dp(10))
-            })
-            card.addView(TextView(this).apply {
-                text = "✦ المعنى المستفاد: ${h.lesson}"
-                setTextColor(Color.parseColor("#B2DFDB"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(15f))
-                typeface = Typeface.DEFAULT_BOLD
-            })
-            list.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(14)
-            })
-            if (first == null) first = card
-        }
-        scroll.addView(list)
-        contentHost.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        first?.post { first?.requestFocus() }
-    }
-
-    private fun showAdhkar() {
-        currentSection = Section.ADHKAR
-        backBtn.text = "↩ المكتبة"
-        headerTitleTv.text = "📿 حصن المسلم (اضغط موافق للتسبيح)"
-        fontBtn.visibility = View.VISIBLE
-        contentHost.removeAllViews()
-
-        val scroll = ScrollView(this)
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(6), dp(4), dp(6), dp(24))
+            setPadding(0, 0, 0, dp(10))
         }
-        var first: View? = null
-        adhkarGroups.forEach { (groupName, entries) ->
-            list.addView(TextView(this).apply {
-                text = groupName
-                setTextColor(Color.parseColor("#FFD54F"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+        listOf(
+            "nawawi" to "الأربعون النووية (كاملة)",
+            "riyad" to "رياض الصالحين",
+            "sahih" to "مختارات الصحيحين"
+        ).forEach { (id, lbl) ->
+            val act = activeHadithTab == id
+            val chip = TextView(this).apply {
+                text = lbl
+                setTextColor(if (act) Color.rgb(15, 23, 42) else Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(6), dp(12), dp(6), dp(8))
-            })
-            entries.forEach { d ->
-                var remaining = d.count
-                val card = makeReadingCard()
-                val textTv = TextView(this).apply {
-                    text = d.text
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(19f))
-                    setLineSpacing(dp(6).toFloat(), 1.15f)
-                }
-                val bottomRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    layoutDirection = View.LAYOUT_DIRECTION_RTL
-                    setPadding(0, dp(10), 0, 0)
-                }
-                val rewardTv = TextView(this).apply {
-                    text = d.reward
-                    setTextColor(Color.parseColor("#B2DFDB"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(14f))
-                }
-                val counterBadge = TextView(this).apply {
-                    text = "المتبقي: $remaining"
-                    setTextColor(Color.parseColor("#111A14"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    setPadding(dp(18), dp(6), dp(18), dp(6))
-                    background = bgGradient(Color.parseColor("#FFD54F"), Color.parseColor("#FFC107"), 14)
-                }
-                bottomRow.addView(rewardTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                bottomRow.addView(counterBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                card.addView(textTv)
-                card.addView(bottomRow)
+                setPadding(dp(18), dp(8), dp(18), dp(8))
+                styleFocusable(
+                    this,
+                    if (act) Color.parseColor("#FFD54F") else Color.parseColor("#1D4E6B"),
+                    if (act) Color.parseColor("#FFC107") else Color.parseColor("#0E293B"),
+                    Color.parseColor("#FFE082"), Color.parseColor("#FFB300"), 16
+                )
+                setOnClickListener { activeHadithTab = id; showHadith() }
+            }
+            tabs.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        }
+        root.addView(tabs)
 
-                card.setOnClickListener {
-                    if (remaining > 0) {
-                        remaining--
-                        if (remaining == 0) {
-                            counterBadge.text = "✔ تم بحمد الله"
-                            counterBadge.setTextColor(Color.WHITE)
-                            counterBadge.background = bgGradient(Color.parseColor("#2E7D32"), Color.parseColor("#1B5E20"), 14)
-                        } else {
-                            counterBadge.text = "المتبقي: $remaining"
-                        }
-                    } else {
-                        remaining = d.count
-                        counterBadge.text = "المتبقي: $remaining"
-                        counterBadge.setTextColor(Color.parseColor("#111A14"))
-                        counterBadge.background = bgGradient(Color.parseColor("#FFD54F"), Color.parseColor("#FFC107"), 14)
-                    }
+        val host = FrameLayout(this)
+        root.addView(host, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        contentHost.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        if (activeHadithTab == "riyad") {
+            renderHadithCards(host, curatedRiyad)
+        } else if (activeHadithTab == "sahih") {
+            renderHadithCards(host, curatedSahih)
+        } else {
+            host.addView(TextView(this).apply {
+                text = "⏳ جارٍ جلب الأربعين النووية كاملة من السحابة..."
+                setTextColor(Color.parseColor("#FFE082"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                gravity = Gravity.CENTER
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            io.execute {
+                val list = fetchNawawiCloud()
+                handler.post {
+                    if (isFinishing || currentSection != Section.HADITH || activeHadithTab != "nawawi") return@post
+                    host.removeAllViews()
+                    renderHadithCards(host, if (list.isNotEmpty()) list else curatedSahih)
                 }
-                list.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(12)
-                })
-                if (first == null) first = card
             }
         }
-        scroll.addView(list)
-        contentHost.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        first?.post { first?.requestFocus() }
     }
 
-    private fun showSeerah() {
-        currentSection = Section.SEERAH
-        backBtn.text = "↩ المكتبة"
-        headerTitleTv.text = "🕌 محطات السيرة النبوية"
-        fontBtn.visibility = View.VISIBLE
-        contentHost.removeAllViews()
+    private fun fetchNawawiCloud(): List<HadithItem> {
+        val out = mutableListOf<HadithItem>()
+        var conn: HttpURLConnection? = null
+        try {
+            val url = "https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/ara-nawawi.min.json"
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 9000
+                readTimeout = 12_000
+                setRequestProperty("Accept", "application/json")
+            }
+            if (conn.responseCode in 200..299) {
+                val arr = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("hadiths") ?: JSONArray()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val num = o.optInt("hadithnumber", i + 1)
+                    val txt = o.optString("text", "").trim()
+                    if (txt.isNotBlank()) {
+                        out.add(HadithItem(num, txt, "الأربعون النووية · الحديث $num", "تدبّر معنى الحديث واعمل به في يومك."))
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        } finally {
+            conn?.disconnect()
+        }
+        return out
+    }
 
-        val scroll = ScrollView(this)
-        val list = LinearLayout(this).apply {
+    private fun renderHadithCards(host: FrameLayout, list: List<HadithItem>) {
+        val sv = ScrollView(this)
+        val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(6), dp(4), dp(6), dp(24))
         }
         var first: View? = null
-        seerahList.forEach { s ->
-            val card = makeReadingCard()
+        list.forEach { h ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(22), dp(18), dp(22), dp(18))
+                styleFocusable(this, 0xD80E3145.toInt(), 0xE8081F2D.toInt(), 0xF0174B66.toInt(), 0xF00E3348.toInt(), 20)
+            }
             card.addView(TextView(this).apply {
-                text = "${s.year}  ·  ${s.title}"
+                text = h.source
                 setTextColor(Color.parseColor("#FFD54F"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(18f))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(15.5f))
                 typeface = Typeface.DEFAULT_BOLD
             })
             card.addView(TextView(this).apply {
-                text = s.details
+                text = h.text
                 setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(17f))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(18.5f))
                 setLineSpacing(dp(7).toFloat(), 1.15f)
                 setPadding(0, dp(8), 0, dp(8))
             })
             card.addView(TextView(this).apply {
-                text = "✦ العبرة: ${s.lesson}"
-                setTextColor(Color.parseColor("#A5D6A7"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(15f))
-                typeface = Typeface.DEFAULT_BOLD
+                text = "✦ ${h.lesson}"
+                setTextColor(Color.parseColor("#B2DFDB"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp(14f))
             })
-            list.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(14)
-            })
+            col.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
             if (first == null) first = card
         }
-        scroll.addView(list)
-        contentHost.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        sv.addView(col)
+        host.addView(sv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         first?.post { first?.requestFocus() }
     }
 
+    // ------------------------------------------------------------------
+    // 3. ONLINE AUDIO RUQYAH SHAR'IYYAH
+    // ------------------------------------------------------------------
+    private fun showRuqyah() {
+        currentSection = Section.RUQYAH
+        backBtn.text = "↩ المكتبة"
+        headerTitleTv.text = "🎧 الرقية الشرعية الصوتية"
+        fontBtn.visibility = View.GONE
+        contentHost.removeAllViews()
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val statusTv = TextView(this).apply {
+            text = if (ruqyahPlayingUrl.isNotBlank()) "🔊 قيد التشغيل حالياً — اضغط على أي مقطع للتبديل أو «إيقاف»" else "اختر القارئ للاستماع للرقية الشرعية والقرآن الكريم بجودة عالية أونلاين"
+            setTextColor(Color.parseColor("#FFE082"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), 0, dp(8), dp(12))
+        }
+        col.addView(statusTv)
+
+        val sv = ScrollView(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(6), dp(4), dp(6), dp(22))
+        }
+
+        val stopBtn = TextView(this).apply {
+            text = "⏹ إيقاف التشغيل الصوتي"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            styleFocusable(this, Color.parseColor("#7F1D1D"), Color.parseColor("#5C1313"), Color.parseColor("#B91C1C"), Color.parseColor("#7F1D1D"), 14)
+            setOnClickListener {
+                stopRuqyah()
+                statusTv.text = "تم إيقاف التشغيل الصوتي."
+            }
+        }
+        list.addView(stopBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+
+        var first: View? = null
+        ruqyahTracks.forEach { tr ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(22), dp(16), dp(22), dp(16))
+                styleFocusable(this, 0xDD46320B.toInt(), 0xEE2B1E06.toInt(), 0xF06E4F12.toInt(), 0xF04A340B.toInt(), 18)
+                setOnClickListener {
+                    playRuqyah(tr, statusTv)
+                }
+            }
+            val meta = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            meta.addView(TextView(this).apply {
+                text = "🎧 ${tr.title}"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            meta.addView(TextView(this).apply {
+                text = tr.reciter
+                setTextColor(Color.parseColor("#FFE082"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                setPadding(0, dp(4), 0, 0)
+            })
+            card.addView(meta, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            card.addView(TextView(this).apply {
+                text = "▶ تشغيل"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            list.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+            if (first == null) first = card
+        }
+        sv.addView(list)
+        col.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        contentHost.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        first?.post { first?.requestFocus() }
+    }
+
+    private fun playRuqyah(tr: RuqyahTrack, statusTv: TextView, useFallback: Boolean = false) {
+        stopRuqyah()
+        val url = if (useFallback) tr.fallbackUrl else tr.url
+        ruqyahPlayingUrl = url
+        statusTv.text = "⏳ جارٍ الاتصال بـ ${tr.reciter}..."
+        io.execute {
+            try {
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build()
+                    )
+                    setDataSource(url)
+                    setOnPreparedListener {
+                        start()
+                        handler.post { statusTv.text = "🔊 يعمل الآن: ${tr.title} — ${tr.reciter}" }
+                    }
+                    setOnCompletionListener {
+                        handler.post {
+                            ruqyahPlayingUrl = ""
+                            statusTv.text = "✔ انتهى المقطع — بارك الله فيكم."
+                        }
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        if (!useFallback && tr.fallbackUrl.isNotBlank() && tr.fallbackUrl != tr.url) {
+                            handler.post { playRuqyah(tr, statusTv, useFallback = true) }
+                        } else {
+                            handler.post {
+                                ruqyahPlayingUrl = ""
+                                statusTv.text = "تعذّر تشغيل هذا المقطع حالياً — جرّب قارئاً آخر."
+                            }
+                        }
+                        true
+                    }
+                    prepareAsync()
+                }
+                ruqyahPlayer = mp
+            } catch (_: Throwable) {
+                handler.post { statusTv.text = "تعذّر بدء البث الصوتي." }
+            }
+        }
+    }
+
+    private fun stopRuqyah() {
+        ruqyahPlayingUrl = ""
+        try { ruqyahPlayer?.stop() } catch (_: Throwable) { }
+        try { ruqyahPlayer?.release() } catch (_: Throwable) { }
+        ruqyahPlayer = null
+    }
+
+    // ------------------------------------------------------------------
+    // 4. 99 NAMES OF ALLAH + SAVED ELECTRONIC TASBEEH
+    // ------------------------------------------------------------------
+    private fun showNamesAndTasbeeh() {
+        currentSection = Section.NAMES_TASBEEH
+        backBtn.text = "↩ المكتبة"
+        headerTitleTv.text = "✨ أسماء الله الحسنى والسبحة"
+        fontBtn.visibility = View.GONE
+        contentHost.removeAllViews()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        // Interactive Tasbeeh header bar with persistent saved counter
+        val phrases = listOf("سبحان الله", "الحمد لله", "الله أكبر", "لا إله إلا الله", "أستغفر الله العظيم")
+        var phraseIdx = prefs.getInt("tasbeeh_phrase_idx", 0).coerceIn(0, phrases.lastIndex)
+        var count = prefs.getInt("tasbeeh_total", 0)
+
+        val tasbeehBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+            background = bgGradient(0xEE3B1D50.toInt(), 0xEE210E30.toInt(), 20, 0x99FFD54F, 2)
+        }
+        val countTv = TextView(this).apply {
+            text = "${phrases[phraseIdx]}  ·  العدّاد: $count"
+            setTextColor(Color.parseColor("#FFD54F"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val tapBtn = TextView(this).apply {
+            text = "📿 سبّح (+1)"
+            setTextColor(Color.rgb(15, 23, 42))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(22), dp(10), dp(22), dp(10))
+            styleFocusable(this, Color.parseColor("#FFD54F"), Color.parseColor("#FFC107"), Color.parseColor("#FFE082"), Color.parseColor("#FFB300"), 14)
+            setOnClickListener {
+                count++
+                prefs.edit().putInt("tasbeeh_total", count).apply()
+                countTv.text = "${phrases[phraseIdx]}  ·  العدّاد: $count"
+            }
+        }
+        val switchBtn = TextView(this).apply {
+            text = "تغيير الذكر"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            styleFocusable(this, Color.parseColor("#4C1D95"), Color.parseColor("#3B0764"), Color.parseColor("#6D28D9"), Color.parseColor("#4C1D95"), 14)
+            setOnClickListener {
+                phraseIdx = (phraseIdx + 1) % phrases.size
+                prefs.edit().putInt("tasbeeh_phrase_idx", phraseIdx).apply()
+                countTv.text = "${phrases[phraseIdx]}  ·  العدّاد: $count"
+            }
+        }
+        val resetBtn = TextView(this).apply {
+            text = "تصفير"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            styleFocusable(this, Color.parseColor("#7F1D1D"), Color.parseColor("#450A0A"), Color.parseColor("#B91C1C"), Color.parseColor("#7F1D1D"), 14)
+            setOnClickListener {
+                count = 0
+                prefs.edit().putInt("tasbeeh_total", 0).apply()
+                countTv.text = "${phrases[phraseIdx]}  ·  العدّاد: 0"
+            }
+        }
+        tasbeehBar.addView(countTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        tasbeehBar.addView(tapBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+        tasbeehBar.addView(switchBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+        tasbeehBar.addView(resetBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+        root.addView(tasbeehBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+
+        val sv = ScrollView(this)
+        val grid = GridLayout(this).apply {
+            columnCount = 3
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(4), dp(4), dp(4), dp(22))
+        }
+        fallbackNames.forEach { dn ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                styleFocusable(this, 0xD8153330.toInt(), 0xEE0C1F1D.toInt(), 0xF022544F.toInt(), 0xF0153A36.toInt(), 18)
+            }
+            card.addView(TextView(this).apply {
+                text = "${dn.num}. ${dn.name}"
+                setTextColor(Color.parseColor("#FFD54F"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            })
+            card.addView(TextView(this).apply {
+                text = dn.meaning
+                setTextColor(Color.parseColor("#E0F2F1"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(6), 0, 0)
+                setLineSpacing(dp(3).toFloat(), 1.08f)
+            })
+            grid.addView(card, GridLayout.LayoutParams().apply {
+                width = dp(286)
+                height = dp(104)
+                setMargins(dp(7), dp(7), dp(7), dp(7))
+            })
+        }
+        sv.addView(grid)
+        root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        contentHost.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        tapBtn.post { tapBtn.requestFocus() }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
-            handleBack()
-            return true
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                handleBack()
+                return true
+            }
+            if (currentSection == Section.TAFSIR_SURAH) {
+                if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && activeAyahIdx < activeTafsirAyahs.lastIndex) {
+                    activeAyahIdx++
+                    renderCurrentTafsirAyah()
+                    return true
+                }
+                if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && activeAyahIdx > 0) {
+                    activeAyahIdx--
+                    renderCurrentTafsirAyah()
+                    return true
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }

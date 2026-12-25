@@ -370,8 +370,11 @@ object SettingsStore {
     const val KEY_ACTIVE_PROFILE_ID = "activeProfileId"
     const val KEY_KAHF_DONE_DATE = "kahfDoneDate"
     const val KEY_ADDON_SHOW_GAMES = "addonShowGamesGrid"
+    const val KEY_ADDON_SHOW_CLEANER = "addonShowCleanerGrid"
     const val KEY_ADDON_SHOW_ISLAMIC = "addonShowIslamicGrid"
     const val KEY_ADDON_SHOW_LIVE_WP = "addonShowLiveWpGrid"
+    const val KEY_SHOW_FRIDAY_KAHF = "showFridayKahfPill"
+    const val KEY_ADHAN_BACKGROUND_MODE = "adhanBackgroundMode"
     const val KEY_LIVEWP_SOURCE = "liveWpSource"
     const val KEY_LIVEWP_SOUND = "liveWpSound"
     const val KEY_LIVEWP_TIMER_MIN = "liveWpTimerMin"
@@ -3136,10 +3139,11 @@ object SettingsStore {
         )
     }
 
-    /** True only on Fridays from Fajr until end of Friday prayer / Asr window if not already completed today. */
+    /** True only on Fridays from Fajr until end of Friday prayer / Asr window if enabled and not already completed today. */
     fun isFridayKahfWindow(context: Context): Boolean {
-        if (isKahfDoneToday(context)) return false
         val sp = prefs(context)
+        if (!getBooleanSafely(sp, KEY_SHOW_FRIDAY_KAHF, true)) return false
+        if (isKahfDoneToday(context)) return false
         val locRaw = getStringSafely(sp, KEY_LOCATION, "")
         val loc = try { org.json.JSONObject(locRaw) } catch (_: Throwable) { org.json.JSONObject() }
         val tzId = loc.optString("timeZone", "auto")

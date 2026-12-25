@@ -34,13 +34,17 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
 
         val prefs = SettingsStore.prefs(context)
         if (!SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANENABLED, true)) return
+        val bgMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "always")
         val scope = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANSCOPE, "both")
         val isHomeFg = com.wael.tvlauncher.setup.HomeButtonService.isMainForeground
         val isSsFg = com.wael.tvlauncher.screensaver.ScreensaverDreamService.isActive
-        if (scope == "home" && !isHomeFg && isSsFg) return
+        if (scope == "off") return
+        if (bgMode == "launcher_only" && !isHomeFg && !isSsFg) return
+        if ((scope == "home" || scope == "main") && !isHomeFg) return
         if (scope == "screensaver" && !isSsFg) return
-        val autoPlay = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANAUTOPLAY, true)
-        val playMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANPLAYMODE, "snippet")
+        val autoPlayRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANAUTOPLAY, "auto")
+        val autoPlay = autoPlayRaw != "false" && autoPlayRaw != "manual"
+        val playMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANPLAYMODE, "full")
         val shortMode = playMode == "snippet"
         val reminderSound = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANREMINDERSOUND, false)
 

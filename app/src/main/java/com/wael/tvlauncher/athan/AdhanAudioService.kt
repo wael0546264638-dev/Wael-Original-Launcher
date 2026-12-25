@@ -69,6 +69,17 @@ class AdhanAudioService : Service() {
         val triggerAt = intent?.getLongExtra("triggerAt", 0L) ?: 0L
         val prayerExtra = intent?.getStringExtra("prayer")?.trim().orEmpty()
         if (!isTestPlayback) {
+            if (!SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANENABLED, true)) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            val bgMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "always")
+            val isHomeFg = com.wael.tvlauncher.setup.HomeButtonService.isMainForeground
+            val isSsFg = com.wael.tvlauncher.screensaver.ScreensaverDreamService.isActive
+            if (bgMode == "launcher_only" && !isHomeFg && !isSsFg) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
             // Strict time-window guard: never start adhan audio late or with an invalid clock.
             if (!AdhanGuard.isSystemTimeValid(nowMs)) {
                 stopSelf()

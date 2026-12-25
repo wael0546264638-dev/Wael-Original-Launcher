@@ -172,17 +172,27 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private var toolsBtn: Button? = null
     private var btnHomeSetup: Button? = null
     private var btnUpdate: Button? = null
-    private var profileBtn: Button? = null
     private var kahfPill: Button? = null
     private var wifiPill: Button? = null
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiCallbackRegistered = false
     private var screenOffOverlay: View? = null
     private var sleepDimOverlay: View? = null
-    private var sleepPlayer: android.media.MediaPlayer? = null
-    private var sleepEndTimeMs: Long = 0L
-    private var sleepTotalMs: Long = 0L
-    private var sleepTickRunnable: Runnable? = null
+    private val sleepModeListener = object : SleepModeManager.Listener {
+        override fun onSleepDimChanged(alpha: Float, active: Boolean) {
+            runOnUiThread {
+                sleepDimOverlay?.let { dim ->
+                    dim.visibility = if (active) View.VISIBLE else View.GONE
+                    dim.alpha = alpha.coerceIn(0f, 0.95f)
+                }
+            }
+        }
+        override fun onSleepFinished() {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) enterScreenOff()
+            }
+        }
+    }
 
     private var cardGhost: View? = null
     private var adhkarGhost: View? = null
@@ -1094,11 +1104,6 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         btnHomeSetup?.tag = "home_setup"
         btnUpdate?.tag = "update_app"
 
-        val activeProf = try { SettingsStore.getActiveProfile(this) } catch (_: Throwable) { null }
-        profileBtn = glassPill("${activeProf?.icon ?: "👤"} ${activeProf?.name ?: "الملف الشخصي"}", 0) {
-            collapseToolsIfUnpinned()
-            showFamilyProfilesDialog()
-        }.apply { tag = "profile" }
         kahfPill = glassPill("📖 سورة الكهف", 0) {
             collapseToolsIfUnpinned()
             startActivity(
@@ -1116,7 +1121,6 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         topBar.addView(btnApps)
         topBar.addView(btnDeviceSettings)
         topBar.addView(toolsBtn)
-        topBar.addView(profileBtn)
         topBar.addView(kahfPill)
         topBar.addView(btnHomeSetup)
         topBar.addView(btnUpdate)
@@ -1146,10 +1150,6 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val rp = glassPill("الإذاعة", R.drawable.ic_pill_radio) { toggleRadioQuick() }.apply { tag = "radio" }
         radioPill = rp
         toolsInline.addView(rp)
-        toolsInline.addView(glassPill("🌙 النوم الهادئ", 0) {
-            collapseToolsIfUnpinned()
-            showSleepModeDialog()
-        }.apply { tag = "sleep" })
         toolsInline.addView(glassPill("⚡ تسريع وتحكم", 0) {
             collapseToolsIfUnpinned()
             showQuickBoostDialog()
@@ -1758,6 +1758,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         try { syncWallpaperRotateTimer() } catch (_: Throwable) { }
         try { nativeHome?.resumeAnimations() } catch (_: Throwable) { }
         try { smartNotifEngine?.start() } catch (_: Throwable) { }
+        try { SleepModeManager.attachListener(sleepModeListener) } catch (_: Throwable) { }
         try { resetScreensaverIdleTimer() } catch (_: Throwable) { }
         if (homeInitialized) {
             val replayLightKeys: Set<String>
@@ -1831,6 +1832,13 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
     override fun onStop() {
         com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = false
+        try {
+            val sp = SettingsStore.prefs(this)
+            val bgMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "always")
+            if (bgMode == "launcher_only" && com.wael.tvlauncher.athan.AdhanAudioService.isPlaying) {
+                com.wael.tvlauncher.athan.AdhanAudioService.stop(this)
+            }
+        } catch (_: Throwable) { }
         super.onStop()
     }
 
@@ -2223,15 +2231,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     }
 
     private fun updateProfileButtonLabel() {
-        val btn = profileBtn ?: return
-        val prof = try { SettingsStore.getActiveProfile(this) } catch (_: Throwable) { return }
-        val sp = SettingsStore.prefs(this)
-        val label = "${prof.icon} ${prof.name}"
-        ColorEngine.registerPill(btn, 0, label)
-        val alpha = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARALPHA, 0.78f)
-        val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
-        val circular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
-        ColorEngine.applyPillState(btn, resources.displayMetrics.density, alpha, scale, accentColor, circular, focused = btn.hasFocus())
+        // Profile management moved to SettingsActivity to keep the home top bar clean.
+        try { clockWidget?.forceRefreshNow() } catch (_: Throwable) { }
     }
 
     private fun updateKahfButtonVisibility() {
@@ -2414,218 +2415,15 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     }
 
     private fun showSleepModeDialog() {
-        val sp = SettingsStore.prefs(this)
-        val durations = listOf(15, 30, 45, 60, 90, 120)
-        val audioChoices = listOf(
-            "quran_radio" to ("إذاعة القرآن الكريم" to "https://stream.radiojar.com/8s5u5tpdtwzuv"),
-            "tilawa" to ("تلاوة خاشعة هادئة" to "https://server8.mp3quran.net/afs/018.mp3"),
-            "rain" to ("مطر هادئ" to "https://archive.org/download/relaxing-rain-sounds-1-hour/Rain%20Sounds.mp3"),
-            "ocean" to ("أمواج البحر" to "https://archive.org/download/OceanWavesSounds_201809/Ocean%20Waves%20Sounds.mp3"),
-            "night_forest" to ("غابة ليلية" to "https://archive.org/download/NightForestCrickets/Night%20Forest.mp3"),
-            "none" to ("بدون صوت" to "")
-        )
-        var selectedMin = 30
-        var selectedAudioId = SettingsStore.getStringSafely(sp, SettingsStore.KEY_SLEEP_AUDIO_ID, "quran_radio")
-
-        val dlg = android.app.Dialog(this)
-        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(22), dp(18), dp(22), dp(18))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.argb(244, 14, 21, 36))
-                setStroke(dp(1), Color.argb(150, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
-            }
-        }
-        val statusTv = TextView(this).apply {
-            val rem = if (sleepEndTimeMs > System.currentTimeMillis()) ((sleepEndTimeMs - System.currentTimeMillis()) / 60000L + 1) else 0L
-            text = if (rem > 0L) "المؤقت نشط الآن — متبقي حوالي $rem دقيقة" else "اختر مدة النوم والصوت الهادئ (يُخفَّض الصوت وتُعتم الشاشة تدريجياً ثم تنطفئ)"
-            textSize = 12.5f
-            setTextColor(Color.rgb(203, 213, 225))
-            setPadding(0, dp(4), 0, dp(10))
-        }
-        root.addView(TextView(this).apply {
-            text = "🌙 وضع النوم الهادئ"
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-        })
-        root.addView(statusTv)
-
-        val durRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val durBtns = mutableListOf<Button>()
-        durations.forEach { m ->
-            val b = Button(this).apply {
-                text = "$m د"
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setOnClickListener {
-                    selectedMin = m
-                    durBtns.forEachIndexed { idx, bb ->
-                        val active = durations[idx] == selectedMin
-                        bb.background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.9f, accentColor, active)
-                        bb.setTextColor(if (active) Color.rgb(15, 23, 42) else Color.WHITE)
-                    }
-                }
-                val active = m == selectedMin
-                background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.9f, accentColor, active)
-                setTextColor(if (active) Color.rgb(15, 23, 42) else Color.WHITE)
-            }
-            durBtns.add(b)
-            durRow.addView(b, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(4) })
-        }
-        root.addView(durRow)
-
-        root.addView(TextView(this).apply {
-            text = "الصوت الهادئ المرافق:"
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(12), 0, dp(6))
-        })
-        val audioBtns = mutableListOf<Button>()
-        val audioCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        audioChoices.forEach { (id, pair) ->
-            val b = Button(this).apply {
-                text = pair.first
-                isAllCaps = false
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                val active = id == selectedAudioId
-                background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.85f, accentColor, active)
-                setTextColor(if (active) Color.rgb(15, 23, 42) else Color.WHITE)
-                setOnClickListener {
-                    selectedAudioId = id
-                    audioBtns.forEachIndexed { idx, bb ->
-                        val act = audioChoices[idx].first == selectedAudioId
-                        bb.background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.85f, accentColor, act)
-                        bb.setTextColor(if (act) Color.rgb(15, 23, 42) else Color.WHITE)
-                    }
-                }
-            }
-            audioBtns.add(b)
-            audioCol.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)).apply { bottomMargin = dp(4) })
-        }
-        root.addView(audioCol)
-
-        val actRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(10), 0, 0)
-        }
-        val startBtn = Button(this).apply {
-            text = "بدء النوم الهادئ"
-            isAllCaps = false
-            setTextColor(Color.rgb(15, 23, 42))
-            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(accentColor) }
-            setOnClickListener {
-                SettingsStore.updatePrefs(this@MainActivity, mapOf(SettingsStore.KEY_SLEEP_AUDIO_ID to selectedAudioId), broadcast = false)
-                val url = audioChoices.firstOrNull { it.first == selectedAudioId }?.second?.second.orEmpty()
-                startSleepMode(selectedMin, url)
-                dlg.dismiss()
-            }
-        }
-        val stopBtn = Button(this).apply {
-            text = "إيقاف المؤقت"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.7f, accentColor, false)
-            setOnClickListener {
-                stopSleepMode()
-                dlg.dismiss()
-                Toast.makeText(this@MainActivity, "تم إيقاف مؤقت النوم الهادئ", Toast.LENGTH_SHORT).show()
-            }
-        }
-        val closeBtn = Button(this).apply {
-            text = "إغلاق"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.7f, accentColor, false)
-            setOnClickListener { dlg.dismiss() }
-        }
-        actRow.addView(startBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) })
-        actRow.addView(stopBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) })
-        actRow.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
-        root.addView(actRow)
-
-        dlg.setContentView(root)
-        dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.56f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-        dlg.show()
-    }
-
-    private fun startSleepMode(minutes: Int, audioUrl: String) {
-        stopSleepMode()
-        sleepTotalMs = minutes.coerceAtLeast(1) * 60_000L
-        sleepEndTimeMs = System.currentTimeMillis() + sleepTotalMs
-        if (audioUrl.isNotBlank()) {
-            try {
-                sleepPlayer = android.media.MediaPlayer().apply {
-                    setAudioAttributes(
-                        android.media.AudioAttributes.Builder()
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                            .build()
-                    )
-                    isLooping = true
-                    setDataSource(audioUrl)
-                    setOnPreparedListener { mp ->
-                        mp.setVolume(0.75f, 0.75f)
-                        mp.start()
-                    }
-                    setOnErrorListener { _, _, _ -> true }
-                    prepareAsync()
-                }
-            } catch (_: Throwable) { }
-        }
-        sleepDimOverlay?.apply {
-            visibility = View.VISIBLE
-            alpha = 0.0f
-        }
-        val tick = object : Runnable {
-            override fun run() {
-                if (isFinishing || isDestroyed || sleepEndTimeMs <= 0L) return
-                val now = System.currentTimeMillis()
-                val rem = sleepEndTimeMs - now
-                if (rem <= 0L) {
-                    stopSleepAudioOnly()
-                    sleepEndTimeMs = 0L
-                    enterScreenOff()
-                    return
-                }
-                val fadeWindow = minOf(60_000L, (sleepTotalMs * 0.35f).toLong().coerceAtLeast(15_000L))
-                val frac = (1f - (rem.toFloat() / fadeWindow.toFloat())).coerceIn(0f, 1f)
-                val vol = (0.75f * (1f - frac)).coerceIn(0f, 0.75f)
-                try { sleepPlayer?.setVolume(vol, vol) } catch (_: Throwable) { }
-                sleepDimOverlay?.alpha = (frac * 0.85f).coerceIn(0f, 0.85f)
-                rescueHandler.postDelayed(this, 1000L)
-            }
-        }
-        sleepTickRunnable = tick
-        rescueHandler.post(tick)
-        Toast.makeText(this, "تم تفعيل وضع النوم الهادئ لمدة $minutes دقيقة", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun stopSleepAudioOnly() {
-        sleepTickRunnable?.let { rescueHandler.removeCallbacks(it) }
-        sleepTickRunnable = null
-        try { sleepPlayer?.stop() } catch (_: Throwable) { }
-        try { sleepPlayer?.release() } catch (_: Throwable) { }
-        sleepPlayer = null
+        // Delegates to unified SleepModeManager (also controlled from SettingsActivity).
+        startActivity(Intent(this, SettingsActivity::class.java).putExtra("section", "appearance").putExtra("accentColor", accentColor))
     }
 
     private fun stopSleepMode() {
-        stopSleepAudioOnly()
-        sleepEndTimeMs = 0L
-        sleepDimOverlay?.apply {
-            alpha = 0f
-            visibility = View.GONE
-        }
+        SleepModeManager.stop(this)
     }
 
     private fun enterScreenOff() {
-        stopSleepAudioOnly()
         try {
             if (RadioService.isPlaying) {
                 startService(Intent(this, RadioService::class.java).setAction("STOP"))
@@ -2647,6 +2445,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             alpha = 0f
             visibility = View.GONE
         }
+        SleepModeManager.restoreVolumeIfSaved()
         topBar.post { firstTopPill()?.requestFocus() }
     }
 
@@ -4806,7 +4605,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         dockTileHolders.clear()
         pendingDockIconLoads.clear()
         NativeDataEngine.removeListener(this)
-        stopSleepMode()
+        SleepModeManager.detachListener(sleepModeListener)
         rescueHandler.removeCallbacks(adhkarRotateRunnable)
         rescueHandler.removeCallbacks(wallpaperRotateRunnable)
         rescueHandler.removeCallbacks(screensaverIdleRunnable)

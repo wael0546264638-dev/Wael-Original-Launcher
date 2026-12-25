@@ -50,7 +50,7 @@ object AppUpdater {
         "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=20"
     private const val LATEST_RELEASE_API_URL =
         "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
-    private const val DEFAULT_RELEASE_TAG = "v1.2.0"
+    private const val DEFAULT_RELEASE_TAG = "v1.0.0"
     private const val CHECK_INTERVAL_MS = 2L * 60L * 1000L // 2 minutes
     private const val MIN_VALID_APK_BYTES = 80_000L
     private const val MAX_REDIRECTS = 5
@@ -459,25 +459,16 @@ object AppUpdater {
             apkFileName = "Wael-Kids-Addon.apk",
             title = "واحة الأطفال",
             shortSubtitle = "قصص مصورة · كتب · تعلّم · قرآن · ألعاب",
-            description = "إضافة مستقلة آمنة 100% نيتف بدون WebView تضم قصص الأنبياء والأخلاق، اقرأ لي يا ماما (المكتبة الخضراء ومكتبة سمير)، فيديوهات عربية مختارة، بطاقات تعليمية بأصوات الحيوانات، مصحف تحفيظ متصل، و12 لعبة للريموت.",
+            description = "إضافة مستقلة آمنة 100% نيتف بدون WebView تضم قصص الأنبياء والأخلاق، اقرأ لي يا ماما (المكتبة الخضراء ومكتبة سمير)، فيديوهات عربية مختارة، بطاقات تعليمية بأصوات الحيوانات الحقيقية، مصحف تحفيظ، و12 لعبة للريموت.",
             showKey = SettingsStore.KEY_KIDS_SHOW_IN_APPSGRID
-        ),
-        AddonSpec(
-            id = "games",
-            pkg = "com.wael.tvlauncher.games",
-            apkFileName = "Wael-Games-Addon.apk",
-            title = "متجر الألعاب العائلية",
-            shortSubtitle = "ألغاز وألعاب نيتف خفيفة للريموت",
-            description = "مجموعة ألعاب عائلية عربية 100% نيتف تعمل مباشرة بالريموت بدون إنترنت أو إعلانات، تشمل تحديات الذاكرة، الحساب السريع، الحروف، ومسابقات ثقافية جماعية.",
-            showKey = SettingsStore.KEY_ADDON_SHOW_GAMES
         ),
         AddonSpec(
             id = "islamic",
             pkg = "com.wael.tvlauncher.islamic",
             apkFileName = "Wael-Islamic-Addon.apk",
             title = "المكتبة الإسلامية والتفسير",
-            shortSubtitle = "تفاسير · فتاوى · أذكار · قصص السيرة",
-            description = "مكتبة إسلامية خفيفة ومرتبة للتلفاز تضم التفسير الميسر، الأربعين النووية، حصن المسلم، ومختارات من السيرة النبوية بخطوط عربية مريحة للعين.",
+            shortSubtitle = "تفسير 114 سورة · حديث · رقية · أسماء الله",
+            description = "مكتبة إسلامية متصلة سحابياً تضم التفسير الكامل لكل سور القرآن (الميسّر، السعدي، ابن كثير)، موسوعة الحديث الشريف، الرقية الشرعية الصوتية، أسماء الله الحسنى مع شرحها، وسبحة إلكترونية محفوظة.",
             showKey = SettingsStore.KEY_ADDON_SHOW_ISLAMIC
         ),
         AddonSpec(
@@ -485,15 +476,111 @@ object AppUpdater {
             pkg = "com.wael.tvlauncher.livewallpapers",
             apkFileName = "Wael-LiveWallpapers-Addon.apk",
             title = "الخلفيات الحية والطبيعة",
-            shortSubtitle = "مناظر 4K وأصوات طبيعة مريحة",
-            description = "معرض خلفيات طبيعة ومعالم متحركة عالية الدقة مع خيار تشغيل أصوات مطر وأمواج هادئة ومؤقت إيقاف تلقائي لشاشات التلفاز.",
+            shortSubtitle = "مشاهد فيديو حلقية وأصوات طبيعة",
+            description = "مشغّل خلفيات حية سينمائية بملء الشاشة (مدفأة شتوية، أمواج المحيط، أمطار، شلالات، سماء النجوم) مع أصوات طبيعة مرافقة ومؤقت إيقاف تلقائي.",
             showKey = SettingsStore.KEY_ADDON_SHOW_LIVE_WP
+        ),
+        AddonSpec(
+            id = "cleaner",
+            pkg = "com.wael.tvlauncher.cleaner",
+            apkFileName = "Wael-Cleaner-Addon.apk",
+            title = "أدوات صيانة وتسريع التلفاز",
+            shortSubtitle = "قياس السرعة · RAM · الموارد · التطبيقات",
+            description = "أداة صيانة نيتف متكاملة تضم اختبار سرعة الإنترنت الحقيقية (Mbps وPing)، تنظيف الذاكرة وإغلاق مهام الخلفية، مراقب موارد الجهاز، ومدير التطبيقات السريع.",
+            showKey = SettingsStore.KEY_ADDON_SHOW_CLEANER
         )
     )
+
+    data class AddonUpdateResult(
+        val spec: AddonSpec,
+        val installedVersionCode: Int,
+        val installedVersionName: String,
+        val remoteVersionCode: Int,
+        val remoteVersionName: String,
+        val hasUpdate: Boolean,
+        val downloadUrl: String
+    )
+
+    private val activeAddonProgress = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val addonProgressListeners = java.util.concurrent.CopyOnWriteArrayList<(String, Int) -> Unit>()
+
+    fun getAddonProgress(apkFileName: String): Int = activeAddonProgress[apkFileName] ?: -1
+
+    fun addAddonProgressListener(listener: (String, Int) -> Unit) {
+        addonProgressListeners.addIfAbsent(listener)
+    }
+
+    fun removeAddonProgressListener(listener: (String, Int) -> Unit) {
+        addonProgressListeners.remove(listener)
+    }
+
+    private fun notifyAddonProgress(apkFileName: String, pct: Int) {
+        if (pct < 0) activeAddonProgress.remove(apkFileName) else activeAddonProgress[apkFileName] = pct
+        mainHandler.post {
+            addonProgressListeners.forEach { l ->
+                try { l(apkFileName, pct) } catch (_: Throwable) { }
+            }
+        }
+    }
+
+    private fun getInstalledAddonVersion(context: Context, pkg: String): Pair<Int, String> {
+        return try {
+            val pi = context.packageManager.getPackageInfo(pkg, 0)
+            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode.toInt() else @Suppress("DEPRECATION") pi.versionCode
+            Pair(code, pi.versionName ?: "1.0.0")
+        } catch (_: Throwable) {
+            Pair(0, "")
+        }
+    }
+
+    /** Compares each installed add-on's versionCode against the latest published GitHub release. */
+    fun checkAddonUpdatesAsync(context: Context, onResult: (Map<String, AddonUpdateResult>) -> Unit) {
+        val appCtx = context.applicationContext
+        executor.execute {
+            val results = LinkedHashMap<String, AddonUpdateResult>()
+            var releaseJson: org.json.JSONObject? = null
+            try {
+                val conn = openValidatedConnection(
+                    LATEST_RELEASE_API_URL,
+                    accept = "application/vnd.github+json",
+                    connectTimeoutMs = 7000,
+                    readTimeoutMs = 9000
+                )
+                try {
+                    if (conn.responseCode in 200..299) {
+                        val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        releaseJson = org.json.JSONObject(body)
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (_: Throwable) { }
+
+            for (spec in ADDONS) {
+                val (instCode, instName) = getInstalledAddonVersion(appCtx, spec.pkg)
+                val info = releaseJson?.let { findAssetInReleaseJson(it, spec.apkFileName) }
+                if (info != null) {
+                    val hasUpd = instCode > 0 && isRemoteNewer(info.versionName, info.buildNumber, instName, instCode)
+                    results[spec.id] = AddonUpdateResult(
+                        spec = spec,
+                        installedVersionCode = instCode,
+                        installedVersionName = instName,
+                        remoteVersionCode = info.buildNumber,
+                        remoteVersionName = info.versionName,
+                        hasUpdate = hasUpd,
+                        downloadUrl = info.downloadUrl
+                    )
+                }
+            }
+            mainHandler.post { onResult(results) }
+        }
+    }
 
     private fun findAssetInReleaseJson(rel: org.json.JSONObject, targetApkName: String): UpdateInfo? {
         if (rel.optBoolean("draft", false)) return null
         val tagName = rel.optString("tag_name", DEFAULT_RELEASE_TAG.removePrefix("v")).trim().removePrefix("v")
+        val parsed = parseSemVer(tagName)
+        val buildNum = if (parsed != null) semVerToCode(parsed) else 1
         val assets = rel.optJSONArray("assets") ?: return null
         for (j in 0 until assets.length()) {
             val asset = assets.optJSONObject(j) ?: continue
@@ -504,7 +591,7 @@ object AppUpdater {
                 isAllowedHttpsUrl(downloadUrl)
             ) {
                 return UpdateInfo(
-                    buildNumber = 3,
+                    buildNumber = buildNum,
                     versionName = "v$tagName",
                     assetName = assetName,
                     downloadUrl = downloadUrl,
@@ -576,7 +663,7 @@ object AppUpdater {
                 val fallbackUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$DEFAULT_RELEASE_TAG/$apkFileName"
                 if (isAllowedHttpsUrl(fallbackUrl)) {
                     info = UpdateInfo(
-                        buildNumber = 3,
+                        buildNumber = 1,
                         versionName = DEFAULT_RELEASE_TAG,
                         assetName = apkFileName,
                         downloadUrl = fallbackUrl,
@@ -758,6 +845,7 @@ object AppUpdater {
                                     if ((pct != lastUiPct && now - lastUiMs > 120L) || (pct == 100 && lastUiPct != 100)) {
                                         lastUiPct = pct
                                         lastUiMs = now
+                                        if (pct >= 0) notifyAddonProgress(safeName, pct)
                                         val mbDone = String.format(Locale.US, "%.1f", readTotal / (1024.0 * 1024.0))
                                         val mbAll = if (totalBytes > 0L) String.format(Locale.US, " / %.1f MB", totalBytes / (1024.0 * 1024.0)) else " MB"
                                         mainHandler.post {
@@ -785,6 +873,7 @@ object AppUpdater {
                                 partFile.copyTo(finalFile, overwrite = true)
                                 partFile.delete()
                             }
+                            notifyAddonProgress(safeName, 100)
                             downloadedOk = true
                         }
                     }
@@ -796,6 +885,7 @@ object AppUpdater {
                 errorMsg = "تعذّر التحميل: ${t.message ?: "خطأ في الشبكة"}"
             } finally {
                 downloadInFlight.set(false)
+                notifyAddonProgress(safeName, -1)
                 mainHandler.post {
                     try {
                         if (dialog.isShowing) dialog.dismiss()

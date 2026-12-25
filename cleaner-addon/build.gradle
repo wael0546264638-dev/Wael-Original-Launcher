@@ -4,18 +4,18 @@ plugins {
 }
 
 android {
-    namespace 'com.wael.tvlauncher.games'
+    namespace 'com.wael.tvlauncher.cleaner'
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.wael.tvlauncher.games"
+        applicationId "com.wael.tvlauncher.cleaner"
         minSdk 23
         targetSdk 34
-        def verCodeRaw = (project.findProperty('appVersionCode') ?: System.getenv('APP_VERSION_CODE') ?: '3').toString().trim()
-        def verCodeNum = verCodeRaw.isInteger() ? Math.max(1, verCodeRaw.toInteger()) : 3
-        def verNameRaw = (project.findProperty('appVersionName') ?: System.getenv('APP_VERSION_NAME') ?: '1.2.0').toString().trim().replaceFirst('^v', '')
+        def verCodeRaw = (project.findProperty('appVersionCode') ?: System.getenv('APP_VERSION_CODE') ?: '1').toString().trim()
+        def verCodeNum = verCodeRaw.isInteger() ? Math.max(1, verCodeRaw.toInteger()) : 1
+        def verNameRaw = (project.findProperty('appVersionName') ?: System.getenv('APP_VERSION_NAME') ?: '1.0.0').toString().trim().replaceFirst('^v', '')
         versionCode verCodeNum
-        versionName verNameRaw ?: '1.2.0'
+        versionName verNameRaw ?: '1.0.0'
     }
 
     signingConfigs {
