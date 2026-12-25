@@ -40,6 +40,8 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
+import android.view.TextureView
+import android.media.MediaPlayer
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -108,6 +110,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
     private var root: FrameLayout? = null
     private var wallpaperUnderlay: ImageView? = null
+    private var liveWpTexture: TextureView? = null
+    private var liveWpPlayer: MediaPlayer? = null
     private var dimOverlay: View? = null
     private var centerStage: LinearLayout? = null
     private var clockColumn: LinearLayout? = null
@@ -250,10 +254,17 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private val screensaverIdleRunnable = Runnable {
         if (isFinishing || isDestroyed || !isActivityResumed) return@Runnable
         val sp = SettingsStore.prefs(this@MainActivity)
-        if (!SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERENABLED, true)) return@Runnable
-        val timeoutMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTIMEOUT, 5)
+        val liveWpSs = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_LIVEWP_SCREENSAVER_ENABLED, false)
+        if (!liveWpSs && !SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERENABLED, true)) return@Runnable
+        val timeoutMin = if (liveWpSs) SettingsStore.getIntSafely(sp, SettingsStore.KEY_LIVEWP_SCREENSAVER_MIN, 10) else SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTIMEOUT, 5)
         if (timeoutMin <= 0) return@Runnable
         try {
+            val sp = SettingsStore.prefs(this@MainActivity)
+            if (SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_LIVEWP_SCREENSAVER_ENABLED, false)) {
+                val launch = packageManager.getLaunchIntentForPackage("com.wael.tvlauncher.livewallpapers")
+                    ?: packageManager.getLeanbackLaunchIntentForPackage("com.wael.tvlauncher.livewallpapers")
+                if (launch != null) { startActivity(launch); return@Runnable }
+            }
             startActivity(Intent(this@MainActivity, ScreensaverPreviewActivity::class.java))
         } catch (_: Throwable) { }
     }
@@ -953,6 +964,31 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             wpView,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
+        // Optional home-screen live wallpaper (off by default). TextureView behind content capsules.
+        try {
+            val sp = SettingsStore.prefs(this)
+            if (SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_LIVEWP_HOME_ENABLED, false)) {
+                val src = SettingsStore.getStringSafely(sp, SettingsStore.KEY_LIVEWP_SOURCE, "fireplace")
+                val url = liveWpUrlForSource(src)
+                val tv = TextureView(this).apply {
+                    isOpaque = false
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                            startLiveHomeWallpaper(url, st)
+                        }
+                        override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) { }
+                        override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                            stopLiveHomeWallpaper()
+                            return true
+                        }
+                        override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) { }
+                    }
+                }
+                liveWpTexture = tv
+                rootLayout.addView(tv, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                wpView.alpha = 0f
+            }
+        } catch (_: Throwable) { }
         ioExecutor.execute {
             try {
                 val bmp = SettingsStore.loadWallpaperUnderlayBitmap(this@MainActivity)
@@ -1744,6 +1780,37 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         }
     }
 
+    private fun liveWpUrlForSource(source: String): String {
+        return when (source) {
+            "ocean" -> "https://videos.pexels.com/video-files/29625499/12748317_2560_1440_30fps.mp4"
+            "rain" -> "https://videos.pexels.com/video-files/14386829/14386829-uhd_2560_1440_30fps.mp4"
+            "forest" -> "https://videos.pexels.com/video-files/31951460/13613585_1920_1080_30fps.mp4"
+            "space" -> "https://upload.wikimedia.org/wikipedia/commons/8/8e/Aurora_Borealis_Timelapse_4K_UHD.webm"
+            else -> "https://images-assets.nasa.gov/video/jsc2015m000270/jsc2015m000270~small.mp4"
+        }
+    }
+
+    private fun startLiveHomeWallpaper(url: String, st: android.graphics.SurfaceTexture) {
+        try {
+            stopLiveHomeWallpaper()
+            val surface = android.view.Surface(st)
+            val mp = MediaPlayer()
+            mp.setSurface(surface)
+            mp.setDataSource(url)
+            mp.isLooping = true
+            mp.setVolume(0f, 0f)
+            mp.prepareAsync()
+            mp.setOnPreparedListener { it.start() }
+            liveWpPlayer = mp
+        } catch (_: Throwable) { }
+    }
+
+    private fun stopLiveHomeWallpaper() {
+        try { liveWpPlayer?.stop() } catch (_: Throwable) { }
+        try { liveWpPlayer?.release() } catch (_: Throwable) { }
+        liveWpPlayer = null
+    }
+
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
@@ -1830,6 +1897,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         try { nativeHome?.pauseAnimations() } catch (_: Throwable) { }
         try { smartNotifEngine?.pause() } catch (_: Throwable) { }
         rescueHandler.removeCallbacks(screensaverIdleRunnable)
+        stopLiveHomeWallpaper()
         super.onPause()
     }
 
@@ -1855,7 +1923,11 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         if (!isActivityResumed || isFinishing || isDestroyed) return
         val sp = SettingsStore.prefs(this)
         if (!SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_SCREENSAVERENABLED, true)) return
-        val timeoutMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTIMEOUT, 5).coerceIn(0, 120)
+        val timeoutMin = if (SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_LIVEWP_SCREENSAVER_ENABLED, false)) {
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_LIVEWP_SCREENSAVER_MIN, 10).coerceIn(5, 15)
+        } else {
+            SettingsStore.getIntSafely(sp, SettingsStore.KEY_SCREENSAVERTIMEOUT, 5).coerceIn(0, 120)
+        }
         if (timeoutMin <= 0) return
         rescueHandler.postDelayed(screensaverIdleRunnable, timeoutMin * 60_000L)
     }
@@ -4696,6 +4768,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     }
 
     override fun onDestroy() {
+        stopLiveHomeWallpaper()
         com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = false
         if (receiverRegistered) {
             try { unregisterReceiver(settingsReceiver) } catch (_: Throwable) { }

@@ -71,7 +71,6 @@ class LiveWallpapersActivity : Activity() {
     private lateinit var hudContainer: LinearLayout
     private lateinit var statusTv: TextView
     private lateinit var exitBtn: TextView
-    private lateinit var fetchBtn: TextView
     private lateinit var prevBtn: TextView
     private lateinit var nextBtn: TextView
     private lateinit var soundBtn: TextView
@@ -85,6 +84,10 @@ class LiveWallpapersActivity : Activity() {
     private var ambientPlayer: MediaPlayer? = null
     private var sleepDeadlineMs = 0L
     private var currentResolveToken = 0
+    private var currentSceneTitle: String = "🌅 الخلفيات الحية السينمائية (HD)"
+    private val aerialScenes = mutableListOf<OnlineVideoItem>()
+    private var aerialLoading = false
+    private val aerialCallbacks = mutableListOf<() -> Unit>()
 
     private val timerChoicesMin = listOf(0, 15, 30, 60, 90)
     private var timerIdx = 0
@@ -118,8 +121,8 @@ class LiveWallpapersActivity : Activity() {
     private val curatedScenes = mutableListOf(
         SceneItem(
             id = "fireplace",
-            title = "🔥 مدفأة حطب حقيقية",
-            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/6/65/Fire_burning_in_a_fireplace_in_Bosnia_and_Herzegovina_%282026%29-bs.webm/Fire_burning_in_a_fireplace_in_Bosnia_and_Herzegovina_%282026%29-bs.webm.480p.vp9.webm"),
+            title = "🌍 الأرض من محطة الفضاء الدولية",
+            candidateUrls = mutableListOf("https://images-assets.nasa.gov/video/jsc2015m000270/jsc2015m000270~small.mp4"),
             audioIdx = 1,
             archiveQueries = listOf(
                 "title:(Cozy Fireplace) AND mediatype:movies",
@@ -130,8 +133,8 @@ class LiveWallpapersActivity : Activity() {
         ),
         SceneItem(
             id = "ocean",
-            title = "🌊 أمواج البحر على الشاطئ",
-            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/9/9b/Ocean_waves_at_L%C3%A6kjavik_beach%2C_Iceland.webm/Ocean_waves_at_L%C3%A6kjavik_beach%2C_Iceland.webm.480p.vp9.webm"),
+            title = "🏔️ جبال وأنهار جليدية من الجو",
+            candidateUrls = mutableListOf("https://videos.pexels.com/video-files/29625499/12748317_2560_1440_30fps.mp4"),
             audioIdx = 2,
             archiveQueries = listOf(
                 "title:(Ocean Waves) AND mediatype:movies AND (relaxation OR beach OR hd OR 4k)",
@@ -141,8 +144,8 @@ class LiveWallpapersActivity : Activity() {
         ),
         SceneItem(
             id = "rain",
-            title = "🌧️ مطر حقيقي على الطبيعة",
-            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/f/ff/From_the_mountain_high%2C_the_forest_stretches_like_a_green_ocean%2C_kissed_by_mist_and_rain_%E2%80%94_a_silent_breath_of_nature%2C_and_continue_with_move_on.webm/From_the_mountain_high%2C_the_forest_stretches_like_a_green_ocean%2C_kissed_by_mist_and_rain_%E2%80%94_a_silent_breath_of_nature%2C_and_continue_with_move_on.webm.480p.vp9.webm"),
+            title = "🌊 أمواج المحيط والسواحل",
+            candidateUrls = mutableListOf("https://videos.pexels.com/video-files/14386829/14386829-uhd_2560_1440_30fps.mp4"),
             audioIdx = 3,
             archiveQueries = listOf(
                 "title:(Rain) AND mediatype:movies AND (forest OR window OR nature OR relaxing)",
@@ -152,8 +155,8 @@ class LiveWallpapersActivity : Activity() {
         ),
         SceneItem(
             id = "waterfall",
-            title = "🌿 شلال مياه حقيقي",
-            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/7/74/Waterfall_at_Asenema.webm/Waterfall_at_Asenema.webm.480p.vp9.webm"),
+            title = "🌌 شفق قطبي ونجوم",
+            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/8/8e/Aurora_Borealis_Timelapse_4K_UHD.webm"),
             audioIdx = 4,
             archiveQueries = listOf(
                 "title:(Waterfall) AND mediatype:movies AND (nature OR hd OR 4k OR relaxing)",
@@ -163,8 +166,8 @@ class LiveWallpapersActivity : Activity() {
         ),
         SceneItem(
             id = "stars",
-            title = "🌌 سماء الليل والنجوم",
-            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/1/18/Night_sky_time_lapse.webm/Night_sky_time_lapse.webm.480p.vp9.webm"),
+            title = "🌲 غابات وشلالات الطبيعة",
+            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/2/25/Iguazu_Falls%2C_Garganta_del_Diablo.webm"),
             audioIdx = 0,
             archiveQueries = listOf(
                 "milky way night sky timelapse mediatype:movies",
@@ -175,8 +178,8 @@ class LiveWallpapersActivity : Activity() {
         ),
         SceneItem(
             id = "forest",
-            title = "🌲 غابة خضراء وأشعة شمس",
-            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/0/08/A_drive_through_the_hilly_green_scenery_of_Hills_and_Forests_on_The_Kasese_To_Bushenyi_Road_on_a_sunny_day.webm/A_drive_through_the_hilly_green_scenery_of_Hills_and_Forests_on_The_Kasese_To_Bushenyi_Road_on_a_sunny_day.webm.480p.vp9.webm"),
+            title = "🏜️ كثبان الصحراء الذهبية",
+            candidateUrls = mutableListOf("https://videos.pexels.com/video-files/17584730/17584730-uhd_2560_1440_60fps.mp4"),
             audioIdx = 4,
             archiveQueries = listOf(
                 "title:(Hoh Rain Forest) AND mediatype:movies",
@@ -235,6 +238,7 @@ class LiveWallpapersActivity : Activity() {
             .build()
         player.repeatMode = Player.REPEAT_MODE_ONE
         player.playWhenReady = true
+        player.volume = 0f
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
@@ -242,7 +246,7 @@ class LiveWallpapersActivity : Activity() {
                         if (isFinishing) return@post
                         loadingWrap.visibility = View.GONE
                         playerView.visibility = View.VISIBLE
-                        statusTv.text = "🎬 ${curatedScenes.getOrNull(sceneIdx)?.title.orEmpty()}"
+                        statusTv.text = "🎬 $currentSceneTitle"
                     }
                 } else if (playbackState == Player.STATE_BUFFERING) {
                     handler.post {
@@ -419,11 +423,19 @@ class LiveWallpapersActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         }
         topRow.addView(statusTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        fetchBtn = makeChip("🌐 جلب خلفيات حية من الإنترنت") { openOnlineVideoGalleryDialog() }
-        topRow.addView(fetchBtn)
         hudContainer.addView(topRow)
 
         hudContainer.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        val quickHeader = TextView(this).apply {
+            text = "⚡ مشاهد سريعة فورية (Instant Quick Scenes)"
+            setTextColor(Color.parseColor("#FFD54F"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(6), dp(8), dp(2))
+        }
+        hudContainer.addView(quickHeader)
 
         sceneRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -432,6 +444,15 @@ class LiveWallpapersActivity : Activity() {
         }
         rebuildSceneChips()
         hudContainer.addView(sceneRow)
+
+        val onlineRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val aerialBtn = makeChip("🌐 مشاهد Aerial لايف (GitHub)") { showAerialDialog() }
+        onlineRow.addView(aerialBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) })
+        hudContainer.addView(onlineRow)
 
         val ctrlRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -506,6 +527,7 @@ class LiveWallpapersActivity : Activity() {
         sceneIdx = ((idx % curatedScenes.size) + curatedScenes.size) % curatedScenes.size
         activeCandidateIdx = 0
         val scene = curatedScenes[sceneIdx]
+        currentSceneTitle = scene.title
         val token = ++currentResolveToken
 
         try { player.stop() } catch (_: Throwable) { }
@@ -566,6 +588,7 @@ class LiveWallpapersActivity : Activity() {
             player.setMediaItem(MediaItem.fromUri(url))
             player.repeatMode = Player.REPEAT_MODE_ONE
             player.playWhenReady = true
+            player.volume = 0f
             player.prepare()
             // Smart failover: if not ready within 4 seconds, try next candidate
             handler.postDelayed({
@@ -614,10 +637,7 @@ class LiveWallpapersActivity : Activity() {
             if (urls.size >= 5) break
             fetchArchiveVideos(aq, limit = 4).forEach { urls.add(it) }
         }
-        for (wq in scene.wikiQueries) {
-            if (urls.size >= 8) break
-            fetchWikimediaVideos(wq, limit = 6).forEach { urls.add(it.videoUrl) }
-        }
+        // Wikimedia Commons open/random video search removed (inappropriate content). Only seeded NASA/Pexels URLs are used.
         return urls.toList()
     }
 
@@ -755,243 +775,6 @@ class LiveWallpapersActivity : Activity() {
         return preferred.first().second
     }
 
-    private fun fetchWikimediaVideos(query: String, limit: Int): List<OnlineVideoItem> {
-        val out = mutableListOf<OnlineVideoItem>()
-        var conn: HttpURLConnection? = null
-        try {
-            val enc = URLEncoder.encode("filetype:video $query", "UTF-8")
-            val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$enc&gsrnamespace=6&gsrlimit=$limit&prop=videoinfo|imageinfo&viprop=url|derivatives&iiprop=url&iiurlwidth=400&format=json"
-            conn = (URL(api).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 9000; readTimeout = 10000; setRequestProperty("User-Agent", officialUserAgent)
-            }
-            if (conn.responseCode !in 200..299) return out
-            val pages = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                .optJSONObject("query")?.optJSONObject("pages") ?: return out
-            val keys = pages.keys()
-            while (keys.hasNext()) {
-                val p = pages.optJSONObject(keys.next()) ?: continue
-                val rawTitle = p.optString("title", "").removePrefix("File:")
-                    .substringBeforeLast(".")
-                    .replace("_", " ")
-                    .trim()
-                val vi = p.optJSONArray("videoinfo")?.optJSONObject(0)
-                val ii = p.optJSONArray("imageinfo")?.optJSONObject(0)
-                val derivs = vi?.optJSONArray("derivatives")
-                val u = bestDerivativeUrl(derivs) ?: vi?.optString("url", "").orEmpty()
-                val thumb = ii?.optString("thumburl", "")?.takeIf { it.startsWith("https://") }
-                val sizeBytes = vi?.optLong("size", 0L) ?: ii?.optLong("size", 0L) ?: 0L
-                val sizeMb = if (sizeBytes > 0) sizeBytes / (1024.0 * 1024.0) else 0.0
-                val mime = (vi?.optString("mime", "") ?: "").lowercase()
-                if (u.startsWith("https://") && (mime.contains("mp4") || mime.contains("webm") || u.lowercase().endsWith(".webm") || u.lowercase().endsWith(".mp4"))) {
-                    val niceTitle = if (rawTitle.isNotBlank()) rawTitle.take(46) else "مشهد طبيعي حي"
-                    out.add(OnlineVideoItem(niceTitle, u, thumb, "Wikimedia", sizeMb))
-                }
-            }
-        } catch (_: Throwable) { } finally { conn?.disconnect() }
-        return out
-    }
-
-    /**
-     * Online Real-Video Gallery Dialog with REAL Wikimedia Commons & NASA thumbnails.
-     * Preserves previous D-Pad focus on dismiss (never jumps to exitBtn).
-     */
-    private fun openOnlineVideoGalleryDialog() {
-        val previousFocus = currentFocus
-        val dialog = Dialog(this)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val shell = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(22), dp(18), dp(22), dp(18))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.rgb(12, 22, 38), Color.rgb(6, 11, 22))
-            ).apply {
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(2), Color.parseColor("#38BDF8"))
-            }
-        }
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        val titleTv = TextView(this).apply {
-            text = "🌐 معرض الخلفيات الحية الحقيقية (صور مصغرة مباشرة)"
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val closeBtn = makeChip("إغلاق") { dialog.dismiss() }
-        header.addView(titleTv)
-        header.addView(closeBtn)
-        shell.addView(header)
-
-        val infoTv = TextView(this).apply {
-            text = "⏳ جارٍ جلب عشرات مقاطع الطبيعة الحقيقية من Wikimedia Commons و NASA..."
-            textSize = 13.5f
-            setTextColor(Color.rgb(148, 210, 255))
-            setPadding(0, dp(8), 0, dp(10))
-        }
-        shell.addView(infoTv)
-
-        val scroll = ScrollView(this).apply { isFillViewport = false }
-        val gridContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        scroll.addView(gridContainer)
-        shell.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        dialog.setContentView(shell)
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setDimAmount(0.84f)
-            val dm = resources.displayMetrics
-            setLayout((dm.widthPixels * 0.90f).toInt(), (dm.heightPixels * 0.86f).toInt())
-        }
-        dialog.setOnDismissListener {
-            val restoreTarget = previousFocus?.takeIf { it.isAttachedToWindow && it != exitBtn } ?: fetchBtn
-            restoreTarget.post { try { restoreTarget.requestFocus() } catch (_: Throwable) { } }
-            scheduleAutoHideHud()
-        }
-        dialog.show()
-        closeBtn.requestFocus()
-
-        io.execute {
-            val collected = LinkedHashMap<String, OnlineVideoItem>()
-            fetchWikimediaVideos("nature waterfall ocean fireplace clouds aurora", limit = 24).forEach {
-                collected[it.videoUrl] = it
-            }
-            fetchWikimediaVideos("forest rain sunset waves stars", limit = 16).forEach {
-                collected.putIfAbsent(it.videoUrl, it)
-            }
-            fetchNasaVideos("earth aurora space sunset", limit = 6).forEach {
-                collected.putIfAbsent(it.videoUrl, it)
-            }
-            val list = collected.values.sortedByDescending { !it.thumbUrl.isNullOrBlank() }
-
-            handler.post {
-                if (!dialog.isShowing || isFinishing) return@post
-                if (list.isEmpty()) {
-                    infoTv.text = "⚠ لم تصل نتائج حالياً — تحقّق من الاتصال بالإنترنت وأعد المحاولة."
-                    return@post
-                }
-                infoTv.text = "✔ تم جلب ${list.size} فيديو حقيقي — اختر أي مشهد بالريموت لتشغيله فوراً كخلفية حية"
-                gridContainer.removeAllViews()
-                var row: LinearLayout? = null
-                var firstCard: View? = null
-
-                list.forEachIndexed { idx, item ->
-                    if (idx % 3 == 0) {
-                        row = LinearLayout(this).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            layoutDirection = View.LAYOUT_DIRECTION_RTL
-                        }
-                        gridContainer.addView(
-                            row,
-                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                topMargin = if (idx == 0) 0 else dp(10)
-                            }
-                        )
-                    }
-                    val card = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        layoutDirection = View.LAYOUT_DIRECTION_RTL
-                        setPadding(dp(8), dp(8), dp(8), dp(8))
-                        isFocusable = true
-                        isFocusableInTouchMode = true
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(14).toFloat()
-                            setColor(Color.rgb(18, 29, 49))
-                            setStroke(dp(1), Color.argb(90, 148, 163, 184))
-                        }
-                        setOnFocusChangeListener { v, has ->
-                            v.animate().scaleX(if (has) 1.04f else 1f).scaleY(if (has) 1.04f else 1f).setDuration(120).start()
-                            (v.background as? GradientDrawable)?.setStroke(
-                                dp(if (has) 3 else 1),
-                                if (has) Color.parseColor("#FFD54F") else Color.argb(90, 148, 163, 184)
-                            )
-                        }
-                        setOnClickListener {
-                            val newScene = SceneItem(
-                                id = "online_${item.videoUrl.hashCode()}",
-                                title = "🎬 ${item.title.take(28)}",
-                                candidateUrls = mutableListOf(item.videoUrl),
-                                audioIdx = activeAudioIdx,
-                                archiveQueries = emptyList(),
-                                wikiQueries = emptyList(),
-                                thumbUrl = item.thumbUrl
-                            )
-                            curatedScenes.add(newScene)
-                            dialog.dismiss()
-                            playScene(curatedScenes.lastIndex)
-                        }
-                    }
-
-                    val thumbHost = FrameLayout(this).apply {
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(10).toFloat()
-                            setColor(Color.rgb(9, 15, 28))
-                        }
-                    }
-                    val thumbIv = ImageView(this).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        setBackgroundColor(Color.rgb(9, 15, 28))
-                    }
-                    thumbHost.addView(thumbIv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(112)))
-                    thumbHost.addView(TextView(this).apply {
-                        text = item.source
-                        textSize = 10f
-                        typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(Color.WHITE)
-                        setPadding(dp(7), dp(2), dp(7), dp(2))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(8).toFloat()
-                            setColor(Color.argb(190, 2, 132, 199))
-                        }
-                    }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
-                        setMargins(dp(6), dp(6), dp(6), dp(6))
-                    })
-                    card.addView(thumbHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(112)))
-
-                    card.addView(TextView(this).apply {
-                        text = item.title
-                        textSize = 12.5f
-                        typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(Color.WHITE)
-                        maxLines = 2
-                        ellipsize = TextUtils.TruncateAt.END
-                        setPadding(dp(2), dp(6), dp(2), dp(2))
-                    })
-
-                    val sizeLabel = if (item.sizeMb > 0.1) String.format("%.1f MB", item.sizeMb) else "HD"
-                    card.addView(TextView(this).apply {
-                        text = "تشغيل الآن • $sizeLabel"
-                        textSize = 11f
-                        setTextColor(Color.rgb(125, 211, 252))
-                        setPadding(dp(2), 0, dp(2), dp(2))
-                    })
-
-                    row?.addView(
-                        card,
-                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                            marginEnd = if (idx % 3 == 2) 0 else dp(10)
-                        }
-                    )
-                    if (firstCard == null) firstCard = card
-
-                    if (!item.thumbUrl.isNullOrBlank()) {
-                        loadThumbnailAsync(item.thumbUrl, thumbIv)
-                    }
-                }
-                firstCard?.post { firstCard?.requestFocus() }
-            }
-        }
-    }
-
     private fun loadThumbnailAsync(url: String, target: ImageView) {
         target.tag = url
         thumbCache.get(url)?.let {
@@ -1084,6 +867,124 @@ class LiveWallpapersActivity : Activity() {
         timerBtn.text = "⏱ المؤقت: بدون"
         try { if (playerView.visibility == View.VISIBLE) player.play() } catch (_: Throwable) { }
         setHudVisible(true)
+    }
+
+    private fun ensureAerialScenes(onReady: () -> Unit) {
+        if (aerialScenes.isNotEmpty()) { onReady(); return }
+        aerialCallbacks.add(onReady)
+        if (aerialLoading) return
+        aerialLoading = true
+        io.execute {
+            val collected = LinkedHashSet<OnlineVideoItem>()
+            val manifestUrls = listOf(
+                "https://raw.githubusercontent.com/theothernt/AerialViews/master/app/src/main/res/raw/tvos27.json",
+                "https://raw.githubusercontent.com/theothernt/AerialViews/master/app/src/main/res/raw/comm1.json",
+                "https://raw.githubusercontent.com/theothernt/AerialViews/master/app/src/main/res/raw/comm2.json",
+                "https://raw.githubusercontent.com/theothernt/AerialViews/master/app/src/main/res/raw/fireos8.json",
+                "https://raw.githubusercontent.com/OrangeJedi/Aerial/master/videos.json"
+            )
+            for (murl in manifestUrls) {
+                try {
+                    val conn = (URL(murl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10000; readTimeout = 15000; setRequestProperty("User-Agent", officialUserAgent)
+                    }
+                    if (conn.responseCode !in 200..299) { conn.disconnect(); continue }
+                    val text = conn.inputStream.bufferedReader().use { it.readText() }
+                    conn.disconnect()
+                    parseAerialManifest(text, collected)
+                } catch (_: Throwable) { }
+            }
+            handler.post {
+                aerialScenes.clear()
+                aerialScenes.addAll(collected)
+                aerialLoading = false
+                val cbs = ArrayList(aerialCallbacks)
+                aerialCallbacks.clear()
+                cbs.forEach { it() }
+            }
+        }
+    }
+
+    private fun parseAerialManifest(text: String, out: MutableSet<OnlineVideoItem>) {
+        val allowedScenes = setOf("nature", "landscape", "space", "sea", "beach", "countryside", "waterfall", "underwater")
+        try {
+            val root = org.json.JSONTokener(text).nextValue()
+            if (root is org.json.JSONObject && root.has("assets")) {
+                val arr = root.getJSONArray("assets")
+                for (i in 0 until arr.length()) {
+                    val a = arr.optJSONObject(i) ?: continue
+                    val scene = a.optString("scene", "").lowercase()
+                    if (scene !in allowedScenes) continue
+                    val pick = pickAerialUrlAerial(a) ?: continue
+                    val label = a.optString("accessibilityLabel").ifBlank { a.optString("title").ifBlank { a.optString("id") } }
+                    val title = "$label ($scene)"
+                    out.add(OnlineVideoItem(title, pick, null, "Aerial", 0.0))
+                }
+            } else if (root is org.json.JSONArray) {
+                val allowedTypes = setOf("landscape", "space", "underwater")
+                for (i in 0 until root.length()) {
+                    val a = root.optJSONObject(i) ?: continue
+                    val type = a.optString("type", "").lowercase()
+                    if (type !in allowedTypes) continue
+                    val src = a.optJSONObject("src") ?: continue
+                    val pick = src.optString("H2641080p").takeIf { it.startsWith("https://") }
+                        ?: src.optString("H2651080p").takeIf { it.startsWith("https://") }
+                        ?: continue
+                    val label = a.optString("name").ifBlank { a.optString("accessibilityLabel").ifBlank { a.optString("id") } }
+                    val title = "$label ($type)"
+                    out.add(OnlineVideoItem(title, pick, null, "Aerial", 0.0))
+                }
+            }
+        } catch (_: Throwable) { }
+    }
+
+    private fun pickAerialUrlAerial(a: org.json.JSONObject): String? {
+        for (k in listOf("url-1080-H264", "url-1080-SDR", "url-1080-HDR", "url-4K-SDR")) {
+            val v = a.optString(k, "")
+            if (v.startsWith("https://")) return v
+        }
+        return null
+    }
+
+    private fun showAerialDialog() {
+        ensureAerialScenes {
+            if (isFinishing) return@ensureAerialScenes
+            val dialog = Dialog(this)
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                setBackgroundColor(Color.parseColor("#0B1220"))
+            }
+            val header = TextView(this).apply {
+                text = "🌐 مشاهد Aerial لايف (GitHub) — ${aerialScenes.size} مشهد"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, 0, 0, dp(8))
+            }
+            container.addView(header)
+            val scroll = ScrollView(this)
+            val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            aerialScenes.forEach { item ->
+                val btn = makeChip(item.title) {
+                    currentSceneTitle = item.title
+                    startCandidateVideo(item.videoUrl)
+                    dialog.dismiss()
+                }
+                list.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(4), 0, dp(4)) })
+            }
+            if (aerialScenes.isEmpty()) {
+                val empty = TextView(this).apply { text = "تعذّر جلب المشاهد — تحقق من الاتصال"; setTextColor(Color.WHITE) }
+                list.addView(empty)
+            }
+            scroll.addView(list)
+            container.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(420)))
+            val close = makeChip("إغلاق") { dialog.dismiss() }
+            container.addView(close)
+            dialog.setContentView(container)
+            dialog.show()
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

@@ -6067,7 +6067,7 @@ class SettingsActivity : Activity() {
                 "livewallpapers" -> {
                     addChoiceChips(
                         "مصدر الخلفيات الحية",
-                        listOf("fireplace" to "مدفأة شتوية", "ocean" to "أمواج المحيط", "rain" to "مطر هادئ", "forest" to "شلالات الغابة", "space" to "سماء النجوم"),
+                        listOf("fireplace" to "الأرض من الفضاء", "ocean" to "جبال جليدية", "rain" to "أمواج المحيط", "forest" to "غابات وشلالات", "space" to "شفق قطبي"),
                         SettingsStore.getStringSafely(sp, SettingsStore.KEY_LIVEWP_SOURCE, "fireplace")
                     ) { savePref(SettingsStore.KEY_LIVEWP_SOURCE, it) }
                     addChoiceChips(
@@ -6076,6 +6076,9 @@ class SettingsActivity : Activity() {
                         SettingsStore.getStringSafely(sp, SettingsStore.KEY_LIVEWP_SOUND, "none")
                     ) { savePref(SettingsStore.KEY_LIVEWP_SOUND, it) }
                     addStepperRow("مؤقت إيقاف الخلفية الحية (دقيقة)", SettingsStore.KEY_LIVEWP_TIMER_MIN, 0, 0, 180, 15)
+                    addToggleRow("استخدام كخلفية حية للشاشة الرئيسية", SettingsStore.KEY_LIVEWP_HOME_ENABLED, false)
+                    addToggleRow("استخدام كشاشة توقف ذكية", SettingsStore.KEY_LIVEWP_SCREENSAVER_ENABLED, false)
+                    addStepperRow("مهلة شاشة التوقف (دقيقة)", SettingsStore.KEY_LIVEWP_SCREENSAVER_MIN, 10, 5, 15, 5)
                 }
             }
         }
