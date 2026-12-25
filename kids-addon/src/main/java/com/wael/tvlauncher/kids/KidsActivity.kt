@@ -781,6 +781,7 @@ class KidsActivity : Activity() {
                 KidsSection.LEARNING -> COL_EMERALD_DEEP
                 KidsSection.QURAN -> COL_PURPLE_DEEP
                 KidsSection.GAMES -> COL_ROSE_DEEP
+                KidsSection.VIDEOS -> COL_TEAL_DEEP
             }
             applyBounceFocus(v, col, selected = sec == currentSection)
         }
