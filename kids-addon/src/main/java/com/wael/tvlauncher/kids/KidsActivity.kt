@@ -1264,6 +1264,7 @@ class KidsActivity : Activity() {
         var allVideos: List<KidsDataEngine.SafeVideo> = emptyList()
         var activeVideoId = ""
         var activeSeries: String? = null
+        var renderEpisodeListRef: ((String?) -> Unit)? = null
 
         fun seriesList(): List<String> =
             allVideos.filter { it.category == activeVideoCat }.map { it.series }.distinct().sorted()
@@ -1292,7 +1293,7 @@ class KidsActivity : Activity() {
                     }
                 }
             }
-            renderEpisodeList(activeSeries)
+            renderEpisodeListRef?.invoke(activeSeries)
         }
 
         fun renderSeriesList() {
@@ -1407,6 +1408,7 @@ class KidsActivity : Activity() {
         root.addView(playerPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.7f))
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
+        renderEpisodeListRef = { ss -> renderEpisodeList(ss) }
         this.activeSeriesProvider = { activeSeries }
         this.allVideosProvider = { allVideos }
         this.activeVideoIdProvider2 = { activeVideoId }
