@@ -2500,8 +2500,9 @@ class KidsActivity : Activity() {
             var y = v.top
             var p = v.parent
             while (p is View && p !== sv) {
-                y += p.top
-                p = p.parent
+                val pv: View = p
+                y += pv.top
+                p = pv.parent
             }
             sv.smoothScrollTo(0, (y - dp(64)).coerceAtLeast(0))
         } catch (_: Throwable) { }
