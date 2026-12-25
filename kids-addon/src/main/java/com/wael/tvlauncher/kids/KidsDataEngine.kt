@@ -71,451 +71,10 @@ object KidsDataEngine {
      * Islamic/educational Archive.org collections + NASA public-domain science clips + safe fallbacks.
      */
     fun fetchSafeNativeVideosAsync(onResult: (List<SafeVideo>) -> Unit) {
-        networkExec.execute {
-            val out = ArrayList<SafeVideo>()
-
-            // Helper: resolve real MP4 file list strictly from an allow-listed Archive.org item
-            fun resolveAllowlistedArchiveMp4s(
-                identifier: String,
-                category: String,
-                emoji: String,
-                channel: String,
-                fallbackTitle: String,
-                maxItems: Int
-            ) {
-                try {
-                    val body = httpGet("https://archive.org/metadata/$identifier", 7000)
-                    val files = JSONObject(body).optJSONArray("files") ?: return
-                    val mp4s = ArrayList<Triple<String, String, Long>>()
-                    for (i in 0 until files.length()) {
-                        val f = files.optJSONObject(i) ?: continue
-                        val name = f.optString("name", "")
-                        val low = name.lowercase(java.util.Locale.ROOT)
-                        if (!low.endsWith(".mp4") || low.contains("sample")) continue
-                        val sizeBytes = f.optString("size", "0").toLongOrNull() ?: 0L
-                        val cleanTitle = name
-                            .substringBeforeLast('.')
-                            .replace("_512kb", "")
-                            .replace(".ia", "")
-                            .replace('_', ' ')
-                            .replace('-', ' ')
-                            .trim()
-                            .ifBlank { fallbackTitle }
-                        val encName = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
-                        val url = "https://archive.org/download/$identifier/$encName"
-                        mp4s.add(Triple(cleanTitle, url, sizeBytes))
-                    }
-                    // Prefer fast-start lightweight MP4s (_512kb / 360p-480p / smaller files) so playback begins in <1s!
-                    val sortedMp4s = mp4s
-                        .groupBy { it.first }
-                        .map { (_, variants) ->
-                            variants.minByOrNull { (_, url, sz) ->
-                                val low = url.lowercase(java.util.Locale.ROOT)
-                                when {
-                                    low.contains("_512kb.mp4") -> sz.coerceAtLeast(1L)
-                                    low.contains(".ia.mp4") -> sz + 5_000_000L
-                                    sz in 300_000L..45_000_000L -> sz + 2_000_000L
-                                    else -> sz + 200_000_000L
-                                }
-                            } ?: variants.first()
-                        }
-                        .sortedBy { it.third }
-                    sortedMp4s.take(maxItems).forEachIndexed { idx, (rawTitle, url, _) ->
-                        val title = if (isPureArabicScript(rawTitle)) rawTitle.take(56) else "$fallbackTitle — الحلقة ${idx + 1}"
-                        out.add(
-                            SafeVideo(
-                                id = "${identifier}_$idx",
-                                category = category,
-                                title = title,
-                                youtubeId = "",
-                                duration = "سريع",
-                                emoji = emoji,
-                                channel = channel,
-                                archiveId = identifier,
-                                directMp4Url = url
-                            )
-                        )
-                    }
-                } catch (_: Throwable) { }
-            }
-
-            // Helper: search safe Wikimedia Commons educational/nature MP4/WebM clips (strictly curated queries)
-            fun fetchWikimediaSafeClips(
-                query: String,
-                category: String,
-                channel: String,
-                arabicTitles: List<Pair<String, String>>,
-                maxItems: Int
-            ) {
-                try {
-                    val enc = URLEncoder.encode("filetype:video $query", "UTF-8")
-                    val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=${maxItems * 2}&gsrsearch=$enc&prop=imageinfo&iiprop=url|mime|size&format=json"
-                    val pages = JSONObject(httpGet(api, 7500))
-                        .optJSONObject("query")?.optJSONObject("pages") ?: return
-                    val keys = pages.keys()
-                    var idx = 0
-                    while (keys.hasNext() && idx < maxItems) {
-                        val p = pages.optJSONObject(keys.next()) ?: continue
-                        val info = p.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
-                        val mime = info.optString("mime", "").lowercase(java.util.Locale.ROOT)
-                        val u = info.optString("url", "")
-                        val size = info.optLong("size", 0L)
-                        if (u.startsWith("https://") && (mime.contains("mp4") || mime.contains("webm")) && size in 100_000L..60_000_000L) {
-                            val (arTitle, em) = arabicTitles.getOrElse(idx) { ("مشهد تعليمي شيّق ${idx + 1}" to "🎬") }
-                            out.add(
-                                SafeVideo(
-                                    id = "wiki_${category}_${query.hashCode()}_$idx",
-                                    category = category,
-                                    title = arTitle,
-                                    youtubeId = "",
-                                    duration = "HD",
-                                    emoji = em,
-                                    channel = channel,
-                                    directMp4Url = u
-                                )
-                            )
-                            idx++
-                        }
-                    }
-                } catch (_: Throwable) { }
-            }
-
-            // Helper: fetch safe public-domain educational space/earth MP4 from NASA API
-            fun fetchNasaEduVideos(query: String, labelMap: List<Pair<String, String>>) {
-                try {
-                    val q = URLEncoder.encode(query, "UTF-8")
-                    val body = httpGet("https://images-api.nasa.gov/search?q=$q&media_type=video&page_size=6", 6500)
-                    val items = JSONObject(body).optJSONObject("collection")?.optJSONArray("items") ?: return
-                    var added = 0
-                    for (i in 0 until items.length()) {
-                        if (added >= labelMap.size) break
-                        val it = items.optJSONObject(i) ?: continue
-                        val collectionHref = it.optString("href", "")
-                        if (!collectionHref.startsWith("https://")) continue
-                        val assetJson = try { httpGet(collectionHref, 5000) } catch (_: Throwable) { "" }
-                        if (assetJson.isBlank()) continue
-                        val arr = JSONArray(assetJson)
-                        var mp4Url = ""
-                        for (j in 0 until arr.length()) {
-                            val cand = arr.optString(j, "")
-                            val low = cand.lowercase(java.util.Locale.ROOT)
-                            if (low.startsWith("https://") && low.endsWith(".mp4") && (low.contains("medium") || low.contains("mobile") || low.contains("small"))) {
-                                mp4Url = cand
-                                break
-                            }
-                        }
-                        if (mp4Url.isBlank()) {
-                            for (j in 0 until arr.length()) {
-                                val cand = arr.optString(j, "")
-                                if (cand.startsWith("https://") && cand.lowercase(java.util.Locale.ROOT).endsWith(".mp4")) {
-                                    mp4Url = cand
-                                    break
-                                }
-                            }
-                        }
-                        if (mp4Url.isNotBlank()) {
-                            val (title, emoji) = labelMap[added]
-                            out.add(
-                                SafeVideo(
-                                    id = "nasa_${query}_$added",
-                                    category = "تعليمية",
-                                    title = title,
-                                    youtubeId = "",
-                                    duration = "HD",
-                                    emoji = emoji,
-                                    channel = "علوم الفضاء والطبيعة",
-                                    directMp4Url = mp4Url
-                                )
-                            )
-                            added++
-                        }
-                    }
-                } catch (_: Throwable) { }
-            }
-
-            // 1) دينية (Religious — 20+ strictly allow-listed Islamic kids cartoon & seerah collections)
-            resolveAllowlistedArchiveMp4s(
-                identifier = "20220102_20220102_1155",
-                category = "دينية",
-                emoji = "🕌",
-                channel = "قصص الأنبياء للأطفال",
-                fallbackTitle = "قصة من قصص الأنبياء بالصلصال",
-                maxItems = 12
-            )
-            resolveAllowlistedArchiveMp4s(
-                identifier = "wai7ka4Oodae2Cai5Mai",
-                category = "دينية",
-                emoji = "📖",
-                channel = "حكايات القرآن للأطفال",
-                fallbackTitle = "حكاية من قصص القرآن الكريم",
-                maxItems = 12
-            )
-            resolveAllowlistedArchiveMp4s(
-                identifier = "AssiraAnabawia-QN",
-                category = "دينية",
-                emoji = "🌙",
-                channel = "السيرة النبوية للأطفال",
-                fallbackTitle = "محطة من السيرة النبوية العطرة",
-                maxItems = 12
-            )
-            resolveAllowlistedArchiveMp4s(
-                identifier = "aes8pahJeocoNgohc3do",
-                category = "دينية",
-                emoji = "🕋",
-                channel = "تربية إسلامية ممتعة",
-                fallbackTitle = "درس من الآداب والأخلاق الإسلامية",
-                maxItems = 10
-            )
-            resolveAllowlistedArchiveMp4s(
-                identifier = "UrahxaX8Ceiy5aigoo5f",
-                category = "دينية",
-                emoji = "✨",
-                channel = "حكايات الإيمان للصغار",
-                fallbackTitle = "قصة إيمانية تربوية للصغار",
-                maxItems = 10
-            )
-            fetchWikimediaSafeClips(
-                "mosque architecture sunset",
-                category = "دينية",
-                channel = "جمال المساجد والعمارة الإسلامية",
-                arabicTitles = listOf(
-                    "جمال المآذن والعمارة الإسلامية" to "🕌",
-                    "المسجد الحرام والكعبة المشرفة" to "🕋",
-                    "سكينة الغروب فوق المساجد" to "🌙",
-                    "فن الزخرفة الهندسية الإسلامية" to "✨",
-                    "أصوات الطمأنينة والسكينة" to "🕊️",
-                    "آيات الكون والسماء الصافية" to "🌌"
-                ),
-                maxItems = 6
-            )
-
-            // 2) تعليمية (Educational — 20+ Arabic letters/kids Archive.org + NASA space & earth + Wikimedia nature science)
-            resolveAllowlistedArchiveMp4s(
-                identifier = "sie6Dah5ahKoshi1thei",
-                category = "تعليمية",
-                emoji = "🔤",
-                channel = "مدرسة الصغار العربية",
-                fallbackTitle = "رحلة تعلّم اللغة العربية",
-                maxItems = 12
-            )
-            resolveAllowlistedArchiveMp4s(
-                identifier = "kindergarten-songs-teaching-children-anthem-of-arabic-letters-5-teaching-alphabe",
-                category = "تعليمية",
-                emoji = "🅰️",
-                channel = "روضة الحروف العربية",
-                fallbackTitle = "تعلّم الحروف العربية بمرح",
-                maxItems = 10
-            )
-            resolveAllowlistedArchiveMp4s(
-                identifier = "voh5oheecos9Thahki8S",
-                category = "تعليمية",
-                emoji = "🔢",
-                channel = "نادي الذكاء والمعرفة",
-                fallbackTitle = "مغامرة الأرقام والذكاء",
-                maxItems = 10
-            )
-            fetchNasaEduVideos(
-                "solar system planets",
-                listOf(
-                    "رحلة إلى المجموعة الشمسية" to "🪐",
-                    "كوكب الأرض من الفضاء" to "🌍",
-                    "عجائب الكواكب والنجوم" to "⭐",
-                    "القمر والفضاء الواسع" to "🌕",
-                    "دوران الكواكب حول الشمس" to "☀️",
-                    "أسرار مجرة درب التبانة" to "🌌"
-                )
-            )
-            fetchNasaEduVideos(
-                "earth nature ocean",
-                listOf(
-                    "جمال المحيطات والبحار" to "🌊",
-                    "الغيوم والطقس والمطر" to "🌧️",
-                    "الشفق القطبي المضيء" to "✨",
-                    "الكوكب الأزرق الجميل" to "🌎"
-                )
-            )
-            fetchWikimediaSafeClips(
-                "wildlife animals nature butterfly",
-                category = "تعليمية",
-                channel = "موسوعة الحيوانات والطبيعة",
-                arabicTitles = listOf(
-                    "حياة الفراشات والأزهار" to "🦋",
-                    "تعاون النحل في الطبيعة" to "🐝",
-                    "الطيور في رحلتها الصباحية" to "🕊️",
-                    "عالم البحار والشعاب المرجانية" to "🐠",
-                    "دورة المياه والغيوم والمطر" to "💧",
-                    "نمو النباتات وأشعة الشمس" to "🌱"
-                ),
-                maxItems = 6
-            )
-
-            // 3) قصصية (Storytelling — guaranteed playable open-source child-friendly cartoons + nature tales)
-            val fallbackStories = listOf(
-                SafeVideo(
-                    id = "sty_bunny_cartoon",
-                    category = "قصصية",
-                    title = "مغامرة الأرنب الوديع في الغابة",
-                    youtubeId = "",
-                    duration = "09:56",
-                    emoji = "🐰",
-                    channel = "كرتون الأطفال الآمن",
-                    directMp4Url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
-                ),
-                SafeVideo(
-                    id = "sty_nature_world",
-                    category = "قصصية",
-                    title = "رحلة ممتعة في الطبيعة الواسعة",
-                    youtubeId = "",
-                    duration = "01:00",
-                    emoji = "🌿",
-                    channel = "حكايات الطبيعة",
-                    directMp4Url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackSeeTheWorld.mp4"
-                ),
-                SafeVideo(
-                    id = "sty_wonder_forest",
-                    category = "قصصية",
-                    title = "حكاية النهار المشرق والمغامرة",
-                    youtubeId = "",
-                    duration = "00:15",
-                    emoji = "✨",
-                    channel = "حكايات قصيرة للأطفال",
-                    directMp4Url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4"
-                ),
-                SafeVideo(
-                    id = "sty_blaze_journey",
-                    category = "قصصية",
-                    title = "رحلة الضوء والشجاعة",
-                    youtubeId = "",
-                    duration = "00:15",
-                    emoji = "🌟",
-                    channel = "حكايات قصيرة للأطفال",
-                    directMp4Url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
-                ),
-                SafeVideo(
-                    id = "sty_escape_trail",
-                    category = "قصصية",
-                    title = "حكاية المسار السعيد بين التلال",
-                    youtubeId = "",
-                    duration = "00:15",
-                    emoji = "⛰️",
-                    channel = "حكايات الطبيعة",
-                    directMp4Url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4"
-                ),
-                SafeVideo(
-                    id = "sty_fun_day",
-                    category = "قصصية",
-                    title = "يوم مرح مع الأصدقاء",
-                    youtubeId = "",
-                    duration = "01:00",
-                    emoji = "🎈",
-                    channel = "كرتون الأطفال الآمن",
-                    directMp4Url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4"
-                ),
-                SafeVideo(
-                    id = "sty_elephants_dream",
-                    category = "قصصية",
-                    title = "عالم الخيال والابتكار",
-                    youtubeId = "",
-                    duration = "10:53",
-                    emoji = "🐘",
-                    channel = "أفلام الرسوم المتحركة المفتوحة",
-                    directMp4Url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4"
-                ),
-                SafeVideo(
-                    id = "sty_we_are_going",
-                    category = "قصصية",
-                    title = "الرحلة الكبرى عبر الجبال",
-                    youtubeId = "",
-                    duration = "00:47",
-                    emoji = "🚂",
-                    channel = "حكايات السفر والمغامرة",
-                    directMp4Url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4"
-                )
-            )
-            out.addAll(fallbackStories)
-
-            // Also enrich storytelling (20+ clips) with classic open-source animations & real nature story clips
-            resolveAllowlistedArchiveMp4s(
-                identifier = "BigBuckBunny_328",
-                category = "قصصية",
-                emoji = "🎬",
-                channel = "حكايات الكرتون الكلاسيكي",
-                fallbackTitle = "حكاية الأرنب والغابة الخضراء",
-                maxItems = 4
-            )
-            resolveAllowlistedArchiveMp4s(
-                identifier = "Sintel",
-                category = "قصصية",
-                emoji = "🛡️",
-                channel = "حكايات المغامرة والشجاعة",
-                fallbackTitle = "مغامرة البحث عن الصديق",
-                maxItems = 4
-            )
-            fetchWikimediaSafeClips(
-                "waterfall river forest sunset ocean",
-                category = "قصصية",
-                channel = "حكايات الطبيعة المصوّرة",
-                arabicTitles = listOf(
-                    "حكاية النهر والشلال الصافي" to "💧",
-                    "رحلة الصباح بين أشجار الغابة" to "🌲",
-                    "قصة الأمواج عند الشاطئ الذهبي" to "🌊",
-                    "سر الغيوم المسافرة في السماء" to "☁️",
-                    "حكاية الشفق والنجوم اللامعة" to "🌌",
-                    "نسمات الربيع في الحقول الخضراء" to "🌼",
-                    "مغامرة الجبال الشاهقة والثلوج" to "⛰️",
-                    "غروب الشمس الهادئ فوق البحر" to "🌅",
-                    "رحلة القطرة من المطر إلى النهر" to "🌧️",
-                    "أصوات العصافير وقت الفجر" to "🐦",
-                    "جمال البحيرات الهادئة" to "🏞️",
-                    "قصة الفصول الأربعة في الطبيعة" to "🍂"
-                ),
-                maxItems = 12
-            )
-
-            // Ensure every category has playable fallback items if network blocked Archive/NASA
-            if (out.none { it.category == "تعليمية" }) {
-                out.add(
-                    SafeVideo(
-                        id = "edu_earth_fallback",
-                        category = "تعليمية",
-                        title = "تأمّل في جمال الطبيعة والأرض",
-                        youtubeId = "",
-                        duration = "01:00",
-                        emoji = "🌍",
-                        channel = "مكتبة العلوم للأطفال",
-                        directMp4Url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackSeeTheWorld.mp4"
-                    )
-                )
-                out.add(
-                    SafeVideo(
-                        id = "edu_joy_fallback",
-                        category = "تعليمية",
-                        title = "كيف نستكشف العالم حولنا؟",
-                        youtubeId = "",
-                        duration = "00:15",
-                        emoji = "🔬",
-                        channel = "مكتبة العلوم للأطفال",
-                        directMp4Url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
-                    )
-                )
-            }
-            if (out.none { it.category == "دينية" }) {
-                out.add(
-                    SafeVideo(
-                        id = "rel_fallback_1",
-                        category = "دينية",
-                        title = "التأمّل في بديع خلق الله في الكون",
-                        youtubeId = "",
-                        duration = "01:00",
-                        emoji = "🌌",
-                        channel = "الروضة الإسلامية للأطفال",
-                        directMp4Url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackSeeTheWorld.mp4"
-                    )
-                )
-            }
-            onResult(out.distinctBy { it.directMp4Url })
-        }
+        // Curated, curl-verified YouTube IDs only (no Archive.org/Wikimedia random search).
+        onResult(starterVideos)
     }
+
 
     data class SurahInfo(
         val number: Int,
@@ -1611,48 +1170,75 @@ object KidsDataEngine {
     )
 
     val starterVideos: List<SafeVideo> = buildList {
-        // Real, verified 11-character YouTube video IDs from official Arabic kids channels (Learn with Zakaria, Arabian Fairy Tales, Islamic Kids)
-        add(SafeVideo("v_edu_0", "educational", "حافلة الحروف وأنشودة الحروف العربية مع زكريا", "OcNaG6V18CA", "04:05", "🔤", "تعلم مع زكريا"))
-        add(SafeVideo("v_edu_1", "educational", "تعلم الحروف العربية مع الحيوانات", "itFDZmIZ6pg", "04:30", "🦁", "تعلم مع زكريا"))
-        add(SafeVideo("v_edu_2", "educational", "بطاقات تعلم الحروف الهجائية للأطفال", "Qs9V7M499bY", "03:45", "📚", "تعلم مع زكريا"))
-        add(SafeVideo("v_edu_3", "educational", "تعلم الأرقام العربية من ١ إلى ٢٠ مع زكريا", "2xgyEC9WCA4", "04:15", "🔢", "تعلم مع زكريا"))
-        add(SafeVideo("v_edu_4", "educational", "تعلم أسماء الألوان باللغة العربية مع زكريا", "gifwrHhhOCE", "03:50", "🎨", "تعلم مع زكريا"))
-        add(SafeVideo("v_edu_5", "educational", "أناشيد تعليمية: الحروف والأرقام والألوان", "pYuOEEYupRU", "06:20", "🎵", "تعلم مع زكريا"))
-        add(SafeVideo("v_edu_6", "educational", "تعلم أسماء الفواكه للأطفال", "9YftisfXP70", "03:40", "🍎", "تعلم مع زكريا"))
-        add(SafeVideo("v_edu_7", "educational", "تعلم أيام الأسبوع باللغة العربية", "7SVU8dQ5X9E", "03:20", "📅", "تعلم مع زكريا"))
-        add(SafeVideo("v_edu_8", "educational", "تعلم أسماء الحيوانات للأطفال", "YaNfOTg78M8", "04:10", "🐘", "تعلم مع زكريا"))
-        add(SafeVideo("v_edu_9", "educational", "تعلم الأشكال الهندسية مع زكريا", "G5eh8uWQZx6", "03:55", "🔷", "تعلم مع زكريا"))
-        add(SafeVideo("v_edu_10", "educational", "المجموعة الشمسية والكواكب للأطفال", "orZIKEwMfcc", "05:15", "🪐", "علوم للأطفال"))
-        add(SafeVideo("v_edu_11", "educational", "دورة الماء في الطبيعة للأطفال", "2BLiwaQ3T6c", "04:00", "💧", "علوم للأطفال"))
-        add(SafeVideo("v_edu_12", "educational", "الحواس الخمس في جسم الإنسان للأطفال", "b1RicSEcI2g", "03:50", "👀", "علوم للأطفال"))
+        // Curated, curl-verified YouTube IDs (oembed HTTP 200 + embeddable) for the 4 kids video tabs.
+        // 1) تعليمية (Educational)
+        add(SafeVideo("v_edu_l1", "educational", "أغنية الحروف العربية للأطفال — تعليم الحروف الهجائية", "-86qHAhfUYI", "03:30", "🔤", "زون تون"))
+        add(SafeVideo("v_edu_l2", "educational", "الحروف العربية للأطفال — تعليم النطق", "1Z1NGY33TGQ", "05:00", "🔤", "Kids bel Arabi"))
+        add(SafeVideo("v_edu_l3", "educational", "تعليم الحروف العربية للأطفال (أ) إلى (ج) ثلاثي الأبعاد", "50618Px3TwU", "04:00", "🔤", "كوكب العلوم"))
+        add(SafeVideo("v_edu_l4", "educational", "تعليم الحروف العربية للأطفال — حروف الهجاء أ ب ت ث", "5ygui_nHOpg", "04:30", "🔤", "عالم ندوشة"))
+        add(SafeVideo("v_edu_n1", "educational", "تعلم الأرقام من ١ إلى ٢٠ بالعربية للأطفال", "1okr_4bC1-M", "04:00", "🔢", "عالم كلماتي"))
+        add(SafeVideo("v_edu_n2", "educational", "تعليم العد من ١ إلى ١٠ للأطفال — الأرقام من واحد إلى عشرة", "2uNVc8Q_O64", "03:30", "🔢", "مدرسة زاد الحروف"))
+        add(SafeVideo("v_edu_n3", "educational", "تعلم الأرقام من ١ إلى ٢٠ باللغة العربية — تعلم مع زكريا", "2xgyEC9WCA4", "04:15", "🔢", "تعلم مع زكريا"))
+        add(SafeVideo("v_edu_n4", "educational", "أغنية دق الباب — الأرقام والأعداد بدون موسيقى", "0hXVJmGOh4Q", "02:30", "🔢", "Tam Tam TV"))
+        add(SafeVideo("v_edu_c1", "educational", "تعليم الألوان للأطفال — قناة مرح كي جي", "0c_a9trQjgE", "03:00", "🎨", "Marah KG"))
+        add(SafeVideo("v_edu_c2", "educational", "أسماء الألوان بالعربية والإنجليزية للأطفال", "3kj0aMqirjI", "04:00", "🎨", "أطفال يتعلمون"))
+        add(SafeVideo("v_edu_c3", "educational", "تحدي الألوان للأطفال — هل يعرف كل الألوان؟", "2TJTnV_Enec", "03:30", "🎨", "مملكة الإنجاز"))
+        add(SafeVideo("v_edu_c4", "educational", "تعليم الألوان للأطفال مع لعبة الأنابيب الملونة", "-5vrqOWoqhE", "03:00", "🎨", "محمد الهندي"))
+        add(SafeVideo("v_edu_s1", "educational", "قصة القطن من البذرة إلى القميص — قصص تعليمية", "0hkiOGcmSuE", "04:00", "🔬", "alam.al_tufula"))
+        add(SafeVideo("v_edu_s2", "educational", "رحلة العسل — كيف يصنع النحل العسل؟", "32j2ZddDc68", "04:00", "🔬", "alam.al_tufula"))
+        add(SafeVideo("v_edu_s3", "educational", "لماذا يذوب الثلج؟ — علوم للأطفال", "3hsGrOBB6nA", "03:30", "🔬", "لماذا؟ علوم للأطفال"))
+        add(SafeVideo("v_edu_s4", "educational", "ليه البحر فيه مد وجزر؟ — علوم للأطفال مع أرنوب", "4Bj58WW4FJ4", "04:00", "🔬", "Kids | Aoda"))
 
-        add(SafeVideo("v_rel_0", "religious", "تعليم الوضوء خطوة بخطوة مع زكريا", "y3Hd5srW_ak", "04:30", "💧", "تعلم مع زكريا"))
-        add(SafeVideo("v_rel_1", "religious", "تعلم كيفية الصلاة للأطفال مع زكريا", "edL3W38ODd4", "05:15", "🕌", "تعلم مع زكريا"))
-        add(SafeVideo("v_rel_2", "religious", "أركان الإسلام الخمسة للأطفال", "NchbzH5HM0U", "04:20", "✨", "تعلم الإسلام"))
-        add(SafeVideo("v_rel_3", "religious", "أذكار الصباح والمساء للأطفال", "uEkFE4mVtx8", "05:00", "🤲", "أذكاري الصغار"))
-        add(SafeVideo("v_rel_4", "religious", "آداب المسلم الصغير اليومية", "SNKgOUPg9MM", "04:10", "🌿", "آداب المسلم"))
-        add(SafeVideo("v_rel_5", "religious", "قصة سيدنا يونس والحوت للأطفال", "8EvsLiO2Ba0", "06:40", "🐋", "قصص الأنبياء"))
-        add(SafeVideo("v_rel_6", "religious", "قصص الأنبياء للأطفال: سفينة نوح", "F1WGBaZIspA", "07:10", "🚢", "قصص الأنبياء"))
-        add(SafeVideo("v_rel_7", "religious", "قصة سيدنا إبراهيم عليه السلام للأطفال", "dYV6ET2qsK2", "06:50", "⭐", "قصص الأنبياء"))
-        add(SafeVideo("v_rel_8", "religious", "قصة سيدنا يوسف عليه السلام للأطفال", "WAVwwxpeoLw", "07:30", "🌙", "قصص الأنبياء"))
-        add(SafeVideo("v_rel_9", "religious", "قصة سيدنا موسى عليه السلام للأطفال", "Pj1lSVR0GeK", "08:00", "🌊", "قصص الأنبياء"))
-        add(SafeVideo("v_rel_10", "religious", "قصة سيدنا سليمان عليه السلام للأطفال", "Oz6bhHUxSyO", "06:30", "🕊️", "قصص الأنبياء"))
-        add(SafeVideo("v_rel_11", "religious", "قصة أصحاب الفيل للأطفال", "vfba5kUWVuE", "05:45", "🐘", "قصص القرآن"))
-        add(SafeVideo("v_rel_12", "religious", "قيمة الصدق والأمانة للأطفال", "squbxzk9raI", "04:55", "💎", "أخلاق المسلم"))
-        add(SafeVideo("v_rel_13", "religious", "بر الوالدين للأطفال", "JdTxRXBjswM", "04:40", "❤️", "أخلاق المسلم"))
-        add(SafeVideo("v_rel_14", "religious", "قصة مولد النبي محمد ﷺ للأطفال", "KbA0NmA1UKc", "06:15", "🕋", "السيرة النبوية"))
-        // Direct Archive.org MP4 streams (100% immune to YouTube embed restrictions!)
-        add(SafeVideo("v_rel_arc_1", "religious", "قصة إسماعيل عليه السلام (تشغيل مباشر بدون إعلانات)", "", "08:15", "🌙", "أرشيف الكرتون الإسلامي", archiveId = "chigireiwohK7SieWece"))
-        add(SafeVideo("v_rel_arc_2", "religious", "قصص الأنبياء كرتون صلصال (تشغيل مباشر)", "", "12:00", "🕌", "أرشيف الكرتون الإسلامي", archiveId = "20220102_20220102_1155"))
+        // 2) دينية (Religious) — Cedars Art Production + ماسبيرو + مشكاة
+        add(SafeVideo("v_rel_a1", "religious", "قصص الحيوان في القرآن — الحلقة 2 | غراب ابني آدم", "0tvHdjWTGWs", "06:00", "🐋", "Cedars Art Production"))
+        add(SafeVideo("v_rel_a2", "religious", "قصص الحيوان في القرآن — الحلقة 7 | ذئب يوسف", "4I3XHnmiiR8", "06:00", "🐺", "Cedars Art Production"))
+        add(SafeVideo("v_rel_a3", "religious", "قصص الحيوان في القرآن — الحلقة 9 | حوت يونس", "DoicNhn4LwQ", "06:00", "🐋", "Cedars Art Production"))
+        add(SafeVideo("v_rel_a4", "religious", "قصص الحيوان في القرآن — الحلقة 5 | طير إبراهيم", "FIjBpbQRj4E", "06:00", "🐦", "Cedars Art Production"))
+        add(SafeVideo("v_rel_a5", "religious", "قصص الحيوان في القرآن — الحلقة 3 | ناقة صالح", "GYFcer3L6xI", "06:00", "🐪", "Cedars Art Production"))
+        add(SafeVideo("v_rel_a6", "religious", "قصص الحيوان في القرآن — الحلقة 30 | عنكبوت الغار", "HW0dpKTw5EQ", "06:00", "🕷️", "Cedars Art Production"))
+        add(SafeVideo("v_rel_h1", "religious", "قصص الإنسان في القرآن — الحلقة 16 | سيدنا الخضر", "As53yjPktJ4", "07:00", "👤", "Cedars Art Production"))
+        add(SafeVideo("v_rel_v1", "religious", "قصص الآيات في القرآن — الحلقة 6 | عياش بن أبي ربيعة", "05hBH2kde_Q", "06:00", "📖", "Cedars Art Production"))
+        add(SafeVideo("v_rel_v2", "religious", "قصص العجائب في القرآن — مقدمة", "8aO-jm-3Oc0", "03:00", "✨", "Cedars Art Production"))
+        add(SafeVideo("v_rel_v3", "religious", "قصص الآيات في القرآن — الحلقة 30", "5OYDY63rFVY", "06:00", "📖", "Cedars Art Production"))
+        add(SafeVideo("v_rel_m1", "religious", "من قصص القرآن — قصة المنافقون (ماسبيرو أطفال)", "018rLB15h5k", "06:00", "🕌", "ماسبيرو أطفال"))
+        add(SafeVideo("v_rel_m2", "religious", "من قصص القرآن — قصة سبأ (ماسبيرو أطفال)", "BG4YTfF4o-E", "06:00", "🕌", "ماسبيرو أطفال"))
+        add(SafeVideo("v_rel_m3", "religious", "من قصص القرآن — قصة هاروت وماروت (ماسبيرو أطفال)", "O2HyfT4viJU", "06:00", "🕌", "ماسبيرو أطفال"))
+        add(SafeVideo("v_rel_n1", "religious", "أسماء الله الحسنى — الحسيب", "0GB0OKPuIEA", "04:00", "✨", "ماسبيرو أطفال"))
+        add(SafeVideo("v_rel_n2", "religious", "أسماء الله الحسنى — الوهاب", "23V4wQyT7-I", "04:00", "✨", "ماسبيرو أطفال"))
+        add(SafeVideo("v_rel_n3", "religious", "أسماء الله الحسنى — الله", "3mprFlmuICk", "04:00", "✨", "ماسبيرو أطفال"))
+        add(SafeVideo("v_rel_k1", "religious", "مشكاة — النملة حذّرت قومها (قصة سليمان)", "12JiV6YBzlM", "01:00", "🐜", "مشكاة النور"))
+        add(SafeVideo("v_rel_k2", "religious", "مشكاة — سقى كلبًا عطشان", "61lwcCnf-XI", "02:00", "🐕", "مشكاة"))
 
-        add(SafeVideo("v_sto_0", "story", "حكاية الأرنب والسلحفاة (قيمة الصبر)", "_31-2ALb4Nw", "06:00", "🐢", "حكايات عربية"))
-        add(SafeVideo("v_sto_1", "story", "حكاية الأسد والفأر الصغير", "aVjhy3Fd4rQ", "05:20", "🦁", "حكايات عربية"))
-        add(SafeVideo("v_sto_2", "story", "مغامرة النملة النشيطة والجندب", "IC_UAkPlQ8w", "05:10", "🐜", "حكايات عربية"))
-        add(SafeVideo("v_sto_3", "story", "قصة بائعة الكبريت (قصة إنسانية)", "hhCHLgCSsWw", "06:45", "✨", "حكايات عربية"))
-        add(SafeVideo("v_sto_4", "story", "حكاية ليلى والذئب", "XQirBdZFSzo", "06:30", "🌲", "حكايات عربية"))
-        add(SafeVideo("v_sto_5", "story", "قصة الراعي الكذاب وقيمة الصدق", "YdQThkgascA", "05:35", "🐑", "حكايات تربوية"))
-        add(SafeVideo("v_sto_6", "story", "حكاية الصدق والأمانة للأطفال", "Ql0I11YNIuQ", "04:50", "🌟", "حكايات تربوية"))
-        add(SafeVideo("v_sto_arc_1", "story", "حكاية لوط عليه السلام كرتون براعم (مباشر)", "", "07:40", "📖", "أرشيف الكرتون الإسلامي", archiveId = "UrahxaX8Ceiy5aigoo5f"))
+        // 3) مغامرات وتراث (Adventure & Heritage cartoons)
+        add(SafeVideo("v_adv_alf1", "adventure", "كرتون — الف ليلة وليلة — حلقه الملك والسجناء", "-TqDCgP878Q", "10:00", "📖", "كرتونى"))
+        add(SafeVideo("v_adv_alf2", "adventure", "من الف ليلة وليلة — حلقة 09", "2PJsPwGRawo", "10:00", "📖", "كرتون بالعربية"))
+        add(SafeVideo("v_adv_alf3", "adventure", "كرتون الف ليله وليله — حكاية (الجبل والوادي)", "68zlmv_a9ts", "10:00", "📖", "cartoon HD"))
+        add(SafeVideo("v_adv_sin1", "adventure", "مغامرات سندباد — الحلقة الثانية (الجزيرة العائمة)", "2DOWE40BUe4", "10:00", "⛵", "Malk Cartoon"))
+        add(SafeVideo("v_adv_sin2", "adventure", "كرتون سندباد — الحلقة الثامنة عشر (علي بابا واللصوص)", "5tXRBLQKXyU", "10:00", "⛵", "قناة ذكريات"))
+        add(SafeVideo("v_adv_sin3", "adventure", "مسلسل انمي مغامرات سندباد مدبلج — الحلقة 1", "-t1SlMamk_Q", "10:00", "⛵", "سبيت يون"))
+        add(SafeVideo("v_adv_tre1", "adventure", "جزيرة الكنز — الحلقة الثانية: الخريطة والطباخ", "A6YeqB6z0VA", "10:00", "🗺️", "حكايات خالدة"))
+        add(SafeVideo("v_adv_tre2", "adventure", "جزيرة الكنز — الحلقة 2 (القسم الثاني)", "7vEzh4Dct8Y", "10:00", "🗺️", "افلام كرتون قديم"))
+        add(SafeVideo("v_adv_tre3", "adventure", "جزيرة الكنز", "4WaxurUKOHQ", "10:00", "🗺️", "ahmed al-riyami"))
+        add(SafeVideo("v_adv_adn1", "adventure", "عدنان ولينا — الحلقه 26", "EpV5uUIWygM", "10:00", "🚀", "قناة عدنان ولينا الرسميه"))
+        add(SafeVideo("v_adv_adn2", "adventure", "مغامرات عدنان ولينا — حلقة 18", "9YEkd52NgO4", "10:00", "🚀", "Dataxaliv"))
+        add(SafeVideo("v_adv_adn3", "adventure", "عدنان ولينا — الحلقة 1", "-Dg53tTrjtg", "10:00", "🚀", "Muhammad omare"))
+        add(SafeVideo("v_adv_sal1", "adventure", "سالي — الحلقة 1 (البداية والوداع الأخير في لندن)", "55m2KVjcnE4", "10:00", "👧", "𝑨𝒏𝒊𝒎𝒆"))
+        add(SafeVideo("v_adv_sal2", "adventure", "سالي — الحلقة 46 والأخيرة", "E2GIAYZNtaE", "10:00", "👧", "كرتون Cartoon HD"))
+        add(SafeVideo("v_adv_sal3", "adventure", "سالي — الحلقة 9 (رسالة من الهند)", "I7xbVepbQS4", "10:00", "👧", "كرتون Cartoon HD"))
+        add(SafeVideo("v_adv_hei1", "adventure", "هايدي — الحلقة 09", "-CtLLkrBkVs", "10:00", "👧", "Mahmoud Hassaan"))
+        add(SafeVideo("v_adv_hei2", "adventure", "كرتون هايدي — الحلقة 46", "FvS_zYvljmw", "10:00", "👧", "كرتوون زمان"))
+        add(SafeVideo("v_adv_hei3", "adventure", "هايدي — الحلقة 13", "L_1IXLEUAOg", "10:00", "👧", "Kids_قناه اطفال"))
+        add(SafeVideo("v_adv_rem1", "adventure", "دروب ريمي — الحلقة 1", "7Xe6wvhAZws", "10:00", "👧", "Carton --- كرتون"))
+        add(SafeVideo("v_adv_rem2", "adventure", "دروب ريمي — الحلقة 1 HD", "8bm8R6UIpws", "10:00", "👧", "Cartoon Show"))
+        add(SafeVideo("v_adv_rem3", "adventure", "دروب ريمي — الحلقة 2", "DE_trmGvb3g", "10:00", "👧", "وردات البستان"))
+
+        // 4) قصص نوم (Bedtime Video Stories)
+        add(SafeVideo("v_bed_1", "bedtime", "الأسد والفأر — قصة للأطفال باللغة العربية", "-6H89G8Tn0E", "05:00", "🌙", "alam.al_tufula"))
+        add(SafeVideo("v_bed_2", "bedtime", "مَن أكل الكعكة؟ — قصص أطفال هادفة", "0ebir771sFM", "05:00", "🌙", "Mivora Kids"))
+        add(SafeVideo("v_bed_3", "bedtime", "الأرنوبة الصغيرة — قصص أطفال", "25I26ezNluM", "05:00", "🌙", "حواديت ماما نونا"))
+        add(SafeVideo("v_bed_4", "bedtime", "المرآة التي لا تكذب — قصص تربوية للأطفال", "2TmjN48-XUI", "05:00", "🌙", "alam.al_tufula"))
+        add(SafeVideo("v_bed_5", "bedtime", "قصص اطفال — قصص قبل النوم — شجرة الأحلام", "3S2b1Ju7W6Q", "05:00", "🌙", "زاد الحروف"))
+        add(SafeVideo("v_bed_6", "bedtime", "حساء الحجر — قصة المسافر الذكي", "6k4TPkZB0Ls", "05:00", "🌙", "عالم الحكايات"))
     }
 
     /** Resolve an Archive.org item identifier into a direct playable MP4 stream URL. */
