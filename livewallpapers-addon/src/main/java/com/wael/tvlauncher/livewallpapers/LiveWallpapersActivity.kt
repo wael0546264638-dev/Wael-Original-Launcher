@@ -30,7 +30,14 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.VideoView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -52,7 +59,12 @@ class LiveWallpapersActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val io = Executors.newFixedThreadPool(4)
 
-    private lateinit var videoView: VideoView
+    private lateinit var playerView: PlayerView
+    private lateinit var player: ExoPlayer
+    private val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+        .setUserAgent("WaelTVLauncher/1.0 (Android TV)")
+        .setAllowCrossProtocolRedirects(true)
+    private var candidateToken = 0
     private lateinit var loadingWrap: LinearLayout
     private lateinit var loadingText: TextView
     private lateinit var scrimView: View
@@ -107,7 +119,7 @@ class LiveWallpapersActivity : Activity() {
         SceneItem(
             id = "fireplace",
             title = "🔥 مدفأة حطب حقيقية",
-            candidateUrls = mutableListOf(),
+            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/6/65/Fire_burning_in_a_fireplace_in_Bosnia_and_Herzegovina_%282026%29-bs.webm/Fire_burning_in_a_fireplace_in_Bosnia_and_Herzegovina_%282026%29-bs.webm.480p.vp9.webm"),
             audioIdx = 1,
             archiveQueries = listOf(
                 "title:(Cozy Fireplace) AND mediatype:movies",
@@ -119,7 +131,7 @@ class LiveWallpapersActivity : Activity() {
         SceneItem(
             id = "ocean",
             title = "🌊 أمواج البحر على الشاطئ",
-            candidateUrls = mutableListOf(),
+            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/9/9b/Ocean_waves_at_L%C3%A6kjavik_beach%2C_Iceland.webm/Ocean_waves_at_L%C3%A6kjavik_beach%2C_Iceland.webm.480p.vp9.webm"),
             audioIdx = 2,
             archiveQueries = listOf(
                 "title:(Ocean Waves) AND mediatype:movies AND (relaxation OR beach OR hd OR 4k)",
@@ -130,7 +142,7 @@ class LiveWallpapersActivity : Activity() {
         SceneItem(
             id = "rain",
             title = "🌧️ مطر حقيقي على الطبيعة",
-            candidateUrls = mutableListOf(),
+            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/f/ff/From_the_mountain_high%2C_the_forest_stretches_like_a_green_ocean%2C_kissed_by_mist_and_rain_%E2%80%94_a_silent_breath_of_nature%2C_and_continue_with_move_on.webm/From_the_mountain_high%2C_the_forest_stretches_like_a_green_ocean%2C_kissed_by_mist_and_rain_%E2%80%94_a_silent_breath_of_nature%2C_and_continue_with_move_on.webm.480p.vp9.webm"),
             audioIdx = 3,
             archiveQueries = listOf(
                 "title:(Rain) AND mediatype:movies AND (forest OR window OR nature OR relaxing)",
@@ -141,7 +153,7 @@ class LiveWallpapersActivity : Activity() {
         SceneItem(
             id = "waterfall",
             title = "🌿 شلال مياه حقيقي",
-            candidateUrls = mutableListOf(),
+            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/7/74/Waterfall_at_Asenema.webm/Waterfall_at_Asenema.webm.480p.vp9.webm"),
             audioIdx = 4,
             archiveQueries = listOf(
                 "title:(Waterfall) AND mediatype:movies AND (nature OR hd OR 4k OR relaxing)",
@@ -152,7 +164,7 @@ class LiveWallpapersActivity : Activity() {
         SceneItem(
             id = "stars",
             title = "🌌 سماء الليل والنجوم",
-            candidateUrls = mutableListOf(),
+            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/1/18/Night_sky_time_lapse.webm/Night_sky_time_lapse.webm.480p.vp9.webm"),
             audioIdx = 0,
             archiveQueries = listOf(
                 "milky way night sky timelapse mediatype:movies",
@@ -164,7 +176,7 @@ class LiveWallpapersActivity : Activity() {
         SceneItem(
             id = "forest",
             title = "🌲 غابة خضراء وأشعة شمس",
-            candidateUrls = mutableListOf(),
+            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/transcoded/0/08/A_drive_through_the_hilly_green_scenery_of_Hills_and_Forests_on_The_Kasese_To_Bushenyi_Road_on_a_sunny_day.webm/A_drive_through_the_hilly_green_scenery_of_Hills_and_Forests_on_The_Kasese_To_Bushenyi_Road_on_a_sunny_day.webm.480p.vp9.webm"),
             audioIdx = 4,
             archiveQueries = listOf(
                 "title:(Hoh Rain Forest) AND mediatype:movies",
@@ -218,6 +230,38 @@ class LiveWallpapersActivity : Activity() {
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             )
         restoreCachedSceneUrls()
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
+            .build()
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        player.playWhenReady = true
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    handler.post {
+                        if (isFinishing) return@post
+                        loadingWrap.visibility = View.GONE
+                        playerView.visibility = View.VISIBLE
+                        statusTv.text = "🎬 ${curatedScenes.getOrNull(sceneIdx)?.title.orEmpty()}"
+                    }
+                } else if (playbackState == Player.STATE_BUFFERING) {
+                    handler.post {
+                        if (!isFinishing) loadingWrap.visibility = View.VISIBLE
+                    }
+                }
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                handler.post { tryNextCandidateForCurrentScene() }
+            }
+            override fun onRenderedFirstFrame() {
+                handler.post {
+                    if (isFinishing) return@post
+                    loadingWrap.visibility = View.GONE
+                    playerView.visibility = View.VISIBLE
+                    statusTv.text = "🎬 ${curatedScenes.getOrNull(sceneIdx)?.title.orEmpty()}"
+                }
+            }
+        })
         buildUi()
         playScene(0)
         scheduleAutoHideHud()
@@ -226,7 +270,8 @@ class LiveWallpapersActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         stopAmbientAudio()
-        try { videoView.stopPlayback() } catch (_: Throwable) { }
+        try { player.stop() } catch (_: Throwable) { }
+        try { player.release() } catch (_: Throwable) { }
         io.shutdownNow()
         thumbCache.evictAll()
         super.onDestroy()
@@ -305,37 +350,14 @@ class LiveWallpapersActivity : Activity() {
             setBackgroundColor(Color.parseColor("#050811"))
         }
 
-        videoView = VideoView(this).apply {
+        playerView = PlayerView(this).apply {
+            this.player = this@LiveWallpapersActivity.player
+            useController = false
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             visibility = View.INVISIBLE
-            setOnPreparedListener { mp ->
-                mp.isLooping = true
-                mp.setVolume(0f, 0f)
-                mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
-                mp.setOnInfoListener { _, what, _ ->
-                    if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
-                        handler.post {
-                            loadingWrap.visibility = View.GONE
-                            videoView.visibility = View.VISIBLE
-                            statusTv.text = "🎬 ${curatedScenes.getOrNull(sceneIdx)?.title.orEmpty()}"
-                        }
-                        true
-                    } else false
-                }
-                visibility = View.VISIBLE
-                loadingWrap.visibility = View.GONE
-                start()
-                statusTv.text = "🎬 ${curatedScenes.getOrNull(sceneIdx)?.title.orEmpty()}"
-            }
-            setOnErrorListener { _, _, _ ->
-                tryNextCandidateForCurrentScene()
-                true
-            }
-            setOnCompletionListener {
-                try { start() } catch (_: Throwable) { }
-            }
         }
         root.addView(
-            videoView,
+            playerView,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -463,7 +485,7 @@ class LiveWallpapersActivity : Activity() {
 
     private fun scheduleAutoHideHud() {
         handler.removeCallbacks(autoHideHudRunnable)
-        handler.postDelayed(autoHideHudRunnable, 6500L)
+        handler.postDelayed(autoHideHudRunnable, 4000L)
     }
 
     private fun setHudVisible(show: Boolean) {
@@ -486,8 +508,8 @@ class LiveWallpapersActivity : Activity() {
         val scene = curatedScenes[sceneIdx]
         val token = ++currentResolveToken
 
-        try { videoView.stopPlayback() } catch (_: Throwable) { }
-        videoView.visibility = View.INVISIBLE
+        try { player.stop() } catch (_: Throwable) { }
+        playerView.visibility = View.INVISIBLE
         loadingWrap.visibility = View.VISIBLE
         loadingText.text = "جارٍ تشغيل مشهد حقيقي: ${scene.title}"
         statusTv.text = "⏳ ${scene.title}"
@@ -535,10 +557,22 @@ class LiveWallpapersActivity : Activity() {
             tryNextCandidateForCurrentScene()
             return
         }
+        val tok = ++candidateToken
         try {
             loadingWrap.visibility = View.VISIBLE
-            videoView.setVideoURI(Uri.parse(url))
-            videoView.start()
+            playerView.visibility = View.INVISIBLE
+            player.stop()
+            player.clearMediaItems()
+            player.setMediaItem(MediaItem.fromUri(url))
+            player.repeatMode = Player.REPEAT_MODE_ONE
+            player.playWhenReady = true
+            player.prepare()
+            // Smart failover: if not ready within 4 seconds, try next candidate
+            handler.postDelayed({
+                if (candidateToken == tok && player.playbackState != Player.STATE_READY) {
+                    tryNextCandidateForCurrentScene()
+                }
+            }, 4000L)
         } catch (_: Throwable) {
             tryNextCandidateForCurrentScene()
         }
@@ -698,12 +732,35 @@ class LiveWallpapersActivity : Activity() {
         return out
     }
 
+    private fun bestDerivativeUrl(derivs: org.json.JSONArray?): String? {
+        if (derivs == null) return null
+        val preferred = mutableListOf<Pair<Int, String>>()
+        for (i in 0 until derivs.length()) {
+            val d = derivs.optJSONObject(i) ?: continue
+            val src = d.optString("src", "")
+            if (!src.startsWith("https://")) continue
+            val low = src.lowercase()
+            val rank = when {
+                low.contains("720p.vp9.webm") -> 0
+                low.contains("480p.vp9.webm") -> 1
+                low.endsWith(".mp4") -> 2
+                low.contains("vp9.webm") -> 3
+                low.endsWith(".webm") -> 4
+                else -> 5
+            }
+            preferred.add(rank to src)
+        }
+        if (preferred.isEmpty()) return null
+        preferred.sortBy { it.first }
+        return preferred.first().second
+    }
+
     private fun fetchWikimediaVideos(query: String, limit: Int): List<OnlineVideoItem> {
         val out = mutableListOf<OnlineVideoItem>()
         var conn: HttpURLConnection? = null
         try {
             val enc = URLEncoder.encode("filetype:video $query", "UTF-8")
-            val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=$limit&gsrsearch=$enc&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=480&format=json"
+            val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$enc&gsrnamespace=6&gsrlimit=$limit&prop=videoinfo|imageinfo&viprop=url|derivatives&iiprop=url&iiurlwidth=400&format=json"
             conn = (URL(api).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 9000; readTimeout = 10000; setRequestProperty("User-Agent", officialUserAgent)
             }
@@ -717,13 +774,15 @@ class LiveWallpapersActivity : Activity() {
                     .substringBeforeLast(".")
                     .replace("_", " ")
                     .trim()
-                val info = p.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
-                val mime = info.optString("mime", "").lowercase()
-                val u = info.optString("url", "")
-                val thumb = info.optString("thumburl", "").takeIf { it.startsWith("https://") }
-                val sizeBytes = info.optLong("size", 0L)
-                val sizeMb = sizeBytes / (1024.0 * 1024.0)
-                if (u.startsWith("https://") && (mime.contains("mp4") || mime.contains("webm")) && sizeBytes <= 220_000_000L) {
+                val vi = p.optJSONArray("videoinfo")?.optJSONObject(0)
+                val ii = p.optJSONArray("imageinfo")?.optJSONObject(0)
+                val derivs = vi?.optJSONArray("derivatives")
+                val u = bestDerivativeUrl(derivs) ?: vi?.optString("url", "").orEmpty()
+                val thumb = ii?.optString("thumburl", "")?.takeIf { it.startsWith("https://") }
+                val sizeBytes = vi?.optLong("size", 0L) ?: ii?.optLong("size", 0L) ?: 0L
+                val sizeMb = if (sizeBytes > 0) sizeBytes / (1024.0 * 1024.0) else 0.0
+                val mime = (vi?.optString("mime", "") ?: "").lowercase()
+                if (u.startsWith("https://") && (mime.contains("mp4") || mime.contains("webm") || u.lowercase().endsWith(".webm") || u.lowercase().endsWith(".mp4"))) {
                     val niceTitle = if (rawTitle.isNotBlank()) rawTitle.take(46) else "مشهد طبيعي حي"
                     out.add(OnlineVideoItem(niceTitle, u, thumb, "Wikimedia", sizeMb))
                 }
@@ -1011,7 +1070,7 @@ class LiveWallpapersActivity : Activity() {
     private fun enterScreenOff() {
         isScreenOff = true
         stopAmbientAudio()
-        try { videoView.pause() } catch (_: Throwable) { }
+        try { player.pause() } catch (_: Throwable) { }
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         screenOffOverlay.visibility = View.VISIBLE
     }
@@ -1023,7 +1082,7 @@ class LiveWallpapersActivity : Activity() {
         sleepDeadlineMs = 0L
         timerIdx = 0
         timerBtn.text = "⏱ المؤقت: بدون"
-        try { if (videoView.visibility == View.VISIBLE) videoView.start() } catch (_: Throwable) { }
+        try { if (playerView.visibility == View.VISIBLE) player.play() } catch (_: Throwable) { }
         setHudVisible(true)
     }
 
