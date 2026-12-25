@@ -837,6 +837,9 @@ class KidsActivity : Activity() {
         try { quranPlayer?.stop() } catch (_: Throwable) { }
         try { quranPlayer?.release() } catch (_: Throwable) { }
         quranPlayer = null
+        try { kidsExoPlayer?.release() } catch (_: Throwable) { }
+        kidsExoPlayer = null
+        kidsPlayerView = null
         updatePlayPauseButton()
     }
 
@@ -958,9 +961,9 @@ class KidsActivity : Activity() {
                 }
             }
             KidsSection.VIDEOS -> {
-                val wv = kidsVideoWebView
-                if (wv != null) {
-                    wv.evaluateJavascript("ytToggle()", null)
+                val p = kidsExoPlayer
+                if (p != null) {
+                    if (p.isPlaying) p.pause() else p.play()
                 }
             }
             KidsSection.QURAN -> {
@@ -1177,10 +1180,11 @@ class KidsActivity : Activity() {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // SAFE CURATED VIDEOS (YouTube Official IFrame Player, no Archive.org/Wikimedia)
+    // SAFE CURATED VIDEOS (ExoPlayer direct stream, no WebView / no YouTube embed)
     // ---------------------------------------------------------------------------------------------
     private var activeVideoCat: String = "educational"
-    private var kidsVideoWebView: android.webkit.WebView? = null
+    private var kidsExoPlayer: androidx.media3.exoplayer.ExoPlayer? = null
+    private var kidsPlayerView: androidx.media3.ui.PlayerView? = null
     private var videoRightPane: LinearLayout? = null
     private var videoControlBar: LinearLayout? = null
     private var videoFsBtn: TextView? = null
@@ -1193,7 +1197,7 @@ class KidsActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
-        // RIGHT PANE: category chips + scrollable video list
+        // RIGHT PANE
         val rightPane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -1208,14 +1212,25 @@ class KidsActivity : Activity() {
         val cats = listOf("educational" to "🔬 تعليمية", "religious" to "🕌 دينية", "adventure" to "🗺️ مغامرات وتراث", "bedtime" to "🌙 قصص نوم")
         val catBtns = mutableListOf<TextView>()
 
+        val backRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, 0, dp(4), dp(6))
+        }
+        val backBtn = makeBounceBtn("↩ رجوع للمسلسلات", 0xFF334155.toInt(), 0xFF1E293B.toInt()) { }
+        backBtn.visibility = View.GONE
+        backRow.addView(backBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         val listScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         listScroll.addView(listCol)
 
         rightPane.addView(catRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        rightPane.addView(backRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         rightPane.addView(listScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // LEFT PANE: player (WebView) + now playing + custom TV remote control bar
+        // LEFT PANE
         val playerPane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(2), 0, dp(10), 0)
@@ -1238,23 +1253,15 @@ class KidsActivity : Activity() {
                 setStroke(dp(2), COL_TEAL)
             }
         }
-        val webView = android.webkit.WebView(this).apply {
-            isFocusable = true
-            isFocusableInTouchMode = true
+        val player = androidx.media3.exoplayer.ExoPlayer.Builder(this).build()
+        kidsExoPlayer = player
+        val playerView = androidx.media3.ui.PlayerView(this).apply {
+            this.player = player
+            useController = false
         }
-        kidsVideoWebView = webView
-        val ws = webView.settings
-        ws.javaScriptEnabled = true
-        ws.domStorageEnabled = true
-        ws.mediaPlaybackRequiresUserGesture = false
-        ws.loadsImagesAutomatically = true
-        ws.useWideViewPort = true
-        ws.loadWithOverviewMode = true
-        webView.webViewClient = android.webkit.WebViewClient()
-        webView.webChromeClient = android.webkit.WebChromeClient()
-        videoFrame.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        kidsPlayerView = playerView
+        videoFrame.addView(playerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
 
-        // Custom TV remote control bar
         val controlBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -1269,18 +1276,21 @@ class KidsActivity : Activity() {
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 maxLines = 1
             }
-        val listToggleBtn = ctrlBtn("📋 الحلقات") {
-            listScroll.visibility = if (listScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        val seriesBackBtn = ctrlBtn("📋 المسلسلات") {
+            activeSeries = null
+            renderSeriesList()
         }
-        val prevBtn = ctrlBtn("⏮ السابق") { playAdjacentVideo(-1) }
-        val back10Btn = ctrlBtn("⏪ -10s") { webView.evaluateJavascript("ytSeek(-10)", null) }
-        val playPauseBtn = ctrlBtn("⏯ تشغيل/إيقاف") { webView.evaluateJavascript("ytToggle()", null) }
-        val fwd10Btn = ctrlBtn("⏩ +10s") { webView.evaluateJavascript("ytSeek(10)", null) }
-        val nextBtn = ctrlBtn("⏭ التالي") { playAdjacentVideo(1) }
+        val prevBtn = ctrlBtn("⏮ السابق") { playAdjacentEpisode(-1) }
+        val back10Btn = ctrlBtn("⏪ -10s") { player.seekTo((player.currentPosition - 10000).coerceAtLeast(0L)) }
+        val playPauseBtn = ctrlBtn("⏯ تشغيل/إيقاف") {
+            if (player.isPlaying) player.pause() else player.play()
+        }
+        val fwd10Btn = ctrlBtn("⏩ +10s") { player.seekTo(player.currentPosition + 10000) }
+        val nextBtn = ctrlBtn("⏭ التالي") { playAdjacentEpisode(1) }
         val fsBtn = ctrlBtn("⛶ ملء الشاشة") { toggleVideoFullscreen(rightPane, controlBar, videoFrame) }
         videoFsBtn = fsBtn
 
-        controlBar.addView(listToggleBtn)
+        controlBar.addView(seriesBackBtn)
         controlBar.addView(prevBtn)
         controlBar.addView(back10Btn)
         controlBar.addView(playPauseBtn)
@@ -1292,49 +1302,66 @@ class KidsActivity : Activity() {
         playerPane.addView(videoFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         playerPane.addView(controlBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        videoRightPane = rightPane
-        videoControlBar = controlBar
         root.addView(rightPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f))
         root.addView(playerPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.7f))
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
+        videoRightPane = rightPane
+        videoControlBar = controlBar
+
         var allVideos: List<KidsDataEngine.SafeVideo> = emptyList()
         var activeVideoId = ""
-        var videoWatchToken = 0
+        var activeSeries: String? = null
 
-        fun loadPlayer(v: KidsDataEngine.SafeVideo) {
+        fun seriesList(): List<String> =
+            allVideos.filter { it.category == activeVideoCat }.map { it.series }.distinct().sorted()
+
+        fun episodesOf(series: String): List<KidsDataEngine.SafeVideo> =
+            allVideos.filter { it.category == activeVideoCat && it.series == series }.sortedBy { it.episode }
+
+        fun loadVideo(v: KidsDataEngine.SafeVideo) {
             activeVideoId = v.id
-            val myToken = ++videoWatchToken
-            val html = buildYoutubeEmbedHtml(v.youtubeId)
-            nowPlayingTv.text = "▶ ${v.emoji} ${v.title} • ${v.channel}"
-            controlStatusTxt.text = "${v.title} — ${v.channel}"
+            nowPlayingTv.text = "⏳ جارٍ تجهيز: ${v.emoji} ${v.title} • ${v.channel}"
             (headerBar.findViewWithTag<TextView>("kids_header_sub"))?.text = "${v.title} • ${v.channel}"
-            webView.loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "utf-8", null)
+            KidsDataEngine.extractStreamUrl(v.youtubeId) { url ->
+                handler.post {
+                    if (isFinishing || isDestroyed || currentSection != KidsSection.VIDEOS) return@post
+                    if (url.isNullOrBlank()) {
+                        nowPlayingTv.text = "تعذّر تشغيل هذا المقطع — اختر مقطعاً آخر"
+                        return@post
+                    }
+                    try {
+                        player.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+                        player.prepare()
+                        player.playWhenReady = true
+                        nowPlayingTv.text = "▶ ${v.emoji} ${v.title} • ${v.channel}"
+                    } catch (_: Throwable) {
+                        nowPlayingTv.text = "تعذّر تشغيل هذا المقطع — اختر مقطعاً آخر"
+                    }
+                }
+            }
+            // refresh list selection
+            renderEpisodeList(activeSeries)
         }
 
-        fun populateList(autoPlayFirst: Boolean) {
+        fun renderSeriesList() {
+            activeSeries = null
+            backBtn.visibility = View.GONE
             listCol.removeAllViews()
-            val shown = allVideos.filter { it.category == activeVideoCat }
-            if (shown.isEmpty()) {
+            val series = seriesList()
+            if (series.isEmpty()) {
                 listCol.addView(TextView(this).apply {
                     text = "لا توجد مقاطع متاحة في هذا التصنيف حالياً"
-                    textSize = 13f
-                    typeface = loadBold()
-                    setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER
-                    setPadding(dp(10), dp(18), dp(10), dp(18))
+                    textSize = 13f; typeface = loadBold(); setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER; setPadding(dp(10), dp(18), dp(10), dp(18))
                 })
                 return
             }
-            shown.forEach { v ->
-                val isSel = v.id == activeVideoId
-                val row = makeBounceBtn(
-                    "${v.emoji}  ${v.title}",
-                    if (isSel) 0xFF0369A1.toInt() else 0xFF0F2942.toInt(),
-                    if (isSel) 0xFF0C4A6E.toInt() else 0xFF0B1F33.toInt()
-                ) {
-                    loadPlayer(v)
-                    populateList(autoPlayFirst = false)
+            series.forEach { sname ->
+                val count = episodesOf(sname).size
+                val row = makeBounceBtn("📺 $sname  ($count حلقة)", 0xFF0F2942.toInt(), 0xFF0B1F33.toInt()) {
+                    activeSeries = sname
+                    renderEpisodeList(sname)
                 }.apply {
                     gravity = Gravity.CENTER_VERTICAL or Gravity.START
                     setTextColor(Color.WHITE)
@@ -1346,27 +1373,63 @@ class KidsActivity : Activity() {
                 }
                 listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) })
             }
-            if (autoPlayFirst && shown.isNotEmpty()) {
-                loadPlayer(shown.first())
-                populateList(autoPlayFirst = false)
+        }
+
+        fun renderEpisodeList(series: String?) {
+            if (series == null) { renderSeriesList(); return }
+            activeSeries = series
+            backBtn.visibility = View.VISIBLE
+            backBtn.setOnClickListener { renderSeriesList() }
+            listCol.removeAllViews()
+            val shown = episodesOf(series)
+            if (shown.isEmpty()) {
+                listCol.addView(TextView(this).apply {
+                    text = "لا توجد حلقات متاحة"
+                    textSize = 13f; typeface = loadBold(); setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER; setPadding(dp(10), dp(18), dp(10), dp(18))
+                })
+                return
+            }
+            shown.forEach { v ->
+                val isSel = v.id == activeVideoId
+                val row = makeBounceBtn(
+                    "${v.emoji}  الحلقة ${v.episode}: ${v.title}",
+                    if (isSel) 0xFF0369A1.toInt() else 0xFF0F2942.toInt(),
+                    if (isSel) 0xFF0C4A6E.toInt() else 0xFF0B1F33.toInt()
+                ) {
+                    loadVideo(v)
+                }.apply {
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    setTextColor(Color.WHITE)
+                    setShadowLayer(2f, 0f, 1f, 0xCC000000.toInt())
+                    textSize = 13f
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) })
             }
         }
 
-        // store for adjacent nav
-        this.activeVideoListProvider = { allVideos }
-        this.activeVideoIdProvider = { activeVideoId }
-        this.loadPlayerCallback = { v -> loadPlayer(v); populateList(false) }
+        // store helpers for adjacent nav
+        this.activeSeriesProvider = { activeSeries }
+        this.allVideosProvider = { allVideos }
+        this.activeVideoIdProvider2 = { activeVideoId }
+        this.loadVideoCallback = { v -> loadVideo(v) }
+        this.renderEpisodeListCallback = { s -> renderEpisodeList(s) }
+        this.seriesListCallback = { renderSeriesList() }
 
         cats.forEach { (id, lbl) ->
             val sel = activeVideoCat == id
             val chip = makeCompactChip(lbl, if (sel) 0xFF0369A1.toInt() else 0xFF1E293B.toInt(), sel) {
                 activeVideoCat = id
+                activeSeries = null
                 catBtns.forEachIndexed { idx, b ->
                     val s = cats[idx].first == activeVideoCat
                     applyBounceFocus(b, if (s) 0xFF0369A1.toInt() else 0xFF1E293B.toInt(), selected = s)
                     b.setTextColor(Color.WHITE)
                 }
-                populateList(autoPlayFirst = true)
+                renderSeriesList()
             }.apply {
                 setTextColor(Color.WHITE)
                 setShadowLayer(2f, 0f, 1f, 0xCC000000.toInt())
@@ -1381,45 +1444,27 @@ class KidsActivity : Activity() {
             handler.post {
                 if (isFinishing || isDestroyed || currentSection != KidsSection.VIDEOS) return@post
                 allVideos = videos
-                populateList(autoPlayFirst = true)
+                renderSeriesList()
             }
         }
     }
 
-    private fun buildYoutubeEmbedHtml(videoId: String): String {
-        return """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}#player{width:100%;height:100vh}</style>
-</head><body><div id="player"></div>
-<script>
-var player;
-function onYouTubeIframeAPIReady(){
-  player = new YT.Player('player', {
-    videoId: '$videoId',
-    playerVars: {autoplay:1, rel:0, controls:0, enablejsapi:1, playsinline:1, modestbranding:1},
-    events: {onReady: function(e){ try { e.target.playVideo(); } catch(err){} }}
-  });
-}
-function ytPlay(){ if(player&&player.playVideo) player.playVideo(); }
-function ytPause(){ if(player&&player.pauseVideo) player.pauseVideo(); }
-function ytToggle(){ if(player){ try { var s=player.getPlayerState(); if(s===1) player.pauseVideo(); else player.playVideo(); } catch(e){} } }
-function ytSeek(d){ if(player&&player.seekTo){ try { var t=player.getCurrentTime()+d; if(t<0) t=0; player.seekTo(t,true); } catch(e){} } }
-</script>
-<script src="https://www.youtube.com/iframe_api"></script>
-</body></html>"""
-    }
+    private var activeSeriesProvider: (() -> String?)? = null
+    private var allVideosProvider: (() -> List<KidsDataEngine.SafeVideo>)? = null
+    private var activeVideoIdProvider2: (() -> String)? = null
+    private var loadVideoCallback: ((KidsDataEngine.SafeVideo) -> Unit)? = null
+    private var renderEpisodeListCallback: ((String?) -> Unit)? = null
+    private var seriesListCallback: (() -> Unit)? = null
 
-    private var activeVideoListProvider: (() -> List<KidsDataEngine.SafeVideo>)? = null
-    private var activeVideoIdProvider: (() -> String)? = null
-    private var loadPlayerCallback: ((KidsDataEngine.SafeVideo) -> Unit)? = null
-
-    private fun playAdjacentVideo(delta: Int) {
-        val list = activeVideoListProvider?.invoke() ?: return
-        val shown = list.filter { it.category == activeVideoCat }
+    private fun playAdjacentEpisode(delta: Int) {
+        val series = activeSeriesProvider?.invoke() ?: return
+        val list = allVideosProvider?.invoke() ?: return
+        val shown = list.filter { it.category == activeVideoCat && it.series == series }.sortedBy { it.episode }
         if (shown.isEmpty()) return
-        val curId = activeVideoIdProvider?.invoke() ?: ""
+        val curId = activeVideoIdProvider2?.invoke() ?: ""
         val idx = shown.indexOfFirst { it.id == curId }
         val newIdx = if (idx < 0) 0 else (idx + delta).coerceIn(0, shown.lastIndex)
-        loadPlayerCallback?.invoke(shown[newIdx])
+        loadVideoCallback?.invoke(shown[newIdx])
     }
 
     private fun toggleVideoFullscreen(rightPane: LinearLayout, controlBar: LinearLayout, videoFrame: FrameLayout) {
@@ -1443,8 +1488,6 @@ function ytSeek(d){ if(player&&player.seekTo){ try { var t=player.getCurrentTime
         applyImmersive()
     }
 
-    // 1. STORIES ENCYCLOPEDIA
-    // ---------------------------------------------------------------------------------------------
     // 1. STORIES ENCYCLOPEDIA — FULL ILLUSTRATED STORYBOOK PAGE (كتاب قصص مصوّر حقيقي)
     // ---------------------------------------------------------------------------------------------
     private fun renderStories() {

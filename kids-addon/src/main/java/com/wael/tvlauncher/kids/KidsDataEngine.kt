@@ -56,6 +56,8 @@ object KidsDataEngine {
     data class SafeVideo(
         val id: String,
         val category: String,
+        val series: String = "",
+        val episode: Int = 0,
         val title: String,
         val youtubeId: String,
         val duration: String,
@@ -75,6 +77,93 @@ object KidsDataEngine {
         onResult(starterVideos)
     }
 
+
+    // Extract a direct playable stream URL for a YouTube video id.
+    // Tries NewPipeExtractor on-device first, then Piped mirrors as fallback.
+    @Volatile private var newPipeReady = false
+    private fun ensureNewPipe() {
+        if (newPipeReady) return
+        try {
+            val dl = object : org.schabi.newpipe.extractor.downloader.Downloader() {
+                override fun execute(request: org.schabi.newpipe.extractor.downloader.Request): org.schabi.newpipe.extractor.downloader.Response {
+                    val conn = (java.net.URL(request.url()).openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = request.httpMethod()
+                        request.headers().forEach { (k, vs) -> vs.forEach { v -> setRequestProperty(k, v) } }
+                        connectTimeout = 12000
+                        readTimeout = 12000
+                        instanceFollowRedirects = true
+                    }
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val body = try { stream?.readBytes()?.toString(java.nio.charset.Charsets.UTF_8) } catch (_: Throwable) { null } ?: ""
+                    val headers = conn.headerFields.mapValues { it ?: emptyList() }
+                    return org.schabi.newpipe.extractor.downloader.Response(code, conn.responseMessage ?: "", headers, body, conn.url.toString())
+                }
+            }
+            org.schabi.newpipe.extractor.NewPipe.init(dl)
+            newPipeReady = true
+        } catch (_: Throwable) {
+            newPipeReady = false
+        }
+    }
+
+    fun extractStreamUrl(videoId: String, onResult: (String?) -> Unit) {
+        networkExec.execute {
+            // 1) NewPipeExtractor on-device
+            try {
+                ensureNewPipe()
+                if (newPipeReady) {
+                    val url = "https://www.youtube.com/watch?v=$videoId"
+                    val extractor = org.schabi.newpipe.extractor.ServiceList.YouTube.getStreamExtractor(url)
+                    extractor.fetchPage()
+                    val streams = extractor.videoStreams
+                    val best = streams.maxByOrNull { parseRes(it.resolution) } ?: streams.firstOrNull()
+                    val u = best?.content
+                    if (!u.isNullOrBlank()) {
+                        onResult(u)
+                        return@execute
+                    }
+                }
+            } catch (_: Throwable) { }
+            // 2) Piped mirrors fallback
+            val mirrors = listOf(
+                "https://api.piped.private.coffee",
+                "https://pipedapi.adminforge.de",
+                "https://pipedapi.kavin.rocks"
+            )
+            for (m in mirrors) {
+                try {
+                    val body = httpGet("$m/streams/$videoId", 12000)
+                    val o = org.json.JSONObject(body)
+                    val arr = o.optJSONArray("videoStreams") ?: continue
+                    var bestUrl: String? = null
+                    var bestH = 0
+                    for (i in 0 until arr.length()) {
+                        val v = arr.optJSONObject(i) ?: continue
+                        val fmt = (v.optString("format","") + " " + v.optString("quality","")).uppercase()
+                        if (!fmt.contains("MP4") && !fmt.contains("MPEG")) continue
+                        val h = (v.optString("quality","").filter { it.isDigit() }).toIntOrNull() ?: 0
+                        val u = v.optString("url","")
+                        if (u.isNotBlank() && h >= bestH) { bestH = h; bestUrl = u }
+                    }
+                    if (bestUrl == null && arr.length() > 0) {
+                        bestUrl = arr.optJSONObject(0)?.optString("url")
+                    }
+                    if (!bestUrl.isNullOrBlank()) {
+                        onResult(bestUrl)
+                        return@execute
+                    }
+                } catch (_: Throwable) { }
+            }
+            onResult(null)
+        }
+    }
+
+    private fun parseRes(res: String?): Int {
+        if (res == null) return 0
+        val m = Regex("(\\d{3,4})").find(res)
+        return m?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+    }
 
     data class SurahInfo(
         val number: Int,
@@ -1170,77 +1259,68 @@ object KidsDataEngine {
     )
 
     val starterVideos: List<SafeVideo> = buildList {
-        // Curated, curl-verified YouTube IDs (oembed HTTP 200 + embeddable) for the 4 kids video tabs.
-        // 1) تعليمية (Educational)
-        add(SafeVideo("v_edu_l1", "educational", "أغنية الحروف العربية للأطفال — تعليم الحروف الهجائية", "-86qHAhfUYI", "03:30", "🔤", "زون تون"))
-        add(SafeVideo("v_edu_l2", "educational", "الحروف العربية للأطفال — تعليم النطق", "1Z1NGY33TGQ", "05:00", "🔤", "Kids bel Arabi"))
-        add(SafeVideo("v_edu_l3", "educational", "تعليم الحروف العربية للأطفال (أ) إلى (ج) ثلاثي الأبعاد", "50618Px3TwU", "04:00", "🔤", "كوكب العلوم"))
-        add(SafeVideo("v_edu_l4", "educational", "تعليم الحروف العربية للأطفال — حروف الهجاء أ ب ت ث", "5ygui_nHOpg", "04:30", "🔤", "عالم ندوشة"))
-        add(SafeVideo("v_edu_n1", "educational", "تعلم الأرقام من ١ إلى ٢٠ بالعربية للأطفال", "1okr_4bC1-M", "04:00", "🔢", "عالم كلماتي"))
-        add(SafeVideo("v_edu_n2", "educational", "تعليم العد من ١ إلى ١٠ للأطفال — الأرقام من واحد إلى عشرة", "2uNVc8Q_O64", "03:30", "🔢", "مدرسة زاد الحروف"))
-        add(SafeVideo("v_edu_n3", "educational", "تعلم الأرقام من ١ إلى ٢٠ باللغة العربية — تعلم مع زكريا", "2xgyEC9WCA4", "04:15", "🔢", "تعلم مع زكريا"))
-        add(SafeVideo("v_edu_n4", "educational", "أغنية دق الباب — الأرقام والأعداد بدون موسيقى", "0hXVJmGOh4Q", "02:30", "🔢", "Tam Tam TV"))
-        add(SafeVideo("v_edu_c1", "educational", "تعليم الألوان للأطفال — قناة مرح كي جي", "0c_a9trQjgE", "03:00", "🎨", "Marah KG"))
-        add(SafeVideo("v_edu_c2", "educational", "أسماء الألوان بالعربية والإنجليزية للأطفال", "3kj0aMqirjI", "04:00", "🎨", "أطفال يتعلمون"))
-        add(SafeVideo("v_edu_c3", "educational", "تحدي الألوان للأطفال — هل يعرف كل الألوان؟", "2TJTnV_Enec", "03:30", "🎨", "مملكة الإنجاز"))
-        add(SafeVideo("v_edu_c4", "educational", "تعليم الألوان للأطفال مع لعبة الأنابيب الملونة", "-5vrqOWoqhE", "03:00", "🎨", "محمد الهندي"))
-        add(SafeVideo("v_edu_s1", "educational", "قصة القطن من البذرة إلى القميص — قصص تعليمية", "0hkiOGcmSuE", "04:00", "🔬", "alam.al_tufula"))
-        add(SafeVideo("v_edu_s2", "educational", "رحلة العسل — كيف يصنع النحل العسل؟", "32j2ZddDc68", "04:00", "🔬", "alam.al_tufula"))
-        add(SafeVideo("v_edu_s3", "educational", "لماذا يذوب الثلج؟ — علوم للأطفال", "3hsGrOBB6nA", "03:30", "🔬", "لماذا؟ علوم للأطفال"))
-        add(SafeVideo("v_edu_s4", "educational", "ليه البحر فيه مد وجزر؟ — علوم للأطفال مع أرنوب", "4Bj58WW4FJ4", "04:00", "🔬", "Kids | Aoda"))
-
-        // 2) دينية (Religious) — Cedars Art Production + ماسبيرو + مشكاة
-        add(SafeVideo("v_rel_a1", "religious", "قصص الحيوان في القرآن — الحلقة 2 | غراب ابني آدم", "0tvHdjWTGWs", "06:00", "🐋", "Cedars Art Production"))
-        add(SafeVideo("v_rel_a2", "religious", "قصص الحيوان في القرآن — الحلقة 7 | ذئب يوسف", "4I3XHnmiiR8", "06:00", "🐺", "Cedars Art Production"))
-        add(SafeVideo("v_rel_a3", "religious", "قصص الحيوان في القرآن — الحلقة 9 | حوت يونس", "DoicNhn4LwQ", "06:00", "🐋", "Cedars Art Production"))
-        add(SafeVideo("v_rel_a4", "religious", "قصص الحيوان في القرآن — الحلقة 5 | طير إبراهيم", "FIjBpbQRj4E", "06:00", "🐦", "Cedars Art Production"))
-        add(SafeVideo("v_rel_a5", "religious", "قصص الحيوان في القرآن — الحلقة 3 | ناقة صالح", "GYFcer3L6xI", "06:00", "🐪", "Cedars Art Production"))
-        add(SafeVideo("v_rel_a6", "religious", "قصص الحيوان في القرآن — الحلقة 30 | عنكبوت الغار", "HW0dpKTw5EQ", "06:00", "🕷️", "Cedars Art Production"))
-        add(SafeVideo("v_rel_h1", "religious", "قصص الإنسان في القرآن — الحلقة 16 | سيدنا الخضر", "As53yjPktJ4", "07:00", "👤", "Cedars Art Production"))
-        add(SafeVideo("v_rel_v1", "religious", "قصص الآيات في القرآن — الحلقة 6 | عياش بن أبي ربيعة", "05hBH2kde_Q", "06:00", "📖", "Cedars Art Production"))
-        add(SafeVideo("v_rel_v2", "religious", "قصص العجائب في القرآن — مقدمة", "8aO-jm-3Oc0", "03:00", "✨", "Cedars Art Production"))
-        add(SafeVideo("v_rel_v3", "religious", "قصص الآيات في القرآن — الحلقة 30", "5OYDY63rFVY", "06:00", "📖", "Cedars Art Production"))
-        add(SafeVideo("v_rel_m1", "religious", "من قصص القرآن — قصة المنافقون (ماسبيرو أطفال)", "018rLB15h5k", "06:00", "🕌", "ماسبيرو أطفال"))
-        add(SafeVideo("v_rel_m2", "religious", "من قصص القرآن — قصة سبأ (ماسبيرو أطفال)", "BG4YTfF4o-E", "06:00", "🕌", "ماسبيرو أطفال"))
-        add(SafeVideo("v_rel_m3", "religious", "من قصص القرآن — قصة هاروت وماروت (ماسبيرو أطفال)", "O2HyfT4viJU", "06:00", "🕌", "ماسبيرو أطفال"))
-        add(SafeVideo("v_rel_n1", "religious", "أسماء الله الحسنى — الحسيب", "0GB0OKPuIEA", "04:00", "✨", "ماسبيرو أطفال"))
-        add(SafeVideo("v_rel_n2", "religious", "أسماء الله الحسنى — الوهاب", "23V4wQyT7-I", "04:00", "✨", "ماسبيرو أطفال"))
-        add(SafeVideo("v_rel_n3", "religious", "أسماء الله الحسنى — الله", "3mprFlmuICk", "04:00", "✨", "ماسبيرو أطفال"))
-        add(SafeVideo("v_rel_k1", "religious", "مشكاة — النملة حذّرت قومها (قصة سليمان)", "12JiV6YBzlM", "01:00", "🐜", "مشكاة النور"))
-        add(SafeVideo("v_rel_k2", "religious", "مشكاة — سقى كلبًا عطشان", "61lwcCnf-XI", "02:00", "🐕", "مشكاة"))
-
-        // 3) مغامرات وتراث (Adventure & Heritage cartoons)
-        add(SafeVideo("v_adv_alf1", "adventure", "كرتون — الف ليلة وليلة — حلقه الملك والسجناء", "-TqDCgP878Q", "10:00", "📖", "كرتونى"))
-        add(SafeVideo("v_adv_alf2", "adventure", "من الف ليلة وليلة — حلقة 09", "2PJsPwGRawo", "10:00", "📖", "كرتون بالعربية"))
-        add(SafeVideo("v_adv_alf3", "adventure", "كرتون الف ليله وليله — حكاية (الجبل والوادي)", "68zlmv_a9ts", "10:00", "📖", "cartoon HD"))
-        add(SafeVideo("v_adv_sin1", "adventure", "مغامرات سندباد — الحلقة الثانية (الجزيرة العائمة)", "2DOWE40BUe4", "10:00", "⛵", "Malk Cartoon"))
-        add(SafeVideo("v_adv_sin2", "adventure", "كرتون سندباد — الحلقة الثامنة عشر (علي بابا واللصوص)", "5tXRBLQKXyU", "10:00", "⛵", "قناة ذكريات"))
-        add(SafeVideo("v_adv_sin3", "adventure", "مسلسل انمي مغامرات سندباد مدبلج — الحلقة 1", "-t1SlMamk_Q", "10:00", "⛵", "سبيت يون"))
-        add(SafeVideo("v_adv_tre1", "adventure", "جزيرة الكنز — الحلقة الثانية: الخريطة والطباخ", "A6YeqB6z0VA", "10:00", "🗺️", "حكايات خالدة"))
-        add(SafeVideo("v_adv_tre2", "adventure", "جزيرة الكنز — الحلقة 2 (القسم الثاني)", "7vEzh4Dct8Y", "10:00", "🗺️", "افلام كرتون قديم"))
-        add(SafeVideo("v_adv_tre3", "adventure", "جزيرة الكنز", "4WaxurUKOHQ", "10:00", "🗺️", "ahmed al-riyami"))
-        add(SafeVideo("v_adv_adn1", "adventure", "عدنان ولينا — الحلقه 26", "EpV5uUIWygM", "10:00", "🚀", "قناة عدنان ولينا الرسميه"))
-        add(SafeVideo("v_adv_adn2", "adventure", "مغامرات عدنان ولينا — حلقة 18", "9YEkd52NgO4", "10:00", "🚀", "Dataxaliv"))
-        add(SafeVideo("v_adv_adn3", "adventure", "عدنان ولينا — الحلقة 1", "-Dg53tTrjtg", "10:00", "🚀", "Muhammad omare"))
-        add(SafeVideo("v_adv_sal1", "adventure", "سالي — الحلقة 1 (البداية والوداع الأخير في لندن)", "55m2KVjcnE4", "10:00", "👧", "𝑨𝒏𝒊𝒎𝒆"))
-        add(SafeVideo("v_adv_sal2", "adventure", "سالي — الحلقة 46 والأخيرة", "E2GIAYZNtaE", "10:00", "👧", "كرتون Cartoon HD"))
-        add(SafeVideo("v_adv_sal3", "adventure", "سالي — الحلقة 9 (رسالة من الهند)", "I7xbVepbQS4", "10:00", "👧", "كرتون Cartoon HD"))
-        add(SafeVideo("v_adv_hei1", "adventure", "هايدي — الحلقة 09", "-CtLLkrBkVs", "10:00", "👧", "Mahmoud Hassaan"))
-        add(SafeVideo("v_adv_hei2", "adventure", "كرتون هايدي — الحلقة 46", "FvS_zYvljmw", "10:00", "👧", "كرتوون زمان"))
-        add(SafeVideo("v_adv_hei3", "adventure", "هايدي — الحلقة 13", "L_1IXLEUAOg", "10:00", "👧", "Kids_قناه اطفال"))
-        add(SafeVideo("v_adv_rem1", "adventure", "دروب ريمي — الحلقة 1", "7Xe6wvhAZws", "10:00", "👧", "Carton --- كرتون"))
-        add(SafeVideo("v_adv_rem2", "adventure", "دروب ريمي — الحلقة 1 HD", "8bm8R6UIpws", "10:00", "👧", "Cartoon Show"))
-        add(SafeVideo("v_adv_rem3", "adventure", "دروب ريمي — الحلقة 2", "DE_trmGvb3g", "10:00", "👧", "وردات البستان"))
-
-        // 4) قصص نوم (Bedtime Video Stories)
-        add(SafeVideo("v_bed_1", "bedtime", "الأسد والفأر — قصة للأطفال باللغة العربية", "-6H89G8Tn0E", "05:00", "🌙", "alam.al_tufula"))
-        add(SafeVideo("v_bed_2", "bedtime", "مَن أكل الكعكة؟ — قصص أطفال هادفة", "0ebir771sFM", "05:00", "🌙", "Mivora Kids"))
-        add(SafeVideo("v_bed_3", "bedtime", "الأرنوبة الصغيرة — قصص أطفال", "25I26ezNluM", "05:00", "🌙", "حواديت ماما نونا"))
-        add(SafeVideo("v_bed_4", "bedtime", "المرآة التي لا تكذب — قصص تربوية للأطفال", "2TmjN48-XUI", "05:00", "🌙", "alam.al_tufula"))
-        add(SafeVideo("v_bed_5", "bedtime", "قصص اطفال — قصص قبل النوم — شجرة الأحلام", "3S2b1Ju7W6Q", "05:00", "🌙", "زاد الحروف"))
-        add(SafeVideo("v_bed_6", "bedtime", "حساء الحجر — قصة المسافر الذكي", "6k4TPkZB0Ls", "05:00", "🌙", "عالم الحكايات"))
+        add(SafeVideo("v_edu_l1", "educational", "الحروف", 1, "أغنية الحروف العربية للأطفال — تعليم الحروف الهجائية", "-86qHAhfUYI", "03:30", "🔤", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_l2", "educational", "الحروف", 2, "الحروف العربية للأطفال — تعليم النطق", "1Z1NGY33TGQ", "05:00", "🔤", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_l3", "educational", "الحروف", 3, "تعليم الحروف العربية للأطفال (أ) إلى (ج) ثلاثي الأبعاد", "50618Px3TwU", "04:00", "🔤", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_l4", "educational", "الحروف", 4, "تعليم الحروف العربية للأطفال — حروف الهجاء أ ب ت ث", "5ygui_nHOpg", "04:30", "🔤", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_n1", "educational", "الأرقام", 1, "تعلم الأرقام من ١ إلى ٢٠ بالعربية للأطفال", "1okr_4bC1-M", "04:00", "🔢", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_n2", "educational", "الأرقام", 2, "تعليم العد من ١ إلى ١٠ للأطفال — الأرقام من واحد إلى عشرة", "2uNVc8Q_O64", "03:30", "🔢", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_n3", "educational", "الأرقام", 3, "تعلم الأرقام من ١ إلى ٢٠ باللغة العربية — تعلم مع زكريا", "2xgyEC9WCA4", "04:15", "🔢", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_n4", "educational", "الأرقام", 4, "أغنية دق الباب — الأرقام والأعداد بدون موسيقى", "0hXVJmGOh4Q", "02:30", "🔢", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_c1", "educational", "الألوان", 1, "تعليم الألوان للأطفال — قناة مرح كي جي", "0c_a9trQjgE", "03:00", "🎨", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_c2", "educational", "الألوان", 2, "أسماء الألوان بالعربية والإنجليزية للأطفال", "3kj0aMqirjI", "04:00", "🎨", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_c3", "educational", "الألوان", 3, "تحدي الألوان للأطفال — هل يعرف كل الألوان؟", "2TJTnV_Enec", "03:30", "🎨", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_c4", "educational", "الألوان", 4, "تعليم الألوان للأطفال مع لعبة الأنابيب الملونة", "-5vrqOWoqhE", "03:00", "🎨", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_s1", "educational", "العلوم", 1, "قصة القطن من البذرة إلى القميص — قصص تعليمية", "0hkiOGcmSuE", "04:00", "🔬", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_s2", "educational", "العلوم", 2, "رحلة العسل — كيف يصنع النحل العسل؟", "32j2ZddDc68", "04:00", "🔬", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_s3", "educational", "العلوم", 3, "لماذا يذوب الثلج؟ — علوم للأطفال", "3hsGrOBB6nA", "03:30", "🔬", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_edu_s4", "educational", "العلوم", 4, "ليه البحر فيه مد وجزر؟ — علوم للأطفال مع أرنوب", "4Bj58WW4FJ4", "04:00", "🔬", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_a1", "religious", "قصص الحيوان في القرآن", 1, "قصص الحيوان في القرآن — الحلقة 2 | غراب ابني آدم", "0tvHdjWTGWs", "06:00", "🐋", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_a2", "religious", "قصص الحيوان في القرآن", 2, "قصص الحيوان في القرآن — الحلقة 7 | ذئب يوسف", "4I3XHnmiiR8", "06:00", "🐺", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_a3", "religious", "قصص الحيوان في القرآن", 3, "قصص الحيوان في القرآن — الحلقة 9 | حوت يونس", "DoicNhn4LwQ", "06:00", "🐋", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_a4", "religious", "قصص الحيوان في القرآن", 4, "قصص الحيوان في القرآن — الحلقة 5 | طير إبراهيم", "FIjBpbQRj4E", "06:00", "🐦", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_a5", "religious", "قصص الحيوان في القرآن", 5, "قصص الحيوان في القرآن — الحلقة 3 | ناقة صالح", "GYFcer3L6xI", "06:00", "🐪", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_a6", "religious", "قصص الحيوان في القرآن", 6, "قصص الحيوان في القرآن — الحلقة 30 | عنكبوت الغار", "HW0dpKTw5EQ", "06:00", "🕷️", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_h1", "religious", "قصص الإنسان في القرآن", 1, "قصص الإنسان في القرآن — الحلقة 16 | سيدنا الخضر", "As53yjPktJ4", "07:00", "👤", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_v1", "religious", "قصص الآيات في القرآن", 1, "قصص الآيات في القرآن — الحلقة 6 | عياش بن أبي ربيعة", "05hBH2kde_Q", "06:00", "📖", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_v2", "religious", "قصص الآيات في القرآن", 2, "قصص العجائب في القرآن — مقدمة", "8aO-jm-3Oc0", "03:00", "✨", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_v3", "religious", "قصص الآيات في القرآن", 3, "قصص الآيات في القرآن — الحلقة 30", "5OYDY63rFVY", "06:00", "📖", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_m1", "religious", "من قصص القرآن (ماسبيرو)", 1, "من قصص القرآن — قصة المنافقون (ماسبيرو أطفال)", "018rLB15h5k", "06:00", "🕌", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_m2", "religious", "من قصص القرآن (ماسبيرو)", 2, "من قصص القرآن — قصة سبأ (ماسبيرو أطفال)", "BG4YTfF4o-E", "06:00", "🕌", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_m3", "religious", "من قصص القرآن (ماسبيرو)", 3, "من قصص القرآن — قصة هاروت وماروت (ماسبيرو أطفال)", "O2HyfT4viJU", "06:00", "🕌", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_n1", "religious", "أسماء الله الحسنى", 1, "أسماء الله الحسنى — الحسيب", "0GB0OKPuIEA", "04:00", "✨", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_n2", "religious", "أسماء الله الحسنى", 2, "أسماء الله الحسنى — الوهاب", "23V4wQyT7-I", "04:00", "✨", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_n3", "religious", "أسماء الله الحسنى", 3, "أسماء الله الحسنى — الله", "3mprFlmuICk", "04:00", "✨", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_k1", "religious", "مشكاة", 1, "مشكاة — النملة حذّرت قومها (قصة سليمان)", "12JiV6YBzlM", "01:00", "🐜", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_rel_k2", "religious", "مشكاة", 2, "مشكاة — سقى كلبًا عطشان", "61lwcCnf-XI", "02:00", "🐕", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_alf1", "adventure", "ألف ليلة وليلة", 1, "كرتون — الف ليلة وليلة — حلقه الملك والسجناء", "-TqDCgP878Q", "10:00", "📖", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_alf2", "adventure", "ألف ليلة وليلة", 2, "من الف ليلة وليلة — حلقة 09", "2PJsPwGRawo", "10:00", "📖", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_alf3", "adventure", "ألف ليلة وليلة", 3, "كرتون الف ليله وليله — حكاية (الجبل والوادي)", "68zlmv_a9ts", "10:00", "📖", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_sin1", "adventure", "سندباد", 1, "مغامرات سندباد — الحلقة الثانية (الجزيرة العائمة)", "2DOWE40BUe4", "10:00", "⛵", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_sin2", "adventure", "سندباد", 2, "كرتون سندباد — الحلقة الثامنة عشر (علي بابا واللصوص)", "5tXRBLQKXyU", "10:00", "⛵", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_sin3", "adventure", "سندباد", 3, "مسلسل انمي مغامرات سندباد مدبلج — الحلقة 1", "-t1SlMamk_Q", "10:00", "⛵", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_tre1", "adventure", "جزيرة الكنز", 1, "جزيرة الكنز — الحلقة الثانية: الخريطة والطباخ", "A6YeqB6z0VA", "10:00", "🗺️", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_tre2", "adventure", "جزيرة الكنز", 2, "جزيرة الكنز — الحلقة 2 (القسم الثاني)", "7vEzh4Dct8Y", "10:00", "🗺️", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_tre3", "adventure", "جزيرة الكنز", 3, "جزيرة الكنز", "4WaxurUKOHQ", "10:00", "🗺️", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_adn1", "adventure", "عدنان ولينا", 1, "عدنان ولينا — الحلقه 26", "EpV5uUIWygM", "10:00", "🚀", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_adn2", "adventure", "عدنان ولينا", 2, "مغامرات عدنان ولينا — حلقة 18", "9YEkd52NgO4", "10:00", "🚀", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_adn3", "adventure", "عدنان ولينا", 3, "عدنان ولينا — الحلقة 1", "-Dg53tTrjtg", "10:00", "🚀", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_sal1", "adventure", "سالي", 1, "سالي — الحلقة 1 (البداية والوداع الأخير في لندن)", "55m2KVjcnE4", "10:00", "👧", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_sal2", "adventure", "سالي", 2, "سالي — الحلقة 46 والأخيرة", "E2GIAYZNtaE", "10:00", "👧", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_sal3", "adventure", "سالي", 3, "سالي — الحلقة 9 (رسالة من الهند)", "I7xbVepbQS4", "10:00", "👧", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_hei1", "adventure", "هايدي", 1, "هايدي — الحلقة 09", "-CtLLkrBkVs", "10:00", "👧", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_hei2", "adventure", "هايدي", 2, "كرتون هايدي — الحلقة 46", "FvS_zYvljmw", "10:00", "👧", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_hei3", "adventure", "هايدي", 3, "هايدي — الحلقة 13", "L_1IXLEUAOg", "10:00", "👧", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_rem1", "adventure", "ريمي", 1, "دروب ريمي — الحلقة 1", "7Xe6wvhAZws", "10:00", "👧", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_rem2", "adventure", "ريمي", 2, "دروب ريمي — الحلقة 1 HD", "8bm8R6UIpws", "10:00", "👧", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_adv_rem3", "adventure", "ريمي", 3, "دروب ريمي — الحلقة 2", "DE_trmGvb3g", "10:00", "👧", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_bed_1", "bedtime", "قصص قبل النوم", 1, "الأسد والفأر — قصة للأطفال باللغة العربية", "-6H89G8Tn0E", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_bed_2", "bedtime", "قصص قبل النوم", 2, "مَن أكل الكعكة؟ — قصص أطفال هادفة", "0ebir771sFM", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_bed_3", "bedtime", "قصص قبل النوم", 3, "الأرنوبة الصغيرة — قصص أطفال", "25I26ezNluM", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_bed_4", "bedtime", "قصص قبل النوم", 4, "المرآة التي لا تكذب — قصص تربوية للأطفال", "2TmjN48-XUI", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_bed_5", "bedtime", "قصص قبل النوم", 5, "قصص اطفال — قصص قبل النوم — شجرة الأحلام", "3S2b1Ju7W6Q", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo("v_bed_6", "bedtime", "قصص قبل النوم", 6, "حساء الحجر — قصة المسافر الذكي", "6k4TPkZB0Ls", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
     }
-
     /** Resolve an Archive.org item identifier into a direct playable MP4 stream URL. */
     fun resolveArchiveMp4Async(context: Context, archiveId: String, onResult: (String?) -> Unit) {
         if (archiveId.isBlank()) {
