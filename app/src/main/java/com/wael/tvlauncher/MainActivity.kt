@@ -58,6 +58,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 
 class MainActivity : Activity(), NativeDataEngine.DataListener {
     companion object {
@@ -2186,8 +2187,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private fun updateWifiStatusIndicator() {
         val wp = wifiPill ?: return
         val prefs = SettingsStore.prefs(this)
-        val label: String
-        val iconRes: Int
+        var label: String = ""
+        var iconRes: Int = 0
         try {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             val net = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) cm?.activeNetwork else null
