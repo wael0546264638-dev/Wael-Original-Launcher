@@ -59,22 +59,216 @@ object KidsDataEngine {
         val series: String = "",
         val episode: Int = 0,
         val title: String,
-        val youtubeId: String,
+        val youtubeId: String = "",
         val duration: String,
         val emoji: String,
         val channel: String = "مكتبة الأطفال الآمنة",
         val archiveId: String = "",
-        val directMp4Url: String = ""
+        val directMp4Url: String = "",
+        val dmId: String = "",
+        val provider: String = "archive" // archive (ExoPlayer direct MP4) | dailymotion (embed)
     )
 
     /**
-     * Strictly curated child-safe Arabic native MP4 catalog (ZERO open/random search,
-     * ZERO music/songs/Rotana, ZERO WebView). Resolves real MP4 streams from allow-listed
-     * Islamic/educational Archive.org collections + NASA public-domain science clips + safe fallbacks.
+     * Curated child-safe Archive.org direct MP4 catalog.
+     * Every directMp4Url below was verified with `curl -sIL` -> HTTP 200 + Content-Type: video/mp4.
      */
     fun fetchSafeNativeVideosAsync(onResult: (List<SafeVideo>) -> Unit) {
-        // Curated, curl-verified YouTube IDs only (no Archive.org/Wikimedia random search).
         onResult(starterVideos)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // DAILYMOTION FAMILY-SAFE CLOUD SEARCH (family_filter=1 mandatory + strict kids filter)
+    // ---------------------------------------------------------------------------------------------
+    private data class DmSeriesSpec(
+        val category: String,
+        val series: String,
+        val query: String,
+        val mustGroups: List<List<String>>,
+        val emoji: String,
+        val extraExclude: List<String> = emptyList()
+    )
+
+    private const val DM_API_URL = "https://api.dailymotion.com/videos"
+    private const val KEY_DM_CACHE_PREFIX = "dm_kids_videos_v1_"
+    private const val DM_CACHE_TTL_MS = 6L * 60L * 60L * 1000L
+
+    // Global adult / non-kids title filter (applied before any Dailymotion item is accepted).
+    private val dmExcludeWords = listOf(
+        "سكس", "جنس", "إباحي", "اباحي", "عاري", "عارية", "رقص", "رقصة", "خمور", "مخدر", "تدخين",
+        "قتل", "ذبح", "انتحار", "إجرام", "اجرام", "رعب", "مكياج", "ديت", "دايت", "وصفة", "طبخ", "سفرة",
+        "اغنية", "أغنية", "اغاني", "أغاني", "غناء", "مهرجان", "شارة", "تتر", "مقدمة", "نهاية", "اعلان", "إعلان",
+        "تريلر", "trailer", "food", "sex", "porn", "nude", "kiss", "drug", "alcohol", "weapon", "gun", "horror",
+        "رشدي", "فؤاد", "سليم", "بالذكاء الاصطناعي", "ستايسي", "تحدي", "الفرنسية", "فرنسية",
+        "بنات العيلة", "أيام الدراسة", "عزيزة", "الحب المر", "سر الكنز", "وزير", "معلم", "المشاهير", "الكسندر",
+        "الفلك", "الأولين", "متحف", "تايوان", "الصراع", "غرينلاند", "مسرحية", "الحكواتي", "العوضي", "باللهجة",
+        "جامعة", "جنائية", "خريجو", "وزارة", "مدرسة", "اشرف", "عبد السلام"
+    )
+
+    private val dmSeriesSpecs = listOf(
+        // تعليمية
+        DmSeriesSpec("educational", "الحروف العربية", "تعليم الحروف العربية للأطفال", listOf(listOf("حروف")), "🔤"),
+        DmSeriesSpec("educational", "الأرقام العربية", "تعليم الأرقام العربية للأطفال", listOf(listOf("أرقام")), "🔢"),
+        DmSeriesSpec("educational", "الألوان", "تعليم الألوان للأطفال", listOf(listOf("ألوان")), "🎨"),
+        DmSeriesSpec("educational", "العلوم للأطفال", "العلوم للأطفال", listOf(listOf("علوم")), "🔬"),
+        // دينية
+        DmSeriesSpec("religious", "قصص الحيوان في القرآن", "قصص الحيوان في القرآن", listOf(listOf("الحيوان"), listOf("حلق")), "🐋"),
+        DmSeriesSpec("religious", "قصص الإنسان في القرآن", "قصص الإنسان في القرآن", listOf(listOf("الإنسان", "الانسان"), listOf("حلق")), "👤"),
+        DmSeriesSpec("religious", "قصص النساء في القرآن", "قصص النساء في القرآن", listOf(listOf("النساء"), listOf("حلق")), "🌸"),
+        DmSeriesSpec("religious", "قصص الأنبياء للأطفال", "قصص الأنبياء للأطفال", listOf(listOf("أنبياء", "الأنبياء")), "🕊️"),
+        // مغامرات وتراث
+        DmSeriesSpec("adventure", "ألف ليلة وليلة", "كرتون ألف ليلة وليلة الحلقة", listOf(listOf("ليلة", "ليالي"), listOf("حلق")), "📖"),
+        DmSeriesSpec("adventure", "مغامرات السندباد البحري", "كرتون السندباد الحلقة", listOf(listOf("سندباد"), listOf("حلق")), "⛵"),
+        DmSeriesSpec("adventure", "عدنان ولينا", "كرتون عدنان ولينا الحلقة", listOf(listOf("عدنان"), listOf("لينا")), "🚀"),
+        DmSeriesSpec("adventure", "جزيرة الكنز", "كرتون جزيرة الكنز", listOf(listOf("جزيرة"), listOf("الكنز")), "🗺️"),
+        DmSeriesSpec("adventure", "سالي", "كرتون سالي", listOf(listOf("سالي"), listOf("مسلسل", "كرتون")), "👧"),
+        DmSeriesSpec("adventure", "هايدي", "كرتون هايدي الحلقة", listOf(listOf("هايدي"), listOf("حلق")), "🏔️"),
+        // قصص نوم
+        DmSeriesSpec("bedtime", "حكايات قبل النوم للأطفال", "حكايات اطفال قبل النوم", listOf(listOf("حكايات"), listOf("قبل النوم")), "🌙", listOf("هايدي")),
+        DmSeriesSpec("bedtime", "قصص ما قبل النوم بالعربية", "قصص اطفال قبل النوم بالعربية", listOf(listOf("قصص"), listOf("قبل النوم")), "🌙", listOf("حكايات اطفال قبل النوم"))
+    )
+
+    private val arabicDigitMap = mapOf(
+        '٠' to '0', '١' to '1', '٢' to '2', '٣' to '3', '٤' to '4',
+        '٥' to '5', '٦' to '6', '٧' to '7', '٨' to '8', '٩' to '9'
+    )
+
+    private val arabicEpisodeWords = listOf(
+        "الحادية عشرة" to 11, "الثانية عشرة" to 12, "الأولى" to 1, "الاولى" to 1,
+        "الثانية" to 2, "الثالثة" to 3, "الرابعة" to 4, "الخامسة" to 5,
+        "السادسة" to 6, "السابعة" to 7, "الثامنة" to 8, "التاسعة" to 9, "العاشرة" to 10
+    )
+
+    private fun dmTitleAllowed(title: String, spec: DmSeriesSpec): Boolean {
+        val t = title.lowercase()
+        if (dmExcludeWords.any { t.contains(it.lowercase()) }) return false
+        if (spec.extraExclude.any { t.contains(it.lowercase()) }) return false
+        return spec.mustGroups.all { group -> group.any { t.contains(it.lowercase()) } }
+    }
+
+    private fun parseEpisodeNumber(rawTitle: String): Int? {
+        val s = rawTitle.map { arabicDigitMap[it] ?: it }.joinToString("")
+        Regex("الحلق[ةه]\\s*(?:ال)?\\s*(\\d{1,3})").find(s)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+        for ((word, n) in arabicEpisodeWords) if (s.contains(word)) return n
+        return null
+    }
+
+    private fun formatDurationSeconds(total: Int): String {
+        val m = total / 60
+        val s = total % 60
+        return "%02d:%02d".format(m, s)
+    }
+
+    private fun dmCacheToJson(list: List<SafeVideo>): String {
+        val arr = JSONArray()
+        for (v in list) {
+            arr.put(JSONObject().apply {
+                put("id", v.id)
+                put("series", v.series)
+                put("episode", v.episode)
+                put("title", v.title)
+                put("duration", v.duration)
+                put("emoji", v.emoji)
+                put("dmId", v.dmId)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun parseDmCache(raw: String?, category: String): List<SafeVideo> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val dmId = o.optString("dmId", "")
+                if (dmId.isBlank()) null else SafeVideo(
+                    id = o.optString("id", "dm_$dmId"),
+                    category = category,
+                    series = o.optString("series", ""),
+                    episode = o.optInt("episode", 1),
+                    title = o.optString("title", ""),
+                    youtubeId = "",
+                    duration = o.optString("duration", ""),
+                    emoji = o.optString("emoji", "🎬"),
+                    channel = "Dailymotion — عائلة آمنة",
+                    archiveId = "",
+                    directMp4Url = "",
+                    dmId = dmId,
+                    provider = "dailymotion"
+                )
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Fetch child-safe Arabic series from the public Dailymotion API for one category.
+     * ALWAYS sends family_filter=1, language=ar, and applies the strict kids filter:
+     * duration 60..2400s, banned-word check, and series keyword match. Episodes sorted 1,2,3...
+     */
+    fun fetchDailymotionKidsVideosAsync(context: Context, category: String, onResult: (List<SafeVideo>) -> Unit) {
+        val prefs = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
+        val cacheKey = KEY_DM_CACHE_PREFIX + category
+        val cached = parseDmCache(prefs.getString(cacheKey, null), category)
+        val cachedTs = prefs.getLong("${cacheKey}_ts", 0L)
+        if (cached.isNotEmpty() && System.currentTimeMillis() - cachedTs < DM_CACHE_TTL_MS) {
+            onResult(cached)
+            return
+        }
+        val specs = dmSeriesSpecs.filter { it.category == category }
+        networkExec.execute {
+            val fetched = ArrayList<SafeVideo>()
+            val seenIds = HashSet<String>()
+            for (spec in specs) {
+                try {
+                    val url = "$DM_API_URL?search=" + URLEncoder.encode(spec.query, "UTF-8") +
+                        "&family_filter=1&language=ar&limit=30&fields=id,title,duration,thumbnail_240_url"
+                    val list = JSONObject(httpGet(url, 8000)).optJSONArray("list") ?: continue
+                    val accepted = ArrayList<Pair<Int, SafeVideo>>()
+                    for (i in 0 until list.length()) {
+                        val o = list.optJSONObject(i) ?: continue
+                        val dmId = o.optString("id", "").trim()
+                        val title = o.optString("title", "").trim()
+                        val dur = o.optInt("duration", 0)
+                        if (dmId.isBlank() || title.isBlank()) continue
+                        if (dur < 60 || dur > 2400) continue
+                        if (!dmTitleAllowed(title, spec)) continue
+                        if (!seenIds.add(dmId)) continue
+                        val ep = parseEpisodeNumber(title) ?: (i + 1)
+                        accepted.add(ep to SafeVideo(
+                            id = "dm_$dmId",
+                            category = category,
+                            series = spec.series,
+                            episode = ep,
+                            title = title,
+                            youtubeId = "",
+                            duration = formatDurationSeconds(dur),
+                            emoji = spec.emoji,
+                            channel = "Dailymotion — عائلة آمنة",
+                            archiveId = "",
+                            directMp4Url = "",
+                            dmId = dmId,
+                            provider = "dailymotion"
+                        ))
+                    }
+                    accepted.sortWith(compareBy({ it.first }, { it.second.title }))
+                    fetched.addAll(accepted.map { it.second })
+                } catch (_: Throwable) { }
+            }
+            if (fetched.isNotEmpty()) {
+                prefs.edit()
+                    .putString(cacheKey, dmCacheToJson(fetched))
+                    .putLong("${cacheKey}_ts", System.currentTimeMillis())
+                    .apply()
+                onResult(fetched)
+            } else if (cached.isNotEmpty()) {
+                onResult(cached)
+            } else {
+                onResult(emptyList())
+            }
+        }
     }
 
 
@@ -1259,67 +1453,49 @@ object KidsDataEngine {
     )
 
     val starterVideos: List<SafeVideo> = buildList {
-        add(SafeVideo("v_edu_l1", "educational", "الحروف", 1, "أغنية الحروف العربية للأطفال — تعليم الحروف الهجائية", "-86qHAhfUYI", "03:30", "🔤", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_l2", "educational", "الحروف", 2, "الحروف العربية للأطفال — تعليم النطق", "1Z1NGY33TGQ", "05:00", "🔤", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_l3", "educational", "الحروف", 3, "تعليم الحروف العربية للأطفال (أ) إلى (ج) ثلاثي الأبعاد", "50618Px3TwU", "04:00", "🔤", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_l4", "educational", "الحروف", 4, "تعليم الحروف العربية للأطفال — حروف الهجاء أ ب ت ث", "5ygui_nHOpg", "04:30", "🔤", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_n1", "educational", "الأرقام", 1, "تعلم الأرقام من ١ إلى ٢٠ بالعربية للأطفال", "1okr_4bC1-M", "04:00", "🔢", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_n2", "educational", "الأرقام", 2, "تعليم العد من ١ إلى ١٠ للأطفال — الأرقام من واحد إلى عشرة", "2uNVc8Q_O64", "03:30", "🔢", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_n3", "educational", "الأرقام", 3, "تعلم الأرقام من ١ إلى ٢٠ باللغة العربية — تعلم مع زكريا", "2xgyEC9WCA4", "04:15", "🔢", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_n4", "educational", "الأرقام", 4, "أغنية دق الباب — الأرقام والأعداد بدون موسيقى", "0hXVJmGOh4Q", "02:30", "🔢", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_c1", "educational", "الألوان", 1, "تعليم الألوان للأطفال — قناة مرح كي جي", "0c_a9trQjgE", "03:00", "🎨", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_c2", "educational", "الألوان", 2, "أسماء الألوان بالعربية والإنجليزية للأطفال", "3kj0aMqirjI", "04:00", "🎨", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_c3", "educational", "الألوان", 3, "تحدي الألوان للأطفال — هل يعرف كل الألوان؟", "2TJTnV_Enec", "03:30", "🎨", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_c4", "educational", "الألوان", 4, "تعليم الألوان للأطفال مع لعبة الأنابيب الملونة", "-5vrqOWoqhE", "03:00", "🎨", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_s1", "educational", "العلوم", 1, "قصة القطن من البذرة إلى القميص — قصص تعليمية", "0hkiOGcmSuE", "04:00", "🔬", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_s2", "educational", "العلوم", 2, "رحلة العسل — كيف يصنع النحل العسل؟", "32j2ZddDc68", "04:00", "🔬", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_s3", "educational", "العلوم", 3, "لماذا يذوب الثلج؟ — علوم للأطفال", "3hsGrOBB6nA", "03:30", "🔬", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_edu_s4", "educational", "العلوم", 4, "ليه البحر فيه مد وجزر؟ — علوم للأطفال مع أرنوب", "4Bj58WW4FJ4", "04:00", "🔬", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_a1", "religious", "قصص الحيوان في القرآن", 1, "قصص الحيوان في القرآن — الحلقة 2 | غراب ابني آدم", "0tvHdjWTGWs", "06:00", "🐋", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_a2", "religious", "قصص الحيوان في القرآن", 2, "قصص الحيوان في القرآن — الحلقة 7 | ذئب يوسف", "4I3XHnmiiR8", "06:00", "🐺", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_a3", "religious", "قصص الحيوان في القرآن", 3, "قصص الحيوان في القرآن — الحلقة 9 | حوت يونس", "DoicNhn4LwQ", "06:00", "🐋", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_a4", "religious", "قصص الحيوان في القرآن", 4, "قصص الحيوان في القرآن — الحلقة 5 | طير إبراهيم", "FIjBpbQRj4E", "06:00", "🐦", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_a5", "religious", "قصص الحيوان في القرآن", 5, "قصص الحيوان في القرآن — الحلقة 3 | ناقة صالح", "GYFcer3L6xI", "06:00", "🐪", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_a6", "religious", "قصص الحيوان في القرآن", 6, "قصص الحيوان في القرآن — الحلقة 30 | عنكبوت الغار", "HW0dpKTw5EQ", "06:00", "🕷️", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_h1", "religious", "قصص الإنسان في القرآن", 1, "قصص الإنسان في القرآن — الحلقة 16 | سيدنا الخضر", "As53yjPktJ4", "07:00", "👤", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_v1", "religious", "قصص الآيات في القرآن", 1, "قصص الآيات في القرآن — الحلقة 6 | عياش بن أبي ربيعة", "05hBH2kde_Q", "06:00", "📖", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_v2", "religious", "قصص الآيات في القرآن", 2, "قصص العجائب في القرآن — مقدمة", "8aO-jm-3Oc0", "03:00", "✨", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_v3", "religious", "قصص الآيات في القرآن", 3, "قصص الآيات في القرآن — الحلقة 30", "5OYDY63rFVY", "06:00", "📖", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_m1", "religious", "من قصص القرآن (ماسبيرو)", 1, "من قصص القرآن — قصة المنافقون (ماسبيرو أطفال)", "018rLB15h5k", "06:00", "🕌", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_m2", "religious", "من قصص القرآن (ماسبيرو)", 2, "من قصص القرآن — قصة سبأ (ماسبيرو أطفال)", "BG4YTfF4o-E", "06:00", "🕌", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_m3", "religious", "من قصص القرآن (ماسبيرو)", 3, "من قصص القرآن — قصة هاروت وماروت (ماسبيرو أطفال)", "O2HyfT4viJU", "06:00", "🕌", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_n1", "religious", "أسماء الله الحسنى", 1, "أسماء الله الحسنى — الحسيب", "0GB0OKPuIEA", "04:00", "✨", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_n2", "religious", "أسماء الله الحسنى", 2, "أسماء الله الحسنى — الوهاب", "23V4wQyT7-I", "04:00", "✨", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_n3", "religious", "أسماء الله الحسنى", 3, "أسماء الله الحسنى — الله", "3mprFlmuICk", "04:00", "✨", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_k1", "religious", "مشكاة", 1, "مشكاة — النملة حذّرت قومها (قصة سليمان)", "12JiV6YBzlM", "01:00", "🐜", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_rel_k2", "religious", "مشكاة", 2, "مشكاة — سقى كلبًا عطشان", "61lwcCnf-XI", "02:00", "🐕", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_alf1", "adventure", "ألف ليلة وليلة", 1, "كرتون — الف ليلة وليلة — حلقه الملك والسجناء", "-TqDCgP878Q", "10:00", "📖", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_alf2", "adventure", "ألف ليلة وليلة", 2, "من الف ليلة وليلة — حلقة 09", "2PJsPwGRawo", "10:00", "📖", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_alf3", "adventure", "ألف ليلة وليلة", 3, "كرتون الف ليله وليله — حكاية (الجبل والوادي)", "68zlmv_a9ts", "10:00", "📖", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_sin1", "adventure", "سندباد", 1, "مغامرات سندباد — الحلقة الثانية (الجزيرة العائمة)", "2DOWE40BUe4", "10:00", "⛵", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_sin2", "adventure", "سندباد", 2, "كرتون سندباد — الحلقة الثامنة عشر (علي بابا واللصوص)", "5tXRBLQKXyU", "10:00", "⛵", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_sin3", "adventure", "سندباد", 3, "مسلسل انمي مغامرات سندباد مدبلج — الحلقة 1", "-t1SlMamk_Q", "10:00", "⛵", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_tre1", "adventure", "جزيرة الكنز", 1, "جزيرة الكنز — الحلقة الثانية: الخريطة والطباخ", "A6YeqB6z0VA", "10:00", "🗺️", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_tre2", "adventure", "جزيرة الكنز", 2, "جزيرة الكنز — الحلقة 2 (القسم الثاني)", "7vEzh4Dct8Y", "10:00", "🗺️", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_tre3", "adventure", "جزيرة الكنز", 3, "جزيرة الكنز", "4WaxurUKOHQ", "10:00", "🗺️", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_adn1", "adventure", "عدنان ولينا", 1, "عدنان ولينا — الحلقه 26", "EpV5uUIWygM", "10:00", "🚀", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_adn2", "adventure", "عدنان ولينا", 2, "مغامرات عدنان ولينا — حلقة 18", "9YEkd52NgO4", "10:00", "🚀", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_adn3", "adventure", "عدنان ولينا", 3, "عدنان ولينا — الحلقة 1", "-Dg53tTrjtg", "10:00", "🚀", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_sal1", "adventure", "سالي", 1, "سالي — الحلقة 1 (البداية والوداع الأخير في لندن)", "55m2KVjcnE4", "10:00", "👧", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_sal2", "adventure", "سالي", 2, "سالي — الحلقة 46 والأخيرة", "E2GIAYZNtaE", "10:00", "👧", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_sal3", "adventure", "سالي", 3, "سالي — الحلقة 9 (رسالة من الهند)", "I7xbVepbQS4", "10:00", "👧", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_hei1", "adventure", "هايدي", 1, "هايدي — الحلقة 09", "-CtLLkrBkVs", "10:00", "👧", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_hei2", "adventure", "هايدي", 2, "كرتون هايدي — الحلقة 46", "FvS_zYvljmw", "10:00", "👧", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_hei3", "adventure", "هايدي", 3, "هايدي — الحلقة 13", "L_1IXLEUAOg", "10:00", "👧", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_rem1", "adventure", "ريمي", 1, "دروب ريمي — الحلقة 1", "7Xe6wvhAZws", "10:00", "👧", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_rem2", "adventure", "ريمي", 2, "دروب ريمي — الحلقة 1 HD", "8bm8R6UIpws", "10:00", "👧", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_adv_rem3", "adventure", "ريمي", 3, "دروب ريمي — الحلقة 2", "DE_trmGvb3g", "10:00", "👧", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_bed_1", "bedtime", "قصص قبل النوم", 1, "الأسد والفأر — قصة للأطفال باللغة العربية", "-6H89G8Tn0E", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_bed_2", "bedtime", "قصص قبل النوم", 2, "مَن أكل الكعكة؟ — قصص أطفال هادفة", "0ebir771sFM", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_bed_3", "bedtime", "قصص قبل النوم", 3, "الأرنوبة الصغيرة — قصص أطفال", "25I26ezNluM", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_bed_4", "bedtime", "قصص قبل النوم", 4, "المرآة التي لا تكذب — قصص تربوية للأطفال", "2TmjN48-XUI", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_bed_5", "bedtime", "قصص قبل النوم", 5, "قصص اطفال — قصص قبل النوم — شجرة الأحلام", "3S2b1Ju7W6Q", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
-        add(SafeVideo("v_bed_6", "bedtime", "قصص قبل النوم", 6, "حساء الحجر — قصة المسافر الذكي", "6k4TPkZB0Ls", "05:00", "🌙", "مكتبة الأطفال الآمنة"))
+        add(SafeVideo(id = "arc_edu_1", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 1, title = "آداب الأكل", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%80%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D9%80%D8%A7%D9%84%20-%20%D8%A2%D8%AF%D8%A7%D8%A8%20%D8%A7%D9%84%D8%A3%D9%83%D9%80%D9%80%D9%84..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_2", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 2, title = "الأمانة", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%80%D9%80%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D9%80%D9%80%D8%A7%D9%84%20-%20%D8%A7%D9%84%D8%A3%D9%85%D9%80%D9%80%D9%80%D8%A7%D9%86%D8%A9..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_3", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 3, title = "الإخلاص مع الله", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%80%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D9%80%D9%80%D8%A7%D9%84%20-%20%D8%A7%D9%84%D8%A5%D8%AE%D9%84%D8%A7%D8%B5%20%D9%85%D8%B9%20%D8%A7%D9%84%D9%84%D9%87..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_4", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 4, title = "الثعلب والحصان", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20-%20%D8%A7%D9%84%D8%AB%D8%B9%D9%80%D9%84%D8%A8%20%D9%88%D8%A7%D9%84%D8%AD%D8%B5%D9%80%D9%80%D8%A7%D9%86..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_5", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 5, title = "الخنساء رضي الله عنها", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20-%20%D8%A7%D9%84%D8%AE%D9%86%D8%B3%D9%80%D9%80%D8%A7%D8%A1%20%D8%B1%D8%B6%D9%8A%20%D8%A7%D9%84%D9%84%D9%87%20%D8%B9%D9%86%D9%87%D8%A7..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_6", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 6, title = "الصحابية الحولاء بنت تُوَيْت", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20-%20%D8%A7%D9%84%D8%B5%D8%AD%D8%A7%D8%A8%D9%8A%D8%A9%20%D8%A7%D9%84%D8%AD%D9%88%D9%84%D8%A7%D8%A1%20%D8%A8%D9%86%D9%80%D8%AA%20%D8%AA%D9%8F%D9%88%D9%8E%D9%8A%D9%92%D9%80%D8%AA..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_7", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 7, title = "حق الجار", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20-%20%D8%AD%D9%80%D9%82%20%D8%A7%D9%84%D8%AC%D9%80%D8%A7%D8%B1..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_8", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 8, title = "حكاية جدي", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20-%20%D8%AD%D9%83%D8%A7%D9%8A%D9%80%D9%80%D9%80%D8%A9%20%D8%AC%D8%AF%D9%8A..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_9", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 9, title = "دعاء الله", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20-%20%D8%AF%D8%B9%D9%80%D9%80%D9%80%D8%A7%D8%A1%20%D8%A7%D9%84%D9%84%D9%87..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_10", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 10, title = "ذكر الله", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20-%20%D8%B0%D9%83%D9%80%D8%B1%20%D8%A7%D9%84%D9%84%D9%87..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_11", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 11, title = "شكر الله", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20-%20%D8%B4%D9%80%D9%83%D8%B1%20%D8%A7%D9%84%D9%84%D9%87..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_12", category = "educational", series = "سلسلة الكرتون لتعليم الأطفال", episode = 12, title = "طاعة الله", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "aa_886", directMp4Url = "https://archive.org/download/aa_886/%D8%B3%D9%84%D8%B3%D9%84%D8%A9%20%D8%A7%D9%84%D9%83%D8%B1%D8%AA%D9%88%D9%86%20-%20%D8%AA%D8%B9%D9%84%D9%8A%D9%85%20%D8%A7%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20-%20%D8%B7%D9%80%D9%80%D8%A7%D8%B9%D8%A9%20%D8%A7%D9%84%D9%84%D9%87..mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_13", category = "educational", series = "الحروف العربية للأطفال", episode = 1, title = "حرف العين", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-", directMp4Url = "https://archive.org/download/alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-/The-letter-Al-Ain-AS-for-the-Arabic-letters-for-children-learn_with_nour.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_14", category = "educational", series = "الحروف العربية للأطفال", episode = 2, title = "حرف القاف", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-", directMp4Url = "https://archive.org/download/alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-/The-letter-Qaf-s-the-Arabic-letters-for-children-teach_with_nour.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_15", category = "educational", series = "الحروف العربية للأطفال", episode = 3, title = "حرف الطاء", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-", directMp4Url = "https://archive.org/download/alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-/The-letter-Al-Ta-i-Arabic-letters-for-children-Learn_with_nour.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_16", category = "educational", series = "الحروف العربية للأطفال", episode = 4, title = "حرف اللام", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-", directMp4Url = "https://archive.org/download/alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-/The-letter-lam-l-for-the-Arabic-letters-for-children-learn_-with_nour.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_17", category = "educational", series = "الحروف العربية للأطفال", episode = 5, title = "حرف الكاف", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-", directMp4Url = "https://archive.org/download/alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-/The-letter-kef-k-Arabic-letters-for-children-Learn_-with_nour.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_18", category = "educational", series = "الحروف العربية للأطفال", episode = 6, title = "حرف الضاد", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-", directMp4Url = "https://archive.org/download/alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-/The-letter-daad-z-for-the-Arabic-letters-for-children.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_19", category = "educational", series = "الحروف العربية للأطفال", episode = 7, title = "حرف الهاء", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-", directMp4Url = "https://archive.org/download/alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-/The-letter-H-h-for-the-Arabic-letters-for-children-teach_with_nour.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_edu_20", category = "educational", series = "الحروف العربية للأطفال", episode = 8, title = "الحروف العربية — الدرس التمهيدي", youtubeId = "", duration = "", emoji = "📚", channel = "Archive.org — بث مباشر", archiveId = "alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-", directMp4Url = "https://archive.org/download/alphabets-letters-with-accents-positions-of-letters-in-the-first-middle-and-end-/Learning-alphabets-for-children-Alphabets-Introductory-Stage-Learn-Arabic-Alphabet.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_rel_21", category = "religious", series = "قصص الرسول ﷺ للأطفال", episode = 1, title = "قصة الأبرص و الأقرع و الأعمى", youtubeId = "", duration = "", emoji = "🕌", channel = "Archive.org — بث مباشر", archiveId = "kisas-arasol", directMp4Url = "https://archive.org/download/kisas-arasol/%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D8%B5%D9%84%D9%89%20%D8%A7%D9%84%D9%84%D9%87%20%D8%B9%D9%84%D9%8A%D9%87%20%D9%88%D8%B3%D9%84%D9%85%20%20%D9%84%D9%84%D8%A7%D8%B7%D9%81%D8%A7%D9%84/%28%201%20%29%20%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D9%84%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20%28%20%D9%82%D8%B5%D8%A9%20%D8%A7%D9%84%D8%A3%D8%A8%D8%B1%D8%B5%20%D9%88%20%D8%A7%D9%84%D8%A3%D9%82%D8%B1%D8%B9%20%D9%88%20%D8%A7%D9%84%D8%A3%D8%B9%D9%85%D9%89%20%29%20%20--%20%20%D8%AF%D9%83%D8%AA%D9%88%D8%B1%20%D9%85%D8%AD%D9%85%D9%88%D8%AF%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%89%20%28%20%D8%A3%D8%A8%D9%88%20%D8%B9%D9%85%D8%A7%D8%B1%20%29.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_rel_22", category = "religious", series = "قصص الرسول ﷺ للأطفال", episode = 2, title = "قصة الثلاثة الذين أخرجهم الجوع", youtubeId = "", duration = "", emoji = "🕌", channel = "Archive.org — بث مباشر", archiveId = "kisas-arasol", directMp4Url = "https://archive.org/download/kisas-arasol/%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D8%B5%D9%84%D9%89%20%D8%A7%D9%84%D9%84%D9%87%20%D8%B9%D9%84%D9%8A%D9%87%20%D9%88%D8%B3%D9%84%D9%85%20%20%D9%84%D9%84%D8%A7%D8%B7%D9%81%D8%A7%D9%84/%28%202%20%29%20%20%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D9%84%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20%28%20%D9%82%D8%B5%D8%A9%20%D8%A7%D9%84%D8%AB%D9%84%D8%A7%D8%AB%D8%A9%20%D8%A7%D9%84%D8%B0%D9%8A%D9%86%20%D8%A3%D8%AE%D8%B1%D8%AC%D9%87%D9%85%20%D8%A7%D9%84%D8%AC%D9%88%D8%B9%20%29%20--%20%20%D8%AF%D9%83%D8%AA%D9%88%D8%B1%20%D9%85%D8%AD%D9%85%D9%88%D8%AF%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%89%20%28%20%D8%A3%D8%A8%D9%88%20%D8%B9%D9%85%D8%A7%D8%B1%20%29.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_rel_23", category = "religious", series = "قصص الرسول ﷺ للأطفال", episode = 3, title = "قصة أصحاب الأخدود الجزء الأول", youtubeId = "", duration = "", emoji = "🕌", channel = "Archive.org — بث مباشر", archiveId = "kisas-arasol", directMp4Url = "https://archive.org/download/kisas-arasol/%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D8%B5%D9%84%D9%89%20%D8%A7%D9%84%D9%84%D9%87%20%D8%B9%D9%84%D9%8A%D9%87%20%D9%88%D8%B3%D9%84%D9%85%20%20%D9%84%D9%84%D8%A7%D8%B7%D9%81%D8%A7%D9%84/%28%203%20%29%20%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D9%84%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20%20%28%20%D9%82%D8%B5%D8%A9%20%D8%A3%D8%B5%D8%AD%D8%A7%D8%A8%20%D8%A7%D9%84%D8%A3%D8%AE%D8%AF%D9%88%D8%AF%20_%20%D8%A7%D9%84%D8%AC%D8%B2%D8%A1%20%D8%A7%D9%84%D8%A3%D9%88%D9%84%20%29%20%20--%20%20%D8%AF%D9%83%D8%AA%D9%88%D8%B1%20%D9%85%D8%AD%D9%85%D9%88%D8%AF%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%89%20%28%20%D8%A3%D8%A8%D9%88%20%D8%B9%D9%85%D8%A7%D8%B1%20%29%20.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_rel_24", category = "religious", series = "قصص الرسول ﷺ للأطفال", episode = 4, title = "قصة أصحاب الأخدود الجزء الثانى", youtubeId = "", duration = "", emoji = "🕌", channel = "Archive.org — بث مباشر", archiveId = "kisas-arasol", directMp4Url = "https://archive.org/download/kisas-arasol/%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D8%B5%D9%84%D9%89%20%D8%A7%D9%84%D9%84%D9%87%20%D8%B9%D9%84%D9%8A%D9%87%20%D9%88%D8%B3%D9%84%D9%85%20%20%D9%84%D9%84%D8%A7%D8%B7%D9%81%D8%A7%D9%84/%28%204%20%29%20%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D9%84%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20%28%20%D9%82%D8%B5%D8%A9%20%D8%A3%D8%B5%D8%AD%D8%A7%D8%A8%20%D8%A7%D9%84%D8%A3%D8%AE%D8%AF%D9%88%D8%AF%20_%20%D8%A7%D9%84%D8%AC%D8%B2%D8%A1%20%D8%A7%D9%84%D8%AB%D8%A7%D9%86%D9%89%20%29%20%20--%20%20%D8%AF%D9%83%D8%AA%D9%88%D8%B1%20%D9%85%D8%AD%D9%85%D9%88%D8%AF%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%89%20%28%20%D8%A3%D8%A8%D9%88%20%D8%B9%D9%85%D8%A7%D8%B1%20%29.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_rel_25", category = "religious", series = "قصص الرسول ﷺ للأطفال", episode = 5, title = "قصة النخلة و اليتيم", youtubeId = "", duration = "", emoji = "🕌", channel = "Archive.org — بث مباشر", archiveId = "kisas-arasol", directMp4Url = "https://archive.org/download/kisas-arasol/%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D8%B5%D9%84%D9%89%20%D8%A7%D9%84%D9%84%D9%87%20%D8%B9%D9%84%D9%8A%D9%87%20%D9%88%D8%B3%D9%84%D9%85%20%20%D9%84%D9%84%D8%A7%D8%B7%D9%81%D8%A7%D9%84/%28%205%20%29%20%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D9%84%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20%20%28%20%D9%82%D8%B5%D8%A9%20%D8%A7%D9%84%D9%86%D8%AE%D9%84%D8%A9%20%D9%88%20%D8%A7%D9%84%D9%8A%D8%AA%D9%8A%D9%85%20%29%20%20--%20%20%D8%AF%D9%83%D8%AA%D9%88%D8%B1%20%D9%85%D8%AD%D9%85%D9%88%D8%AF%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%89%20%28%20%D8%A3%D8%A8%D9%88%20%D8%B9%D9%85%D8%A7%D8%B1%20%29.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_rel_26", category = "religious", series = "قصص الرسول ﷺ للأطفال", episode = 6, title = "قصة آسيا امرأة فرعون", youtubeId = "", duration = "", emoji = "🕌", channel = "Archive.org — بث مباشر", archiveId = "kisas-arasol", directMp4Url = "https://archive.org/download/kisas-arasol/%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D8%B5%D9%84%D9%89%20%D8%A7%D9%84%D9%84%D9%87%20%D8%B9%D9%84%D9%8A%D9%87%20%D9%88%D8%B3%D9%84%D9%85%20%20%D9%84%D9%84%D8%A7%D8%B7%D9%81%D8%A7%D9%84/%28%206%20%29%20%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D9%84%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20%20%28%20%D9%82%D8%B5%D8%A9%20%D8%A2%D8%B3%D9%8A%D8%A7%20%D8%A7%D9%85%D8%B1%D8%A3%D8%A9%20%D9%81%D8%B1%D8%B9%D9%88%D9%86%20%29%20%20--%20%20%D8%AF%D9%83%D8%AA%D9%88%D8%B1%20%D9%85%D8%AD%D9%85%D9%88%D8%AF%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%89%20%28%20%D8%A3%D8%A8%D9%88%20%D8%B9%D9%85%D8%A7%D8%B1%20%29.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_rel_27", category = "religious", series = "قصص الرسول ﷺ للأطفال", episode = 7, title = "قصة إسلام أم أبى هريرة", youtubeId = "", duration = "", emoji = "🕌", channel = "Archive.org — بث مباشر", archiveId = "kisas-arasol", directMp4Url = "https://archive.org/download/kisas-arasol/%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D8%B5%D9%84%D9%89%20%D8%A7%D9%84%D9%84%D9%87%20%D8%B9%D9%84%D9%8A%D9%87%20%D9%88%D8%B3%D9%84%D9%85%20%20%D9%84%D9%84%D8%A7%D8%B7%D9%81%D8%A7%D9%84/%28%208%20%29%20%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D9%84%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20%20%28%20%D9%82%D8%B5%D8%A9%20%D8%A5%D8%B3%D9%84%D8%A7%D9%85%20%D8%A3%D9%85%20%D8%A3%D8%A8%D9%89%20%D9%87%D8%B1%D9%8A%D8%B1%D8%A9%20%29%20%20--%20%20%D8%AF%D9%83%D8%AA%D9%88%D8%B1%20%D9%85%D8%AD%D9%85%D9%88%D8%AF%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%89%20%28%20%D8%A3%D8%A8%D9%88%20%D8%B9%D9%85%D8%A7%D8%B1%20%29%20.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_rel_28", category = "religious", series = "قصص الرسول ﷺ للأطفال", episode = 8, title = "قصة ماشطة ابنة فرعون", youtubeId = "", duration = "", emoji = "🕌", channel = "Archive.org — بث مباشر", archiveId = "kisas-arasol", directMp4Url = "https://archive.org/download/kisas-arasol/%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D8%B5%D9%84%D9%89%20%D8%A7%D9%84%D9%84%D9%87%20%D8%B9%D9%84%D9%8A%D9%87%20%D9%88%D8%B3%D9%84%D9%85%20%20%D9%84%D9%84%D8%A7%D8%B7%D9%81%D8%A7%D9%84/%28%209%20%29%20%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D9%84%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20%20%28%20%D9%82%D8%B5%D8%A9%20%D9%85%D8%A7%D8%B4%D8%B7%D8%A9%20%D8%A7%D8%A8%D9%86%D8%A9%20%D9%81%D8%B1%D8%B9%D9%88%D9%86%20%29%20%20--%20%20%D8%AF%D9%83%D8%AA%D9%88%D8%B1%20%D9%85%D8%AD%D9%85%D9%88%D8%AF%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%89%20%28%20%D8%A3%D8%A8%D9%88%20%D8%B9%D9%85%D8%A7%D8%B1%20%29%20.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_rel_29", category = "religious", series = "قصص الرسول ﷺ للأطفال", episode = 9, title = "قصة الصحابى الذى يقرأ القرآن فى الجنة", youtubeId = "", duration = "", emoji = "🕌", channel = "Archive.org — بث مباشر", archiveId = "kisas-arasol", directMp4Url = "https://archive.org/download/kisas-arasol/%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D8%B5%D9%84%D9%89%20%D8%A7%D9%84%D9%84%D9%87%20%D8%B9%D9%84%D9%8A%D9%87%20%D9%88%D8%B3%D9%84%D9%85%20%20%D9%84%D9%84%D8%A7%D8%B7%D9%81%D8%A7%D9%84/%28%2010%20%29%20%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D9%84%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20%20%28%20%D9%82%D8%B5%D8%A9%20%D8%A7%D9%84%D8%B5%D8%AD%D8%A7%D8%A8%D9%89%20%D8%A7%D9%84%D8%B0%D9%89%20%D9%8A%D9%82%D8%B1%D8%A3%20%D8%A7%D9%84%D9%82%D8%B1%D8%A2%D9%86%20%D9%81%D9%89%20%D8%A7%D9%84%D8%AC%D9%86%D8%A9%20%29%20%20--%20%D8%AF%D9%83%D8%AA%D9%88%D8%B1%20%D9%85%D8%AD%D9%85%D9%88%D8%AF%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%89%20%28%D8%A3%D8%A8%D9%88%20%D8%B9%D9%85%D8%A7%D8%B1%20%29.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_rel_30", category = "religious", series = "قصص الرسول ﷺ للأطفال", episode = 10, title = "قصة المرأة التى دخلت الجنة بتمرة", youtubeId = "", duration = "", emoji = "🕌", channel = "Archive.org — بث مباشر", archiveId = "kisas-arasol", directMp4Url = "https://archive.org/download/kisas-arasol/%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D8%B5%D9%84%D9%89%20%D8%A7%D9%84%D9%84%D9%87%20%D8%B9%D9%84%D9%8A%D9%87%20%D9%88%D8%B3%D9%84%D9%85%20%20%D9%84%D9%84%D8%A7%D8%B7%D9%81%D8%A7%D9%84/%28%2011%20%29%20%D9%82%D8%B5%D8%B5%20%D8%A7%D9%84%D8%B1%D8%B3%D9%88%D9%84%20%D9%84%D9%84%D8%A3%D8%B7%D9%81%D8%A7%D9%84%20%20%28%20%D9%82%D8%B5%D8%A9%20%D8%A7%D9%84%D9%85%D8%B1%D8%A3%D8%A9%20%D8%A7%D9%84%D8%AA%D9%89%20%D8%AF%D8%AE%D9%84%D8%AA%20%D8%A7%D9%84%D8%AC%D9%86%D8%A9%20%D8%A8%D8%AA%D9%85%D8%B1%D8%A9%20%29%20--%20%20%D8%AF%D9%83%D8%AA%D9%88%D8%B1%20%D9%85%D8%AD%D9%85%D9%88%D8%AF%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%89%20%28%20%D8%A3%D8%A8%D9%88%20%D8%B9%D9%85%D8%A7%D8%B1%20%29%20.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_rel_31", category = "religious", series = "عمر وهناء", episode = 1, title = "عمر وهناء — مهمة رمضان (كرتون إسلامي بدون موسيقى)", youtubeId = "", duration = "", emoji = "🕌", channel = "Archive.org — بث مباشر", archiveId = "sah0Uej3oPha6oothai6", directMp4Url = "https://archive.org/download/sah0Uej3oPha6oothai6/Omar%20%26%20Hana%20%7C%20Ramadan%20Mission%20%7C%20Islamic%20Cartoon%20for%20Kids--mzf85eISp8-nomusic.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_adv_32", category = "adventure", series = "كليلة ودمنة", episode = 1, title = "الحلقة 1 — الجزء الأول", youtubeId = "", duration = "", emoji = "🗺️", channel = "Archive.org — بث مباشر", archiveId = "kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2", directMp4Url = "https://archive.org/download/kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2/Kalila-and-Damnah-the-first-episode-1.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_adv_33", category = "adventure", series = "كليلة ودمنة", episode = 2, title = "الحلقة 1 — الجزء الثاني", youtubeId = "", duration = "", emoji = "🗺️", channel = "Archive.org — بث مباشر", archiveId = "kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2", directMp4Url = "https://archive.org/download/kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2/Kalila-and-Damanh-the-first-episode-2.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_adv_34", category = "adventure", series = "كليلة ودمنة", episode = 3, title = "الحلقة 2 — الجزء الأول", youtubeId = "", duration = "", emoji = "🗺️", channel = "Archive.org — بث مباشر", archiveId = "kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2", directMp4Url = "https://archive.org/download/kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2/Kalila-and-Damanh-section-of-the-lion-and-the-bull-episode-2-Part-I-1.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_adv_35", category = "adventure", series = "كليلة ودمنة", episode = 4, title = "الحلقة 2 — الجزء الثاني", youtubeId = "", duration = "", emoji = "🗺️", channel = "Archive.org — بث مباشر", archiveId = "kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2", directMp4Url = "https://archive.org/download/kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2/Kalila-and-Damanah-Chapter-of-the-Lion-and-the-Bull-Episode-2-Part-Two.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_adv_36", category = "adventure", series = "كليلة ودمنة", episode = 5, title = "الحلقة 3 — الجزء الأول", youtubeId = "", duration = "", emoji = "🗺️", channel = "Archive.org — بث مباشر", archiveId = "kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2", directMp4Url = "https://archive.org/download/kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2/Kalila-and-Damnah-Chapter-of-the-Lion-and-the-Bull-Episode-3-Part-1.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_adv_37", category = "adventure", series = "كليلة ودمنة", episode = 6, title = "الحلقة 3 — الجزء الثاني", youtubeId = "", duration = "", emoji = "🗺️", channel = "Archive.org — بث مباشر", archiveId = "kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2", directMp4Url = "https://archive.org/download/kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2/Kalila-and-Damanah-Chapter-of-the-Lion-and-the-Bull-Episode-3-Part-Two.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_adv_38", category = "adventure", series = "كليلة ودمنة", episode = 7, title = "الحلقة 4 — الجزء الأول", youtubeId = "", duration = "", emoji = "🗺️", channel = "Archive.org — بث مباشر", archiveId = "kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2", directMp4Url = "https://archive.org/download/kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2/Kalila-and-Damnah-Chapter-of-the-Lion-and-the-Bull-Episode-4-Part-1.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_adv_39", category = "adventure", series = "كليلة ودمنة", episode = 8, title = "الحلقة 4 — الجزء الثاني", youtubeId = "", duration = "", emoji = "🗺️", channel = "Archive.org — بث مباشر", archiveId = "kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2", directMp4Url = "https://archive.org/download/kalila-and-dimna-bab-al-boom-and-al-ghurban-episode-2/Kalila-and-Damanah-Chapter-of-the-Lion-and-the-Bull-Episode-4-Part-Two.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_bed_40", category = "bedtime", series = "زاد الحكايا", episode = 1, title = "فريق الإنقاذ", youtubeId = "", duration = "", emoji = "🌙", channel = "Archive.org — بث مباشر", archiveId = "uiqua5ohc7mo3baiSh6y", directMp4Url = "https://archive.org/download/uiqua5ohc7mo3baiSh6y/%D8%B2%D8%A7%D8%AF%20%D8%A7%D9%84%D8%AD%D9%83%D8%A7%D9%8A%D8%A7%20-%20%D9%82%D8%B5%D8%B5%20%D8%A7%D8%B7%D9%81%D8%A7%D9%84%20-%20%D9%81%D8%B1%D9%8A%D9%82%20%D8%A7%D9%84%D8%A5%D9%86%D9%82%D8%A7%D8%B0-gftlU0SkpOA-nomusic.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_bed_41", category = "bedtime", series = "زاد الحكايا", episode = 2, title = "الأرنب والصياد", youtubeId = "", duration = "", emoji = "🌙", channel = "Archive.org — بث مباشر", archiveId = "eivo3Raedae8eechee6r", directMp4Url = "https://archive.org/download/eivo3Raedae8eechee6r/%D8%B2%D8%A7%D8%AF%20%D8%A7%D9%84%D8%AD%D9%83%D8%A7%D9%8A%D8%A7%20-%20%D9%82%D8%B5%D8%B5%20%D8%A7%D8%B7%D9%81%D8%A7%D9%84%20-%20%D8%A7%D9%84%D8%A3%D8%B1%D9%86%D8%A8%20%D9%88%D8%A7%D9%84%D8%B5%D9%8A%D8%A7%D8%AF-HSWoo6JOVWQ-nomusic.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_bed_42", category = "bedtime", series = "زاد الحكايا", episode = 3, title = "النمر والثعلب ومغارة الأسد", youtubeId = "", duration = "", emoji = "🌙", channel = "Archive.org — بث مباشر", archiveId = "dei0sheidiap0iete1Ie", directMp4Url = "https://archive.org/download/dei0sheidiap0iete1Ie/%D8%B2%D8%A7%D8%AF%20%D8%A7%D9%84%D8%AD%D9%83%D8%A7%D9%8A%D8%A7%20-%20%D9%82%D8%B5%D8%B5%20%D8%A7%D8%B7%D9%81%D8%A7%D9%84%20-%20%D8%A7%D9%84%D9%86%D9%85%D8%B1%20%D9%88%D8%A7%D9%84%D8%AB%D8%B9%D9%84%D8%A8%20%D9%88%D9%85%D8%BA%D8%A7%D8%B1%D8%A9%20%D8%A7%D9%84%D8%A3%D8%B3%D8%AF-S7VjJ7B_vC8-nomusic.mp4", dmId = "", provider = "archive"))
+        add(SafeVideo(id = "arc_bed_43", category = "bedtime", series = "قصص قبل النوم", episode = 1, title = "قصة القطة قطقوطة والقطة فطوطة", youtubeId = "", duration = "", emoji = "🌙", channel = "Archive.org — بث مباشر", archiveId = "1_20200513_20200513_1432", directMp4Url = "https://archive.org/download/1_20200513_20200513_1432/%D9%82%D8%B5%D8%A9%20%D8%A7%D9%84%D9%82%D8%B7%D8%A9%20%D9%82%D8%B7%D9%82%D9%88%D8%B7%D8%A9%20%D9%88%D8%A7%D9%84%D9%82%D8%B7%D8%A9%20%D9%81%D8%B7%D9%88%D8%B7%D8%A9%20-%20%D9%82%D8%B5%D8%B5%20%D9%82%D8%A8%D9%84%20%D8%A7%D9%84%D9%86%D9%88%D9%85%20%D9%84%D9%84%D8%A7%D8%B7%D9%81%D8%A7%D9%84%20%281%29.mp4", dmId = "", provider = "archive"))
     }
     /** Resolve an Archive.org item identifier into a direct playable MP4 stream URL. */
     fun resolveArchiveMp4Async(context: Context, archiveId: String, onResult: (String?) -> Unit) {

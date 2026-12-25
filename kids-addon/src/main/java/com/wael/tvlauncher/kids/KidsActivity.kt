@@ -837,9 +837,13 @@ class KidsActivity : Activity() {
         try { quranPlayer?.stop() } catch (_: Throwable) { }
         try { quranPlayer?.release() } catch (_: Throwable) { }
         quranPlayer = null
+        try { kidsExoPlayer?.stop() } catch (_: Throwable) { }
         try { kidsExoPlayer?.release() } catch (_: Throwable) { }
         kidsExoPlayer = null
         kidsPlayerView = null
+        try { kidsDmWebView?.apply { stopLoading(); loadUrl("about:blank"); removeAllViews(); destroy() } } catch (_: Throwable) { }
+        kidsDmWebView = null
+        kidsVideoProvider = ""
         updatePlayPauseButton()
     }
 
@@ -961,9 +965,13 @@ class KidsActivity : Activity() {
                 }
             }
             KidsSection.VIDEOS -> {
-                val p = kidsExoPlayer
-                if (p != null) {
-                    if (p.isPlaying) p.pause() else p.play()
+                if (kidsVideoProvider == "dailymotion") {
+                    try { kidsDmWebView?.evaluateJavascript("window.kidsTogglePlay && window.kidsTogglePlay()", null) } catch (_: Throwable) { }
+                } else {
+                    val p = kidsExoPlayer
+                    if (p != null) {
+                        if (p.isPlaying) p.pause() else p.play()
+                    }
                 }
             }
             KidsSection.QURAN -> {
@@ -1185,6 +1193,8 @@ class KidsActivity : Activity() {
     private var activeVideoCat: String = "educational"
     private var kidsExoPlayer: androidx.media3.exoplayer.ExoPlayer? = null
     private var kidsPlayerView: androidx.media3.ui.PlayerView? = null
+    private var kidsDmWebView: android.webkit.WebView? = null
+    private var kidsVideoProvider: String = ""
     private var videoRightPane: LinearLayout? = null
     private var videoControlBar: LinearLayout? = null
     private var videoFsBtn: TextView? = null
@@ -1261,36 +1271,81 @@ class KidsActivity : Activity() {
         }
         kidsPlayerView = playerView
         videoFrame.addView(playerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                nowPlayingTv.text = "⚠ تعذّر تشغيل المقطع — اختر مقطعاً آخر أو أعد المحاولة"
+            }
+        })
+        val dmWebView = android.webkit.WebView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.userAgentString = "Mozilla/5.0 (Linux; Android 11; SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            webChromeClient = android.webkit.WebChromeClient()
+            webViewClient = android.webkit.WebViewClient()
+        }
+        kidsDmWebView = dmWebView
+        videoFrame.addView(dmWebView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         var allVideos: List<KidsDataEngine.SafeVideo> = emptyList()
         var activeVideoId = ""
         var activeSeries: String? = null
         var renderEpisodeListRef: ((String?) -> Unit)? = null
 
         fun seriesList(): List<String> =
-            allVideos.filter { it.category == activeVideoCat }.map { it.series }.distinct().sorted()
+            allVideos.filter { it.category == activeVideoCat && it.series.isNotBlank() }.map { it.series }.distinct()
 
         fun episodesOf(series: String): List<KidsDataEngine.SafeVideo> =
-            allVideos.filter { it.category == activeVideoCat && it.series == series }.sortedBy { it.episode }
+            allVideos.filter { it.category == activeVideoCat && it.series == series }
+                .sortedWith(compareBy({ it.episode }, { it.title }))
+
+        var activeProvider = "archive"
+
+        fun seekBy(sec: Int) {
+            if (activeProvider == "dailymotion") {
+                try { dmWebView.evaluateJavascript("window.kidsSeekBy && window.kidsSeekBy($sec)", null) } catch (_: Throwable) { }
+            } else {
+                try { player.seekTo((player.currentPosition + sec * 1000L).coerceAtLeast(0L)) } catch (_: Throwable) { }
+            }
+        }
+
+        fun togglePlayPauseKids() {
+            if (activeProvider == "dailymotion") {
+                try { dmWebView.evaluateJavascript("window.kidsTogglePlay && window.kidsTogglePlay()", null) } catch (_: Throwable) { }
+            } else {
+                try { if (player.isPlaying) player.pause() else player.play() } catch (_: Throwable) { }
+            }
+        }
 
         fun loadVideo(v: KidsDataEngine.SafeVideo) {
             activeVideoId = v.id
-            nowPlayingTv.text = "⏳ جارٍ تجهيز: ${v.emoji} ${v.title} • ${v.channel}"
-            (headerBar.findViewWithTag<TextView>("kids_header_sub"))?.text = "${v.title} • ${v.channel}"
-            KidsDataEngine.extractStreamUrl(v.youtubeId) { url ->
-                handler.post {
-                    if (isFinishing || isDestroyed || currentSection != KidsSection.VIDEOS) return@post
-                    if (url.isNullOrBlank()) {
-                        nowPlayingTv.text = "تعذّر تشغيل هذا المقطع — اختر مقطعاً آخر"
-                        return@post
-                    }
-                    try {
-                        player.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
-                        player.prepare()
-                        player.playWhenReady = true
-                        nowPlayingTv.text = "▶ ${v.emoji} ${v.title} • ${v.channel}"
-                    } catch (_: Throwable) {
-                        nowPlayingTv.text = "تعذّر تشغيل هذا المقطع — اختر مقطعاً آخر"
-                    }
+            activeProvider = v.provider
+            kidsVideoProvider = v.provider
+            val subLine = if (v.series.isNotBlank()) "${v.series} • ${v.title}" else v.title
+            (headerBar.findViewWithTag<TextView>("kids_header_sub"))?.text = subLine
+            if (v.provider == "dailymotion" && v.dmId.isNotBlank()) {
+                try { player.stop(); player.clearMediaItems() } catch (_: Throwable) { }
+                playerView.visibility = View.GONE
+                dmWebView.visibility = View.VISIBLE
+                dmWebView.loadDataWithBaseURL("https://www.dailymotion.com", buildDmEmbedHtml(v.dmId), "text/html", "utf-8", null)
+                nowPlayingTv.text = "▶ ${v.emoji} ${v.title} • ${v.series} (Dailymotion)"
+            } else {
+                val url = v.directMp4Url
+                if (url.isBlank()) {
+                    nowPlayingTv.text = "تعذّر تشغيل هذا المقطع — اختر مقطعاً آخر"
+                    renderEpisodeListRef?.invoke(activeSeries)
+                    return
+                }
+                try { dmWebView.visibility = View.GONE; dmWebView.loadUrl("about:blank") } catch (_: Throwable) { }
+                playerView.visibility = View.VISIBLE
+                nowPlayingTv.text = "▶ ${v.emoji} ${v.title} • ${v.series}"
+                try {
+                    player.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+                    player.prepare()
+                    player.playWhenReady = true
+                } catch (_: Throwable) {
+                    nowPlayingTv.text = "تعذّر تشغيل هذا المقطع — اختر مقطعاً آخر"
                 }
             }
             renderEpisodeListRef?.invoke(activeSeries)
@@ -1364,6 +1419,22 @@ class KidsActivity : Activity() {
         }
 
 
+        fun loadDailymotion(cat: String) {
+            KidsDataEngine.fetchDailymotionKidsVideosAsync(this@KidsActivity, cat) { dmVideos ->
+                handler.post {
+                    if (isFinishing || isDestroyed || currentSection != KidsSection.VIDEOS) return@post
+                    if (dmVideos.isEmpty()) return@post
+                    val existing = allVideos.mapTo(HashSet()) { it.id }
+                    val fresh = dmVideos.filter { it.id !in existing }
+                    if (fresh.isEmpty()) return@post
+                    allVideos = allVideos + fresh
+                    if (activeVideoCat == cat) {
+                        if (activeSeries == null) renderSeriesList() else renderEpisodeListRef?.invoke(activeSeries)
+                    }
+                }
+            }
+        }
+
         val controlBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -1383,11 +1454,9 @@ class KidsActivity : Activity() {
             renderSeriesList()
         }
         val prevBtn = ctrlBtn("⏮ السابق") { playAdjacentEpisode(-1) }
-        val back10Btn = ctrlBtn("⏪ -10s") { player.seekTo((player.currentPosition - 10000).coerceAtLeast(0L)) }
-        val playPauseBtn = ctrlBtn("⏯ تشغيل/إيقاف") {
-            if (player.isPlaying) player.pause() else player.play()
-        }
-        val fwd10Btn = ctrlBtn("⏩ +10s") { player.seekTo(player.currentPosition + 10000) }
+        val back10Btn = ctrlBtn("⏪ -10s") { seekBy(-10) }
+        val playPauseBtn = ctrlBtn("⏯ تشغيل/إيقاف") { togglePlayPauseKids() }
+        val fwd10Btn = ctrlBtn("⏩ +10s") { seekBy(10) }
         val nextBtn = ctrlBtn("⏭ التالي") { playAdjacentEpisode(1) }
         val fsBtn = ctrlBtn("⛶ ملء الشاشة") { toggleVideoFullscreen(rightPane, controlBar, videoFrame) }
         videoFsBtn = fsBtn
@@ -1429,6 +1498,7 @@ class KidsActivity : Activity() {
                     applyBounceFocus(b, if (s) 0xFF0369A1.toInt() else 0xFF1E293B.toInt(), selected = s)
                     b.setTextColor(Color.WHITE)
                 }
+                loadDailymotion(id)
                 renderSeriesList()
             }.apply {
                 setTextColor(Color.WHITE)
@@ -1447,6 +1517,40 @@ class KidsActivity : Activity() {
                 renderSeriesList()
             }
         }
+        loadDailymotion(activeVideoCat)
+    }
+
+    /** Build the Dailymotion embed page (official DM.player SDK) with JS hooks for the TV remote bar. */
+    private fun buildDmEmbedHtml(rawVideoId: String): String {
+        val safeId = rawVideoId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+        return """
+            <!DOCTYPE html><html><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <style>html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden}#dm{width:100%;height:100%}</style>
+            <script src="https://api.dmcdn.net/all.js"></script>
+            </head><body><div id="dm"></div>
+            <script>
+            var kidsDmPlayer = null;
+            function kidsInitDm() {
+                try {
+                    kidsDmPlayer = DM.player(document.getElementById('dm'), {
+                        video: '$safeId',
+                        width: '100%', height: '100%',
+                        params: { autoplay: 1, mute: 0, 'queue-enable': false, controls: 0, 'endscreen-enable': false, 'sharing-enable': false }
+                    });
+                } catch (e) {}
+            }
+            window.kidsTogglePlay = function() {
+                if (!kidsDmPlayer) return;
+                try { if (kidsDmPlayer.paused) kidsDmPlayer.play(); else kidsDmPlayer.pause(); } catch (e) {}
+            };
+            window.kidsSeekBy = function(sec) {
+                if (!kidsDmPlayer) return;
+                try { kidsDmPlayer.seek((kidsDmPlayer.currentTime || 0) + sec); } catch (e) {}
+            };
+            if (document.readyState === 'complete') kidsInitDm(); else window.addEventListener('load', kidsInitDm);
+            </script></body></html>
+        """.trimIndent()
     }
 
     private var activeSeriesProvider: (() -> String?)? = null
