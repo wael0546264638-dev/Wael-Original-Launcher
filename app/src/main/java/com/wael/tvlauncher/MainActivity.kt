@@ -1782,11 +1782,13 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
     private fun liveWpUrlForSource(source: String): String {
         return when (source) {
-            "ocean" -> "https://videos.pexels.com/video-files/29625499/12748317_2560_1440_30fps.mp4"
-            "rain" -> "https://videos.pexels.com/video-files/14386829/14386829-uhd_2560_1440_30fps.mp4"
-            "forest" -> "https://videos.pexels.com/video-files/31951460/13613585_1920_1080_30fps.mp4"
-            "space" -> "https://upload.wikimedia.org/wikipedia/commons/8/8e/Aurora_Borealis_Timelapse_4K_UHD.webm"
-            else -> "https://images-assets.nasa.gov/video/jsc2015m000270/jsc2015m000270~small.mp4"
+            "fireplace" -> "https://videos.pexels.com/video-files/2699388/2699388-hd_1920_1080_30fps.mp4"
+            "rain" -> "https://videos.pexels.com/video-files/13446069/13446069-hd_1920_1080_30fps.mp4"
+            "waterfall" -> "https://videos.pexels.com/video-files/17039777/17039777-hd_1920_1080_24fps.mp4"
+            "ocean" -> "https://videos.pexels.com/video-files/4188836/4188836-uhd_2732_1440_24fps.mp4"
+            "forest" -> "https://videos.pexels.com/video-files/13761353/13761353-uhd_2560_1440_30fps.mp4"
+            "space" -> "https://images-assets.nasa.gov/video/jsc2015m000270/jsc2015m000270~small.mp4"
+            else -> "https://videos.pexels.com/video-files/2699388/2699388-hd_1920_1080_30fps.mp4"
         }
     }
 

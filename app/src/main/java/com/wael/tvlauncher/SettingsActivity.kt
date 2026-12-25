@@ -6067,7 +6067,7 @@ class SettingsActivity : Activity() {
                 "livewallpapers" -> {
                     addChoiceChips(
                         "مصدر الخلفيات الحية",
-                        listOf("fireplace" to "الأرض من الفضاء", "ocean" to "جبال جليدية", "rain" to "أمواج المحيط", "forest" to "غابات وشلالات", "space" to "شفق قطبي"),
+                        listOf("fireplace" to "مدفأة حطب", "rain" to "مطر في الغابة", "waterfall" to "شلالات وأنهار", "ocean" to "أمواج المحيط", "forest" to "غابات وجبال", "space" to "NASA فضاء"),
                         SettingsStore.getStringSafely(sp, SettingsStore.KEY_LIVEWP_SOURCE, "fireplace")
                     ) { savePref(SettingsStore.KEY_LIVEWP_SOURCE, it) }
                     addChoiceChips(

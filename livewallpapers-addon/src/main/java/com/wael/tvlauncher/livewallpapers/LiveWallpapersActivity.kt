@@ -25,6 +25,7 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -119,74 +120,30 @@ class LiveWallpapersActivity : Activity() {
     )
 
     private val curatedScenes = mutableListOf(
-        SceneItem(
-            id = "fireplace",
-            title = "🌍 الأرض من محطة الفضاء الدولية",
-            candidateUrls = mutableListOf("https://images-assets.nasa.gov/video/jsc2015m000270/jsc2015m000270~small.mp4"),
-            audioIdx = 1,
-            archiveQueries = listOf(
-                "title:(Cozy Fireplace) AND mediatype:movies",
-                "title:(Fireplace) AND mediatype:movies AND (crackling OR yule OR 4k OR hd OR burning)",
-                "fireplace wood fire burning mediatype:movies"
-            ),
-            wikiQueries = listOf("fireplace fire burning flames", "campfire burning logs night")
-        ),
-        SceneItem(
-            id = "ocean",
-            title = "🏔️ جبال وأنهار جليدية من الجو",
-            candidateUrls = mutableListOf("https://videos.pexels.com/video-files/29625499/12748317_2560_1440_30fps.mp4"),
-            audioIdx = 2,
-            archiveQueries = listOf(
-                "title:(Ocean Waves) AND mediatype:movies AND (relaxation OR beach OR hd OR 4k)",
-                "ocean beach waves nature relaxation mediatype:movies"
-            ),
-            wikiQueries = listOf("ocean waves beach shore", "sea waves sunset coast")
-        ),
-        SceneItem(
-            id = "rain",
-            title = "🌊 أمواج المحيط والسواحل",
-            candidateUrls = mutableListOf("https://videos.pexels.com/video-files/14386829/14386829-uhd_2560_1440_30fps.mp4"),
-            audioIdx = 3,
-            archiveQueries = listOf(
-                "title:(Rain) AND mediatype:movies AND (forest OR window OR nature OR relaxing)",
-                "rain drops nature forest relaxing mediatype:movies"
-            ),
-            wikiQueries = listOf("rain forest falling drops", "rain window nature")
-        ),
-        SceneItem(
-            id = "waterfall",
-            title = "🌌 شفق قطبي ونجوم",
-            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/8/8e/Aurora_Borealis_Timelapse_4K_UHD.webm"),
-            audioIdx = 4,
-            archiveQueries = listOf(
-                "title:(Waterfall) AND mediatype:movies AND (nature OR hd OR 4k OR relaxing)",
-                "waterfall river forest nature mediatype:movies"
-            ),
-            wikiQueries = listOf("waterfall flowing forest", "niagara waterfall river")
-        ),
-        SceneItem(
-            id = "stars",
-            title = "🌲 غابات وشلالات الطبيعة",
-            candidateUrls = mutableListOf("https://upload.wikimedia.org/wikipedia/commons/2/25/Iguazu_Falls%2C_Garganta_del_Diablo.webm"),
-            audioIdx = 0,
-            archiveQueries = listOf(
-                "milky way night sky timelapse mediatype:movies",
-                "aurora borealis night sky stars mediatype:movies"
-            ),
-            wikiQueries = listOf("aurora borealis night sky", "milky way stars timelapse"),
-            nasaQuery = "earth from space aurora night"
-        ),
-        SceneItem(
-            id = "forest",
-            title = "🏜️ كثبان الصحراء الذهبية",
-            candidateUrls = mutableListOf("https://videos.pexels.com/video-files/17584730/17584730-uhd_2560_1440_60fps.mp4"),
-            audioIdx = 4,
-            archiveQueries = listOf(
-                "title:(Hoh Rain Forest) AND mediatype:movies",
-                "green forest sunlight nature relaxation mediatype:movies"
-            ),
-            wikiQueries = listOf("forest sunlight trees nature", "green woods sunlight stream")
-        )
+        SceneItem(id = "fireplace1", title = "🔥 مدفأة حطب مشتعلة دافئة 1", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/2699388/2699388-hd_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "fireplace2", title = "🔥 مدفأة حطب مشتعلة دافئة 2", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/41437522/17766594_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "fireplace3", title = "🔥 مدفأة حطب مشتعلة دافئة 3", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/27878156/12253088_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "fireplace4", title = "🔥 مدفأة حطب مشتعلة دافئة 4", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/13270910/13270910-uhd_2560_1440_60fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "rain1", title = "🌧️ مطر هادئ في الغابة 1", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/13446069/13446069-hd_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "rain2", title = "🌧️ مطر هادئ في الغابة 2", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/39621813/16888950_1920_1080_60fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "rain3", title = "🌧️ مطر هادئ في الغابة 3", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/933704/933704-uhd_2560_1440_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "rain4", title = "🌧️ مطر هادئ في الغابة 4", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/16271810/16271810-uhd_2560_1440_25fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "waterfall1", title = "🌊 شلال وأنهار جارية 1", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/17039777/17039777-hd_1920_1080_24fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "waterfall2", title = "🌊 شلال وأنهار جارية 2", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/17259121/17259121-uhd_2560_1440_60fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "waterfall3", title = "🌊 شلال وأنهار جارية 3", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/18483699/18483699-uhd_2560_1440_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "waterfall4", title = "🌊 شلال وأنهار جارية 4", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/26855460/12022109_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "ocean1", title = "🌅 أمواج المحيط وغروب 1", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/4188836/4188836-uhd_2732_1440_24fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "ocean2", title = "🌅 أمواج المحيط وغروب 2", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/1093650/1093650-uhd_2560_1440_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "ocean3", title = "🌅 أمواج المحيط وغروب 3", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/855633/855633-hd_1920_1080_25fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "ocean4", title = "🌅 أمواج المحيط وغروب 4", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/31980455/13627111_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "forest1", title = "🌲 غابات خضراء وجبال وغيوم 1", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/13761353/13761353-uhd_2560_1440_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "forest2", title = "🌲 غابات خضراء وجبال وغيوم 2", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/32964226/14049382_2560_1440_60fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "forest3", title = "🌲 غابات خضراء وجبال وغيوم 3", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/19197655/19197655-hd_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "forest4", title = "🌲 غابات خضراء وجبال وغيوم 4", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/33669689/14305094_2560_1440_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "space1", title = "🚀 NASA: الأرض والفضاء والشفق 1", candidateUrls = mutableListOf("https://images-assets.nasa.gov/video/jsc2015m000270/jsc2015m000270~small.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "space2", title = "🚀 NASA: الأرض والفضاء والشفق 2", candidateUrls = mutableListOf("https://images-assets.nasa.gov/video/art001m1013321641_1/art001m1013321641_1~small.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "space3", title = "🚀 NASA: الأرض والفضاء والشفق 3", candidateUrls = mutableListOf("https://svs.gsfc.nasa.gov/vis/a010000/a014800/a014835/BillDunford_May2024Aurora2_H264.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
+        SceneItem(id = "space4", title = "🚀 NASA: الأرض والفضاء والشفق 4", candidateUrls = mutableListOf("http://svs.gsfc.nasa.gov/vis/a010000/a011400/a011474/Earth_Illuminated-540-MASTER_high.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList())
     )
 
     private var sceneIdx = 0
@@ -443,16 +400,11 @@ class LiveWallpapersActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         rebuildSceneChips()
-        hudContainer.addView(sceneRow)
-
-        val onlineRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        val sceneScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(sceneRow)
         }
-        val aerialBtn = makeChip("🌐 مشاهد Aerial لايف (GitHub)") { showAerialDialog() }
-        onlineRow.addView(aerialBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(6), dp(4), dp(6), dp(4)) })
-        hudContainer.addView(onlineRow)
+        hudContainer.addView(sceneScroll)
 
         val ctrlRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -492,7 +444,7 @@ class LiveWallpapersActivity : Activity() {
     private fun rebuildSceneChips() {
         sceneRow.removeAllViews()
         sceneBtns.clear()
-        curatedScenes.take(6).forEachIndexed { idx, s ->
+        curatedScenes.forEachIndexed { idx, s ->
             val b = makeChip(s.title, idx == sceneIdx) { playScene(idx) }
             sceneBtns.add(b)
             sceneRow.addView(
