@@ -95,8 +95,8 @@ object KidsDataEngine {
                     }
                     val code = conn.responseCode
                     val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                    val body = try { stream?.readBytes()?.toString(java.nio.charset.Charsets.UTF_8) } catch (_: Throwable) { null } ?: ""
-                    val headers = conn.headerFields.mapValues { it ?: emptyList() }
+                    val body = try { stream?.readBytes()?.toString(java.nio.charset.StandardCharsets.UTF_8) } catch (_: Throwable) { null } ?: ""
+                    val headers = conn.headerFields.mapValues { it.value ?: emptyList() }
                     return org.schabi.newpipe.extractor.downloader.Response(code, conn.responseMessage ?: "", headers, body, conn.url.toString())
                 }
             }

@@ -1261,54 +1261,6 @@ class KidsActivity : Activity() {
         }
         kidsPlayerView = playerView
         videoFrame.addView(playerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
-
-        val controlBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(4), dp(6), dp(4), dp(6))
-        }
-        fun ctrlBtn(lbl: String, onClick: () -> Unit): TextView =
-            makeBounceBtn(lbl, 0xFF1E3A5F.toInt(), 0xFF0F2338.toInt(), onClick).apply {
-                textSize = 11.5f
-                setTextColor(Color.WHITE)
-                setShadowLayer(2f, 0f, 1f, 0xCC000000.toInt())
-                setPadding(dp(10), dp(6), dp(10), dp(6))
-                maxLines = 1
-            }
-        val seriesBackBtn = ctrlBtn("📋 المسلسلات") {
-            activeSeries = null
-            renderSeriesList()
-        }
-        val prevBtn = ctrlBtn("⏮ السابق") { playAdjacentEpisode(-1) }
-        val back10Btn = ctrlBtn("⏪ -10s") { player.seekTo((player.currentPosition - 10000).coerceAtLeast(0L)) }
-        val playPauseBtn = ctrlBtn("⏯ تشغيل/إيقاف") {
-            if (player.isPlaying) player.pause() else player.play()
-        }
-        val fwd10Btn = ctrlBtn("⏩ +10s") { player.seekTo(player.currentPosition + 10000) }
-        val nextBtn = ctrlBtn("⏭ التالي") { playAdjacentEpisode(1) }
-        val fsBtn = ctrlBtn("⛶ ملء الشاشة") { toggleVideoFullscreen(rightPane, controlBar, videoFrame) }
-        videoFsBtn = fsBtn
-
-        controlBar.addView(seriesBackBtn)
-        controlBar.addView(prevBtn)
-        controlBar.addView(back10Btn)
-        controlBar.addView(playPauseBtn)
-        controlBar.addView(fwd10Btn)
-        controlBar.addView(nextBtn)
-        controlBar.addView(fsBtn)
-
-        playerPane.addView(nowPlayingTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        playerPane.addView(videoFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        playerPane.addView(controlBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        root.addView(rightPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f))
-        root.addView(playerPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.7f))
-        contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-        videoRightPane = rightPane
-        videoControlBar = controlBar
-
         var allVideos: List<KidsDataEngine.SafeVideo> = emptyList()
         var activeVideoId = ""
         var activeSeries: String? = null
@@ -1340,7 +1292,6 @@ class KidsActivity : Activity() {
                     }
                 }
             }
-            // refresh list selection
             renderEpisodeList(activeSeries)
         }
 
@@ -1411,13 +1362,60 @@ class KidsActivity : Activity() {
             }
         }
 
-        // store helpers for adjacent nav
+
+        val controlBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+        }
+        fun ctrlBtn(lbl: String, onClick: () -> Unit): TextView =
+            makeBounceBtn(lbl, 0xFF1E3A5F.toInt(), 0xFF0F2338.toInt(), onClick).apply {
+                textSize = 11.5f
+                setTextColor(Color.WHITE)
+                setShadowLayer(2f, 0f, 1f, 0xCC000000.toInt())
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                maxLines = 1
+            }
+        val seriesBackBtn = ctrlBtn("📋 المسلسلات") {
+            activeSeries = null
+            renderSeriesList()
+        }
+        val prevBtn = ctrlBtn("⏮ السابق") { playAdjacentEpisode(-1) }
+        val back10Btn = ctrlBtn("⏪ -10s") { player.seekTo((player.currentPosition - 10000).coerceAtLeast(0L)) }
+        val playPauseBtn = ctrlBtn("⏯ تشغيل/إيقاف") {
+            if (player.isPlaying) player.pause() else player.play()
+        }
+        val fwd10Btn = ctrlBtn("⏩ +10s") { player.seekTo(player.currentPosition + 10000) }
+        val nextBtn = ctrlBtn("⏭ التالي") { playAdjacentEpisode(1) }
+        val fsBtn = ctrlBtn("⛶ ملء الشاشة") { toggleVideoFullscreen(rightPane, controlBar, videoFrame) }
+        videoFsBtn = fsBtn
+
+        controlBar.addView(seriesBackBtn)
+        controlBar.addView(prevBtn)
+        controlBar.addView(back10Btn)
+        controlBar.addView(playPauseBtn)
+        controlBar.addView(fwd10Btn)
+        controlBar.addView(nextBtn)
+        controlBar.addView(fsBtn)
+
+        playerPane.addView(nowPlayingTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        playerPane.addView(videoFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        playerPane.addView(controlBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        root.addView(rightPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f))
+        root.addView(playerPane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.7f))
+        contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
         this.activeSeriesProvider = { activeSeries }
         this.allVideosProvider = { allVideos }
         this.activeVideoIdProvider2 = { activeVideoId }
         this.loadVideoCallback = { v -> loadVideo(v) }
         this.renderEpisodeListCallback = { s -> renderEpisodeList(s) }
         this.seriesListCallback = { renderSeriesList() }
+
+        videoRightPane = rightPane
+        videoControlBar = controlBar
 
         cats.forEach { (id, lbl) ->
             val sel = activeVideoCat == id
