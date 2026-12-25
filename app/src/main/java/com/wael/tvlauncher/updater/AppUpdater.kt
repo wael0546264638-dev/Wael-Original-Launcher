@@ -439,6 +439,75 @@ object AppUpdater {
         }
     }
 
+    /**
+     * Downloads and installs the standalone Kids Add-on APK (Wael-Kids-Addon.apk) from the latest
+     * GitHub Release using the same verified HTTPS pipeline as the launcher self-updater.
+     */
+    fun installKidsAddon(activity: Activity, accentColor: Int) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (!ensureCanInstallPackages(activity)) return
+        executor.execute {
+            var info: UpdateInfo? = null
+            var errorMsg = ""
+            try {
+                val conn = openValidatedConnection(
+                    RELEASES_API_URL,
+                    accept = "application/vnd.github+json",
+                    connectTimeoutMs = 8000,
+                    readTimeoutMs = 10000
+                )
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        errorMsg = "تعذّر الوصول إلى GitHub (رمز $code)"
+                    } else {
+                        val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        val releases = JSONArray(body)
+                        for (i in 0 until releases.length() && info == null) {
+                            val rel = releases.optJSONObject(i) ?: continue
+                            if (rel.optBoolean("draft", false)) continue
+                            val tagName = rel.optString("tag_name", "1.1.0").trim().removePrefix("v")
+                            val assets = rel.optJSONArray("assets") ?: continue
+                            for (j in 0 until assets.length()) {
+                                val asset = assets.optJSONObject(j) ?: continue
+                                val assetName = asset.optString("name", "").trim()
+                                val downloadUrl = asset.optString("browser_download_url", "").trim()
+                                if (assetName.equals("Wael-Kids-Addon.apk", ignoreCase = true) &&
+                                    SAFE_APK_FILE_REGEX.matches(assetName) &&
+                                    isAllowedHttpsUrl(downloadUrl)
+                                ) {
+                                    info = UpdateInfo(
+                                        buildNumber = 1,
+                                        versionName = "v$tagName",
+                                        assetName = assetName,
+                                        downloadUrl = downloadUrl,
+                                        notes = ""
+                                    )
+                                    break
+                                }
+                            }
+                        }
+                        if (info == null) errorMsg = "ملف الإضافة غير متاح في الإصدارات بعد"
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (t: Throwable) {
+                errorMsg = "تعذّر التحقق من الإضافة: ${t.message ?: "تحقق من الإنترنت"}"
+            }
+            val found = info
+            val err = errorMsg
+            mainHandler.post {
+                if (activity.isFinishing || activity.isDestroyed) return@post
+                if (found != null) {
+                    startDownloadAndInstall(activity, found, accentColor)
+                } else {
+                    Toast.makeText(activity, err.ifBlank { "تعذّر تحميل الإضافة" }, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     /** Shows confirmation dialog, then downloads APK with a clear progress bar and opens the Android installer. */
     fun showUpdateDialog(activity: Activity, info: UpdateInfo, accentColor: Int) {
         if (activity.isFinishing || activity.isDestroyed) return

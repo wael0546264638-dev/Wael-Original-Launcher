@@ -1,4 +1,4 @@
-package com.wael.tvlauncher
+package com.wael.tvlauncher.kids
 
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
@@ -33,13 +33,6 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
-import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
@@ -48,9 +41,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import android.widget.VideoView
-import com.wael.tvlauncher.shared.NativeResourcePool
-import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -91,7 +81,7 @@ class KidsActivity : Activity() {
         const val COL_ROSE_DEEP = 0xFFE11D48.toInt()
     }
 
-    private enum class KidsSection { HOME, STORIES, VIDEOS, LEARNING, QURAN, GAMES }
+    private enum class KidsSection { HOME, STORIES, ARCHIVE, LEARNING, QURAN, GAMES }
 
     private data class LearnItem(
         val glyph: String,
@@ -102,7 +92,6 @@ class KidsActivity : Activity() {
     )
 
     private val starterStories get() = KidsDataEngine.starterStories
-    private val curatedVideos get() = KidsDataEngine.starterVideos
 
     private val arabicLetters = listOf(
         LearnItem("أ", "أَلِف", "أسد", "🦁", COL_ORANGE),
@@ -248,6 +237,22 @@ class KidsActivity : Activity() {
         )
     )
 
+    // 12 native D-Pad mini-games (100% Native, no WebView)
+    private val gameTabs: List<Pair<String, String>> = listOf(
+        "memory" to "🧠 مطابقة الذاكرة",
+        "quiz" to "❓ اختبر ذكاءك",
+        "find" to "🎯 أين الحرف / الرقم؟",
+        "missing" to "🧩 أكمل الكلمة",
+        "sound" to "🔊 خمن صوت الحيوان",
+        "shadow" to "👤 مطابقة الظلال",
+        "count" to "🍎 عدّ الفواكه",
+        "order" to "🔢 ترتيب الأرقام",
+        "word" to "🖼️ تكوين الكلمة",
+        "odd" to "🔍 أوجد المختلف",
+        "colors" to "🎨 لعبة الألوان",
+        "shapes" to "🔷 لعبة الأشكال"
+    )
+
     private fun getQuizBank(difficulty: String = "all", category: String = "all"): List<KidsDataEngine.QuizQuestion> =
         KidsDataEngine.getQuizBank(this, category = category, difficulty = difficulty)
 
@@ -290,13 +295,6 @@ class KidsActivity : Activity() {
     private var storyFallbackTimer: Runnable? = null
     private var archiveBookPagesMap = mutableMapOf<String, List<String>>()
     private var quranPlayer: MediaPlayer? = null
-    private var videoWebView: WebView? = null
-    private var nativeVideoView: VideoView? = null
-    private var videoNativePaused = false
-    private var videoRetryCount = 0
-    private var videoLoadToken = 0
-    private var failedVideoIds = LinkedHashSet<String>()
-    private var videoStartConfirmed = false
 
     // Break Timer state
     private var timerSecondsLeft = -1
@@ -335,12 +333,19 @@ class KidsActivity : Activity() {
     private var storySceneCounterTv: TextView? = null
     private var storySceneReqToken = ""
 
-    // Videos state (Cloud discovery + Pagination + Auto-Failover)
-    private var videoCategory = "educational"
-    private var videoCatalog: List<KidsDataEngine.SafeVideo> = emptyList()
-    private var videoQueryPage = mutableMapOf("educational" to 0, "religious" to 0, "story" to 0)
-    private var videoLoadingMore = false
-    private var currentVideo: KidsDataEngine.SafeVideo? = null
+    // Archive.org classic illustrated books (اقرأ لي يا ماما) — one page in memory only
+    private var archiveSeries = "green"
+    private var archiveBooks: List<KidsDataEngine.ArchiveBook> = emptyList()
+    private var archiveBooksLoading = false
+    private var archiveBook: KidsDataEngine.ArchiveBook? = null
+    private var archivePageIdx = 0
+    private var archivePageCount = 0
+    private var archivePageLoading = false
+    private var archivePageToken = 0
+    private var archiveListCol: LinearLayout? = null
+    private var archiveImage: ImageView? = null
+    private var archiveStatusTv: TextView? = null
+    private var archivePageTv: TextView? = null
 
     // Learning state
     private var learnTab = "letters" // letters | numbers | colors
@@ -377,7 +382,7 @@ class KidsActivity : Activity() {
         try { initTts() } catch (_: Throwable) { ttsReady = false }
 
         val timerMins = try {
-            SettingsStore.getIntSafely(SettingsStore.prefs(this), SettingsStore.KEY_KIDS_TIMER_MINUTES, 30)
+            KidsStore.getIntSafely(KidsStore.prefs(this), KidsStore.KEY_KIDS_TIMER_MINUTES, 30)
         } catch (_: Throwable) { 30 }
         timerSecondsLeft = if (timerMins > 0) timerMins * 60 else -1
 
@@ -518,7 +523,7 @@ class KidsActivity : Activity() {
         val items = listOf(
             Triple(KidsSection.HOME, "🏠 الرئيسية", COL_GOLD_DEEP),
             Triple(KidsSection.STORIES, "📚 القصص", COL_ORANGE_DEEP),
-            Triple(KidsSection.VIDEOS, "🎬 الفيديوهات", COL_TEAL_DEEP),
+            Triple(KidsSection.ARCHIVE, "📖 اقرأ لي يا ماما", COL_TEAL_DEEP),
             Triple(KidsSection.LEARNING, "🔤 التعلّم", COL_EMERALD_DEEP),
             Triple(KidsSection.QURAN, "📖 القرآن", COL_PURPLE_DEEP),
             Triple(KidsSection.GAMES, "🎮 الألعاب", COL_ROSE_DEEP)
@@ -682,12 +687,11 @@ class KidsActivity : Activity() {
                 val st = currentStory ?: return
                 if (currentParagraphIdx > 0) turnStoryPage(currentParagraphIdx - 1, autoRead = isPlaying)
             }
-            KidsSection.VIDEOS -> {
-                val list = KidsDataEngine.getCachedVideos(this, videoCategory)
-                if (list.isEmpty()) return
-                val idx = list.indexOfFirst { it.id == currentVideo?.id }.takeIf { it >= 0 } ?: 0
-                val prev = list[(idx - 1 + list.size) % list.size]
-                openSafeVideo(prev)
+            KidsSection.ARCHIVE -> {
+                if (archiveBook == null) return
+                val prevIdx = (archivePageIdx - 1).coerceAtLeast(0)
+                archivePageIdx = prevIdx
+                loadArchivePage(prevIdx)
             }
             KidsSection.LEARNING -> {
                 val list = activeLearnList()
@@ -705,7 +709,7 @@ class KidsActivity : Activity() {
                 playQuranAyah(prevIdx)
             }
             KidsSection.GAMES -> {
-                val tabs = listOf("memory", "quiz", "find", "missing", "sound")
+                val tabs = gameTabs.map { it.first }
                 val i = tabs.indexOf(activeGameTab).takeIf { it >= 0 } ?: 0
                 activeGameTab = tabs[(i - 1 + tabs.size) % tabs.size]
                 renderGames()
@@ -725,12 +729,16 @@ class KidsActivity : Activity() {
                     turnStoryPage(0, autoRead = false)
                 }
             }
-            KidsSection.VIDEOS -> {
-                val list = KidsDataEngine.getCachedVideos(this, videoCategory)
-                if (list.isEmpty()) return
-                val idx = list.indexOfFirst { it.id == currentVideo?.id }.takeIf { it >= 0 } ?: -1
-                val next = list[(idx + 1) % list.size]
-                openSafeVideo(next)
+            KidsSection.ARCHIVE -> {
+                if (archiveBook == null) return
+                val nextIdx = archivePageIdx + 1
+                if (archivePageCount <= 0 || nextIdx < archivePageCount) {
+                    archivePageIdx = nextIdx
+                    loadArchivePage(nextIdx)
+                } else {
+                    archivePageIdx = 0
+                    loadArchivePage(0)
+                }
             }
             KidsSection.LEARNING -> {
                 val list = activeLearnList()
@@ -748,7 +756,7 @@ class KidsActivity : Activity() {
                 playQuranAyah(nextIdx)
             }
             KidsSection.GAMES -> {
-                val tabs = listOf("memory", "quiz", "find", "missing", "sound")
+                val tabs = gameTabs.map { it.first }
                 val i = tabs.indexOf(activeGameTab).takeIf { it >= 0 } ?: 0
                 activeGameTab = tabs[(i + 1) % tabs.size]
                 renderGames()
@@ -764,7 +772,7 @@ class KidsActivity : Activity() {
             val col = when (sec) {
                 KidsSection.HOME -> COL_GOLD_DEEP
                 KidsSection.STORIES -> COL_ORANGE_DEEP
-                KidsSection.VIDEOS -> COL_TEAL_DEEP
+                KidsSection.ARCHIVE -> COL_TEAL_DEEP
                 KidsSection.LEARNING -> COL_EMERALD_DEEP
                 KidsSection.QURAN -> COL_PURPLE_DEEP
                 KidsSection.GAMES -> COL_ROSE_DEEP
@@ -794,22 +802,13 @@ class KidsActivity : Activity() {
     private fun stopActiveMedia() {
         isPlaying = false
         storyAutoReadToken++
-        videoLoadToken++
+        archivePageToken++
         learnAutoTourRunnable?.let { handler.removeCallbacks(it) }
         learnAutoTourRunnable = null
         stopSpeechOnly()
         try { quranPlayer?.stop() } catch (_: Throwable) { }
         try { quranPlayer?.release() } catch (_: Throwable) { }
         quranPlayer = null
-        try { nativeVideoView?.stopPlayback() } catch (_: Throwable) { }
-        nativeVideoView = null
-        videoNativePaused = false
-        try {
-            videoWebView?.onPause()
-            videoWebView?.loadUrl("about:blank")
-            videoWebView?.destroy()
-        } catch (_: Throwable) { }
-        videoWebView = null
         updatePlayPauseButton()
     }
 
@@ -836,7 +835,7 @@ class KidsActivity : Activity() {
         topActionBarWrap.visibility = if (inSubSection && !isFullscreen) View.VISIBLE else View.GONE
 
         // Tailor quick action buttons cleanly per sub-section
-        val isMediaSec = sec in setOf(KidsSection.STORIES, KidsSection.VIDEOS, KidsSection.LEARNING, KidsSection.QURAN)
+        val isMediaSec = sec in setOf(KidsSection.STORIES, KidsSection.ARCHIVE, KidsSection.LEARNING, KidsSection.QURAN)
         prevActionBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
         nextActionBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
         playPauseBtn.visibility = if (isMediaSec) View.VISIBLE else View.GONE
@@ -848,7 +847,7 @@ class KidsActivity : Activity() {
         when (sec) {
             KidsSection.HOME -> renderHome()
             KidsSection.STORIES -> renderStories()
-            KidsSection.VIDEOS -> renderVideos()
+            KidsSection.ARCHIVE -> renderArchive()
             KidsSection.LEARNING -> renderLearning()
             KidsSection.QURAN -> renderQuran()
             KidsSection.GAMES -> {
@@ -898,35 +897,13 @@ class KidsActivity : Activity() {
                     playStoryFrom(currentParagraphIdx)
                 }
             }
-            KidsSection.VIDEOS -> {
-                val nvv = nativeVideoView
-                val wv = videoWebView
-                if (nvv != null) {
-                    if (isPlaying) {
-                        try { nvv.pause() } catch (_: Throwable) { }
-                        isPlaying = false
-                        videoNativePaused = true
-                        controlStatusTxt.text = "متوقف مؤقتاً"
-                    } else {
-                        try { nvv.start() } catch (_: Throwable) { }
-                        isPlaying = true
-                        videoNativePaused = false
-                        controlStatusTxt.text = "يعمل الآن: ${currentVideo?.title.orEmpty()}"
-                    }
-                } else if (wv == null) {
-                    val first = KidsDataEngine.getCachedVideos(this, videoCategory).firstOrNull()
-                        ?: curatedVideos.first()
-                    videoRetryCount = 0
-                    openSafeVideo(first)
+            KidsSection.ARCHIVE -> {
+                if (isPlaying) {
+                    isPlaying = false
+                    controlStatusTxt.text = "إيقاف التقليب التلقائي"
                 } else {
-                    isPlaying = !isPlaying
-                    val js = if (isPlaying) {
-                        "if(window.ytPlayer && ytPlayer.playVideo){ytPlayer.playVideo();}document.querySelector('video')?.play();"
-                    } else {
-                        "if(window.ytPlayer && ytPlayer.pauseVideo){ytPlayer.pauseVideo();}document.querySelector('video')?.pause();"
-                    }
-                    try { wv.evaluateJavascript(js, null) } catch (_: Throwable) { }
-                    controlStatusTxt.text = if (isPlaying) "يعمل الآن: ${currentVideo?.title.orEmpty()}" else "متوقف مؤقتاً"
+                    isPlaying = true
+                    controlStatusTxt.text = "اقلب الصفحات بأسهم الريموت أو زر التالية"
                 }
             }
             KidsSection.LEARNING -> {
@@ -970,14 +947,15 @@ class KidsActivity : Activity() {
                 renderStories()
                 playStoryFrom(currentParagraphIdx)
             }
-            KidsSection.VIDEOS -> {
-                val savedId = kidsPrefs.getString("last_video_id", "") ?: ""
-                val savedCat = kidsPrefs.getString("last_video_cat", videoCategory) ?: videoCategory
-                videoCategory = savedCat
-                val pool = KidsDataEngine.getCachedVideos(this, videoCategory) + curatedVideos
-                val target = pool.firstOrNull { it.id == savedId } ?: pool.first()
-                videoCategory = target.category
-                openSafeVideo(target)
+            KidsSection.ARCHIVE -> {
+                val savedId = kidsPrefs.getString("last_archive_id", "") ?: ""
+                val savedPage = kidsPrefs.getInt("last_archive_page", 0)
+                val picked = archiveBooks.firstOrNull { it.identifier == savedId } ?: archiveBook ?: archiveBooks.firstOrNull()
+                if (picked != null) {
+                    openArchiveBook(picked, startPage = savedPage)
+                } else {
+                    controlStatusTxt.text = "اختر كتاباً من القائمة أولاً"
+                }
             }
             KidsSection.LEARNING -> {
                 learnTab = kidsPrefs.getString("last_learn_tab", "letters") ?: "letters"
@@ -1013,7 +991,7 @@ class KidsActivity : Activity() {
         data class HomeCard(val sec: KidsSection, val emoji: String, val title: String, val sub: String, val c1: Int, val c2: Int)
         val cards = listOf(
             HomeCard(KidsSection.STORIES, "📚", "موسوعة القصص", "قصص الأنبياء، مغامرات وتربوية بصوت عربي", COL_ORANGE, COL_ORANGE_DEEP),
-            HomeCard(KidsSection.VIDEOS, "🎬", "الفيديوهات الآمنة", "محتوى منتقى بدون إعلانات أو اقتراحات", COL_TEAL, COL_TEAL_DEEP),
+            HomeCard(KidsSection.ARCHIVE, "📖", "اقرأ لي يا ماما", "المكتبة الخضراء ومكتبة سمير صفحة بصفحة", COL_TEAL, COL_TEAL_DEEP),
             HomeCard(KidsSection.LEARNING, "🔤", "الصفحات التفاعلية", "الحروف، الأرقام، الألوان والأشكال بالصوت", COL_EMERALD, COL_EMERALD_DEEP),
             HomeCard(KidsSection.QURAN, "📖", "معلم القرآن الصغير", "جزء عمّ والمعوذات مع تكرار الآية بالمنشاوي", COL_PURPLE, COL_PURPLE_DEEP),
             HomeCard(KidsSection.GAMES, "🎮", "ألعاب الذكاء", "الذاكرة، اختبر ذكاءك، وأين الحرف والرقم", COL_ROSE, COL_ROSE_DEEP),
@@ -1595,7 +1573,7 @@ class KidsActivity : Activity() {
                     if (!isFinishing && !isDestroyed && myToken == storyAutoReadToken && isPlaying && currentSection == KidsSection.STORIES && currentStory?.id == story.id) {
                         playStoryFrom(nextIdx)
                     }
-                }, 420L)
+                }, 600L)
             } else {
                 isPlaying = false
                 updatePlayPauseButton()
@@ -1646,9 +1624,9 @@ class KidsActivity : Activity() {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 2. SAFE CURATED VIDEOS
+    // 2. ARCHIVE.ORG CLASSIC ILLUSTRATED BOOKS ("اقرأ لي يا ماما") — ONE PAGE IN MEMORY ONLY
     // ---------------------------------------------------------------------------------------------
-    private fun renderVideos() {
+    private fun renderArchive() {
         contentArea.removeAllViews()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1661,15 +1639,18 @@ class KidsActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
-            listOf("educational" to "🎓 تعليمية", "religious" to "🕌 دينية", "story" to "📖 قصصية كرتونية").forEach { (id, lbl) ->
-                val chip = makeCompactChip(lbl, COL_TEAL_DEEP, videoCategory == id) {
-                    videoCategory = id
-                    renderVideos()
+            listOf("green" to "📗 المكتبة الخضراء", "samir" to "📘 مكتبة سمير").forEach { (id, lbl) ->
+                val chip = makeCompactChip(lbl, COL_TEAL_DEEP, archiveSeries == id) {
+                    archiveSeries = id
+                    archiveBooks = emptyList()
+                    archiveBook = null
+                    renderArchive()
+                    loadArchiveSeries(id)
                 }
                 catRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
             }
             catRow.addView(TextView(this).apply {
-                text = "🛡 وضع آمن بدون إعلانات أو اقتراحات"
+                text = "🧸 اقرأ لطفلك صفحة بصفحة — تُحمّل صفحة واحدة فقط في الذاكرة"
                 textSize = 11.5f
                 typeface = loadBold()
                 setTextColor(COL_EMERALD)
@@ -1683,63 +1664,16 @@ class KidsActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
-        val filtered = KidsDataEngine.getCachedVideos(this, videoCategory).also { videoCatalog = it }
         if (!isFullscreen) {
             val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            listCol.addView(TextView(this).apply {
-                text = "🎬 ${toEastern(filtered.size.toString())} فيديو آمن"
-                textSize = 11.5f
-                typeface = loadBold()
-                setTextColor(0xFFBAE6FD.toInt())
-                gravity = Gravity.CENTER
-                setPadding(0, 0, 0, dp(6))
-            })
-            filtered.forEach { v ->
-                val sel = currentVideo?.id == v.id
-                val item = TextView(this).apply {
-                    text = "${v.emoji}  ${v.title}\n⏱ ${v.duration}"
-                    textSize = 13f
-                    typeface = loadBold()
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(Color.WHITE)
-                    setPadding(dp(12), dp(9), dp(12), dp(9))
-                    isFocusable = true
-                    isFocusableInTouchMode = true
-                    isClickable = true
-                    applyBounceFocus(this, if (sel) COL_TEAL_DEEP else 0xFF1F3654.toInt(), selected = sel)
-                    setOnClickListener { openSafeVideo(v) }
-                }
-                listCol.addView(item, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
-            }
-            val moreVidBtn = makeBounceBtn(
-                if (videoLoadingMore) "⏳ جارٍ البحث الآمن..." else "➕ جلب المزيد أونلاين",
-                COL_EMERALD, COL_EMERALD_DEEP
-            ) {
-                if (videoLoadingMore) return@makeBounceBtn
-                videoLoadingMore = true
-                renderVideos()
-                val cat = videoCategory
-                val qIdx = videoQueryPage[cat] ?: 0
-                KidsDataEngine.fetchOnlineVideosAsync(this, cat, qIdx) { updated ->
-                    handler.post {
-                        videoLoadingMore = false
-                        videoQueryPage[cat] = qIdx + 1
-                        if (videoCategory == cat && currentSection == KidsSection.VIDEOS) {
-                            videoCatalog = updated
-                            Toast.makeText(this, "المتوفر الآن: ${updated.size} فيديو آمن", Toast.LENGTH_SHORT).show()
-                            renderVideos()
-                        }
-                    }
-                }
-            }
-            listCol.addView(moreVidBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(4) })
+            archiveListCol = listCol
+            populateArchiveBookList()
             val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
             sv.addView(listCol)
-            body.addView(sv, LinearLayout.LayoutParams(dp(290), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(12) })
+            body.addView(sv, LinearLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(12) })
         }
 
-        val playerFrame = FrameLayout(this).apply {
+        val pageFrame = FrameLayout(this).apply {
             clipToOutline = true
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             background = GradientDrawable().apply {
@@ -1748,260 +1682,159 @@ class KidsActivity : Activity() {
                 setStroke(dp(2), COL_TEAL)
             }
         }
-        val active = currentVideo
-        if (active != null) {
-            val myToken = ++videoLoadToken
-            videoStartConfirmed = false
-            val loadingOverlay = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setBackgroundColor(0xFF0A1220.toInt())
-            }
-            loadingOverlay.addView(TextView(this).apply { text = active.emoji; textSize = 52f; gravity = Gravity.CENTER })
-            val statusTv = TextView(this).apply {
-                text = "جارٍ تجهيز الفيديو الآمن..."
-                textSize = 16.5f
-                typeface = loadBold()
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(dp(18), dp(10), dp(18), dp(4))
-            }
-            loadingOverlay.addView(statusTv)
-            loadingOverlay.addView(TextView(this).apply {
-                text = active.title
-                textSize = 13f
-                setTextColor(0xFFBAE6FD.toInt())
-                gravity = Gravity.CENTER
-                setPadding(dp(20), 0, dp(20), 0)
-            })
-            playerFrame.addView(loadingOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-            controlStatusTxt.text = "فيديو آمن: ${active.title}"
-            isPlaying = true
-            updatePlayPauseButton()
-
-            if (active.archiveId.isNotBlank() || active.directMp4Url.isNotBlank()) {
-                val playMp4: (String) -> Unit = { mp4Url ->
-                    if (!isFinishing && !isDestroyed && videoLoadToken == myToken && currentSection == KidsSection.VIDEOS) {
-                        val vv = VideoView(this).apply {
-                            setOnPreparedListener { mp ->
-                                if (videoLoadToken != myToken) return@setOnPreparedListener
-                                videoStartConfirmed = true
-                                videoRetryCount = 0
-                                mp.isLooping = false
-                                loadingOverlay.visibility = View.GONE
-                                start()
-                                this@KidsActivity.isPlaying = true
-                                updatePlayPauseButton()
-                            }
-                            setOnErrorListener { _, _, _ ->
-                                if (videoLoadToken == myToken) autoSwitchToNextWorkingVideo(active)
-                                true
-                            }
-                            setOnCompletionListener {
-                                if (videoLoadToken == myToken) {
-                                    addStars(1, "أحسنت! شاهدت فيديو تعليمياً")
-                                    autoSwitchToNextWorkingVideo(active, isNaturalEnd = true)
-                                }
-                            }
-                        }
-                        nativeVideoView = vv
-                        playerFrame.addView(vv, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
-                        vv.setVideoURI(Uri.parse(mp4Url))
-                    }
-                }
-                if (active.directMp4Url.isNotBlank()) {
-                    playMp4(active.directMp4Url)
-                } else {
-                    KidsDataEngine.resolveArchiveMp4Async(this, active.archiveId) { url ->
-                        handler.post {
-                            if (videoLoadToken != myToken) return@post
-                            if (!url.isNullOrBlank()) playMp4(url) else autoSwitchToNextWorkingVideo(active)
-                        }
-                    }
-                }
-            } else {
-                // Pre-flight YouTube oEmbed check BEFORE mounting iframe so unavailable videos skip instantly!
-                KidsDataEngine.verifyYouTubeEmbeddableAsync(active.youtubeId) { ok ->
-                    handler.post {
-                        if (isFinishing || isDestroyed || videoLoadToken != myToken || currentSection != KidsSection.VIDEOS) return@post
-                        if (!ok) {
-                            statusTv.text = "جارٍ التحويل تلقائياً لفيديو متاح..."
-                            autoSwitchToNextWorkingVideo(active)
-                            return@post
-                        }
-                        val wv = buildLockedSafeWebView(active, myToken) {
-                            loadingOverlay.visibility = View.GONE
-                            videoStartConfirmed = true
-                            videoRetryCount = 0
-                        }
-                        videoWebView = wv
-                        playerFrame.addView(wv, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                        // Safety timeout: if YouTube player fails silently without triggering playback, auto-advance
-                        handler.postDelayed({
-                            if (videoLoadToken == myToken && currentSection == KidsSection.VIDEOS && !videoStartConfirmed) {
-                                loadingOverlay.visibility = View.GONE
-                            }
-                        }, 4500L)
-                    }
-                }
-            }
-        } else {
-            val placeholder = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-            }
-            placeholder.addView(TextView(this).apply { text = "🎬"; textSize = 54f; gravity = Gravity.CENTER })
-            placeholder.addView(TextView(this).apply {
-                text = "اختر فيديو من القائمة لبدء المشاهدة الآمنة"
-                textSize = 18f
-                typeface = loadBold()
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(0, dp(8), 0, 0)
-            })
-            placeholder.addView(TextView(this).apply {
-                text = "بدون إعلانات • بدون تعليقات • مع فحص تلقائي للروابط"
-                textSize = 13f
-                setTextColor(0xFFBAE6FD.toInt())
-                gravity = Gravity.CENTER
-                setPadding(0, dp(6), 0, 0)
-            })
-            playerFrame.addView(placeholder, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val pageImg = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(6), dp(6), dp(6), dp(6))
         }
-        body.addView(playerFrame, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        archiveImage = pageImg
+        pageFrame.addView(pageImg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val statusTv = TextView(this).apply {
+            text = if (archiveBook == null) "اختر كتاباً من القائمة" else "جارٍ تحميل الصفحة..."
+            textSize = 16f
+            typeface = loadBold()
+            setTextColor(0xFFBAE6FD.toInt())
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        archiveStatusTv = statusTv
+        pageFrame.addView(statusTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+        val pageTv = TextView(this).apply {
+            text = ""
+            textSize = 12.5f
+            typeface = loadBold()
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            background = pillBg(0xCC0F172A.toInt(), COL_GOLD, 1)
+            visibility = View.GONE
+        }
+        archivePageTv = pageTv
+        pageFrame.addView(pageTv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(10) })
+
+        body.addView(pageFrame, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        if (archiveBooks.isEmpty()) loadArchiveSeries(archiveSeries)
+        val current = archiveBook
+        if (current != null) {
+            pageTv.visibility = View.VISIBLE
+            pageTv.text = "صفحة ${toEastern((archivePageIdx + 1).toString())}"
+            loadArchivePage(archivePageIdx)
+        }
     }
 
-    private fun openSafeVideo(video: KidsDataEngine.SafeVideo, resetRetry: Boolean = true) {
-        stopActiveMedia()
-        if (resetRetry) videoRetryCount = 0
-        currentVideo = video
-        kidsPrefs.edit().putString("last_video_id", video.id).putString("last_video_cat", video.category).apply()
-        renderVideos()
-    }
-
-    private fun autoSwitchToNextWorkingVideo(failed: KidsDataEngine.SafeVideo, isNaturalEnd: Boolean = false) {
-        if (!isNaturalEnd) failedVideoIds.add(failed.id)
-        val pool = KidsDataEngine.getCachedVideos(this, videoCategory)
-        if (pool.isEmpty()) return
-        val maxRetries = minOf(pool.size, 8)
-        if (!isNaturalEnd && videoRetryCount >= maxRetries) {
-            Toast.makeText(this, "تم تجربة جميع الفيديوهات — يمكنك جلب المزيد أونلاين", Toast.LENGTH_SHORT).show()
-            controlStatusTxt.text = "تحقق من اتصال الإنترنت لتشغيل الفيديوهات"
-            isPlaying = false
-            updatePlayPauseButton()
+    private fun populateArchiveBookList() {
+        val listCol = archiveListCol ?: return
+        listCol.removeAllViews()
+        if (archiveBooksLoading) {
+            listCol.addView(TextView(this).apply {
+                text = "⏳ جارٍ تحميل الكتب المصورة من أرشيف الإنترنت..."
+                textSize = 13f
+                typeface = loadBold()
+                setTextColor(0xFFBAE6FD.toInt())
+                gravity = Gravity.CENTER
+                setPadding(0, dp(18), 0, dp(18))
+            })
             return
         }
-        if (!isNaturalEnd) videoRetryCount++
-        val idx = pool.indexOfFirst { it.id == failed.id }.coerceAtLeast(0)
-        val candidates = (1..pool.size).map { pool[(idx + it) % pool.size] }
-        val next = candidates.firstOrNull { it.id !in failedVideoIds } ?: candidates.first()
-        if (!isNaturalEnd) {
-            controlStatusTxt.text = "جارٍ التحويل تلقائياً لفيديو متاح: ${next.title}"
-            Toast.makeText(this, "جارٍ تشغيل فيديو بديل متاح...", Toast.LENGTH_SHORT).show()
+        if (archiveBooks.isEmpty()) {
+            listCol.addView(TextView(this).apply {
+                text = "لا توجد كتب ظاهرة الآن — تحقق من الإنترنت"
+                textSize = 13f
+                setTextColor(0xFFCBD5E1.toInt())
+                gravity = Gravity.CENTER
+                setPadding(0, dp(18), 0, dp(18))
+            })
         }
-        openSafeVideo(next, resetRetry = isNaturalEnd)
+        archiveBooks.forEach { book ->
+            val sel = archiveBook?.identifier == book.identifier
+            val row = TextView(this).apply {
+                text = "📘  ${book.title}"
+                textSize = 13f
+                typeface = loadBold()
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(Color.WHITE)
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                applyBounceFocus(this, if (sel) COL_TEAL_DEEP else 0xFF1F3654.toInt(), selected = sel)
+                setOnClickListener { openArchiveBook(book) }
+            }
+            listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        }
     }
 
-    @Suppress("SetJavaScriptEnabled")
-    private fun buildLockedSafeWebView(
-        video: KidsDataEngine.SafeVideo,
-        loadToken: Int,
-        onReady: () -> Unit
-    ): WebView {
-        val originHost = "https://com.wael.tvlauncher"
-        val vid = video.youtubeId
-        return WebView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.cacheMode = WebSettings.LOAD_DEFAULT
-            settings.userAgentString = "Mozilla/5.0 (Linux; Android 12; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            addJavascriptInterface(object {
-                @JavascriptInterface
-                fun onPlayerReady() {
-                    handler.post {
-                        if (videoLoadToken == loadToken && currentSection == KidsSection.VIDEOS) onReady()
-                    }
-                }
-                @JavascriptInterface
-                fun onPlayerError(code: Int) {
-                    handler.post {
-                        if (videoLoadToken == loadToken && currentSection == KidsSection.VIDEOS) {
-                            autoSwitchToNextWorkingVideo(video)
-                        }
-                    }
-                }
-                @JavascriptInterface
-                fun onPlayerEnded() {
-                    handler.post {
-                        if (videoLoadToken == loadToken && currentSection == KidsSection.VIDEOS) {
-                            addStars(1, "أحسنت! شاهدت فيديو تعليمياً")
-                            autoSwitchToNextWorkingVideo(video, isNaturalEnd = true)
-                        }
-                    }
-                }
-            }, "AndroidBridge")
-            webChromeClient = WebChromeClient()
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val u = request?.url?.toString().orEmpty()
-                    return !(u.startsWith("https://www.youtube.com/embed/") || u.startsWith("https://www.youtube-nocookie.com/embed/"))
-                }
-                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                    if (request?.isForMainFrame == true && videoLoadToken == loadToken) {
-                        handler.post { autoSwitchToNextWorkingVideo(video) }
-                    }
+    private fun loadArchiveSeries(series: String) {
+        archiveBooksLoading = true
+        populateArchiveBookList()
+        controlStatusTxt.text = "جارٍ جلب كتب المكتبة المصورة..."
+        KidsDataEngine.searchArchiveSeriesAsync(series) { books ->
+            handler.post {
+                if (isFinishing || isDestroyed || archiveSeries != series) return@post
+                archiveBooksLoading = false
+                archiveBooks = books
+                populateArchiveBookList()
+                if (archiveBook == null && books.isNotEmpty() && currentSection == KidsSection.ARCHIVE) {
+                    openArchiveBook(books.first())
+                } else {
+                    controlStatusTxt.text = "اختر كتاباً من القائمة واقلب الصفحات بالريموت"
                 }
             }
-            val html = """
-                <!DOCTYPE html><html dir="rtl"><head>
-                <meta charset="utf-8">
-                <meta name="viewport" content="width=device-width,initial-scale=1">
-                <meta name="referrer" content="strict-origin-when-cross-origin">
-                <style>html,body,#player,iframe{margin:0;padding:0;background:#000;width:100%;height:100%;overflow:hidden;border:0;}</style>
-                </head><body>
-                <div id="player"></div>
-                <script>
-                var tag = document.createElement('script');
-                tag.src = 'https://www.youtube.com/iframe_api';
-                tag.onerror = function(){ try{ AndroidBridge.onPlayerError(999); }catch(e){} };
-                document.head.appendChild(tag);
-                var ytPlayer;
-                function onYouTubeIframeAPIReady() {
-                  try {
-                    ytPlayer = new YT.Player('player', {
-                      width: '100%', height: '100%',
-                      videoId: '$vid',
-                      playerVars: {
-                        autoplay: 1, controls: 1, rel: 0, modestbranding: 1,
-                        iv_load_policy: 3, playsinline: 1, fs: 0, hl: 'ar',
-                        origin: '$originHost'
-                      },
-                      events: {
-                        onReady: function(e){
-                          try { e.target.playVideo(); AndroidBridge.onPlayerReady(); } catch(err){}
-                        },
-                        onStateChange: function(e){
-                          if (e.data === 0) { try{ AndroidBridge.onPlayerEnded(); }catch(err){} }
-                          if (e.data === 1) { try{ AndroidBridge.onPlayerReady(); }catch(err){} }
-                        },
-                        onError: function(e){
-                          try { AndroidBridge.onPlayerError(e.data || 150); } catch(err){}
-                        }
-                      }
-                    });
-                  } catch(err) {
-                    try{ AndroidBridge.onPlayerError(998); }catch(e){}
-                  }
+        }
+    }
+
+    private fun openArchiveBook(book: KidsDataEngine.ArchiveBook, startPage: Int = 0) {
+        archiveBook = book
+        archivePageIdx = startPage.coerceAtLeast(0)
+        archivePageCount = 0
+        kidsPrefs.edit().putString("last_archive_id", book.identifier).putInt("last_archive_page", archivePageIdx).apply()
+        populateArchiveBookList()
+        controlStatusTxt.text = "📖 ${book.title}"
+        archivePageTv?.visibility = View.VISIBLE
+        archivePageTv?.text = "صفحة ${toEastern((archivePageIdx + 1).toString())}"
+        archiveImage?.setImageDrawable(null)
+        archiveStatusTv?.text = "جارٍ تحميل الصفحة..."
+        archiveStatusTv?.visibility = View.VISIBLE
+        val bookId = book.identifier
+        KidsDataEngine.fetchArchivePageCountAsync(bookId) { count ->
+            handler.post {
+                if (isFinishing || isDestroyed || archiveBook?.identifier != bookId) return@post
+                archivePageCount = if (count > 0) count else 30
+                loadArchivePage(archivePageIdx)
+            }
+        }
+    }
+
+    private fun loadArchivePage(pageIdx: Int) {
+        val book = archiveBook ?: return
+        val token = ++archivePageToken
+        archivePageIdx = pageIdx.coerceAtLeast(0)
+        kidsPrefs.edit().putInt("last_archive_page", archivePageIdx).apply()
+        archivePageTv?.text = "صفحة ${toEastern((archivePageIdx + 1).toString())}" + if (archivePageCount > 0) " / ${toEastern(archivePageCount.toString())}" else ""
+        archiveStatusTv?.text = "جارٍ تحميل الصفحة..."
+        archiveStatusTv?.visibility = View.VISIBLE
+        // Release the previous page bitmap before requesting the next one (single page in memory).
+        archiveImage?.setImageDrawable(null)
+        archivePageLoading = true
+        KidsDataEngine.loadArchiveBookPageAsync(book.identifier, pageIdx) { bmp ->
+            handler.post {
+                if (isFinishing || isDestroyed || token != archivePageToken || archiveBook?.identifier != book.identifier) {
+                    if (bmp != null && !bmp.isRecycled) try { bmp.recycle() } catch (_: Throwable) { }
+                    return@post
                 }
-                </script>
-                </body></html>
-            """.trimIndent()
-            loadDataWithBaseURL("$originHost/", html, "text/html", "utf-8", null)
+                archivePageLoading = false
+                if (bmp != null && !bmp.isRecycled) {
+                    archiveImage?.setImageBitmap(bmp)
+                    archiveStatusTv?.visibility = View.GONE
+                } else {
+                    archiveStatusTv?.text = "تعذّر تحميل هذه الصفحة — جرّب التالية"
+                    archiveStatusTv?.visibility = View.VISIBLE
+                }
+            }
         }
     }
 
@@ -2146,7 +1979,7 @@ class KidsActivity : Activity() {
             setPadding(dp(26), dp(14), dp(26), dp(14))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(selItem.color, NativeResourcePool.mixColor(selItem.color, Color.BLACK, 0.28f))
+                intArrayOf(selItem.color, KidsRes.mixColor(selItem.color, Color.BLACK, 0.28f))
             ).apply {
                 cornerRadius = dpF(24f)
                 setStroke(dp(3), Color.WHITE)
@@ -2163,16 +1996,37 @@ class KidsActivity : Activity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = View.GONE
         }
+        val iconIv = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = View.GONE
+        }
         val mediaFrame = FrameLayout(this).apply {
             addView(glyphTv, FrameLayout.LayoutParams(dp(if (isFullscreen) 140 else 104), dp(if (isFullscreen) 120 else 100)).apply { gravity = Gravity.CENTER })
             addView(photoIv, FrameLayout.LayoutParams(dp(if (isFullscreen) 180 else 132), dp(if (isFullscreen) 140 else 108)).apply { gravity = Gravity.CENTER })
+            addView(iconIv, FrameLayout.LayoutParams(dp(if (isFullscreen) 120 else 92), dp(if (isFullscreen) 120 else 92)).apply { gravity = Gravity.CENTER })
         }
         var spotlightName = selItem.name
         fun refreshSpotlightPhoto(item: LearnItem) {
             spotlightName = item.name
             photoIv.visibility = View.GONE
+            iconIv.visibility = View.GONE
             glyphTv.visibility = View.VISIBLE
             glyphTv.text = item.glyph
+            // Open vector emoji (Twemoji / OpenMoji CDN PNG) for a crisp cartoon card on TV.
+            val glyphWanted = item.glyph
+            val tabAtIconReq = learnTab
+            try {
+                KidsDataEngine.loadCardIconAsync(this, glyphWanted) { bmp ->
+                    handler.post {
+                        if (isFinishing || isDestroyed || learnTab != tabAtIconReq || spotlightName != item.name) return@post
+                        if (bmp != null && !bmp.isRecycled && photoIv.visibility != View.VISIBLE) {
+                            iconIv.setImageBitmap(bmp)
+                            iconIv.visibility = View.VISIBLE
+                            glyphTv.visibility = View.GONE
+                        }
+                    }
+                }
+            } catch (_: Throwable) { }
             if (learnTab !in richLearnTabs) return
             val wanted = item.name
             val tabAtReq = learnTab
@@ -2236,7 +2090,7 @@ class KidsActivity : Activity() {
                     setPadding(dp(8), dp(8), dp(8), dp(8))
                     val bgIdle = GradientDrawable().apply {
                         cornerRadius = dpF(16f)
-                        setColor(if (idx == learnIndex) item.color else NativeResourcePool.withAlpha(item.color, 0.34f))
+                        setColor(if (idx == learnIndex) item.color else KidsRes.withAlpha(item.color, 0.34f))
                         setStroke(dp(if (idx == learnIndex) 3f else 1.5f), if (idx == learnIndex) Color.WHITE else item.color)
                     }
                     val bgFoc = GradientDrawable().apply {
@@ -2257,7 +2111,7 @@ class KidsActivity : Activity() {
                             refreshSpotlightPhoto(item)
                             bigCard.background = GradientDrawable(
                                 GradientDrawable.Orientation.TL_BR,
-                                intArrayOf(item.color, NativeResourcePool.mixColor(item.color, Color.BLACK, 0.28f))
+                                intArrayOf(item.color, KidsRes.mixColor(item.color, Color.BLACK, 0.28f))
                             ).apply { cornerRadius = dpF(24f); setStroke(dp(3), Color.WHITE) }
                             controlStatusTxt.text = "${item.name} — ${item.example}"
                             speakLearnCard(idx, item)
@@ -2270,13 +2124,33 @@ class KidsActivity : Activity() {
                         handler.postDelayed({ bounceView(bigCard, 1.0f) }, 220L)
                     }
                 }
-                tile.addView(TextView(this).apply {
+                val tileGlyph = TextView(this).apply {
                     text = item.glyph
                     textSize = if (isRichCardTab) 28f else 24f
                     typeface = loadBold()
                     setTextColor(Color.WHITE)
                     gravity = Gravity.CENTER
-                })
+                }
+                val tileIcon = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    visibility = View.GONE
+                }
+                val tileGlyphFrame = FrameLayout(this).apply {
+                    addView(tileGlyph, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { gravity = Gravity.CENTER })
+                    addView(tileIcon, FrameLayout.LayoutParams(dp(if (isRichCardTab) 40 else 34), dp(if (isRichCardTab) 40 else 34)).apply { gravity = Gravity.CENTER })
+                }
+                tile.addView(tileGlyphFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (isRichCardTab) 42 else 34)))
+                try {
+                    KidsDataEngine.loadCardIconAsync(this, item.glyph) { bmp ->
+                        handler.post {
+                            if (!isFinishing && !isDestroyed && bmp != null && !bmp.isRecycled) {
+                                tileIcon.setImageBitmap(bmp)
+                                tileIcon.visibility = View.VISIBLE
+                                tileGlyph.visibility = View.GONE
+                            }
+                        }
+                    }
+                } catch (_: Throwable) { }
                 tile.addView(TextView(this).apply {
                     text = item.name
                     textSize = if (isRichCardTab) 12.5f else 10.5f
@@ -2469,7 +2343,7 @@ class KidsActivity : Activity() {
                     setOnFocusChangeListener { v, f ->
                         val tView = v as TextView
                         tView.background = quranAyahBg(isCurrent = idx == currentAyahIdx, isFocused = f)
-                        tView.setTextColor(0xFFFFFBEB.toInt())
+                        tView.setTextColor(Color.WHITE)
                         v.animate().cancel()
                         v.animate()
                             .scaleX(if (f) 1.03f else 1.0f)
@@ -2775,13 +2649,7 @@ class KidsActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        listOf(
-            "memory" to "🧠 مطابقة الذاكرة",
-            "quiz" to "❓ اختبر ذكاءك",
-            "find" to "🎯 أين الحرف / الرقم؟",
-            "missing" to "🧩 أكمل الكلمة",
-            "sound" to "🔊 خمن صوت الحيوان"
-        ).forEach { (id, lbl) ->
+        gameTabs.forEach { (id, lbl) ->
             val b = makeCompactChip(lbl, COL_ROSE_DEEP, activeGameTab == id) {
                 activeGameTab = id
                 renderGames()
@@ -2804,6 +2672,13 @@ class KidsActivity : Activity() {
             "find" -> renderFindGame(stage)
             "missing" -> renderMissingLetterGame(stage)
             "sound" -> renderSoundGame(stage)
+            "shadow" -> renderSmartGame(stage, "shadow")
+            "count" -> renderSmartGame(stage, "count")
+            "order" -> renderSmartGame(stage, "order")
+            "word" -> renderSmartGame(stage, "word")
+            "odd" -> renderSmartGame(stage, "odd")
+            "colors" -> renderSmartGame(stage, "colors")
+            "shapes" -> renderSmartGame(stage, "shapes")
             else -> renderMemoryGame(stage)
         }
         root.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -3222,7 +3097,7 @@ class KidsActivity : Activity() {
             val colors = intArrayOf(COL_TEAL_DEEP, COL_ORANGE_DEEP, COL_EMERALD_DEEP, COL_PURPLE_DEEP)
             choices.forEachIndexed { idx, item ->
                 val base = colors[idx % colors.size]
-                val b = makeBounceBtn(item.name, base, NativeResourcePool.mixColor(base, Color.BLACK, 0.3f)) {
+                val b = makeBounceBtn(item.name, base, KidsRes.mixColor(base, Color.BLACK, 0.3f)) {
                     if (item.id == target.id) {
                         wins++
                         emojiTv.text = item.emoji
@@ -3259,6 +3134,189 @@ class KidsActivity : Activity() {
         col.addView(makeBounceBtn("🔊 إعادة سماع الصوت", COL_TEAL, COL_TEAL_DEEP) {
             currentTarget?.let { playSoundOnly(it) }
         }.apply { textSize = 14f }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        stage.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        nextRound()
+    }
+
+    /** Generic native D-Pad choice game powering 7 light mini-games (shadow, count, order, word, odd, colors, shapes). */
+    private fun renderSmartGame(stage: FrameLayout, kind: String) {
+        val fruits = listOf("🍎" to "تفاح", "🍌" to "موز", "🍇" to "عنب", "🍓" to "فراولة", "🍉" to "بطيخ", "🍊" to "برتقال", "🍋" to "ليمون", "🥭" to "مانجو")
+        val animals = listOf("🦁" to "أسد", "🐘" to "فيل", "🦒" to "زرافة", "🐬" to "دولفين", "🐸" to "ضفدع", "🦋" to "فراشة", "🐼" to "باندا", "🦅" to "نسر", "🐫" to "جمل", "🐢" to "سلحفاة")
+        val words = listOf("🍎" to "تفاح", "🐘" to "فيل", "🚗" to "سيارة", "🏠" to "بيت", "☀️" to "شمس", "🌙" to "قمر", "📚" to "كتاب", "🌳" to "شجرة", "🐟" to "سمكة", "🌸" to "زهرة", "⭐" to "نجمة", "🕋" to "الكعبة", "🕌" to "مسجد", "🚀" to "صاروخ", "🚌" to "حافلة", "🍌" to "موز")
+        val colorList = listOf("🔴" to "الأحمر", "🟢" to "الأخضر", "🔵" to "الأزرق", "🟡" to "الأصفر", "🟠" to "البرتقالي", "🟣" to "البنفسجي", "⚫" to "الأسود", "⚪" to "الأبيض")
+        val shapeList = listOf("🔺" to "المثلث", "🟦" to "المربع", "⭐" to "النجمة", "❤️" to "القلب", "🔶" to "المعيّن", "🟢" to "الدائرة")
+
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val prompt = TextView(this).apply {
+            textSize = 20f
+            typeface = loadBold()
+            setTextColor(COL_GOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(6))
+        }
+        val showTv = TextView(this).apply {
+            text = ""
+            textSize = 40f
+            typeface = loadBold()
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setLineSpacing(dpF(6f), 1.2f)
+            setPadding(dp(10), dp(8), dp(10), dp(10))
+        }
+        val grid = GridLayout(this).apply { columnCount = 2; rowCount = 2; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        val feedback = TextView(this).apply {
+            text = "🌟 ابدأ اللعب واجمع النجوم!"
+            textSize = 15f
+            typeface = loadBold()
+            setTextColor(COL_EMERALD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        }
+        var wins = 0
+        var roundToken = 0
+        val colors = intArrayOf(COL_TEAL_DEEP, COL_ORANGE_DEEP, COL_EMERALD_DEEP, COL_PURPLE_DEEP)
+
+        fun nextRound() {
+            roundToken++
+            val token = roundToken
+            grid.removeAllViews()
+            showTv.setTextColor(Color.WHITE)
+            var options: List<String> = emptyList()
+            var correctIdx = 0
+            when (kind) {
+                "count" -> {
+                    val fruit = fruits[rng.nextInt(fruits.size)]
+                    val n = 1 + rng.nextInt(9)
+                    prompt.text = "🍎 كم عدد ${fruit.second}؟"
+                    showTv.text = List(n) { fruit.first }.joinToString(" ")
+                    val opts = linkedSetOf(n)
+                    while (opts.size < 4) {
+                        val cand = 1 + rng.nextInt(9)
+                        if (cand != n) opts.add(cand)
+                    }
+                    val list = opts.toList().shuffled(rng)
+                    correctIdx = list.indexOf(n)
+                    options = list.map { toEastern(it.toString()) }
+                }
+                "order" -> {
+                    val start = 1 + rng.nextInt(15)
+                    prompt.text = "🔢 ما الرقم الناقص في الترتيب؟"
+                    showTv.text = "${toEastern(start.toString())}  ,  ${toEastern((start + 1).toString())}  ,  ${toEastern((start + 2).toString())}  ,  ؟"
+                    val answer = start + 3
+                    val opts = linkedSetOf(answer)
+                    while (opts.size < 4) {
+                        val cand = (start - 2) + rng.nextInt(10)
+                        if (cand > 0 && cand != answer) opts.add(cand)
+                    }
+                    val list = opts.toList().shuffled(rng)
+                    correctIdx = list.indexOf(answer)
+                    options = list.map { toEastern(it.toString()) }
+                }
+                "shadow" -> {
+                    val target = animals[rng.nextInt(animals.size)]
+                    prompt.text = "👤 اضغط على صورة ${target.second} الصحيحة"
+                    showTv.text = target.first
+                    showTv.setTextColor(0xFF1F2937.toInt())
+                    val opts = mutableListOf(target.first)
+                    while (opts.size < 4) {
+                        val cand = animals[rng.nextInt(animals.size)].first
+                        if (cand !in opts) opts.add(cand)
+                    }
+                    val list = opts.shuffled(rng)
+                    correctIdx = list.indexOf(target.first)
+                    options = list
+                }
+                "word" -> {
+                    val w = words[rng.nextInt(words.size)]
+                    prompt.text = "🖼️ ما اسم هذه الصورة؟"
+                    showTv.text = w.first
+                    val opts = mutableListOf(w.second)
+                    while (opts.size < 4) {
+                        val cand = words[rng.nextInt(words.size)].second
+                        if (cand !in opts) opts.add(cand)
+                    }
+                    val list = opts.shuffled(rng)
+                    correctIdx = list.indexOf(w.second)
+                    options = list
+                }
+                "odd" -> {
+                    val base = animals[rng.nextInt(animals.size)].first
+                    var diff = animals[rng.nextInt(animals.size)].first
+                    while (diff == base) diff = animals[rng.nextInt(animals.size)].first
+                    prompt.text = "🔍 اضغط على الحيوان المختلف!"
+                    showTv.text = "👀"
+                    val list = mutableListOf(base, base, base, diff).shuffled(rng)
+                    correctIdx = list.indexOf(diff)
+                    options = list
+                }
+                "colors" -> {
+                    val target = colorList[rng.nextInt(colorList.size)]
+                    prompt.text = "🎨 اختر اللون: ${target.second}"
+                    showTv.text = "🌈"
+                    val opts = mutableListOf(target.first)
+                    while (opts.size < 4) {
+                        val cand = colorList[rng.nextInt(colorList.size)].first
+                        if (cand !in opts) opts.add(cand)
+                    }
+                    val list = opts.shuffled(rng)
+                    correctIdx = list.indexOf(target.first)
+                    options = list
+                }
+                else -> { // shapes
+                    val target = shapeList[rng.nextInt(shapeList.size)]
+                    prompt.text = "🔷 أين ${target.second}؟"
+                    showTv.text = "🧩"
+                    val opts = mutableListOf(target.first)
+                    while (opts.size < 4) {
+                        val cand = shapeList[rng.nextInt(shapeList.size)].first
+                        if (cand !in opts) opts.add(cand)
+                    }
+                    val list = opts.shuffled(rng)
+                    correctIdx = list.indexOf(target.first)
+                    options = list
+                }
+            }
+            val isEmojiOption = kind in setOf("shadow", "odd", "colors", "shapes")
+            options.forEachIndexed { idx, opt ->
+                val base = colors[idx % colors.size]
+                val b = makeBounceBtn(
+                    opt,
+                    base,
+                    KidsRes.mixColor(base, Color.BLACK, 0.3f)
+                ) {
+                    if (idx == correctIdx) {
+                        wins++
+                        feedback.text = "🌟 ممتاز! إجابة صحيحة (نجوم: ${toEastern(wins.toString())})"
+                        feedback.setTextColor(COL_EMERALD)
+                        speakArabic("ممتاز! إجابة صحيحة")
+                        addStars(1, "إجابة صحيحة في اللعبة!")
+                        handler.postDelayed({
+                            if (!isFinishing && !isDestroyed && currentSection == KidsSection.GAMES && activeGameTab == kind && roundToken == token) nextRound()
+                        }, 1500L)
+                    } else {
+                        feedback.text = "💡 حاول مرة أخرى، أنت تستطيع!"
+                        feedback.setTextColor(COL_GOLD)
+                        speakArabic("حاول مرة أخرى")
+                        bounceView(this, 0.92f)
+                        handler.postDelayed({ bounceView(this, 1.0f) }, 160L)
+                    }
+                }.apply {
+                    textSize = if (isEmojiOption) 32f else 17f
+                }
+                grid.addView(b, GridLayout.LayoutParams().apply {
+                    width = 0; height = 0
+                    columnSpec = GridLayout.spec(idx % 2, 1f)
+                    rowSpec = GridLayout.spec(idx / 2, 1f)
+                    setMargins(dp(8), dp(6), dp(8), dp(6))
+                })
+            }
+            grid.getChildAt(0)?.post { grid.getChildAt(0)?.requestFocus() }
+        }
+
+        col.addView(prompt)
+        col.addView(showTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(110)))
+        col.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)))
+        col.addView(feedback)
         stage.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         nextRound()
     }
@@ -3382,11 +3440,11 @@ class KidsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     // STAR REWARDS & CELEBRATION
     // ---------------------------------------------------------------------------------------------
-    private fun getStars(): Int = SettingsStore.getIntSafely(SettingsStore.prefs(this), SettingsStore.KEY_KIDS_STARS, 0)
+    private fun getStars(): Int = KidsStore.getIntSafely(KidsStore.prefs(this), KidsStore.KEY_KIDS_STARS, 0)
 
     private fun addStars(delta: Int, msg: String) {
         val next = getStars() + delta
-        SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_KIDS_STARS to next), broadcast = false)
+        KidsStore.updatePrefs(this, mapOf(KidsStore.KEY_KIDS_STARS to next), broadcast = false)
         updateStarsBadge()
         triggerCelebration("+$delta ⭐  $msg")
     }
@@ -3436,9 +3494,8 @@ class KidsActivity : Activity() {
         kidsErrorShown = false
         var started = false
         try {
-            val i = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                putExtra(MainActivity.EXTRA_SKIP_ONBOARDING_ONCE, true)
+            val i = Intent(this, KidsActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             startActivity(i)
             started = true
@@ -3550,8 +3607,8 @@ class KidsActivity : Activity() {
     private fun requestExitWithParentalGate() {
         // Never trap the user behind the parental gate when the screen failed to load.
         if (kidsErrorShown) { finishKidsWithoutGate(); return }
-        val sp = SettingsStore.prefs(this)
-        val lockOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_PARENTAL_LOCK, true)
+        val sp = KidsStore.prefs(this)
+        val lockOn = KidsStore.getBooleanSafely(sp, KidsStore.KEY_KIDS_PARENTAL_LOCK, true)
         if (!lockOn) {
             finish()
             return
@@ -3563,9 +3620,9 @@ class KidsActivity : Activity() {
     }
 
     private fun showParentalGateDialog(title: String, onUnlocked: () -> Unit) {
-        val sp = SettingsStore.prefs(this)
-        val mode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_KIDS_LOCK_MODE, "math")
-        val targetPin = SettingsStore.getStringSafely(sp, SettingsStore.KEY_KIDS_PIN, "1234").ifBlank { "1234" }
+        val sp = KidsStore.prefs(this)
+        val mode = KidsStore.getStringSafely(sp, KidsStore.KEY_KIDS_LOCK_MODE, "math")
+        val targetPin = KidsStore.getStringSafely(sp, KidsStore.KEY_KIDS_PIN, "1234").ifBlank { "1234" }
 
         val dialog = Dialog(this).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -4002,7 +4059,7 @@ class KidsActivity : Activity() {
     }
 
     private fun applyBounceFocus(v: View, baseColor: Int, selected: Boolean) {
-        val idle = pillBg(if (selected) baseColor else NativeResourcePool.withAlpha(baseColor, 0.36f), if (selected) Color.WHITE else baseColor, if (selected) 2 else 1)
+        val idle = pillBg(if (selected) baseColor else KidsRes.withAlpha(baseColor, 0.36f), if (selected) Color.WHITE else baseColor, if (selected) 2 else 1)
         val foc = pillBg(baseColor, Color.WHITE, 3)
         v.background = if (v.hasFocus()) foc else idle
         v.setOnFocusChangeListener { view, f ->
@@ -4027,12 +4084,12 @@ class KidsActivity : Activity() {
             .start()
     }
 
-    private fun loadBold(): Typeface = NativeResourcePool.getFont(this, "tajawal", bold = true)
-    private fun loadArabicReaderFont(): Typeface = NativeResourcePool.getFont(this, "amiri", bold = false)
+    private fun loadBold(): Typeface = KidsRes.getFont(this, "tajawal", bold = true)
+    private fun loadArabicReaderFont(): Typeface = KidsRes.getFont(this, "amiri", bold = false)
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
     private fun dpF(v: Float): Float = v * resources.displayMetrics.density
-    private fun toEastern(s: String): String = NativeResourcePool.localizeDigits(s, true)
+    private fun toEastern(s: String): String = KidsRes.localizeDigits(s, true)
 
     private fun applyImmersive() {
         try {

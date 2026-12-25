@@ -358,6 +358,7 @@ object SettingsStore {
     const val KEY_UPDATE_AVAILABLE_NAME = "updateAvailableName"
     const val KEY_UPDATE_AVAILABLE_NOTES = "updateAvailableNotes"
     const val KEY_KIDS_SHOW_IN_TOPBAR = "kidsShowInTopBar"
+    const val KEY_KIDS_SHOW_IN_APPSGRID = "kidsShowInAppsGrid"
     const val KEY_KIDS_PARENTAL_LOCK = "kidsParentalLock"
     const val KEY_KIDS_LOCK_MODE = "kidsLockMode"
     const val KEY_KIDS_PIN = "kidsPin"
@@ -904,7 +905,8 @@ object SettingsStore {
         if (!sp.contains(KEY_ADHANOVERLAYSTYLE)) e.putString(KEY_ADHANOVERLAYSTYLE, "islamic-glass")
         if (!sp.contains(KEY_REMINDEROVERLAYSTYLE)) e.putString(KEY_REMINDEROVERLAYSTYLE, "top-capsule")
         if (!sp.contains(KEY_AUTO_UPDATE_CHECK)) e.putBoolean(KEY_AUTO_UPDATE_CHECK, true)
-        if (!sp.contains(KEY_KIDS_SHOW_IN_TOPBAR)) e.putBoolean(KEY_KIDS_SHOW_IN_TOPBAR, true)
+        if (!sp.contains(KEY_KIDS_SHOW_IN_TOPBAR)) e.putBoolean(KEY_KIDS_SHOW_IN_TOPBAR, false)
+        if (!sp.contains(KEY_KIDS_SHOW_IN_APPSGRID)) e.putBoolean(KEY_KIDS_SHOW_IN_APPSGRID, true)
         if (!sp.contains(KEY_KIDS_PARENTAL_LOCK)) e.putBoolean(KEY_KIDS_PARENTAL_LOCK, true)
         if (!sp.contains(KEY_KIDS_LOCK_MODE)) e.putString(KEY_KIDS_LOCK_MODE, "math")
         if (!sp.contains(KEY_KIDS_PIN)) e.putString(KEY_KIDS_PIN, "1234")

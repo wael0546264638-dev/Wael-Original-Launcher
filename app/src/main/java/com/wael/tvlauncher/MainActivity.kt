@@ -168,7 +168,6 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private var btnApps: Button? = null
     private var btnSettings: Button? = null
     private var btnDeviceSettings: Button? = null
-    private var btnKidsCorner: Button? = null
     private var toolsBtn: Button? = null
     private var btnHomeSetup: Button? = null
     private var btnUpdate: Button? = null
@@ -590,7 +589,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val needsTopBar = effectiveFull || filteredKeys.any {
             it.startsWith("topBar") || it.startsWith("topbar") || it == SettingsStore.KEY_TOOLSPINNEDOPEN ||
                 it == SettingsStore.KEY_HIDDENTOPIDS || it == SettingsStore.KEY_SHOWTOPWEATHER ||
-                it == SettingsStore.KEY_SHOWWIFIBADGE || it == SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR ||
+                it == SettingsStore.KEY_SHOWWIFIBADGE ||
                 it == SettingsStore.KEY_THEMECOLORMODE ||
                 it == SettingsStore.KEY_CUSTOMCOLORHEX || it == SettingsStore.KEY_WALLPAPERIDX ||
                 it == SettingsStore.KEY_COLORPULLDEGREE || it == SettingsStore.KEY_AUTO_UPDATE_CHECK
@@ -1112,12 +1111,6 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val rp = glassPill("الإذاعة", R.drawable.ic_pill_radio) { toggleRadioQuick() }.apply { tag = "radio" }
         radioPill = rp
         toolsInline.addView(rp)
-        val kc = glassPill("واحة الأطفال", R.drawable.ic_pill_kids) {
-            collapseToolsIfUnpinned()
-            startActivity(Intent(this@MainActivity, KidsActivity::class.java))
-        }.apply { tag = "kids_corner" }
-        btnKidsCorner = kc
-        toolsInline.addView(kc)
         toolsInline.addView(glassPill("الواي فاي", R.drawable.ic_pill_wifi) {
             collapseToolsIfUnpinned()
             openWifiSettingsSafe()
@@ -1984,16 +1977,15 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
         btnApps?.visibility = if ("apps" in hidden) View.GONE else View.VISIBLE
         toolsBtn?.visibility = if ("tools" in hidden) View.GONE else View.VISIBLE
-        val showKidsPref = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true)
         val showWifi = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWWIFIBADGE, true)
         wifiStatusView?.visibility = if (showWifi) View.VISIBLE else View.GONE
         updateWifiStatusIndicator()
-        // Apply KEY_TOOLSORDER natively to toolsInline children (mushaf, hadith, radio, kids_corner, wifi/device).
-        val orderRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_TOOLSORDER, "[\"mushaf\",\"hadith\",\"radio\",\"kids_corner\",\"device\"]")
+        // Apply KEY_TOOLSORDER natively to toolsInline children (mushaf, hadith, radio, wifi/device).
+        val orderRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_TOOLSORDER, "[\"mushaf\",\"hadith\",\"radio\",\"device\"]")
         val orderIds = try {
             val arr = JSONArray(orderRaw)
             (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
-        } catch (_: Throwable) { listOf("mushaf", "hadith", "radio", "kids_corner", "device") }
+        } catch (_: Throwable) { listOf("mushaf", "hadith", "radio", "device") }
         val toolChildren = (0 until toolsInline.childCount).map { toolsInline.getChildAt(it) }
         val orderedChildren = ArrayList<View>(toolChildren.size)
         for (rawId in orderIds) {
@@ -2018,7 +2010,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         for (i in 0 until toolsInline.childCount) {
             val child = toolsInline.getChildAt(i)
             val id = child.tag as? String ?: continue
-            val isHidden = id in hidden || (id == "wifi" && "device" in hidden) || (id == "kids_corner" && !showKidsPref)
+            val isHidden = id in hidden || (id == "wifi" && "device" in hidden)
             child.visibility = if (isHidden) View.GONE else View.VISIBLE
         }
         // Weather capsule stays cleanly anchored at far-left; top-bar buttons stay on the right.

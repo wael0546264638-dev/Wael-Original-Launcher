@@ -102,7 +102,7 @@ class SettingsActivity : Activity() {
             SectionDef("ticker", R.drawable.ic_sec_ticker, "شريط الأخبار والعملات", "السرعة، الأقسام، أزواج العملات والسلع والمعادن"),
             SectionDef("fonts", R.drawable.ic_sec_fonts, "الخطوط والأحجام", "خط الواجهة، القرآن، الساعة، الوزن ومقياس الخط"),
             SectionDef("notifications", R.drawable.ic_sec_notifications, "الإشعارات", "المهام، الأعياد، المناسبات، التكرار وساعات الهدوء"),
-            SectionDef("kids", R.drawable.ic_sec_kids, "واحة الأطفال", "زر الشريط العلوي، قفل الحماية الأبوي، مؤقت الراحة والنجوم"),
+            SectionDef("kids", R.drawable.ic_sec_kids, "واحة الأطفال", "إضافة مستقلة تُثبَّت وتُلغى من شبكة التطبيقات"),
             SectionDef("device", R.drawable.ic_pill_device, "إعدادات الجهاز", "النظام، الواي فاي، العرض، الصوت، الشاشة وعنوان الشبكة"),
             SectionDef("setup", R.drawable.ic_sec_setup, "الإعداد المتقدم", "معالج التثبيت، اللانشر الافتراضي، شاشة التوقف والأذونات"),
             SectionDef("backup", R.drawable.ic_sec_backup, "النسخ والتهيئة", "حفظ، تصدير واستيراد JSON، الفحص الذاتي وإعادة الضبط"),
@@ -1391,7 +1391,7 @@ class SettingsActivity : Activity() {
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_NOTIFSOUND, true)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHANOVERLAYSTYLE, "islamic-glass")}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_REMINDEROVERLAYSTYLE, "top-capsule")}|" +
-            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true)}|" +
+            "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_SHOW_IN_APPSGRID, true)}|" +
             "${SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_PARENTAL_LOCK, true)}|" +
             "${SettingsStore.getStringSafely(sp, SettingsStore.KEY_KIDS_LOCK_MODE, "math")}|" +
             "${SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_TIMER_MINUTES, 30)}|" +
@@ -2071,7 +2071,7 @@ class SettingsActivity : Activity() {
                 val scale = SettingsStore.getFloatSafely(sp, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
                 val circular = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
                 val hidden = parseStringSet(SettingsStore.getStringSafely(sp, SettingsStore.KEY_HIDDENTOPIDS, "[]"))
-                val tOrder = parseStringListPref(sp, SettingsStore.KEY_TOOLSORDER, listOf("mushaf", "hadith", "radio", "kids_corner", "device"))
+                val tOrder = parseStringListPref(sp, SettingsStore.KEY_TOOLSORDER, listOf("mushaf", "hadith", "radio", "device"))
                 val bar = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
@@ -2093,11 +2093,9 @@ class SettingsActivity : Activity() {
                 val visibleList = ArrayList<String>()
                 if (!hidden.contains("apps")) visibleList.add("📱 تطبيقات")
                 if (!hidden.contains("tools")) visibleList.add("🧰 أدوات")
-                val kidsOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true)
                 tOrder.forEach { tid ->
                     val hiddenMatch = hidden.contains(tid) ||
-                        (tid == "device" && hidden.contains("wifi")) ||
-                        (tid == "kids_corner" && !kidsOn)
+                        (tid == "device" && hidden.contains("wifi"))
                     if (!hiddenMatch) toolLabels[tid]?.let { visibleList.add(it) }
                 }
                 visibleList.forEachIndexed { idx, txt ->
@@ -2844,7 +2842,7 @@ class SettingsActivity : Activity() {
             }
 
             "kids" -> {
-                val showTop = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true)
+                val showTop = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_SHOW_IN_APPSGRID, true)
                 val lockOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_PARENTAL_LOCK, true)
                 val lockMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_KIDS_LOCK_MODE, "math")
                 val timerMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_TIMER_MINUTES, 30)
@@ -2881,7 +2879,7 @@ class SettingsActivity : Activity() {
                 }
                 previewSmartBox.addView(hero)
                 val flow = newFlowRow(hGapDp = 4, vGapDp = 4)
-                flow.addView(makeGlassPill(if (showTop) "ظاهر بالشريط" else "مخفي من الشريط", active = showTop, textSp = 9.5f))
+                flow.addView(makeGlassPill(if (showTop) "ظاهر في شبكة التطبيقات" else "مخفي من شبكة التطبيقات", active = showTop, textSp = 9.5f))
                 flow.addView(makeGlassPill(if (lockOn) (if (lockMode == "pin") "قفل: PIN" else "قفل: حسابي") else "بدون قفل", active = lockOn, textSp = 9.5f))
                 flow.addView(makeGlassPill(if (timerMin > 0) "راحة: $timerMin د" else "بدون حد", active = timerMin > 0, textSp = 9.5f))
                 previewSmartBox.addView(flow)
@@ -5430,12 +5428,10 @@ class SettingsActivity : Activity() {
             "mushaf" to "أداة المصحف",
             "hadith" to "أداة الحديث",
             "radio" to "أداة الإذاعة",
-            "kids_corner" to "واحة الأطفال",
             "device" to "أداة الواي فاي/الجهاز"
         )
-        val kidsPrefOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true)
         val visibleSet = LinkedHashSet(topItems.map { it.first }.filter {
-            !hiddenSet.contains(it) && (it != "kids_corner" || kidsPrefOn)
+            !hiddenSet.contains(it)
         })
         addMultiToggleChips(topItems, visibleSet, "topvis") { nextVisible ->
             val nextHidden = topItems.map { it.first }.filter { !nextVisible.contains(it) }
@@ -5443,7 +5439,6 @@ class SettingsActivity : Activity() {
             savePref(SettingsStore.KEY_HIDDENTOPIDS, arr)
             savePref(SettingsStore.KEY_SHOWTOPWEATHER, nextVisible.contains("weather"))
             savePref(SettingsStore.KEY_SHOWWIFIBADGE, nextVisible.contains("wifi"))
-            savePref(SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, nextVisible.contains("kids_corner"))
         }
 
         renderOrderListEditor(
@@ -5452,10 +5447,9 @@ class SettingsActivity : Activity() {
                 "mushaf" to "المصحف",
                 "hadith" to "الحديث",
                 "radio" to "الإذاعة",
-                "kids_corner" to "واحة الأطفال",
                 "device" to "الجهاز / الواي فاي"
             ),
-            currentOrder = parseStringListPref(sp, SettingsStore.KEY_TOOLSORDER, listOf("mushaf", "hadith", "radio", "kids_corner", "device")),
+            currentOrder = parseStringListPref(sp, SettingsStore.KEY_TOOLSORDER, listOf("mushaf", "hadith", "radio", "device")),
             prefKey = SettingsStore.KEY_TOOLSORDER,
             tagPrefix = "tord"
         )
@@ -5930,7 +5924,7 @@ class SettingsActivity : Activity() {
                 updates[SettingsStore.KEY_SHOWTICKERBAR] = true
                 updates[SettingsStore.KEY_SHOWCOMPACTBAR] = true
                 updates[SettingsStore.KEY_SHOW_SMART_GREETING] = true
-                updates[SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR] = true
+                updates[SettingsStore.KEY_KIDS_SHOW_IN_APPSGRID] = true
             }
             "minimal_focus" -> {
                 label = "وضع التركيز والبساطة"
@@ -5962,73 +5956,32 @@ class SettingsActivity : Activity() {
     }
 
     private fun renderKidsCornerSection(sp: SharedPreferences) {
-        val stars = SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_STARS, 0)
-        val lockMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_KIDS_LOCK_MODE, "math")
-        val curPin = SettingsStore.getStringSafely(sp, SettingsStore.KEY_KIDS_PIN, "1234").ifBlank { "1234" }
-        val timerMin = SettingsStore.getIntSafely(sp, SettingsStore.KEY_KIDS_TIMER_MINUTES, 30)
-
+        val installed = try {
+            packageManager.getPackageInfo("com.wael.tvlauncher.kids", 0)
+            true
+        } catch (_: Throwable) { false }
         addInfoCard(
-            "واحة الأطفال التفاعلية",
-            "⭐ النجوم الذهبية المكتسبة: $stars نجمة\n" +
-                "قسم طفولي مرح 100% Native عبر الإنترنت بدون أي وسائط ثقيلة مدمجة."
+            "واحة الأطفال — إضافة مستقلة (Wael-Kids-Addon.apk)",
+            (if (installed) "✅ الإضافة مثبتة على التلفاز.\n" else "⬇️ الإضافة غير مثبتة بعد.\n") +
+                "تظهر واحة الأطفال كأيقونة داخل شبكة التطبيقات، ويمكن تثبيتها من هناك أو إلغاؤها كأي تطبيق مستقل."
         )
+        addToggleRow("إظهار واحة الأطفال في شبكة التطبيقات", SettingsStore.KEY_KIDS_SHOW_IN_APPSGRID, true)
         val openRow = newFlowRow(hGapDp = 6, vGapDp = 5)
-        openRow.addView(makeActionBtn("🚀 فتح واحة الأطفال الآن", focusTag = "kids:open") {
-            startActivity(Intent(this, KidsActivity::class.java))
+        openRow.addView(makeActionBtn("📱 فتح شبكة التطبيقات", focusTag = "kids:grid") {
+            startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
         })
-        detailContainer.addView(openRow)
-
-        addSectionTitle("الظهور والحماية الأبوية")
-        addToggleRow("إظهار زر واحة الأطفال في الشريط العلوي", SettingsStore.KEY_KIDS_SHOW_IN_TOPBAR, true)
-        addToggleRow("تفعيل قفل الحماية الأبوي عند الخروج", SettingsStore.KEY_KIDS_PARENTAL_LOCK, true)
-        addChoiceChips(
-            "طريقة القفل الأبوي",
-            listOf("math" to "مسألة حسابية", "pin" to "رمز من 4 أرقام"),
-            lockMode
-        ) {
-            savePref(SettingsStore.KEY_KIDS_LOCK_MODE, it)
-            rerenderKeepFocus("chip:طريقة القفل الأبوي:$it")
-        }
-        if (lockMode == "pin") {
-            detailContainer.addView(makeRowAction("تغيير رمز الخروج الأبوي (PIN)", "الحالي: $curPin", focusTag = "kids:pin") {
-                showGlassInputDialog(
-                    title = "رمز الحماية الأبوي (4 أرقام)",
-                    hints = listOf("أدخل 4 أرقام..." to curPin),
-                    positiveLabel = "حفظ الرمز",
-                    singleLine = true
-                ) { values ->
-                    val cleaned = values.firstOrNull().orEmpty().filter { it.isDigit() }
-                    if (cleaned.length == 4) {
-                        savePref(SettingsStore.KEY_KIDS_PIN, cleaned)
-                        lastSmartPreviewSig = ""
-                        rerenderKeepFocus("kids:pin")
-                        Toast.makeText(this, "✓ تم حفظ رمز الحماية الأبوي", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(this, "يرجى إدخال 4 أرقام بالضبط", Toast.LENGTH_SHORT).show()
-                    }
-                }
+        if (installed) {
+            openRow.addView(makeActionBtn("🗑️ إلغاء تثبيت الإضافة", focusTag = "kids:uninstall") {
+                try {
+                    startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:com.wael.tvlauncher.kids")))
+                } catch (_: Throwable) { }
+            })
+        } else {
+            openRow.addView(makeActionBtn("⬇️ تثبيت الإضافة الآن", focusTag = "kids:install") {
+                com.wael.tvlauncher.updater.AppUpdater.installKidsAddon(this, accentColor)
             })
         }
-
-        addSectionTitle("مؤقت الراحة والنجوم")
-        addChoiceChips(
-            "مؤقت الراحة للأطفال",
-            listOf(
-                "15" to "15 دقيقة",
-                "30" to "30 دقيقة",
-                "45" to "45 دقيقة",
-                "60" to "60 دقيقة",
-                "0" to "بدون حد"
-            ),
-            timerMin.toString()
-        ) {
-            savePref(SettingsStore.KEY_KIDS_TIMER_MINUTES, it.toIntOrNull() ?: 30)
-        }
-        val resetRow = newFlowRow(hGapDp = 6, vGapDp = 5)
-        resetRow.addView(makeActionBtn("↺ تصفير عدّاد النجوم ($stars)", focusTag = "kids:resetStars") {
-            confirmResetKidsStars(stars)
-        })
-        detailContainer.addView(resetRow)
+        detailContainer.addView(openRow)
     }
 
     private fun confirmResetKidsStars(stars: Int) {

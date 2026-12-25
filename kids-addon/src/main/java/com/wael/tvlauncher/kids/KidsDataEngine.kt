@@ -1,4 +1,4 @@
-package com.wael.tvlauncher
+package com.wael.tvlauncher.kids
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -426,7 +426,7 @@ object KidsDataEngine {
     )
 
     fun getCachedStories(context: Context, category: String): List<KidsStory> {
-        val base = starterStories.filter { it.category == category }
+        val base = (starterStories + curatedPlusStories).filter { it.category == category }
         val prefs = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
         val raw = prefs.getString("$KEY_CACHED_STORIES_PREFIX$category", null) ?: return base
         return try {
@@ -1813,7 +1813,7 @@ object KidsDataEngine {
         networkExec.execute {
             try {
                 val dir = File(context.cacheDir, "kids_animal_sfx_v2").apply { mkdirs() }
-                for (ext in listOf("ogg", "mp3", "oga", "wav")) {
+                for (ext in listOf("mp3", "ogg", "oga", "wav")) {
                     val cached = File(dir, "${animalId}.$ext")
                     if (cached.exists() && cached.length() > 1024L) {
                         onResult(cached)
@@ -1825,15 +1825,29 @@ object KidsDataEngine {
                 try {
                     val qWord = searchQuery.ifBlank { animalId }.replace('_', ' ')
                     val q = URLEncoder.encode("$qWord sound filetype:audio", "UTF-8")
-                    val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|mime&format=json"
+                    // Prefer Wikimedia Commons transcoded MP3 files (derivatives) so MediaPlayer plays MP3 directly.
+                    val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrnamespace=6&gsrlimit=8&prop=videoinfo&viprop=url|mime|derivatives&format=json"
                     val body = httpGet(api, 6500)
                     val pages = JSONObject(body).optJSONObject("query")?.optJSONObject("pages")
                     if (pages != null) {
                         val keys = pages.keys()
                         while (keys.hasNext()) {
                             val p = pages.optJSONObject(keys.next()) ?: continue
-                            val ii = p.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                            val ii = p.optJSONArray("videoinfo")?.optJSONObject(0)
+                                ?: p.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
                             val mime = ii.optString("mime", "").lowercase(java.util.Locale.ROOT)
+                            // First: transcoded MP3 derivatives (guaranteed audio/mpeg playback on Android TV).
+                            val derivs = ii.optJSONArray("derivatives")
+                            if (derivs != null) {
+                                for (d in 0 until derivs.length()) {
+                                    val dv = derivs.optJSONObject(d) ?: continue
+                                    val src = dv.optString("src", "").trim()
+                                    val dtype = dv.optString("type", "").lowercase(java.util.Locale.ROOT)
+                                    if (src.startsWith("https://") && (src.lowercase(java.util.Locale.ROOT).contains(".mp3") || dtype.contains("mp3") || dtype == "audio/mpeg")) {
+                                        tryUrls.add(src)
+                                    }
+                                }
+                            }
                             val u = ii.optString("url", "").trim()
                             val low = u.lowercase(java.util.Locale.ROOT)
                             if (u.startsWith("https://") && (mime.startsWith("audio/") || low.endsWith(".ogg") || low.endsWith(".mp3") || low.endsWith(".oga") || low.endsWith(".wav"))) {
@@ -2436,4 +2450,210 @@ object KidsDataEngine {
         val md = MessageDigest.getInstance("SHA-1").digest(input.toByteArray(Charsets.UTF_8))
         return md.joinToString("") { "%02x".format(it) }.take(24)
     }
+    // ---------------------------------------------------------------------------------------------
+    // ARCHIVE.ORG CLASSIC ILLUSTRATED BOOKS ("اقرأ لي يا ماما") + OPEN VECTOR CARD ICONS
+    // ---------------------------------------------------------------------------------------------
+    data class ArchiveBook(val identifier: String, val title: String)
+
+    /** Searches Archive.org for the classic Arabic children's series (المكتبة الخضراء / مكتبة سمير). */
+    fun searchArchiveSeriesAsync(series: String, onResult: (List<ArchiveBook>) -> Unit) {
+        networkExec.execute {
+            val books = ArrayList<ArchiveBook>()
+            try {
+                val query = when (series) {
+                    "samir" -> "title:(سمير) AND mediatype:texts AND language:(ar OR arabic OR ara)"
+                    else -> "title:(المكتبة الخضراء) AND mediatype:texts AND language:(ar OR arabic OR ara)"
+                }
+                val q = URLEncoder.encode(query, "UTF-8")
+                val url = "https://archive.org/advancedsearch.php?q=$q&fl[]=identifier&fl[]=title&rows=24&page=1&output=json"
+                val root = JSONObject(httpGet(url, 8000))
+                val docs = root.optJSONObject("response")?.optJSONArray("docs")
+                if (docs != null) {
+                    for (i in 0 until docs.length()) {
+                        val d = docs.optJSONObject(i) ?: continue
+                        val ident = d.optString("identifier", "").trim()
+                        val rawTitle = d.opt("title")?.let { if (it is JSONArray) it.optString(0) else it.toString() }.orEmpty().trim()
+                        if (ident.isBlank() || rawTitle.isBlank()) continue
+                        if (!isPureArabicScript(rawTitle)) continue
+                        books.add(ArchiveBook(ident, rawTitle.take(70)))
+                    }
+                }
+            } catch (_: Throwable) { }
+            if (books.isEmpty()) {
+                // Guaranteed fallback list of public Arabic classic picture books on Archive.org
+                val fallback = when (series) {
+                    "samir" -> listOf("samir-1990" to "مكتبة سمير للأطفال")
+                    else -> listOf("almaktaba_alkhadra" to "المكتبة الخضراء للأطفال")
+                }
+                fallback.forEach { (id, title) -> books.add(ArchiveBook(id, title)) }
+            }
+            onResult(books)
+        }
+    }
+
+    /** Reads the page count of an Archive.org scanned book from its metadata. */
+    fun fetchArchivePageCountAsync(identifier: String, onResult: (Int) -> Unit) {
+        networkExec.execute {
+            var count = 0
+            try {
+                val enc = URLEncoder.encode(identifier, "UTF-8")
+                val body = httpGet("https://archive.org/metadata/$enc", 8000)
+                val obj = JSONObject(body)
+                val meta = obj.optJSONObject("metadata")
+                count = meta?.optString("imagecount", "")?.toIntOrNull()
+                    ?: obj.optString("imagecount", "").toIntOrNull()
+                    ?: 0
+                if (count <= 0) {
+                    val files = obj.optJSONArray("files")
+                    if (files != null) {
+                        var maxLeaf = 0
+                        for (i in 0 until files.length()) {
+                            val f = files.optJSONObject(i) ?: continue
+                            val leaf = f.optString("leaf", "").toIntOrNull() ?: 0
+                            if (leaf > maxLeaf) maxLeaf = leaf
+                        }
+                        if (maxLeaf > 0) count = maxLeaf + 1
+                    }
+                }
+            } catch (_: Throwable) { }
+            onResult(count)
+        }
+    }
+
+    /** Loads ONE Archive.org page image on demand (no bitmap cache — the caller keeps one page in memory). */
+    fun loadArchiveBookPageAsync(identifier: String, pageIdx: Int, onResult: (Bitmap?) -> Unit) {
+        networkExec.execute {
+            val enc = URLEncoder.encode(identifier, "UTF-8").replace("+", "%20")
+            val candidates = listOf(
+                "https://archive.org/download/$enc/page/n${pageIdx}_w1200.jpg",
+                "https://archive.org/download/$enc/page/leaf${pageIdx}_w1200.jpg",
+                "https://archive.org/download/$enc/page/n${pageIdx}_w800.jpg"
+            )
+            var bmp: Bitmap? = null
+            for (url in candidates) {
+                val bytes = httpGetBytes(url, timeoutMs = 12000, referer = "https://archive.org/")
+                if (bytes != null && bytes.size > 1024) {
+                    bmp = decodeSampled(bytes, 1280, 1280)
+                    if (bmp != null) break
+                }
+            }
+            onResult(bmp)
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // OPEN VECTOR CARD ICONS (Twemoji / OpenMoji CDN, PNG 72px — crisp, tiny, cached in LRU)
+    // ---------------------------------------------------------------------------------------------
+    private fun emojiCodePoints(emoji: String): String {
+        val sb = StringBuilder()
+        var i = 0
+        while (i < emoji.length) {
+            val cp = emoji.codePointAt(i)
+            i += Character.charCount(cp)
+            if (cp == 0xFE0F || cp == 0x200D || cp == 0xFE0E) continue
+            if (sb.isNotEmpty()) sb.append('-')
+            sb.append(Integer.toHexString(cp))
+        }
+        return sb.toString()
+    }
+
+    fun twemojiPngUrl(emoji: String): String {
+        val cp = emojiCodePoints(emoji)
+        return "https://cdn.jsdelivr.net/gh/jdecked/twemoji@latest/assets/72x72/$cp.png"
+    }
+
+    fun openMojiPngUrl(emoji: String): String {
+        val cp = emoji.codePoints().toArray().filter { it != 0xFE0F && it != 0x200D && it != 0xFE0E }
+            .joinToString("-") { Integer.toHexString(it).uppercase(java.util.Locale.ROOT) }
+        return "https://cdn.jsdelivr.net/npm/openmoji@15.0.0/color/72x72/$cp.png"
+    }
+
+    /** Loads a crisp vector-style card icon from Twemoji CDN (falls back to OpenMoji CDN). */
+    fun loadCardIconAsync(context: Context, emoji: String, onLoaded: (Bitmap?) -> Unit) {
+        val key = "cardicon_$emoji"
+        bitmapCache.get(key)?.let { cached ->
+            if (!cached.isRecycled) {
+                onLoaded(cached)
+                return
+            }
+        }
+        networkExec.execute {
+            var bmp: Bitmap? = null
+            for (url in listOf(twemojiPngUrl(emoji), openMojiPngUrl(emoji))) {
+                val bytes = httpGetBytes(url, timeoutMs = 6500)
+                if (bytes != null && bytes.size > 128) {
+                    bmp = decodeSampled(bytes, 144, 144)
+                    if (bmp != null) break
+                }
+            }
+            if (bmp != null) bitmapCache.put(key, bmp)
+            onLoaded(bmp)
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // CURATED LONG ARABIC STORIES (روائع القصص / مشكاة الطفل / Global Storybooks style)
+    // ---------------------------------------------------------------------------------------------
+    val curatedPlusStories: List<KidsStory> = listOf(
+        KidsStory(
+            id = "plus_feel", category = "religious", title = "أَصْحَابُ الفِيلِ", moral = "اللهُ يَحْمِي بَيْتَهُ الحَرَامَ وَيَنْصُرُ عِبَادَهُ.", emoji = "🐘",
+            paragraphs = listOf(
+                "قَدِمَ أَبْرَهَةُ وَجَيْشُهُ بِفِيَلَةٍ عَظِيمَةٍ لِيَهْدِمُوا الكَعْبَةَ، فَخَافَ أَهْلُ مَكَّةَ خَوْفًا شَدِيدًا.",
+                "وَقَفَ الفِيلُ الكَبِيرُ أَمَامَ الكَعْبَةِ فَجَثَا وَلَمْ يَتَقَدَّمْ خُطْوَةً وَاحِدَةً.",
+                "أَرْسَلَ اللهُ طُيُورًا صَغِيرَةً تَحْمِلُ حِجَارَةً مِنْ سِجِّيلٍ، فَهَزَمَتْ الجَيْشَ وَحَفِظَتِ الكَعْبَةَ.",
+                "عَلِمَ الأَطْفَالُ أَنَّ اللهَ قَوِيٌّ قَدِيرٌ يَحْمِي بَيْتَهُ وَيَنْصُرُ الحَقَّ."
+            ),
+            sceneQueries = listOf("أصحاب الفيل الكعبة المشرفة", "فيل كبير في الصحراء", "طيور تحلق في السماء", "الكعبة المشرفة في مكة")
+        ),
+        KidsStory(
+            id = "plus_yunus", category = "religious", title = "يُونُسُ فِي بَطْنِ الحُوتِ", moral = "الدُّعَاءُ وَالتَّوْبَةُ يُنْجِيَانِ الإِنْسَانَ فِي كُلِّ شِدَّةٍ.", emoji = "🐋",
+            paragraphs = listOf(
+                "دَعَا يُونُسُ قَوْمَهُ إِلَى عِبَادَةِ اللهِ، فَغَضِبَ وَتَرَكَهُمْ قَبْلَ أَنْ يَأْذَنَ لَهُ رَبُّهُ.",
+                "رَكِبَ سَفِينَةً، فَابْتَلَعَهُ حُوتٌ عَظِيمٌ فِي ظُلْمَةِ البَحْرِ.",
+                "وَفِي بَطْنِ الحُوتِ نَادَى: «لَا إِلَهَ إِلَّا أَنْتَ سُبْحَانَكَ إِنِّي كُنْتُ مِنَ الظَّالِمِينَ».",
+                "فَاسْتَجَابَ اللهُ دُعَاءَهُ وَأَنْبَتَ عَلَيْهِ شَجَرَةَ يَقْطِينٍ، وَعَادَ إِلَى قَوْمِهِ فَآمَنُوا جَمِيعًا."
+            ),
+            sceneQueries = listOf("سفينة في البحر", "حوت كبير في المحيط", "بطن الحوت الأزرق", "شجرة اليقطين في الصحراء")
+        ),
+        KidsStory(
+            id = "plus_musa", category = "religious", title = "مُوسَى وَالبَحْرُ", moral = "مَعَ الصَّبْرِ وَالتَّوَكُّلِ يَأْتِي الفَرَجُ مِنْ عِنْدِ اللهِ.", emoji = "🌊",
+            paragraphs = listOf(
+                "خَرَجَ مُوسَى بِقَوْمِهِ مِنْ مِصْرَ، فَطَارَدَهُمْ فِرْعَوْنُ بِجَيْشٍ قَوِيٍّ.",
+                "وَقَفُوا أَمَامَ البَحْرِ الوَاسِعِ وَخَلْفَهُمُ الجَيْشُ، فَقَالَ مُوسَى: «إِنَّ مَعِيَ رَبِّي سَيَهْدِينِ».",
+                "أَمَرَهُ اللهُ أَنْ يَضْرِبَ البَحْرَ بِعَصَاهُ، فَانْشَقَّ البَحْرُ طُرُقًا يَابِسَةً.",
+                "عَبَرَ بَنُو إِسْرَائِيلَ بِسَلَامٍ، وَغَرِقَ فِرْعَوْنُ وَجَيْشُهُ، فَعَلِمَ الجَمِيعُ أَنَّ اللهَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ."
+            ),
+            sceneQueries = listOf("البحر الأحمر", "عصا خشبية قديمة", "طريق في البحر", "موج البحر الأزرق")
+        ),
+        KidsStory(
+            id = "plus_nuh", category = "religious", title = "سَفِينَةُ نُوحٍ", moral = "الصَّبْرُ فِي الدَّعْوَةِ وَطَاعَةُ اللهِ فَلَاحٌ.", emoji = "🚢",
+            paragraphs = listOf(
+                "أَمَرَ اللهُ نُوحًا أَنْ يَبْنِيَ سَفِينَةً كَبِيرَةً، فَبَنَاهَا بِصَبْرٍ وَمَحَبَّةٍ رَغْمَ سُخْرِيَةِ قَوْمِهِ.",
+                "حَمَلَ فِي السَّفِينَةِ مِنَ الحَيَوَانَاتِ زَوْجَيْنِ زَوْجَيْنِ، وَمَنْ آمَنَ مِنْ قَوْمِهِ.",
+                "نَزَلَ المَطَرُ غَزِيرًا وَاجْتَمَعَ المَاءُ، فَطَفَتِ السَّفِينَةُ فَوْقَ المِيَاهِ بِأَمْرِ اللهِ.",
+                "انْتَهَى الطُّوفَانُ وَاسْتَقَرَّتِ السَّفِينَةُ عَلَى الجُودِيِّ، وَبَدَأَتْ حَيَاةٌ جَدِيدَةٌ."
+            ),
+            sceneQueries = listOf("سفينة خشبية كبيرة", "مطر غزير في السماء", "جبل الجودي", "قوس قزح جميل")
+        ),
+        KidsStory(
+            id = "plus_lion", category = "adventure", title = "الأَسَدُ الصَّغِيرُ وَالشَّجَرَةُ الحَكِيمَةُ", moral = "القُوَّةُ الحَقِيقِيَّةُ فِي الرَّحْمَةِ وَالعِلْمِ.", emoji = "🦁",
+            paragraphs = listOf(
+                "كَانَ أَسَدٌ صَغِيرٌ يَظُنُّ أَنَّ الصِّيَاحَ القَوِيَّ يَجْعَلُهُ مَلِكًا لِلْغَابَةِ.",
+                "سَأَلَ شَجَرَةً قَدِيمَةً كَيْفَ أَصْبَحَ مَلِكًا، فَقَالَتْ: سَاعِدِ الحَيَوَانَاتِ وَاحْمِهَا.",
+                "أَنْقَذَ الأَسَدُ الصَّغِيرُ أَرْنَبًا صَغِيرًا مِنَ النَّهْرِ، وَدَافَعَ عَنْ صَدِيقِهِ الثَّعْلَبِ بِالْحِكْمَةِ.",
+                "فَرِحَتِ الحَيَوَانَاتُ بِهِ، فَأَحَبَّتْهُ وَأَصْبَحَ مَلِكَهَا بِأَخْلَاقِهِ الحَسَنَةِ."
+            ),
+            sceneQueries = listOf("أسد صغير لطيف", "شجرة كبيرة في الغابة", "أرنب صغير عند النهر", "غابة خضراء جميلة")
+        ),
+        KidsStory(
+            id = "plus_water", category = "educational", title = "قَطْرَةُ المَاءِ تَسَافِرُ إِلَى السَّمَاءِ", moral = "المَاءُ نِعْمَةٌ عَظِيمَةٌ فَلِنَحْفَظْهَا.", emoji = "💧",
+            paragraphs = listOf(
+                "فِي صَبَاحٍ مُشْمِسٍ، أَحَسَّتْ قَطْرَةُ المَاءِ فِي البَحْرِ بِالدِّفْءِ فَطَفَتْ إِلَى السَّمَاءِ الصَّافِيَةِ.",
+                "التَقَتْ بِقَطْرَاتٍ أُخْرَى وَصَارَتْ غَيْمَةً بَيْضَاءَ جَمِيلَةً فَوْقَ الجِبَالِ.",
+                "هَبَّتِ الرِّيحُ فَنَزَلَتِ القَطْرَاتُ مَطَرًا عَلَى الحُقُولِ وَالأَشْجَارِ وَالأَزْهَارِ.",
+                "شَرِبَتِ الأَرْضُ عَطَشَهَا وَأَزْهَرَتِ الرُّبَى، وَشَكَرَ الأَطْفَالُ اللهَ عَلَى هَذِهِ النِّعْمَةِ."
+            ),
+            sceneQueries = listOf("قطرات ماء وشمس", "غيوم بيضاء في السماء", "مطر ينزل على الحقل", "أطفال يلعبون تحت المطر")
+        )
+    )
 }

@@ -4,8 +4,13 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -33,6 +38,7 @@ class AppsGridActivity : Activity() {
 
     companion object {
         private const val COLS = 6
+        const val KIDS_PKG = "com.wael.tvlauncher.kids"
         private val bgExecutor = Executors.newSingleThreadExecutor()
         private val drawableCache = LruCache<String, Pair<Drawable?, Boolean>>(96)
     }
@@ -41,8 +47,11 @@ class AppsGridActivity : Activity() {
         val pkg: String,
         val label: String,
         val resolveInfo: ResolveInfo,
-        val isFav: Boolean
+        val isFav: Boolean,
+        val isKids: Boolean = false
     )
+
+    private var kidsIcon: Drawable? = null
 
     private val allApps = mutableListOf<ResolveInfo>()
     private val shownApps = mutableListOf<AppItem>()
@@ -245,15 +254,21 @@ class AppsGridActivity : Activity() {
         val pm = packageManager
         val favs = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_DOCKFAVORITES, "")
             .split(",").filter { it.isNotBlank() }.toSet()
+        val baseApps = allApps.filter { it.activityInfo.packageName != KIDS_PKG }
         val filtered = if (favoritesOnly) {
-            allApps.filter { it.activityInfo.packageName in favs }
+            baseApps.filter { it.activityInfo.packageName in favs }
         } else {
-            allApps
+            baseApps
         }
-        val newList = filtered.map { ri ->
+        val newList = ArrayList<AppItem>()
+        val showKids = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_KIDS_SHOW_IN_APPSGRID, true)
+        if (showKids && (!favoritesOnly || KIDS_PKG in favs)) {
+            newList.add(AppItem(pkg = KIDS_PKG, label = "واحة الأطفال", resolveInfo = ResolveInfo(), isFav = KIDS_PKG in favs, isKids = true))
+        }
+        filtered.forEach { ri ->
             val pkg = ri.activityInfo.packageName
             val lbl = try { ri.loadLabel(pm).toString() } catch (_: Throwable) { pkg }
-            AppItem(pkg = pkg, label = lbl, resolveInfo = ri, isFav = pkg in favs)
+            newList.add(AppItem(pkg = pkg, label = lbl, resolveInfo = ri, isFav = pkg in favs))
         }
         countBadge.text = "  (${newList.size})"
         submitItems(newList)
@@ -398,6 +413,10 @@ class AppsGridActivity : Activity() {
             holder.box.elevation = dp(if (hasFocus) 10 else 2).toFloat()
             holder.label.setTextColor(if (hasFocus) accentColor else Color.WHITE)
 
+            if (item.isKids) {
+                holder.iv.setImageDrawable(getKidsIcon())
+                applyIconScale(holder.iv, false)
+            } else {
             val memEntry = DockIconCache.getMemoryEntry(pkg)
             val cached = drawableCache.get(pkg) ?: memEntry?.let {
                 val p = Pair(it.drawable, it.hasBanner)
@@ -419,6 +438,7 @@ class AppsGridActivity : Activity() {
                     }
                 }
             }
+            }
 
             holder.itemView.setOnFocusChangeListener { v, focused ->
                 val curPos = holder.bindingAdapterPosition
@@ -435,9 +455,11 @@ class AppsGridActivity : Activity() {
                     lastFocusedIndex = curPos
                 }
             }
-            holder.itemView.setOnClickListener { launchApp(item.resolveInfo) }
+            holder.itemView.setOnClickListener {
+                if (item.isKids) openKidsAddon() else launchApp(item.resolveInfo)
+            }
             holder.itemView.setOnLongClickListener {
-                showAppMenu(item.resolveInfo, holder.itemView)
+                if (item.isKids) showKidsMenu(holder.itemView) else showAppMenu(item.resolveInfo, holder.itemView)
                 true
             }
             holder.itemView.setOnKeyListener { _, keyCode, event ->
@@ -446,7 +468,7 @@ class AppsGridActivity : Activity() {
                 if (curPos == RecyclerView.NO_POSITION) return@setOnKeyListener false
                 when (keyCode) {
                     KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
-                        showAppMenu(item.resolveInfo, holder.itemView)
+                        if (item.isKids) showKidsMenu(holder.itemView) else showAppMenu(item.resolveInfo, holder.itemView)
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -506,6 +528,113 @@ class AppsGridActivity : Activity() {
         val label: TextView
     ) : RecyclerView.ViewHolder(itemView) {
         var boundPkg: String = ""
+    }
+
+    private fun isKidsInstalled(): Boolean = try {
+        packageManager.getPackageInfo(KIDS_PKG, 0)
+        true
+    } catch (_: Throwable) { false }
+
+    private fun getKidsIcon(): Drawable {
+        kidsIcon?.let { return it }
+        val size = (96 * resources.displayMetrics.density).toInt().coerceAtLeast(96)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), intArrayOf(0xFFFF8A00.toInt(), 0xFFEC4899.toInt(), 0xFF8B5CF6.toInt()), null, android.graphics.Shader.TileMode.CLAMP)
+        }
+        val r = size * 0.24f
+        c.drawRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), r, r, bg)
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = size * 0.035f
+            color = 0x88FFFFFF.toInt()
+        }
+        c.drawRoundRect(RectF(ring.strokeWidth / 2f, ring.strokeWidth / 2f, size - ring.strokeWidth / 2f, size - ring.strokeWidth / 2f), r, r, ring)
+        val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = size * 0.54f
+            textAlign = Paint.Align.CENTER
+        }
+        val emojiChar = "🧸"
+        val y = size / 2f - (emoji.descent() + emoji.ascent()) / 2f
+        try { c.drawText(emojiChar, size / 2f, y, emoji) } catch (_: Throwable) { }
+        val d = BitmapDrawable(resources, bmp)
+        kidsIcon = d
+        return d
+    }
+
+    private fun openKidsAddon() {
+        try {
+            SettingsStore.recordAppLaunch(this, KIDS_PKG)
+            val launch = packageManager.getLaunchIntentForPackage(KIDS_PKG)
+                ?: packageManager.getLeanbackLaunchIntentForPackage(KIDS_PKG)
+            if (launch != null) {
+                startActivity(launch)
+            } else {
+                showKidsInstallDialog()
+            }
+        } catch (_: Throwable) {
+            showKidsInstallDialog()
+        }
+    }
+
+    private fun showKidsInstallDialog() {
+        val lines = listOf(
+            "📚 قصص مصوّرة وناطقة مع تشغيل تلقائي متواصل",
+            "📖 اقرأ لي يا ماما: المكتبة الخضراء ومكتبة سمير صفحة بصفحة",
+            "🔤 بطاقات تعليمية تفاعلية مع أصوات الحيوانات الحقيقية",
+            "🕋 تحفيظ القرآن بأسلوب المصحف المتصل",
+            "🎮 ١٢ لعبة تعليمية نيتف للريموت",
+            "🛡️ قفل حماية أبوي ومؤقت راحة ونجوم وأوسمة"
+        )
+        val msg = "إضافة مستقلة خفيفة (100% نيتف بدون WebView).\n\n" + lines.joinToString("\n") +
+            "\n\nسيتم تحميل Wael-Kids-Addon.apk من إصدارات GitHub وتثبيته."
+        val dlg = android.app.AlertDialog.Builder(this)
+            .setTitle("🌟 واحة الأطفال")
+            .setMessage(msg)
+            .setNegativeButton("لاحقاً", null)
+            .setPositiveButton("تثبيت الإضافة الآن") { _, _ ->
+                com.wael.tvlauncher.updater.AppUpdater.installKidsAddon(this, accentColor)
+            }
+            .create()
+        dlg.setOnShowListener {
+            try {
+                dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.apply {
+                    isFocusable = true
+                    requestFocus()
+                }
+            } catch (_: Throwable) { }
+        }
+        dlg.setOnDismissListener {
+            restoreFocusToTile(KIDS_PKG, shownApps.indexOfFirst { it.pkg == KIDS_PKG }.coerceAtLeast(0))
+        }
+        dlg.show()
+    }
+
+    private fun showKidsMenu(anchor: View) {
+        val tileIdx = shownApps.indexOfFirst { it.pkg == KIDS_PKG }.coerceAtLeast(0)
+        val installed = isKidsInstalled()
+        val labels = if (installed) {
+            arrayOf("فتح واحة الأطفال", "معلومات الإضافة", "إلغاء تثبيت الإضافة")
+        } else {
+            arrayOf("تثبيت الإضافة الآن", "معلومات الإضافة")
+        }
+        CompactAppMenu.show(this, anchor, "واحة الأطفال", labels, { which ->
+            if (installed) {
+                when (which) {
+                    0 -> openKidsAddon()
+                    1 -> try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$KIDS_PKG"))) } catch (_: Throwable) { }
+                    2 -> try { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$KIDS_PKG"))) } catch (_: Throwable) { }
+                }
+            } else {
+                when (which) {
+                    0 -> com.wael.tvlauncher.updater.AppUpdater.installKidsAddon(this, accentColor)
+                    1 -> try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/wael0546264638-dev/Wael-Original-Launcher/releases"))) } catch (_: Throwable) { }
+                }
+            }
+        }, {
+            restoreFocusToTile(KIDS_PKG, tileIdx)
+        })
     }
 
     private fun launchApp(ri: ResolveInfo) {
