@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -253,6 +254,8 @@ class KidsActivity : Activity() {
     private lateinit var celebrationLayer: CelebrationView
 
     private var currentSection = KidsSection.HOME
+    private var kidsErrorShown = false
+    private var kidsRestarting = false
     private var isFullscreen = false
     private var isPlaying = false
     private var tts: TextToSpeech? = null
@@ -345,13 +348,17 @@ class KidsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        storiesCatalog = loadStoriesWithCache()
-        fetchOnlineStoriesAsync()
-        initTts()
+        // Loading must never crash the section: any failing source falls back safely.
+        storiesCatalog = try { loadStoriesWithCache() } catch (_: Throwable) { emptyList() }
+        try { fetchOnlineStoriesAsync() } catch (_: Throwable) { }
+        try { initTts() } catch (_: Throwable) { ttsReady = false }
 
-        val timerMins = SettingsStore.getIntSafely(SettingsStore.prefs(this), SettingsStore.KEY_KIDS_TIMER_MINUTES, 30)
+        val timerMins = try {
+            SettingsStore.getIntSafely(SettingsStore.prefs(this), SettingsStore.KEY_KIDS_TIMER_MINUTES, 30)
+        } catch (_: Throwable) { 30 }
         timerSecondsLeft = if (timerMins > 0) timerMins * 60 else -1
 
+        try {
         rootFrame = FrameLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = GradientDrawable(
@@ -409,6 +416,9 @@ class KidsActivity : Activity() {
         if (timerSecondsLeft > 0) handler.postDelayed(timerRunnable, 1000L)
 
         showSection(KidsSection.HOME)
+        } catch (t: Throwable) {
+            try { showKidsErrorScreen(t, "تعذّر فتح واحة الأطفال") } catch (_: Throwable) { }
+        }
     }
 
     private fun buildHeader() {
@@ -771,6 +781,14 @@ class KidsActivity : Activity() {
     }
 
     private fun showSection(sec: KidsSection) {
+        try {
+            showSectionInternal(sec)
+        } catch (t: Throwable) {
+            try { showKidsErrorScreen(t, "تعذّر تحميل هذا القسم") } catch (_: Throwable) { }
+        }
+    }
+
+    private fun showSectionInternal(sec: KidsSection) {
         if (isFullscreen && sec != currentSection) {
             setFullscreenState(false)
         }
@@ -1175,14 +1193,14 @@ class KidsActivity : Activity() {
             }
         }
 
-        if (st != null) {
-            val safeIdx = currentParagraphIdx.coerceIn(0, (st.paragraphs.size - 1).coerceAtLeast(0))
+        if (st != null && st.paragraphs.isNotEmpty()) {
+            val safeIdx = currentParagraphIdx.coerceIn(0, st.paragraphs.size - 1)
             currentParagraphIdx = safeIdx
             val isLastPage = safeIdx == st.paragraphs.lastIndex
 
             // Layer 1: Rich Custom Native Islamic/Kids Vector Storybook Scene (0ms, zero prophet faces!)
             val paintedBackdrop = StorybookCanvasView(this).apply {
-                setScene(st.id, st.title, st.category, safeIdx, st.paragraphs[safeIdx])
+                setScene(st.id, st.title, st.category, safeIdx, st.paragraphs.getOrNull(safeIdx).orEmpty())
             }
             storySceneBackdropView = paintedBackdrop
             bookFrame.addView(paintedBackdrop, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -3084,7 +3102,142 @@ class KidsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     // PARENTAL EXIT GATE & BREAK TIMER REST SCREEN
     // ---------------------------------------------------------------------------------------------
+    // ---------------------------------------------------------------------------------------------
+    // SAFE ERROR SCREEN: never frozen, never behind a parental gate.
+    // BACK exits to the launcher immediately; OK restarts MainActivity cleanly.
+    // ---------------------------------------------------------------------------------------------
+    private fun summarizeKidsError(t: Throwable?): String {
+        if (t == null) return "خطأ غير معروف"
+        val name = t.javaClass.simpleName ?: "Error"
+        val msg = (t.message ?: "").trim().lineSequence().firstOrNull().orEmpty().take(150)
+        return if (msg.isEmpty()) name else "$name: $msg"
+    }
+
+    private fun finishKidsWithoutGate() {
+        kidsErrorShown = false
+        try { finish() } catch (_: Throwable) { }
+    }
+
+    private fun restartMainCleanlyFromKids() {
+        if (kidsRestarting) return
+        kidsRestarting = true
+        kidsErrorShown = false
+        var started = false
+        try {
+            val i = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(MainActivity.EXTRA_SKIP_ONBOARDING_ONCE, true)
+            }
+            startActivity(i)
+            started = true
+        } catch (_: Throwable) { }
+        kidsRestarting = false
+        if (started) {
+            finishKidsWithoutGate()
+        } else {
+            try { finish() } catch (_: Throwable) { }
+        }
+    }
+
+    private fun showKidsErrorScreen(t: Throwable?, headline: String = "تعذّر تحميل الشاشة") {
+        kidsErrorShown = true
+        val summary = summarizeKidsError(t)
+        try {
+            java.io.File(filesDir, "kids_crash_last.txt").writeText(
+                headline + "\n" + (if (t != null) android.util.Log.getStackTraceString(t) else summary)
+            )
+        } catch (_: Throwable) { }
+        try { stopActiveMedia() } catch (_: Throwable) { }
+
+        val screen = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            keepScreenOn = true
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF0E233A.toInt(), 0xFF1A2552.toInt(), 0xFF0F2D3A.toInt())
+            )
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnClickListener { restartMainCleanlyFromKids() }
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+        }
+        col.addView(TextView(this).apply {
+            text = "🌟 واحة الأطفال"
+            textSize = 24f
+            typeface = loadBold()
+            setTextColor(COL_GOLD)
+            gravity = Gravity.CENTER
+        })
+        col.addView(TextView(this).apply {
+            text = headline
+            textSize = 19f
+            typeface = loadBold()
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(6))
+        })
+        col.addView(TextView(this).apply {
+            text = summary
+            textSize = 12.5f
+            setTextColor(0xFFFCA5A5.toInt())
+            gravity = Gravity.CENTER
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        })
+        val retry = TextView(this).apply {
+            text = "إعادة المحاولة (OK)"
+            textSize = 18f
+            typeface = loadBold()
+            gravity = Gravity.CENTER
+            setTextColor(0xFF1F1600.toInt())
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(COL_GOLD, COL_ORANGE_DEEP)
+            ).apply {
+                cornerRadius = dpF(18f)
+                setStroke(dp(2), Color.WHITE)
+            }
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            setOnClickListener { restartMainCleanlyFromKids() }
+        }
+        col.addView(retry, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
+        col.addView(TextView(this).apply {
+            text = "اضغط BACK للرجوع إلى الشاشة الرئيسية"
+            textSize = 12.5f
+            setTextColor(0xFFBAE6FD.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, 0)
+        })
+        screen.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        try { setContentView(screen) } catch (_: Throwable) { }
+        try { retry.requestFocus() } catch (_: Throwable) { }
+        handler.post { try { retry.requestFocus() } catch (_: Throwable) { } }
+    }
+
+    private fun handleKidsErrorKey(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> finishKidsWithoutGate()
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> restartMainCleanlyFromKids()
+            }
+        }
+        return true
+    }
+
     private fun requestExitWithParentalGate() {
+        // Never trap the user behind the parental gate when the screen failed to load.
+        if (kidsErrorShown) { finishKidsWithoutGate(); return }
         val sp = SettingsStore.prefs(this)
         val lockOn = SettingsStore.getBooleanSafely(sp, SettingsStore.KEY_KIDS_PARENTAL_LOCK, true)
         if (!lockOn) {
@@ -3581,6 +3734,7 @@ class KidsActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (kidsErrorShown) return handleKidsErrorKey(event)
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
@@ -3606,6 +3760,12 @@ class KidsActivity : Activity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    @Deprecated("Back is handled in dispatchKeyEvent")
+    override fun onBackPressed() {
+        if (kidsErrorShown) { finishKidsWithoutGate(); return }
+        super.onBackPressed()
     }
 
     override fun onDestroy() {
@@ -3800,12 +3960,21 @@ class KidsActivity : Activity() {
         }
 
         override fun onDraw(canvas: Canvas) {
+            try {
+                drawSceneSafe(canvas)
+            } catch (_: Throwable) {
+                try { canvas.drawColor(0xFF0B1530.toInt()) } catch (_: Throwable) { }
+            }
+        }
+
+        private fun drawSceneSafe(canvas: Canvas) {
             val rawW = width.toFloat().coerceAtLeast(1f)
             val rawH = height.toFloat().coerceAtLeast(1f)
             // Resolution-independent design space (960x540): scale uniformly to any TV/phone panel size.
             val scale = minOf(rawW / 960f, rawH / 540f).coerceAtLeast(0.01f)
             canvas.drawColor(0xFF0B1530.toInt())
             canvas.save()
+            try {
             canvas.translate((rawW - 960f * scale) * 0.5f, (rawH - 540f * scale) * 0.5f)
             canvas.scale(scale, scale)
             val w = 960f
@@ -4257,7 +4426,9 @@ class KidsActivity : Activity() {
                     }
                 }
             }
-            canvas.restore()
+            } finally {
+                canvas.restore()
+            }
         }
     }
 

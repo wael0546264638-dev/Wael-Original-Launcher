@@ -555,6 +555,7 @@ object KidsDataEngine {
         onResult: (List<KidsStory>, Boolean) -> Unit
     ) {
         networkExec.execute {
+            try {
             val found = ArrayList<KidsStory>()
             val emojis = categoryEmojis[category] ?: listOf("📖", "📚", "✨")
 
@@ -737,6 +738,10 @@ object KidsDataEngine {
                     .filter { isPureArabicScript(it.title) }
                     .distinctBy { it.id }
                 onResult(combined, wikiHasMore || found.isNotEmpty())
+            }
+            } catch (_: Throwable) {
+                // A failing external source must never kill the stories library.
+                try { onResult(getCachedStories(context, category), false) } catch (_: Throwable) { }
             }
         }
     }

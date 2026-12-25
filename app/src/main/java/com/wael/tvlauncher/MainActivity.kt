@@ -118,6 +118,9 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private lateinit var toolsInline: LinearLayout
     private lateinit var dock: LinearLayout
     private var homeInitialized = false
+    private var fallbackShown = false
+    private var fallbackRestarting = false
+    private var lastInitErrorSummary = ""
 
     private var accentColor: Int = Color.rgb(56, 189, 248)
     private var currentPanel: String = "prayer"
@@ -708,6 +711,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     /** Builds the home UI safely: a failing widget or prefs layer must never kill the HOME activity. */
     private fun startHomeUiSafely() {
         if (homeInitialized) return
+        fallbackShown = false
+        fallbackRestarting = false
         try { SettingsStore.ensureDefaults(this) } catch (_: Throwable) { }
         onboardingDoneInMemory = true
         try {
@@ -724,7 +729,9 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         } catch (_: Throwable) { }
         try {
             initHomeUi()
+            fallbackShown = false
         } catch (t: Throwable) {
+            lastInitErrorSummary = summarizeThrowable(t)
             try {
                 java.io.File(filesDir, "crash_last.txt").writeText("initHomeUi\n" + android.util.Log.getStackTraceString(t))
             } catch (_: Throwable) { }
@@ -732,9 +739,17 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         }
     }
 
-    /** Minimal usable screen shown only if initHomeUi() failed; OK retries the full build. */
+    private fun summarizeThrowable(t: Throwable): String {
+        val name = t.javaClass.simpleName ?: "Error"
+        val msg = (t.message ?: "").trim().lineSequence().firstOrNull().orEmpty().take(150)
+        return if (msg.isEmpty()) name else "$name: $msg"
+    }
+
+    /** Minimal usable screen shown only if initHomeUi() failed. OK/BACK always restart the launcher cleanly. */
     private fun showHomeFallbackView() {
         homeInitialized = false
+        fallbackShown = true
+        try { CompactAppMenu.dismiss(this, invokeDismissCallback = false) } catch (_: Throwable) { }
         val fallback = FrameLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = GradientDrawable(
@@ -743,19 +758,102 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             )
             isFocusable = true
             isFocusableInTouchMode = true
+            setOnClickListener { restartLauncherCleanly() }
         }
-        val msg = TextView(this).apply {
-            text = "واحة التطبيقات\nاضغط OK لإعادة المحاولة"
-            textSize = 24f
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+        }
+        col.addView(TextView(this).apply {
+            text = "واحة التطبيقات"
+            textSize = 26f
             setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        })
+        col.addView(TextView(this).apply {
+            text = "تعذّر تحميل الشاشة الرئيسية — اضغط OK لإعادة المحاولة"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(6))
+        })
+        col.addView(TextView(this).apply {
+            text = lastInitErrorSummary.ifBlank { "خطأ غير معروف" }
+            textSize = 12.5f
+            setTextColor(Color.rgb(252, 165, 165))
+            gravity = Gravity.CENTER
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        })
+        val retry = TextView(this).apply {
+            text = "إعادة المحاولة (OK)"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(31, 22, 0))
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(251, 191, 36), Color.rgb(217, 119, 6))
+            ).apply {
+                cornerRadius = dpF(18f)
+                setStroke(dp(2), Color.WHITE)
+            }
             isFocusable = true
             isFocusableInTouchMode = true
-            setOnClickListener { try { startHomeUiSafely() } catch (_: Throwable) { } }
+            isClickable = true
+            setOnClickListener { restartLauncherCleanly() }
         }
-        fallback.addView(msg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        col.addView(retry, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
+        col.addView(TextView(this).apply {
+            text = "OK أو BACK لإعادة تشغيل الرئيسية"
+            textSize = 12.5f
+            setTextColor(Color.rgb(186, 230, 253))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, 0)
+        })
+        fallback.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         try { setContentView(fallback) } catch (_: Throwable) { }
-        try { msg.requestFocus() } catch (_: Throwable) { }
+        try { retry.requestFocus() } catch (_: Throwable) { }
+        fallback.post { try { retry.requestFocus() } catch (_: Throwable) { } }
+    }
+
+    /** Restarts MainActivity cleanly with a fresh UI build. Safe to call repeatedly. */
+    private fun restartLauncherCleanly() {
+        if (fallbackRestarting) return
+        fallbackRestarting = true
+        try { CompactAppMenu.dismiss(this, invokeDismissCallback = false) } catch (_: Throwable) { }
+        fallbackShown = false
+        homeInitialized = false
+        var started = false
+        try {
+            val i = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(EXTRA_SKIP_ONBOARDING_ONCE, true)
+            }
+            startActivity(i)
+            started = true
+        } catch (_: Throwable) { }
+        fallbackRestarting = false
+        if (!started) {
+            try { startHomeUiSafely() } catch (_: Throwable) { }
+        }
+    }
+
+    /** While the fallback screen is shown, every key is handled here so OK/BACK can never be swallowed. */
+    private fun handleFallbackKey(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_ESCAPE -> restartLauncherCleanly()
+            }
+        }
+        return true
     }
 
     @Suppress("DEPRECATION")
@@ -880,19 +978,21 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         rootLayout.addView(dim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // Native rendering of weather/adhkar/compact-bar/ticker with exact web parity.
-        nativeHome = NativeHomeViews(this) {
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    try { updateNativeBottomLayout() } catch (_: Throwable) { }
+        nativeHome = try {
+            NativeHomeViews(this) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        try { updateNativeBottomLayout() } catch (_: Throwable) { }
+                    }
                 }
             }
-        }
+        } catch (_: Throwable) { null }
         try { nativeHome?.applySettings() } catch (_: Throwable) { }
 
         // 100% Native Center Stage: Clock (10 styles) + Adhkar on one side, Center Card (15 tabs) on the other.
-        val cw = NativeClockWidget(this, isScreensaver = false).apply { setAccentColor(accentColor) }
+        val cw = try { NativeClockWidget(this, isScreensaver = false).apply { setAccentColor(accentColor) } } catch (_: Throwable) { null }
         clockWidget = cw
-        val cc = NativeCenterCardView(this, isScreensaver = false).apply { setAccentColor(accentColor) }
+        val cc = try { NativeCenterCardView(this, isScreensaver = false).apply { setAccentColor(accentColor) } } catch (_: Throwable) { null }
         centerCard = cc
         val clockDivider = View(this).apply {
             isFocusable = false
@@ -913,7 +1013,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 marginEnd = dp(28)
                 bottomMargin = dp(10)
             })
-            addView(cw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            if (cw != null) addView(cw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
         }
@@ -986,8 +1086,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         topBar.addView(toolsBtn)
         topBar.addView(btnHomeSetup)
         topBar.addView(btnUpdate)
-        updateHomeSetupButtonVisibility()
-        updateUpdateButtonVisibility()
+        try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
+        try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
 
         // Inline horizontal tools row (opens next to الأدوات in the same top row).
         toolsInline = LinearLayout(this).apply {
@@ -1369,7 +1469,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             updateNativeBottomLayout()
         }
 
-        smartNotifEngine = SmartNotificationEngine(this, rootLayout) { accentColor }
+        smartNotifEngine = try { SmartNotificationEngine(this, rootLayout) { accentColor } } catch (_: Throwable) { null }
         setContentView(rootLayout)
 
         if (!receiverRegistered) {
@@ -1402,8 +1502,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         }
 
         // Frame 0 non-blocking startup: paint cached overlay immediately, hydrate full JSON snapshot OFF Main Thread!
-        NativeDataEngine.getCachedSnapshotOrNull()?.let { applyLiveSnapshot(it) }
-        NativeDataEngine.addListener(this)
+        try { NativeDataEngine.getCachedSnapshotOrNull()?.let { applyLiveSnapshot(it) } } catch (_: Throwable) { }
+        try { NativeDataEngine.addListener(this) } catch (_: Throwable) { }
         ioExecutor.execute {
             try {
                 val snap = NativeDataEngine.getSnapshot(this@MainActivity)
@@ -1418,14 +1518,14 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         adhkarRectReady = true
         weatherRectReady = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_SHOWTOPWEATHER, true)
 
-        applyTopBarPrefs()
-        buildDock()
-        ColorEngine.applyTopBar(topBar, prefs, accentColor)
-        updateRadioButton()
-        updateUpdateButtonVisibility()
-        registerWifiStatusMonitor()
-        updateWifiStatusIndicator()
-        updateFocusChains()
+        try { applyTopBarPrefs() } catch (_: Throwable) { }
+        try { buildDock() } catch (_: Throwable) { }
+        try { ColorEngine.applyTopBar(topBar, prefs, accentColor) } catch (_: Throwable) { }
+        try { updateRadioButton() } catch (_: Throwable) { }
+        try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+        try { registerWifiStatusMonitor() } catch (_: Throwable) { }
+        try { updateWifiStatusIndicator() } catch (_: Throwable) { }
+        try { updateFocusChains() } catch (_: Throwable) { }
         rootLayout.post { layoutNativeStageAndGhosts() }
         // Check for updates politely in background after startup settles (never contend with frame 0).
         rescueHandler.postDelayed({
@@ -3932,6 +4032,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (fallbackShown) return handleFallbackKey(event)
         val curFocusForGuard = currentFocus
         val isHorizOnTopBar = (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) &&
             isInsideTopBarView(curFocusForGuard)
@@ -4101,6 +4202,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
     @Deprecated("Launcher never exits on Back")
     override fun onBackPressed() {
+        if (fallbackShown) { restartLauncherCleanly(); return }
         // Keep user inside the TV launcher.
     }
 
