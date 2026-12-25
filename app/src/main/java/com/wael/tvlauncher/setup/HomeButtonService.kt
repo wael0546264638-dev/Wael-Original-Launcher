@@ -78,6 +78,8 @@ class HomeButtonService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event == null) return false
         if (event.keyCode != KeyEvent.KEYCODE_HOME) return false
+        // Boot guard: never swallow HOME during the first seconds after boot / provisioning handoff.
+        if (SystemClock.elapsedRealtime() < 8_000L) return false
         if (!isInterceptEnabled()) return false
 
         return when (event.action) {
@@ -85,12 +87,13 @@ class HomeButtonService : AccessibilityService() {
                 if (event.repeatCount == 0 && !event.isCanceled) {
                     lastKeyHomeMs = SystemClock.uptimeMillis()
                     if (!isMainForeground) {
-                        launchMainInstant()
+                        // Only consume the key when the launcher actually opened; otherwise let the system handle HOME.
+                        return launchMainInstant()
                     }
                 }
-                true
+                false
             }
-            KeyEvent.ACTION_UP -> true
+            KeyEvent.ACTION_UP -> false
             else -> false
         }
     }
@@ -185,7 +188,7 @@ class HomeButtonService : AccessibilityService() {
         }
     }
 
-    private fun launchMainInstant() {
+    private fun launchMainInstant(): Boolean {
         lastRedirectMs = SystemClock.uptimeMillis()
         try {
             val intent = Intent(this, MainActivity::class.java).apply {
@@ -207,7 +210,19 @@ class HomeButtonService : AccessibilityService() {
             } else {
                 startActivity(intent)
             }
+            return true
         } catch (_: Throwable) {
         }
+        // Fallback: ask the system for the HOME activity so a failed explicit launch never leaves the TV without a home.
+        try {
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            }
+            startActivity(homeIntent)
+            return true
+        } catch (_: Throwable) {
+        }
+        return false
     }
 }

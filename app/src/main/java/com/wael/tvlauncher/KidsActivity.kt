@@ -1086,6 +1086,7 @@ class KidsActivity : Activity() {
                     currentStory = storiesCatalog.firstOrNull()
                     currentParagraphIdx = 0
                     renderStories()
+                    if ((storyCloudPage[id] ?: 0) == 0) fetchOnlineStoriesAsync()
                 }
                 b.textSize = 11.5f
                 b.setPadding(dp(6), dp(6), dp(6), dp(6))
@@ -1198,18 +1199,18 @@ class KidsActivity : Activity() {
             val topVig = View(this).apply {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(0xB8091529.toInt(), 0x33091529.toInt(), Color.TRANSPARENT)
+                    intArrayOf(0x59091529.toInt(), 0x1F091529.toInt(), Color.TRANSPARENT)
                 )
             }
-            bookFrame.addView(topVig, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96), Gravity.TOP))
+            bookFrame.addView(topVig, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42), Gravity.TOP))
 
             val botVig = View(this).apply {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.BOTTOM_TOP,
-                    intArrayOf(0xDD0A1426.toInt(), 0x990A1426.toInt(), 0x220A1426.toInt(), Color.TRANSPARENT)
+                    intArrayOf(0x8C0A1426.toInt(), 0x400A1426.toInt(), 0x120A1426.toInt(), Color.TRANSPARENT)
                 )
             }
-            bookFrame.addView(botVig, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(290), Gravity.BOTTOM))
+            bookFrame.addView(botVig, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150), Gravity.BOTTOM))
 
             // Small floating status chip shown only while downloading real Archive.org / open-library book art
             val loadingChip = LinearLayout(this).apply {
@@ -1295,7 +1296,7 @@ class KidsActivity : Activity() {
                 setPadding(dp(20), dp(13), dp(20), dp(13))
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(0xB8111D33.toInt(), 0xCC0D182C.toInt())
+                    intArrayOf(0x99111D33.toInt(), 0xB30D182C.toInt())
                 ).apply {
                     cornerRadius = dpF(20f)
                     setStroke(dp(1.5f), 0xAAFBBF24.toInt())
@@ -1404,6 +1405,15 @@ class KidsActivity : Activity() {
         val query = st.sceneQueries.getOrNull(safeIdx).orEmpty()
         val paraText = st.paragraphs.getOrNull(safeIdx).orEmpty()
 
+        // Real illustrated page images from Bloom Library Arabic / Hindawi (page-by-page pictures over the canvas base)
+        if (query.startsWith("bloom:") || query.startsWith("hindawi:")) {
+            val pageUrl = query.substringAfter(':')
+            if (pageUrl.startsWith("https://")) {
+                loadRealPageBitmap(st, safeIdx, token, pageUrl, query, paraText, imgView, loadingChip)
+                return
+            }
+        }
+
         // If this is an Archive.org Islamic picture book, load real page images per page!
         val archIdent = when {
             query.startsWith("archive:") -> query.removePrefix("archive:").substringBefore(":")
@@ -1468,6 +1478,8 @@ class KidsActivity : Activity() {
             handler.post {
                 if (isFinishing || isDestroyed || storySceneReqToken != token) return@post
                 if (bmp != null && !bmp.isRecycled) {
+                    // Portrait illustrated pages must show whole without cropping; wide art fills the frame.
+                    imgView.scaleType = if (bmp.width < bmp.height) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
                     imgView.setImageBitmap(bmp)
                     imgView.alpha = 0f
                     imgView.animate().alpha(1f).setDuration(420L).start()
@@ -2212,7 +2224,7 @@ class KidsActivity : Activity() {
                 setPadding(dp(10), dp(10), dp(10), dp(10))
                 background = GradientDrawable().apply {
                     cornerRadius = dpF(20f)
-                    setColor(0xA614233C.toInt())
+                    setColor(0x8C14233C.toInt())
                     setStroke(dp(1.5f), 0x66A78BFA.toInt())
                 }
             }
@@ -2260,7 +2272,7 @@ class KidsActivity : Activity() {
         val pane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(12))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xD91E1B4B.toInt(), 0xD9111936.toInt())).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x991E1B4B.toInt(), 0x80111936.toInt())).apply {
                 cornerRadius = dpF(22f)
                 setStroke(dp(2), 0xAAA78BFA.toInt())
             }
@@ -2352,7 +2364,6 @@ class KidsActivity : Activity() {
                     gravity = Gravity.CENTER
                     setLineSpacing(dpF(10f), 1.35f)
                     setTextColor(Color.WHITE)
-                    setShadowLayer(2.5f, 0f, 1f, 0xCC000000.toInt())
                     setPadding(dp(18), dp(14), dp(18), dp(14))
                     isFocusable = true
                     isFocusableInTouchMode = true
@@ -2362,7 +2373,6 @@ class KidsActivity : Activity() {
                         val tView = v as TextView
                         tView.background = quranAyahBg(isCurrent = idx == currentAyahIdx, isFocused = f)
                         tView.setTextColor(if (f) 0xFFFFFBEB.toInt() else Color.WHITE)
-                        tView.setShadowLayer(2.5f, 0f, 1f, 0xCC000000.toInt())
                         v.animate().cancel()
                         v.animate()
                             .scaleX(if (f) 1.035f else 1.0f)
@@ -2447,24 +2457,25 @@ class KidsActivity : Activity() {
     }
 
     private fun quranAyahBg(isCurrent: Boolean, isFocused: Boolean): GradientDrawable = when {
+        // Warm, translucent cards over the clean pane: bright gold border marks the focused ayah, no dark navy box.
         isFocused -> GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(0xE678350F.toInt(), 0xE60F5132.toInt())
+            intArrayOf(0x66FBBF24.toInt(), 0x33FDE68A.toInt())
         ).apply {
             cornerRadius = dpF(18f)
-            setStroke(dp(4), COL_GOLD)
+            setStroke(dp(4), 0xFFFFE066.toInt())
         }
         isCurrent -> GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(0xE6452708.toInt(), 0xE60B2A4A.toInt())
+            intArrayOf(0x4DFBBF24.toInt(), 0x1FFFFFFF.toInt())
         ).apply {
             cornerRadius = dpF(18f)
             setStroke(dp(3), COL_GOLD)
         }
         else -> GradientDrawable().apply {
             cornerRadius = dpF(16f)
-            setColor(0xE60B1528.toInt())
-            setStroke(dp(1.5f), 0x6694A3B8.toInt())
+            setColor(0x22FFFFFF.toInt())
+            setStroke(dp(1.5f), 0x88FBBF24.toInt())
         }
     }
 
@@ -2480,7 +2491,6 @@ class KidsActivity : Activity() {
             val isCurr = i == safeIdx
             tv.background = quranAyahBg(isCurrent = isCurr, isFocused = tv.hasFocus())
             tv.setTextColor(if (isCurr || tv.hasFocus()) 0xFFFFFBEB.toInt() else Color.WHITE)
-            tv.setShadowLayer(2.5f, 0f, 1f, 0xCC000000.toInt())
             if (isCurr) quranScroll?.smoothScrollTo(0, (tv.top - dp(48)).coerceAtLeast(0))
         }
         val ayahNum = if (currentSurah.startAyah > 1) currentSurah.startAyah + safeIdx else safeIdx + 1
@@ -3774,16 +3784,39 @@ class KidsActivity : Activity() {
             canvas.drawPath(wave2, paint)
         }
 
+        /** Removes tashkeel/tatweel and unifies alef/ya/ta-marbuta so scene matching survives diacritics. */
+        private fun normalizeArabicForScene(raw: String): String {
+            val stripped = raw.replace(Regex("[\\u064B-\\u065F\\u0670\\u0640\\u06D6-\\u06ED]"), "")
+            val sb = StringBuilder(stripped.length)
+            for (ch in stripped) {
+                when (ch) {
+                    'أ', 'إ', 'آ', 'ٱ' -> sb.append('ا')
+                    'ى' -> sb.append('ي')
+                    'ة' -> sb.append('ه')
+                    else -> sb.append(ch)
+                }
+            }
+            return sb.toString()
+        }
+
         override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat().coerceAtLeast(1f)
-            val h = height.toFloat().coerceAtLeast(1f)
+            val rawW = width.toFloat().coerceAtLeast(1f)
+            val rawH = height.toFloat().coerceAtLeast(1f)
+            // Resolution-independent design space (960x540): scale uniformly to any TV/phone panel size.
+            val scale = minOf(rawW / 960f, rawH / 540f).coerceAtLeast(0.01f)
+            canvas.drawColor(0xFF0B1530.toInt())
+            canvas.save()
+            canvas.translate((rawW - 960f * scale) * 0.5f, (rawH - 540f * scale) * 0.5f)
+            canvas.scale(scale, scale)
+            val w = 960f
+            val h = 540f
             val idLow = storyId.lowercase()
-            val combined = "$storyTitle $paragraphText"
+            val combined = normalizeArabicForScene("$storyTitle $paragraphText")
 
             when {
                 // 1) Prophet Nuh: Grand wooden ark, ocean waves, rainbow, white dove with olive twig
-                idLow.contains("nuh") || combined.contains("نوح") || combined.contains("سفينة") -> {
-                    val isCalm = pageIdx >= 6 || combined.contains("قوس") || combined.contains("حمامة") || combined.contains("رست")
+                idLow.contains("nuh") || combined.contains("نوح") || combined.contains("سفينه") -> {
+                    val isCalm = pageIdx >= 6 || combined.contains("قوس") || combined.contains("حمامه") || combined.contains("رست")
                     drawSky(
                         canvas, w, h,
                         if (isCalm) intArrayOf(0xFF0284C7.toInt(), 0xFF38BDF8.toInt(), 0xFFFEF08A.toInt())
@@ -3886,7 +3919,7 @@ class KidsActivity : Activity() {
                 }
 
                 // 3) Prophet Ibrahim: Starry desert night, shooting star, crescent moon, rising sun & oasis
-                idLow.contains("ibrahim") || combined.contains("إبراهيم") || combined.contains("كوكب") -> {
+                idLow.contains("ibrahim") || combined.contains("ابراهيم") || combined.contains("كوكب") -> {
                     val isSunrise = pageIdx >= 5 || combined.contains("شمس") || combined.contains("نار")
                     drawSky(
                         canvas, w, h,
@@ -3930,7 +3963,7 @@ class KidsActivity : Activity() {
                 }
 
                 // 4) Prophet Muhammad ﷺ: Mecca hills, noble Kaaba silhouette with gold band, palms, lanterns, white doves
-                idLow.contains("muhammad") || combined.contains("مكة") || combined.contains("الكعبة") || combined.contains("النبي") -> {
+                idLow.contains("muhammad") || combined.contains("مكه") || combined.contains("الكعبه") || combined.contains("النبي") -> {
                     drawSky(canvas, w, h, intArrayOf(0xFF14213D.toInt(), 0xFF3E4A89.toInt(), 0xFFF59E0B.toInt()))
                     drawStars(canvas, w, h, 22)
                     drawCrescent(canvas, w * 0.22f, h * 0.20f, minOf(w, h) * 0.085f, 0xFF14213D.toInt())
@@ -4005,7 +4038,7 @@ class KidsActivity : Activity() {
                 }
 
                 // 6) Prophet Musa: Parted turquoise sea walls, golden dry path, Sinai peaks, reed basket
-                idLow.contains("musa") || combined.contains("موسى") || combined.contains("انفلق") || combined.contains("سيناء") -> {
+                idLow.contains("musa") || combined.contains("موسي") || combined.contains("انفلق") || combined.contains("سيناء") -> {
                     drawSky(canvas, w, h, intArrayOf(0xFF0C4A6E.toInt(), 0xFF0EA5E9.toInt(), 0xFFFEF08A.toInt()))
                     paint.color = 0xFFFDE047.toInt()
                     canvas.drawCircle(w * 0.50f, h * 0.24f, minOf(w, h) * 0.09f, paint)
@@ -4040,7 +4073,7 @@ class KidsActivity : Activity() {
                     strokePaint.strokeWidth = 7f
                     canvas.drawLine(0f, h * 0.34f, w * 0.40f, h * 0.53f, strokePaint)
                     canvas.drawLine(w, h * 0.34f, w * 0.60f, h * 0.53f, strokePaint)
-                    if (pageIdx <= 2 || combined.contains("تابوت") || combined.contains("سلة")) {
+                    if (pageIdx <= 2 || combined.contains("تابوت") || combined.contains("سله")) {
                         paint.color = 0xFFB45309.toInt()
                         canvas.drawOval(w * 0.43f, h * 0.72f, w * 0.57f, h * 0.80f, paint)
                     }
@@ -4166,8 +4199,65 @@ class KidsActivity : Activity() {
                         paint.color = flowerCols[f % flowerCols.size]
                         canvas.drawCircle(w * (0.08f + f * 0.09f), h * (0.64f + (f % 2) * 0.05f), 8f, paint)
                     }
+                    // Story-specific overlays so every educational story gets its own recognisable scene
+                    val eduKind = when {
+                        combined.contains("نمل") || combined.contains("جندب") || combined.contains("قمح") || combined.contains("سنبله") -> 1
+                        combined.contains("كتاب") || combined.contains("قلم") || combined.contains("قرا") || combined.contains("مدرسه") || combined.contains("علم") -> 2
+                        combined.contains("زيتون") || combined.contains("شجره") || combined.contains("بستان") || combined.contains("حديقه") -> 3
+                        else -> 0
+                    }
+                    when (eduKind) {
+                        1 -> {
+                            paint.style = Paint.Style.FILL
+                            paint.color = 0xFF451A03.toInt()
+                            for (i in 0..4) {
+                                val ax = w * (0.32f + i * 0.075f)
+                                val ay = h * (0.80f - (i % 2) * 0.04f)
+                                canvas.drawOval(ax - 11f, ay - 7f, ax + 11f, ay + 7f, paint)
+                                canvas.drawCircle(ax - 14f, ay - 7f, 6f, paint)
+                            }
+                            paint.color = 0xFFCA8A04.toInt()
+                            for (i in 0..2) {
+                                val wx = w * (0.66f + i * 0.06f)
+                                canvas.drawRect(wx - 3f, h * 0.62f, wx + 3f, h * 0.86f, paint)
+                                canvas.drawOval(wx - 8f, h * 0.54f, wx + 12f, h * 0.64f, paint)
+                            }
+                        }
+                        2 -> {
+                            paint.style = Paint.Style.FILL
+                            paint.color = 0xFFFFFBEB.toInt()
+                            canvas.drawRoundRect(w * 0.30f, h * 0.48f, w * 0.50f, h * 0.74f, 14f, 14f, paint)
+                            canvas.drawRoundRect(w * 0.50f, h * 0.48f, w * 0.70f, h * 0.74f, 14f, 14f, paint)
+                            paint.color = 0xFF1D4ED8.toInt()
+                            canvas.drawRect(w * 0.493f, h * 0.48f, w * 0.507f, h * 0.74f, paint)
+                            strokePaint.color = 0xFF94A3B8.toInt()
+                            strokePaint.strokeWidth = 4f
+                            for (l in 0..3) {
+                                val ly = h * (0.54f + l * 0.048f)
+                                canvas.drawLine(w * 0.33f, ly, w * 0.47f, ly, strokePaint)
+                                canvas.drawLine(w * 0.53f, ly, w * 0.67f, ly, strokePaint)
+                            }
+                        }
+                        3 -> {
+                            paint.style = Paint.Style.FILL
+                            paint.color = 0xFF78350F.toInt()
+                            canvas.drawRect(w * 0.46f, h * 0.50f, w * 0.54f, h * 0.76f, paint)
+                            paint.color = 0xFF4D7C0F.toInt()
+                            canvas.drawCircle(w * 0.50f, h * 0.44f, 72f, paint)
+                            canvas.drawCircle(w * 0.40f, h * 0.50f, 46f, paint)
+                            canvas.drawCircle(w * 0.60f, h * 0.50f, 46f, paint)
+                            paint.color = 0xFF1A2E05.toInt()
+                            for (o in 0..7) {
+                                val ox = w * 0.50f + ((o * 37) % 110 - 55)
+                                val oy = h * 0.46f + ((o * 53) % 80 - 40)
+                                canvas.drawCircle(ox, oy, 7f, paint)
+                            }
+                        }
+                        else -> { }
+                    }
                 }
             }
+            canvas.restore()
         }
     }
 

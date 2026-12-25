@@ -72,6 +72,31 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
         private const val DOCK_ICON_META_PREFS = "dock_icon_meta"
         private const val DOCK_ICON_CACHE_DIR = "dock_icons"
+        private val crashLoggerInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** Writes the last uncaught crash to filesDir/crash_last.txt so the next launch can show/report it. */
+        fun installCrashLogger(context: Context) {
+            if (!crashLoggerInstalled.compareAndSet(false, true)) return
+            try {
+                val appCtx = context.applicationContext ?: context
+                val prev = Thread.getDefaultUncaughtExceptionHandler()
+                Thread.setDefaultUncaughtExceptionHandler { t, e ->
+                    try {
+                        val text = buildString {
+                            append("time=").append(System.currentTimeMillis()).append('\n')
+                            append("thread=").append(t?.name).append('\n')
+                            append(android.util.Log.getStackTraceString(e)).append('\n')
+                        }
+                        java.io.File(appCtx.filesDir, "crash_last.txt").writeText(text)
+                    } catch (_: Throwable) { }
+                    if (prev != null) {
+                        prev.uncaughtException(t, e)
+                    } else {
+                        android.os.Process.killProcess(android.os.Process.myPid())
+                    }
+                }
+            } catch (_: Throwable) { }
+        }
         private val dominantColorCache = LruCache<String, Int>(64)
         private val dockDrawableCache = LruCache<String, Pair<Drawable?, Drawable?>>(64)
         private val dockBannerFlagCache = LruCache<String, Boolean>(64)
@@ -662,32 +687,75 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // First line: block the home UI until onboarding is complete, so the wizard
-        // is the very first screen with no flash of the launcher behind it.
-        SettingsStore.restorePersistentStateIfNeeded(this)
+        installCrashLogger(this)
+        try { SettingsStore.restorePersistentStateIfNeeded(this) } catch (_: Throwable) { }
         val skipOnce = intent?.getBooleanExtra(EXTRA_SKIP_ONBOARDING_ONCE, false) == true
         if (skipOnce) { try { intent?.removeExtra(EXTRA_SKIP_ONBOARDING_ONCE) } catch (_: Throwable) { } }
-        val onboardingDonePersisted = onboardingDoneInMemory || SettingsStore.hasCompletedSetupBefore(this)
+        val onboardingDonePersisted = onboardingDoneInMemory ||
+            try { SettingsStore.hasCompletedSetupBefore(this) } catch (_: Throwable) { false }
         if (!skipOnce && !onboardingDonePersisted) {
+            // Never close the HOME activity silently: keep the launcher alive behind the wizard and
+            // remember that the user was already greeted so a cold boot can never loop on onboarding.
             try {
-                startActivity(Intent(this, OnboardingActivity::class.java))
-            } catch (_: Throwable) {
-            }
-            finish()
-            try { overridePendingTransition(0, 0) } catch (_: Throwable) { }
-            return
+                SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_ONBOARDING_SKIPPED to true), broadcast = false, persist = false)
+            } catch (_: Throwable) { }
+            onboardingDoneInMemory = true
+            try { startActivity(Intent(this, OnboardingActivity::class.java)) } catch (_: Throwable) { }
         }
-        SettingsStore.ensureDefaults(this)
+        startHomeUiSafely()
+    }
+
+    /** Builds the home UI safely: a failing widget or prefs layer must never kill the HOME activity. */
+    private fun startHomeUiSafely() {
+        if (homeInitialized) return
+        try { SettingsStore.ensureDefaults(this) } catch (_: Throwable) { }
         onboardingDoneInMemory = true
-        if (!SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_ONBOARDINGDONE, false)) {
-            SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_ONBOARDINGDONE to true), broadcast = false, useApply = false, persist = false)
-        }
-        applyImmersiveFullscreen()
+        try {
+            if (!SettingsStore.getBooleanSafely(SettingsStore.prefs(this), SettingsStore.KEY_ONBOARDINGDONE, false)) {
+                SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_ONBOARDINGDONE to true), broadcast = false, useApply = false, persist = false)
+            }
+        } catch (_: Throwable) { }
+        try { applyImmersiveFullscreen() } catch (_: Throwable) { }
         // Keep the launcher screen awake so the TV does not blank it (black flash on idle).
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.decorView.setBackgroundColor(Color.rgb(14, 20, 34))
-        window.decorView.isSoundEffectsEnabled = false
-        initHomeUi()
+        try {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window.decorView.setBackgroundColor(Color.rgb(14, 20, 34))
+            window.decorView.isSoundEffectsEnabled = false
+        } catch (_: Throwable) { }
+        try {
+            initHomeUi()
+        } catch (t: Throwable) {
+            try {
+                java.io.File(filesDir, "crash_last.txt").writeText("initHomeUi\n" + android.util.Log.getStackTraceString(t))
+            } catch (_: Throwable) { }
+            try { showHomeFallbackView() } catch (_: Throwable) { }
+        }
+    }
+
+    /** Minimal usable screen shown only if initHomeUi() failed; OK retries the full build. */
+    private fun showHomeFallbackView() {
+        homeInitialized = false
+        val fallback = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(Color.rgb(10, 14, 24), Color.rgb(22, 32, 54))
+            )
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        val msg = TextView(this).apply {
+            text = "واحة التطبيقات\nاضغط OK لإعادة المحاولة"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnClickListener { try { startHomeUiSafely() } catch (_: Throwable) { } }
+        }
+        fallback.addView(msg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        try { setContentView(fallback) } catch (_: Throwable) { }
+        try { msg.requestFocus() } catch (_: Throwable) { }
     }
 
     @Suppress("DEPRECATION")
@@ -751,8 +819,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             isFocusable = false
             isClickable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            val instantBmp = SettingsStore.getCachedWallpaperBitmapOrNull()
-                ?: try { SettingsStore.loadWallpaperUnderlayBitmap(this@MainActivity) } catch (_: Throwable) { null }
+            val instantBmp = try { SettingsStore.getCachedWallpaperBitmapOrNull() } catch (_: Throwable) { null }
             if (instantBmp != null) {
                 setImageBitmap(instantBmp)
             }
@@ -1522,6 +1589,8 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         // Never reload WebView or force a full dock/prefs rebuild on HOME return (instant 0ms).
         if (homeInitialized) {
             updateHomeSetupButtonVisibility()
+        } else {
+            try { startHomeUiSafely() } catch (_: Throwable) { }
         }
     }
 
@@ -1529,15 +1598,15 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         super.onResume()
         isActivityResumed = true
         com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = true
-        applyImmersiveFullscreen()
+        try { applyImmersiveFullscreen() } catch (_: Throwable) { }
         try { clockWidget?.startTicking() } catch (_: Throwable) { }
         try { centerCard?.setHostPaused(false) } catch (_: Throwable) { }
         rescueHandler.removeCallbacks(adhkarRotateRunnable)
         rescueHandler.postDelayed(adhkarRotateRunnable, 22_000L)
-        syncWallpaperRotateTimer()
+        try { syncWallpaperRotateTimer() } catch (_: Throwable) { }
         try { nativeHome?.resumeAnimations() } catch (_: Throwable) { }
         try { smartNotifEngine?.start() } catch (_: Throwable) { }
-        resetScreensaverIdleTimer()
+        try { resetScreensaverIdleTimer() } catch (_: Throwable) { }
         if (homeInitialized) {
             val replayLightKeys: Set<String>
             synchronized(pendingLightCssVarsKeys) {
@@ -1573,19 +1642,21 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 try { clockWidget?.applySettings() } catch (_: Throwable) { }
                 try { centerCard?.applySettings() } catch (_: Throwable) { }
             }
-            AppUpdater.clearIfUpToDate(this)
-            updateHomeSetupButtonVisibility()
-            updateUpdateButtonVisibility()
-            updateRadioButton()
-            updateWifiStatusIndicator()
-            AppUpdater.checkIfDue(this) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+            try { AppUpdater.clearIfUpToDate(this) } catch (_: Throwable) { }
+            try { updateHomeSetupButtonVisibility() } catch (_: Throwable) { }
+            try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+            try { updateRadioButton() } catch (_: Throwable) { }
+            try { updateWifiStatusIndicator() } catch (_: Throwable) { }
+            try {
+                AppUpdater.checkIfDue(this) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            try { updateUpdateButtonVisibility() } catch (_: Throwable) { }
+                        }
                     }
                 }
-            }
-            ensureNativeFocus()
+            } catch (_: Throwable) { }
+            try { ensureNativeFocus() } catch (_: Throwable) { }
         }
     }
 
@@ -1602,6 +1673,11 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         try { smartNotifEngine?.pause() } catch (_: Throwable) { }
         rescueHandler.removeCallbacks(screensaverIdleRunnable)
         super.onPause()
+    }
+
+    override fun onStop() {
+        com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = false
+        super.onStop()
     }
 
     override fun onUserInteraction() {
@@ -4039,6 +4115,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     }
 
     override fun onDestroy() {
+        com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = false
         if (receiverRegistered) {
             try { unregisterReceiver(settingsReceiver) } catch (_: Throwable) { }
             receiverRegistered = false

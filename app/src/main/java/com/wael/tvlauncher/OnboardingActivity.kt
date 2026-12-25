@@ -374,6 +374,7 @@ class OnboardingActivity : Activity() {
             SettingsStore.KEY_SCREENSAVERSHOWPRAYERLINE to ssShowPrayerLine,
             SettingsStore.KEY_SCREENSAVERTICKERMODE to ssTickerMode,
             SettingsStore.KEY_SCREENSAVERTABS to JSONArray(ssTabs.toList()),
+            SettingsStore.KEY_ONBOARDING_SKIPPED to true,
             SettingsStore.KEY_ONBOARDINGDONE to markDone,
             SettingsStore.KEY_ONBOARDINGSTEP to 0
         )
@@ -912,7 +913,8 @@ class OnboardingActivity : Activity() {
     }
 
     private fun launchMain(markDone: Boolean, toast: String) {
-        if (markDone) MainActivity.onboardingDoneInMemory = true
+        // Either way the user has passed the wizard: MainActivity must never send them back to it on cold boot.
+        MainActivity.onboardingDoneInMemory = true
         try { Toast.makeText(this, toast, Toast.LENGTH_SHORT).show() } catch (_: Throwable) { }
         val i = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

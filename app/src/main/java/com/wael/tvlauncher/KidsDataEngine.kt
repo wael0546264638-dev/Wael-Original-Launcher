@@ -31,6 +31,9 @@ object KidsDataEngine {
     private const val KEY_CACHED_VIDEOS_PREFIX = "cloud_videos_v3_"
     private const val KEY_CACHED_SCENE_URL_PREFIX = "scene_url_v5_"
     private const val KEY_CACHED_TRIVIA = "cloud_trivia_v2"
+    // Bloom Library Arabic (public Parse catalog used by bloomlibrary.org, books are CC-BY open picture books)
+    private const val BLOOM_PARSE_APP_ID = "R6qNTeumQXjJCMutAJYAwPtip1qBulkFyLefkCE5"
+    private const val BLOOM_AR_LANGUAGE_POINTER = "0J1iw68Uux"
 
     private val networkExec = Executors.newFixedThreadPool(4)
 
@@ -696,6 +699,14 @@ object KidsDataEngine {
                     }
                 }
             } catch (_: Throwable) { }
+
+            // 4) Bloom Library Arabic (CC-BY illustrated picture books with real page-by-page art)
+            // 5) Hindawi / Safahat Arabic children stories (best-effort; silently skipped when unreachable)
+            if (page == 0) {
+                try { found.addAll(fetchBloomArabicStories(category, emojis, limit = 5)) } catch (_: Throwable) { }
+                try { found.addAll(fetchHindawiArabicStories(category, emojis, limit = 4)) } catch (_: Throwable) { }
+                found.removeAll { !isPureArabicScript(it.title) }
+            }
 
             // Cache any pure-Arabic open-library stories we got
             if (found.isNotEmpty()) {
@@ -1736,6 +1747,229 @@ object KidsDataEngine {
         IslamStepEntry("صلاة ٣", "🕌", "السجود لله", "أسجد وأقول: سبحان ربي الأعلى ثلاث مرات وأدعو الله", "prayer", 0xFF6D28D9.toInt()),
         IslamStepEntry("صلاة ٤", "🤲", "التشهد والتسليم", "أقرأ التشهد ثم أسلّم يميناً ويساراً: السلام عليكم ورحمة الله", "prayer", 0xFFB45309.toInt())
     )
+
+    // ---------------------------------------------------------------------------------------------
+    // BLOOM LIBRARY ARABIC + HINDAWI ILLUSTRATED STORIES
+    // ---------------------------------------------------------------------------------------------
+    private fun httpGetWithHeaders(urlStr: String, headers: Map<String, String>, timeoutMs: Int): String {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) WaelTVLauncherKids/1.1")
+            for ((k, v) in headers) setRequestProperty(k, v)
+        }
+        return try {
+            if (conn.responseCode !in 200..299) "" else conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Strips HTML/diacritics and keeps only pure-Arabic readable text; returns "" otherwise. */
+    private fun cleanArabicBookText(raw: String): String {
+        if (raw.isBlank()) return ""
+        val stripped = raw.replace(Regex("(?is)<[^>]+>"), " ")
+            .replace("&nbsp;", " ").replace("&amp;", "&").replace("&quot;", "\"")
+            .replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "")
+            .replace(Regex("\\s+"), " ").trim()
+        return if (stripped.length >= 8 && isPureArabicScript(stripped)) stripped else ""
+    }
+
+    /** Derives the public bloomharvest base folder from a Bloom book baseUrl. */
+    private fun bloomHarvesterBase(baseUrl: String): String? {
+        if (!baseUrl.startsWith("https://", ignoreCase = true)) return null
+        var n = baseUrl.trim()
+        if (n.endsWith("%2f", ignoreCase = true)) n = n.substring(0, n.length - 3)
+        val cut = n.lowercase().lastIndexOf("%2f")
+        if (cut <= 8) return null
+        val base = n.substring(0, cut).replaceFirst("BloomLibraryBooks", "bloomharvest") + "/"
+        return if (base.startsWith("https://") && base.contains("bloomharvest")) base else null
+    }
+
+    /** Extracts illustrated pages (Arabic text + page image URL) from the Bloom book's bloomdigital/index.htm. */
+    private fun parseBloomBookPages(hb: String, title: String, summary: String): List<Pair<String, String>> {
+        val pages = ArrayList<Pair<String, String>>()
+        try {
+            val html = httpGet(hb + "bloomdigital%2findex.htm", timeoutMs = 9000)
+            if (html.isNotBlank()) {
+                val chunks = html.split(Regex("(?i)(?=<div[^>]+class=\"[^\"]*bloom-page)"))
+                val imgRegex = Regex("(image_[A-Za-z0-9_\\-]+\\.(?:jpg|jpeg|png|webp))", RegexOption.IGNORE_CASE)
+                val pageOpening = Regex("(?i)<div[^>]+class=\"[^\"]*bloom-page")
+                var guard = 0
+                for (chunk in chunks) {
+                    if (guard >= 60) break
+                    if (!pageOpening.containsMatchIn(chunk)) continue
+                    guard++
+                    val imgName = imgRegex.find(chunk)?.groupValues?.get(1)
+                    val text = chunk
+                        .replace(Regex("(?is)<style[^>]*>.*?</style>"), " ")
+                        .replace(Regex("(?is)<script[^>]*>.*?</script>"), " ")
+                        .replace(Regex("(?is)<head[^>]*>.*?</head>"), " ")
+                        .replace(Regex("(?s)<[^>]+>"), " ")
+                        .replace("&nbsp;", " ").replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"")
+                        .replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "")
+                        .replace(Regex("\\s+"), " ").trim()
+                    val arabicText = if (text.length >= 18 && isPureArabicScript(text)) text else ""
+                    if (imgName == null && arabicText.isBlank()) continue
+                    val para = arabicText.ifBlank { "تأمل الصورة الجميلة في هذه الصفحة من قصة «$title»." }
+                    val imgUrl = if (imgName != null) hb + "bloomdigital%2f" + imgName else ""
+                    pages.add(para to imgUrl)
+                }
+            }
+        } catch (_: Throwable) { }
+        if (pages.isEmpty()) {
+            val fallback = splitIntoKidsParagraphs(summary)
+                .ifEmpty { listOf("كتاب مصوّر عربي بعنوان «$title» من مكتبة Bloom Library المفتوحة للأطفال.") }
+            val coverUrl = hb + "thumbnail-256.png"
+            fallback.take(6).forEachIndexed { idx, txt ->
+                pages.add(txt to if (idx == 0) coverUrl else "")
+            }
+        }
+        return pages
+    }
+
+    private fun fetchBloomArabicStories(category: String, emojis: List<String>, limit: Int = 5): List<KidsStory> {
+        val out = ArrayList<KidsStory>()
+        try {
+            val whereJson = "{\"langPointers\":{\"\$in\":[{\"__type\":\"Pointer\",\"className\":\"language\",\"objectId\":\"$BLOOM_AR_LANGUAGE_POINTER\"}]}}"
+            val where = URLEncoder.encode(whereJson, "UTF-8")
+            val url = "https://server.bloomlibrary.org/parse/classes/books?where=$where&limit=30&order=-updatedAt"
+            val body = httpGetWithHeaders(
+                url,
+                mapOf("X-Parse-Application-Id" to BLOOM_PARSE_APP_ID, "Accept" to "application/json"),
+                9000
+            )
+            if (body.isBlank()) return out
+            val arr = JSONObject(body).optJSONArray("results") ?: return out
+            val seen = LinkedHashSet<String>()
+            for (i in 0 until arr.length()) {
+                if (out.size >= limit) break
+                val b = arr.optJSONObject(i) ?: continue
+                if (!b.optString("harvestState", "").equals("Done", ignoreCase = true)) continue
+                val lic = b.optString("license", "").trim().lowercase()
+                if (!(lic.startsWith("cc-") || lic.contains("public"))) continue
+                val objId = b.optString("objectId", "").trim()
+                if (objId.isBlank() || !seen.add(objId)) continue
+                val arTitle = try { JSONObject(b.optString("allTitles", "{}")).optString("ar", "").trim() } catch (_: Throwable) { "" }
+                val title = (arTitle.ifBlank { b.optString("title", "").trim() }).replace(Regex("\\s+"), " ")
+                if (title.length < 2 || !isPureArabicScript(title)) continue
+                val hb = bloomHarvesterBase(b.optString("baseUrl", "")) ?: continue
+                val summary = cleanArabicBookText(b.optString("summary", ""))
+                val pages = parseBloomBookPages(hb, title, summary)
+                if (pages.isEmpty()) continue
+                val safePages = pages.take(12)
+                val paras = safePages.map { it.first }
+                val sceneQ = safePages.mapIndexed { idx, (_, imgUrl) ->
+                    if (imgUrl.startsWith("https://")) "bloom:$imgUrl" else "bloom_scene_${objId}_$idx"
+                }
+                out.add(
+                    KidsStory(
+                        id = "bloom_${category}_$objId",
+                        category = category,
+                        title = title.take(70),
+                        moral = categoryMorals[category].orEmpty(),
+                        emoji = emojis[(out.size + 2) % emojis.size],
+                        paragraphs = paras,
+                        sceneQueries = sceneQ,
+                        imageUrl = "",
+                        isCloud = true
+                    )
+                )
+            }
+        } catch (_: Throwable) { }
+        return out
+    }
+
+    private fun decodeBasicHtml(s: String): String =
+        s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&#39;", "'")
+            .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
+
+    private fun absHttpUrl(base: String, raw: String): String {
+        val href = raw.trim()
+        if (href.isBlank()) return ""
+        return try {
+            when {
+                href.startsWith("https://", true) -> href
+                href.startsWith("http://", true) -> "https://" + href.substring(7)
+                href.startsWith("//") -> "https:$href"
+                href.startsWith("/") -> URL(URL(base), href).toString()
+                else -> ""
+            }
+        } catch (_: Throwable) { "" }
+    }
+
+    private fun fetchHindawiArabicStories(category: String, emojis: List<String>, limit: Int = 4): List<KidsStory> {
+        val out = ArrayList<KidsStory>()
+        try {
+            val base = "https://www.hindawi.org"
+            val listHtml = httpGetWithHeaders(
+                "$base/books/categories/children.stories/",
+                mapOf("Accept" to "text/html,application/xhtml+xml", "Accept-Language" to "ar,en;q=0.6"),
+                9000
+            )
+            if (listHtml.length < 500) return out
+            val pathRegex = Regex("href=\"(?:https?://(?:www\\.)?(?:hindawi\\.org|safahat\\.org))?(/books/[0-9]+/)\"", RegexOption.IGNORE_CASE)
+            val paths = LinkedHashSet<String>()
+            for (m in pathRegex.findAll(listHtml)) {
+                paths.add(m.groupValues[1])
+                if (paths.size >= 14) break
+            }
+            for (path in paths) {
+                if (out.size >= limit) break
+                try {
+                    val pageHtml = httpGetWithHeaders("$base$path", mapOf("Accept" to "text/html", "Accept-Language" to "ar"), 9000)
+                    if (pageHtml.length < 400) continue
+                    val ogTitle = Regex("<meta[^>]+property=\"og:title\"[^>]+content=\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(pageHtml)?.groupValues?.get(1).orEmpty()
+                    val docTitle = Regex("(?is)<title>(.*?)</title>").find(pageHtml)?.groupValues?.get(1).orEmpty()
+                    val cleanTitle = decodeBasicHtml(ogTitle.ifBlank { docTitle })
+                        .substringBefore(" - ").substringBefore(" | ").substringBefore(" – ").trim()
+                    if (cleanTitle.length < 2 || !isPureArabicScript(cleanTitle)) continue
+                    val bookId = path.trim('/').replace('/', '_')
+                    val ogImg = Regex("<meta[^>]+property=\"og:image\"[^>]+content=\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(pageHtml)?.groupValues?.get(1).orEmpty()
+                    val cover = absHttpUrl(base, decodeBasicHtml(ogImg))
+                    val descRaw = Regex("<meta[^>]+(?:name|property)=\"(?:description|og:description)\"[^>]+content=\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(pageHtml)?.groupValues?.get(1).orEmpty()
+                    val desc = cleanArabicBookText(decodeBasicHtml(descRaw))
+                    val imgRegex = Regex("(?:src|data-src|href)=\"([^\"]+\\.(?:jpg|jpeg|png|webp))\"", RegexOption.IGNORE_CASE)
+                    val imgs = LinkedHashSet<String>()
+                    for (m in imgRegex.findAll(pageHtml)) {
+                        val u = absHttpUrl(base, decodeBasicHtml(m.groupValues[1]))
+                        if (u.startsWith("https://") && !u.contains("logo", true) && !u.contains("icon", true) && !u.contains("avatar", true)) imgs.add(u)
+                        if (imgs.size >= 12) break
+                    }
+                    val imgList = imgs.toList()
+                    val paras = ArrayList<String>()
+                    val pRegex = Regex("(?is)<p[^>]*>(.*?)</p>")
+                    for (m in pRegex.findAll(pageHtml)) {
+                        val t = cleanArabicBookText(decodeBasicHtml(m.groupValues[1].replace(Regex("(?s)<[^>]+>"), " ")))
+                        if (t.length >= 30) paras.add(t)
+                        if (paras.size >= 10) break
+                    }
+                    if (paras.isEmpty()) paras.addAll(splitIntoKidsParagraphs(desc).take(6))
+                    if (paras.isEmpty()) continue
+                    val safeParas = paras.take(10)
+                    val queries = safeParas.indices.map { i ->
+                        val url = imgList.getOrNull(i) ?: if (i == 0) cover else ""
+                        if (url.startsWith("https://")) "hindawi:$url" else "hindawi_scene_${bookId}_$i"
+                    }
+                    out.add(
+                        KidsStory(
+                            id = "hindawi_${category}_$bookId",
+                            category = category,
+                            title = cleanTitle.take(70),
+                            moral = categoryMorals[category].orEmpty(),
+                            emoji = emojis[(out.size + 4) % emojis.size],
+                            paragraphs = safeParas,
+                            sceneQueries = queries,
+                            imageUrl = "",
+                            isCloud = true
+                        )
+                    )
+                } catch (_: Throwable) { }
+            }
+        } catch (_: Throwable) { }
+        return out
+    }
 
     // ---------------------------------------------------------------------------------------------
     // HTTP & BITMAP HELPERS

@@ -265,6 +265,7 @@ object SettingsStore {
     const val KEY_SETTINGSGROUPSEC = "settingsGroupSec"
     const val KEY_SETTINGSLASTGROUP = "settingsLastGroup"
     const val KEY_ONBOARDINGDONE = "onboardingDone"
+    const val KEY_ONBOARDING_SKIPPED = "onboardingSkipped"
     const val KEY_ONBOARDINGSTEP = "onboardingStep"
     const val KEY_NOTIFICATIONSENABLED = "notificationsEnabled"
     const val KEY_NOTIFTASKS = "notifTasks"
@@ -613,6 +614,7 @@ object SettingsStore {
             restorePersistentStateIfNeeded(context)
             val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             if (getBooleanSafely(sp, KEY_ONBOARDINGDONE, false)) return true
+            if (getBooleanSafely(sp, KEY_ONBOARDING_SKIPPED, false)) return true
             if (getBooleanSafely(sp, KEY_DOCK_CONFIGURED, false)) return true
             val wp = webPrefs(context)
             val webRaw = wp.getString(KEY_WEB_PREFS_JSON, "") ?: ""
@@ -651,6 +653,7 @@ object SettingsStore {
             if (hasPrefs) {
                 // Guard onboarding flag against accidental reset on upgrades when user data is intact.
                 if (!getBooleanSafely(sp, KEY_ONBOARDINGDONE, false) &&
+                    !getBooleanSafely(sp, KEY_ONBOARDING_SKIPPED, false) &&
                     (getBooleanSafely(sp, KEY_DOCK_CONFIGURED, false) || (wp.getString(KEY_WEB_PREFS_JSON, "")?.trim()?.length ?: 0) > 2)
                 ) {
                     sp.edit().putBoolean(KEY_ONBOARDINGDONE, true).commit()
@@ -718,6 +721,17 @@ object SettingsStore {
         savePersistentState(context.applicationContext)
     }
 
+    /** Strips bulky non-essential history keys from the web-prefs JSON before writing the backup file. */
+    private fun trimmedWebPrefsForBackup(context: Context): String {
+        val raw = getWebPrefsJson(context)
+        if (raw.isBlank() || !raw.contains(KEY_WALLPAPER_SEEN_URLS)) return raw
+        return try {
+            org.json.JSONObject(raw).apply { remove(KEY_WALLPAPER_SEEN_URLS) }.toString()
+        } catch (_: Throwable) {
+            raw
+        }
+    }
+
     /** Atomically save SharedPreferences + Dock snapshot to internal filesDir AND app-external silent backup. */
     @Synchronized
     fun savePersistentState(context: Context) {
@@ -726,7 +740,7 @@ object SettingsStore {
             val dockSp = context.getSharedPreferences("dock", Context.MODE_PRIVATE)
             val pObj = org.json.JSONObject()
             for ((k, v) in sp.all) {
-                if (k == KEY_WEB_PREFS_JSON || v == null) continue
+                if (k == KEY_WEB_PREFS_JSON || k == KEY_WALLPAPER_SEEN_URLS || v == null) continue
                 when (v) {
                     is Boolean, is Int, is Long, is Double, is String -> pObj.put(k, v)
                     is Float -> pObj.put(k, v.toDouble())
@@ -736,7 +750,7 @@ object SettingsStore {
             val root = org.json.JSONObject().apply {
                 put("version", 2)
                 put("updatedAt", System.currentTimeMillis())
-                put("webPrefsJson", getWebPrefsJson(context))
+                put("webPrefsJson", trimmedWebPrefsForBackup(context))
                 put("dockApps", dockSp.getString("dock_apps", "") ?: "")
                 put("prefs", pObj)
             }
@@ -1062,11 +1076,18 @@ object SettingsStore {
                 edit.putLong("__last_updated_ms", ts)
                 putCacheValue("__last_updated_ms", ts)
             }
+            // Keep the bulky 500-URL anti-repeat log out of the hot web-prefs JSON file.
+            webObj.remove(KEY_WALLPAPER_SEEN_URLS)
             putWebPrefsJson(context, webObj.toString(), commitSync = commitSync)
             if (commitSync) edit.commit() else edit.apply()
             if (persist) {
-                if (useApply && !commitSync) {
-                    Thread { try { savePersistentState(context) } catch (_: Throwable) { } }.start()
+                val onMainThread = try {
+                    android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+                } catch (_: Throwable) { false }
+                // Never block the UI thread on the big backup file: move it to a worker thread.
+                if ((useApply || onMainThread) && !commitSync) {
+                    val appCtx = context.applicationContext ?: context
+                    Thread { try { savePersistentState(appCtx) } catch (_: Throwable) { } }.start()
                 } else {
                     savePersistentState(context)
                 }
