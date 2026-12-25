@@ -3889,7 +3889,11 @@ class SettingsActivity : Activity() {
             val enabled = mode == "on"
             SettingsStore.updatePrefs(this, mapOf(SettingsStore.KEY_WALLPAPER_AUTOREFILL to enabled), broadcast = false)
             markSessionDirty(SettingsStore.KEY_WALLPAPER_AUTOREFILL)
-            wpFetchStatus = if (enabled) "✓ التجديد التلقائي للدفعة مفعّل ومستمر" else "تم إيقاف التجديد التلقائي للدفعة"
+            if (enabled) {
+                // Immediately fetch a fresh batch of 20 high-resolution wallpapers in the background.
+                SettingsStore.ensureAutoRefillBatchAsync(applicationContext, force = true)
+            }
+            wpFetchStatus = if (enabled) "✓ التجديد التلقائي مفعّل — جارٍ جلب دفعة من 20 صورة عالية الدقة الآن" else "تم إيقاف التجديد التلقائي للدفعة"
             rerenderKeepFocus("chip:التجديد التلقائي للدفعة عند انتهائها:$mode")
         }
 

@@ -367,6 +367,52 @@ object KidsDataEngine {
         )
     )
 
+    /** Extra paginated cloud topics so the open library keeps growing into hundreds of stories. */
+    private val extraCloudTopics: Map<String, List<String>> = mapOf(
+        "religious" to listOf(
+            "قصة النبي آدم وحواء", "قصة النبي نوح", "قصة النبي هود", "قصة النبي صالح والناقة", "قصة النبي إبراهيم والخليل",
+            "قصة النبي لوط", "قصة النبي إسماعيل والذبيح", "قصة النبي إسحاق", "قصة النبي يعقوب", "قصة النبي يوسف والأحلام",
+            "قصة النبي شعيب", "قصة النبي أيوب والصبر", "قصة النبي ذو الكفل", "قصة النبي موسى والعصا", "قصة النبي هارون",
+            "قصة النبي داود والزبور", "قصة النبي سليمان والهدهد", "قصة النبي إلياس", "قصة النبي اليسع", "قصة النبي يونس",
+            "قصة النبي زكريا", "قصة النبي يحيى", "قصة النبي عيسى", "قصة النبي محمد ﷺ", "قصة الإسراء والمعراج",
+            "قصة الهجرة إلى المدينة", "قصة غزوة أحد", "قصة غزوة الخندق", "قصة صلح الحديبية", "قصة فتح خيبر",
+            "قصة غزوة حنين", "قصة غزوة تبوك", "قصة وفاة النبي ﷺ", "أبو بكر الصديق", "عمر بن الخطاب",
+            "عثمان بن عفان", "علي بن أبي طالب", "خديجة بنت خويلد", "عائشة رضي الله عنها", "فاطمة الزهراء",
+            "أنس بن مالك", "عبد الله بن مسعود", "معاذ بن جبل", "أبو هريرة", "الزبير بن العوام",
+            "طلحة بن عبيد الله", "سعد بن أبي وقاص", "سلمان الفارسي", "صهيب الرومي", "أسماء بنت أبي بكر",
+            "المسجد الحرام", "المسجد النبوي الشريف", "المسجد الأقصى المبارك", "غار حراء", "غار ثور",
+            "جبل أحد", "وادي بدر", "زمزم والمقام", "الحجر الأسود", "الركن اليماني"
+        ),
+        "adventure" to listOf(
+            "رحلة ابن بطوطة", "رحلة ابن جبير", "السندباد", "علاء الدين والمصباح", "علي بابا والأربعين حرامي",
+            "حكاية الشاطر حسن", "كليلة ودمنة والأسد والثور", "مغامرة في جزيرة الكنز", "رحلة إلى قاع المحيط", "استكشاف الكهوف العجيبة",
+            "جبال الأنديز", "جبال الهيمالايا", "صحراء النفوذ", "صحراء الربع الخالي", "واحة الأحساء",
+            "شلالات فيكتوريا", "شلالات أنجل", "نهر الأمازون", "نهر الكونغو", "نهر اليانغتسي",
+            "غابات الصنوبر", "غابات إندونيسيا المطيرة", "سهول السافانا", "القطب الجنوبي", "القطب الشمالي",
+            "الشعب المرجانية", "البحر الأحمر", "البحر المتوسط", "المحيط الأطلسي", "المحيط الهندي",
+            "جزيرة موريشيوس", "جزيرة جاوة", "جزيرة مدغشقر", "جزيرة قبرص", "جزر المالديف",
+            "البركان النشط", "الزلزال العظيم", "العاصفة الرعدية", "الإعصار المدمر", "الشمس عند الشروق",
+            "كسوف الشمس", "خسوف القمر", "المذنب اللامع", "النيازك والشهب", "المجرة الحلزونية",
+            "كوكب عطارد", "كوكب الزهرة", "كوكب الأرض", "كوكب المريخ", "كوكب المشتري",
+            "كوكب زحل", "كوكب أورانوس", "كوكب نبتون", "القمر والمد والجزر", "محطة الفضاء الدولية",
+            "الصاروخ الفضائي", "الطائرة النفاثة", "القطار السريع", "السفينة الشراعية", "الغواصة الحديثة"
+        ),
+        "educational" to listOf(
+            "أهمية القراءة", "مهارة الاستماع", "الكتابة الجميلة", "تعلم اللغات", "اللغة العربية الفصحى",
+            "النحو المبسط", "الخط العربي", "الإملاء الصحيح", "أهمية الصدق", "الأمانة في القول والعمل",
+            "بر الوالدين", "صلة الأرحام", "احترام المعلم", "النظافة الشخصية", "غسل اليدين",
+            "تنظيف الأسنان", "الغذاء الصحي", "الفواكه المفيدة", "الخضروات الملونة", "شرب الماء",
+            "النوم المبكر", "الرياضة اليومية", "المشي والجري", "ألعاب التركيز", "الحذر في الشارع",
+            "سلامة المرور", "الدفاع المدني", "عدم إهدار الماء", "ترشيد الكهرباء", "إعادة التدوير",
+            "زراعة الأشجار", "رعاية الحيوان", "النحل والعسل", "دورة حياة الفراشة", "الحواس الخمس",
+            "الجهاز الهضمي", "الجهاز التنفسي", "القلب والنبض", "الهيكل العظمي", "العضلات والحركة",
+            "المادة وتغيراتها", "الحالات الثلاث للماء", "الطقس والفصول", "الأرض والبراكين", "الجبال والسهول",
+            "الخريطة والبوصلة", "القارات والمحيطات", "دول العالم العربية", "علم الفلك المسلم", "ابن الهيثم",
+            "الخوارزمي", "ابن سينا", "ابن النفيس", "جابر بن حيان", "البيروني",
+            "عباس بن فرناس", "الجزري", "فاطمة الفهرية", "الخط الكوفي", "المكتبات القديمة"
+        )
+    )
+
     private val categoryEmojis = mapOf(
         "religious" to listOf("🕌", "🌙", "⭐", "📜", "✨", "🌿"),
         "adventure" to listOf("🦅", "🚢", "🐠", "🔭", "🗺️", "🏔️"),
@@ -420,7 +466,7 @@ object KidsDataEngine {
         onResult: (List<KidsStory>, Boolean) -> Unit
     ) {
         networkExec.execute {
-            val pool = cloudTopicPools[category].orEmpty()
+            val pool = (cloudTopicPools[category].orEmpty() + extraCloudTopics[category].orEmpty()).distinct()
             val start = (page * pageSize).coerceAtLeast(0)
             if (start >= pool.size) {
                 onResult(getCachedStories(context, category), false)
@@ -737,7 +783,8 @@ object KidsDataEngine {
                 val combined = (getCachedStories(context, category) + found + wikiMerged)
                     .filter { isPureArabicScript(it.title) }
                     .distinctBy { it.id }
-                onResult(combined, wikiHasMore || found.isNotEmpty())
+                val more = wikiHasMore || found.isNotEmpty() || page < 12
+                onResult(combined, more)
             }
             } catch (_: Throwable) {
                 // A failing external source must never kill the stories library.
@@ -895,7 +942,9 @@ object KidsDataEngine {
         paragraphText: String = "",
         pageIdx: Int = 0
     ) {
-        if (!directUrl.startsWith("https://")) return
+        val hasDirect = directUrl.startsWith("https://")
+        val hasPageArt = sceneQuery.startsWith("bloom:") || sceneQuery.startsWith("hindawi:") || sceneQuery.startsWith("archive:")
+        if (!hasDirect && !hasPageArt) return
         loadSceneImageAsync(
             context = context,
             directUrl = directUrl,
@@ -917,8 +966,9 @@ object KidsDataEngine {
         pageIdx: Int = 0,
         onLoaded: (Bitmap?) -> Unit
     ) {
-        // Starter stories use native 0ms vector Canvas scenes (zero failed requests, zero random art!)
-        if (!directUrl.startsWith("https://") && !sceneQuery.startsWith("archive:")) {
+        // Allow real Wikimedia/Wikipedia artwork lookup even when there is no direct page-art URL.
+        val hasSearchContext = storyTitle.isNotBlank() || paragraphText.isNotBlank() || sceneQuery.isNotBlank()
+        if (!directUrl.startsWith("https://") && !sceneQuery.startsWith("archive:") && !hasSearchContext) {
             onLoaded(null)
             return
         }
@@ -947,9 +997,27 @@ object KidsDataEngine {
                 prefs.getString("$KEY_CACHED_SCENE_URL_PREFIX$cacheKey", null)
                     ?.takeIf { it.startsWith("https://") }
                     ?.let { candidates.add(it) }
+                // Find a real topic-matched picture (Wikimedia Commons / Arabic Wikipedia) when no direct art URL exists.
+                if (candidates.isEmpty()) {
+                    val q = when {
+                        sceneQuery.count { it == ' ' } >= 1 && !sceneQuery.contains("_scene_") -> "$sceneQuery $storyTitle"
+                        else -> "$storyTitle $paragraphText"
+                    }.replace(Regex("\\s+"), " ").trim()
+                    try { resolveSceneImageUrlOnline(q) } catch (_: Throwable) { null }?.let { candidates.add(it) }
+                }
 
                 for (cand in candidates.distinct()) {
-                    val bytes = httpGetBytes(cand, timeoutMs = 8500)
+                    val referer = try {
+                        val uu = URL(cand)
+                        when {
+                            uu.host.contains("wikimedia") || uu.host.contains("wikipedia") -> "https://commons.wikimedia.org/"
+                            uu.host.contains("archive.org") -> "https://archive.org/"
+                            uu.host.contains("storyweaver") -> "https://storyweaver.org.in/"
+                            uu.host.contains("bloomlibrary") || uu.host.contains("bloomharvest") -> "https://bloomlibrary.org/"
+                            else -> "${uu.protocol}://${uu.host}/"
+                        }
+                    } catch (_: Throwable) { "" }
+                    val bytes = httpGetBytes(cand, timeoutMs = 8500, referer = referer)
                     if (bytes != null && bytes.size > 4096) {
                         val bmp = decodeSampled(bytes, 1024, 576)
                         if (bmp != null && bmp.width >= 200 && bmp.height >= 160) {
@@ -1498,6 +1566,79 @@ object KidsDataEngine {
                 )
             )
         }
+        // Extra first-letter questions + general facts so the bank always holds 250+ living questions.
+        val firstLetterWords = listOf(
+            "أسد" to "أ", "بطة" to "ب", "تفاحة" to "ت", "ثعلب" to "ث", "جمل" to "ج",
+            "حصان" to "ح", "خروف" to "خ", "ديك" to "د", "ذئب" to "ذ", "رمان" to "ر",
+            "زرافة" to "ز", "سمكة" to "س", "شمس" to "ش", "صقر" to "ص", "ضفدع" to "ض",
+            "طائرة" to "ط", "ظرف" to "ظ", "عصفور" to "ع", "غزال" to "غ", "فيل" to "ف",
+            "قمر" to "ق", "كتاب" to "ك", "ليمون" to "ل", "موز" to "م", "نحلة" to "ن",
+            "هلال" to "هـ", "وردة" to "و", "يد" to "ي"
+        )
+        val letterChoices = listOf("أ","ب","ت","ث","ج","ح","خ","د","ذ","ر","ز","س","ش","ص","ض","ط","ظ","ع","غ","ف","ق","ك","ل","م","ن","هـ","و","ي")
+        firstLetterWords.forEachIndexed { idx, (w, first) ->
+            val distract = letterChoices.filter { it != first }.shuffled(java.util.Random(idx * 67L + 3)).take(3)
+            val opts = (listOf(first) + distract).shuffled(java.util.Random(idx * 71L + 5))
+            all.add(
+                QuizQuestion(
+                    id = "gen_first_$idx",
+                    category = "الحروف والأرقام",
+                    difficulty = if (idx < 14) "easy" else "medium",
+                    prompt = "مَا الحَرْفُ الأَوَّلُ مِنْ كَلِمَةِ «$w»؟",
+                    options = opts,
+                    correctIndex = opts.indexOf(first)
+                )
+            )
+        }
+        val factTriples = listOf(
+            Triple("مَا لَوْنُ المَوْزِ النَّاضِجِ؟", "أَصْفَرُ", listOf("أَحْمَرُ", "أَزْرَقُ", "أَبْيَضُ")),
+            Triple("مَا الحَيَوَانُ الَّذِي يُعْطِينَا الحَلِيبَ؟", "البَقَرَةُ", listOf("الأَسَدُ", "الصَّقْرُ", "النَّمِرُ")),
+            Triple("كَمْ عَدَدُ أَيَّامِ الأُسْبُوعِ؟", "سَبْعَةٌ", listOf("خَمْسَةٌ", "سِتَّةٌ", "تِسْعَةٌ")),
+            Triple("مَا هُوَ الفَصْلُ الأَكْثَرُ حَرَارَةً؟", "الصَّيْفُ", listOf("الشِّتَاءُ", "الخَرِيفُ", "الرَّبِيعُ")),
+            Triple("مَا لَوْنُ السَّمَاءِ الصَّافِيَةِ نَهَارًا؟", "الأَزْرَقُ", listOf("الأَحْمَرُ", "الأَصْفَرُ", "الأَسْوَدُ")),
+            Triple("مَاذَا تَأْخُذُ النَّحْلَةُ مِنَ الزُّهُورِ؟", "الرَّحِيقَ", listOf("الحِجَارَةَ", "الرِّمَالَ", "الخَشَبَ")),
+            Triple("كَمْ عَدَدُ أَرْجُلِ العَنْكَبُوتِ؟", "ثَمَانِيَةٌ", listOf("أَرْبَعَةٌ", "سِتَّةٌ", "عَشَرَةٌ")),
+            Triple("مَا هُوَ أَكْبَرُ حَيَوَانٍ بَرِّيٍّ؟", "الفِيلُ", listOf("القِطُّ", "الأَرْنَبُ", "الفَأْرُ")),
+            Triple("مَا الحَيَوَانُ الَّذِي يُسَمَّى سَفِينَةَ الصَّحْرَاءِ؟", "الجَمَلُ", listOf("الحِصَانُ", "البَقَرَةُ", "الخَرُوفُ")),
+            Triple("مَا هُوَ أَبْرَدُ فُصُولِ السَّنَةِ؟", "الشِّتَاءُ", listOf("الصَّيْفُ", "الرَّبِيعُ", "الخَرِيفُ")),
+            Triple("مَا هِيَ عَاصِمَةُ السُّعُودِيَّةِ؟", "الرِّيَاضُ", listOf("جُدَّةُ", "مَكَّةُ", "الدَّمَّامُ")),
+            Triple("مَا هِيَ عَاصِمَةُ الأُرْدُنِّ؟", "عَمَّانُ", listOf("إِرْبِدُ", "العَقَبَةُ", "مَادَبَا")),
+            Triple("مَا هِيَ عَاصِمَةُ سُورِيَا؟", "دِمَشْقُ", listOf("حَلَبُ", "حِمْصُ", "اللَّاذِقِيَّةُ")),
+            Triple("مَا هِيَ عَاصِمَةُ العِرَاقِ؟", "بَغْدَادُ", listOf("البَصْرَةُ", "المَوْصِلُ", "أَرْبِيلُ")),
+            Triple("مَا هِيَ عَاصِمَةُ مِصْرَ؟", "القَاهِرَةُ", listOf("الإِسْكَنْدَرِيَّةُ", "أَسْوَانُ", "الأَقْصُرُ")),
+            Triple("مَا هِيَ عَاصِمَةُ لُبْنَانَ؟", "بَيْرُوتُ", listOf("طَرَابُلُسُ", "صَيْدَا", "صُورُ")),
+            Triple("مَا هِيَ عَاصِمَةُ اليَمَنِ؟", "صَنْعَاءُ", listOf("عَدَنٌ", "تَعِزُّ", "الحُدَيْدَةُ")),
+            Triple("مَا هِيَ عَاصِمَةُ السُّودَانِ؟", "الخُرْطُومُ", listOf("أُمُّ دُرْمَانَ", "بُورْتُ سُودَانُ", "كَسَلَا")),
+            Triple("مَا هِيَ عَاصِمَةُ تُونِسَ؟", "تُونِسُ", listOf("صَفَاقِسُ", "سُوسَةُ", "قَابِسُ")),
+            Triple("مَا هِيَ عَاصِمَةُ الجَزَائِرِ؟", "الجَزَائِرُ", listOf("وَهْرَانُ", "قَسَنْطِينَةُ", "عَنَّابَةُ")),
+            Triple("مَا هِيَ عَاصِمَةُ المَغْرِبِ؟", "الرِّبَاطُ", listOf("الدَّارُ البَيْضَاءُ", "مَرَّاكُشُ", "فَاسُ")),
+            Triple("مَا هِيَ عَاصِمَةُ لِيبِيَا؟", "طَرَابُلُسُ", listOf("بِنْغَازِي", "سَبْهَا", "مِصْرَاطَةُ")),
+            Triple("مَا هُوَ أَكْبَرُ مُحِيطٍ فِي العَالَمِ؟", "المُحِيطُ الهَادِئُ", listOf("المُحِيطُ الأَطْلَسِيُّ", "المُحِيطُ الهِنْدِيُّ", "المُحِيطُ المُتَجَمِّدُ الشَّمَالِيُّ")),
+            Triple("مَا هِيَ أَكْبَرُ قَارَّةٍ فِي العَالَمِ؟", "آسِيَا", listOf("إِفْرِيقِيَا", "أُورُوبَّا", "أُسْتْرَالِيَا")),
+            Triple("كَمْ عَدَدُ أَلْوَانِ قَوْسِ قُزَحَ؟", "سَبْعَةٌ", listOf("خَمْسَةٌ", "سِتَّةٌ", "تِسْعَةٌ")),
+            Triple("مَا الغَازُ الَّذِي نَتَنَفَّسُهُ لِنَعِيشَ؟", "الأُكْسِجِينُ", listOf("الهَدِيدُ", "الذَّهَبُ", "الرَّصَاصُ")),
+            Triple("مَا الكَوْكَبُ الَّذِي نَعِيشُ عَلَيْهِ؟", "الأَرْضُ", listOf("زُحَلُ", "عُطَارِدُ", "نَبْتُونُ")),
+            Triple("مَا الكَوْكَبُ المُلَقَّبُ بِالكَوْكَبِ الأَحْمَرِ؟", "المَرِّيخُ", listOf("الزُّهَرَةُ", "المُشْتَرِي", "أُورَانُوسُ")),
+            Triple("مِنْ أَيْنَ تَشْرُقُ الشَّمْسُ كُلَّ صَبَاحٍ؟", "مِنَ الشَّرْقِ", listOf("مِنَ الغَرْبِ", "مِنَ الشَّمَالِ", "مِنَ الجَنُوبِ")),
+            Triple("مَا الحَشَرَةُ الَّتِي تَصْنَعُ العَسَلَ؟", "النَّحْلَةُ", listOf("النَّمْلَةُ", "الفَرَاشَةُ", "العَنْكَبُوتُ"))
+        )
+        factTriples.forEachIndexed { idx, (qText, right, wrongs) ->
+            val opts = (listOf(right) + wrongs.take(3)).shuffled(java.util.Random(idx * 73L + 9))
+            all.add(
+                QuizQuestion(
+                    id = "gen_fact_$idx",
+                    category = if (idx % 3 == 0) "العلوم والطبيعة" else "الجغرافيا",
+                    difficulty = when {
+                        idx < 10 -> "easy"
+                        idx < 20 -> "medium"
+                        else -> "hard"
+                    },
+                    prompt = qText,
+                    options = opts,
+                    correctIndex = opts.indexOf(right)
+                )
+            )
+        }
         // Merge any cached online trivia bonuses
         val prefs = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_CACHED_TRIVIA, null)
@@ -1618,33 +1759,100 @@ object KidsDataEngine {
         AnimalLearnEntry("wolf", "🐺", "الذئب", "صوته: عُوَاءٌ", "يعيش في مجموعات في الجبال والبراري", 0xFF7C3AED.toInt(), listOf("https://actions.google.com/sounds/v1/animals/wolf_howl.ogg", "https://upload.wikimedia.org/wikipedia/commons/2/29/Wolf_howls.ogg")),
         AnimalLearnEntry("bird", "🐦", "العصفور", "صوته: تَغْرِيدٌ وزَقْزَقَةٌ", "طائر صغير لطيف يبني عشّه فوق الأشجار", 0xFF0EA5E9.toInt(), listOf("https://actions.google.com/sounds/v1/animals/birds_chirping.ogg", "https://upload.wikimedia.org/wikipedia/commons/0/0a/Bird_singing.ogg")),
         AnimalLearnEntry("giraffe", "🦒", "الزرافة", "حيوانٌ هادئٌ لطيف", "أطول الحيوانات البرية وتأكل أوراق الأشجار العالية", 0xFFF97316.toInt(), emptyList()),
-        AnimalLearnEntry("dolphin", "🐬", "الدولفين", "صوته: صَفِيرٌ وطَقْطَقَة", "حيوان بحري ذكي ولطيف يحب القفز فوق الموج", 0xFF2563EB.toInt(), listOf("https://actions.google.com/sounds/v1/animals/dolphin_chatter.ogg", "https://upload.wikimedia.org/wikipedia/commons/7/7c/Dolphin_clicks.ogg"))
+        AnimalLearnEntry("dolphin", "🐬", "الدولفين", "صوته: صَفِيرٌ وطَقْطَقَة", "حيوان بحري ذكي ولطيف يحب القفز فوق الموج", 0xFF2563EB.toInt(), listOf("https://actions.google.com/sounds/v1/animals/dolphin_chatter.ogg", "https://upload.wikimedia.org/wikipedia/commons/7/7c/Dolphin_clicks.ogg")),
+        AnimalLearnEntry("tiger", "🐯", "النمر", "صوته: زَئِيرٌ قَوِيٌّ", "حيوان مفترس أنيق بجلد مخطط جميل", 0xFFEA580C.toInt()),
+        AnimalLearnEntry("bear", "🐻", "الدب", "صوته: هَدِيرٌ خَشِنٌ", "حيوان كبير يحب العسل ويعيش في الغابات", 0xFF78350F.toInt()),
+        AnimalLearnEntry("monkey", "🐵", "القرد", "صوته: صِيَاحٌ وَقَفْزٌ", "حيوان ذكي ومرح يعيش على الأشجار", 0xFF92400E.toInt()),
+        AnimalLearnEntry("rabbit", "🐰", "الأرنب", "صوته: خَرِيرٌ هَادِئٌ", "حيوان لطيف سريع يقفز في المروج", 0xFFEC4899.toInt()),
+        AnimalLearnEntry("fox", "🦊", "الثعلب", "صوته: نَبْحٌ حَادٌّ", "حيوان ذكي ماكر يعيش في الغابات", 0xFFF97316.toInt()),
+        AnimalLearnEntry("deer", "🦌", "الغزال", "صوته: صِيَاحٌ رَقِيقٌ", "حيوان رشيق وسريع يعيش في البراري", 0xFFB45309.toInt()),
+        AnimalLearnEntry("zebra", "🦓", "الحمار الوحشي", "صوته: صَهِيلٌ مُمَيَّزٌ", "يشبه الحصان وجسمه مخطط بالأبيض والأسود", 0xFF334155.toInt()),
+        AnimalLearnEntry("hippo", "🦛", "فرس النهر", "صوته: خَمْخَمَةٌ", "حيوان ضخم يحب الماء والسباحة", 0xFF7C3AED.toInt()),
+        AnimalLearnEntry("rhino", "🦏", "وحيد القرن", "صوته: نَخِيرٌ قَوِيٌّ", "حيوان ضخم له قرن قوي وجلد سميك", 0xFF475569.toInt()),
+        AnimalLearnEntry("crocodile", "🐊", "التمساح", "صوته: زَئِيرٌ وَطَرْقَعَةٌ", "يعيش في الأنهار وأسنانه قوية جداً", 0xFF15803D.toInt()),
+        AnimalLearnEntry("snake", "🐍", "الأفعى", "صوتها: فَحِيحٌ", "تزحف على بطنها وتتنفس بلسانها", 0xFF16A34A.toInt()),
+        AnimalLearnEntry("turtle", "🐢", "السلحفاة", "صوتها: هَمْسٌ هَادِئٌ", "تحمل بيتها على ظهرها وتعيش طويلاً", 0xFF0D9488.toInt()),
+        AnimalLearnEntry("whale", "🐋", "الحوت", "صوته: تَغْرِيدٌ عَمِيقٌ", "أكبر حيوان في المحيطات يعيش في البحر", 0xFF1D4ED8.toInt()),
+        AnimalLearnEntry("shark", "🦈", "سمك القرش", "صوته: صَمْتٌ مُمِيتٌ", "سباح ماهر في المحيطات له أسنان حادة", 0xFF475569.toInt()),
+        AnimalLearnEntry("octopus", "🐙", "الأخطبوط", "صوته: صُفُورٌ وَلَوِيّ", "له ثمانية أذرع ذكية ويعيش في الأعماق", 0xFF7E22CE.toInt()),
+        AnimalLearnEntry("penguin", "🐧", "البطريق", "صوته: نَقِيقٌ مُتَقَارِبٌ", "طائر لا يطير يحب الثلج والسباحة", 0xFF0F172A.toInt()),
+        AnimalLearnEntry("owl", "🦉", "البومة", "صوتها: هُتَافٌ لَيْلِيٌّ", "طائر حكيم يسهر في الليل ويصطاد بذكاء", 0xFF78350F.toInt()),
+        AnimalLearnEntry("parrot", "🦜", "الببغاء", "صوته: كَلَامٌ وَصَفِيرٌ", "طائر ملوّن جميل يقلد الكلمات", 0xFF16A34A.toInt()),
+        AnimalLearnEntry("peacock", "🦚", "الطاووس", "صوته: صِيَاحٌ وَتَهْدِيجٌ", "طائر جميل ينشر ريشه الملون", 0xFF0D9488.toInt()),
+        AnimalLearnEntry("butterfly", "🦋", "الفراشة", "صوتها: هَمْسُ رَفْرَفَةٍ", "حشرة جميلة ملوّنة تحب الزهور", 0xFFA855F7.toInt()),
+        AnimalLearnEntry("ant", "🐜", "النملة", "صوتها: صَمْتٌ وَنَشَاطٌ", "حشرة صغيرة مجتهدة تعمل في مجموعات", 0xFF7C2D12.toInt()),
+        AnimalLearnEntry("spider", "🕷️", "العنكبوت", "صوته: صَمْتٌ وَنَسْجٌ", "ينسج بيتاً جميلاً من الخيوط الدقيقة", 0xFF1F2937.toInt()),
+        AnimalLearnEntry("mouse", "🐭", "الفأر", "صوته: صَصِيصٌ", "حيوان صغير خفيف وسريع الحركة", 0xFF64748B.toInt()),
+        AnimalLearnEntry("dog", "🐶", "الكلب", "صوته: نُبَاحٌ", "حيوان وفيّ يحمي البيت وصاحبه", 0xFFB45309.toInt()),
+        AnimalLearnEntry("goat", "🐐", "الماعز", "صوتها: يَعَارٌ", "حيوان أليف يحب الجبال ويعطينا اللبن", 0xFF0D9488.toInt()),
+        AnimalLearnEntry("donkey", "🫏", "الحمار", "صوته: نَهَقٌ", "حيوان صبور يساعد الفلاحين في الحقل", 0xFF6B7280.toInt()),
+        AnimalLearnEntry("chicken", "🐔", "الدجاجة", "صوتها: نَقْنَقَةٌ", "طائر أليف يعطينا البيض اللذيذ", 0xFFDC2626.toInt()),
+        AnimalLearnEntry("turkey", "🦃", "الديك الرومي", "صوته: نَخِيرٌ غَرِيبٌ", "طائر كبير جميل ذو ريش منمق", 0xFFB91C1C.toInt()),
+        AnimalLearnEntry("swan", "🦢", "البجعة", "صوتها: هَمْسٌ نَاعِمٌ", "طائر أبيض جميل يسبح على البحيرة", 0xFFE2E8F0.toInt()),
+        AnimalLearnEntry("seal", "🦭", "فقمة البحر", "صوتها: نُبَاحٌ بَحْرِيٌّ", "حيوان بحري لطيف يحب التزلج على الثلج", 0xFF64748B.toInt()),
+        AnimalLearnEntry("bat", "🦇", "الخفاش", "صوته: صَرِيرٌ دَقِيقٌ", "يطير في الليل ويعرف طريقته بالصدى", 0xFF4C1D95.toInt()),
+        AnimalLearnEntry("panda", "🐼", "الباندا", "صوتها: نُخَاعٌ لَطِيفٌ", "دب أبيض وأسود يحب أوراق الخيزران", 0xFF111827.toInt()),
+        AnimalLearnEntry("squirrel", "🐿️", "السنجاب", "صوته: صَرْصَرَةٌ", "حيوان صغير خفيف يحب المكسرات", 0xFFB45309.toInt()),
+        AnimalLearnEntry("fish", "🐟", "السمكة", "صوتها: صَمْتٌ بَحْرِيٌّ", "تسبح في الماء وتتنفس بالخياشيم", 0xFF0284C7.toInt()),
+        AnimalLearnEntry("koala", "🐨", "الكوالا", "صوته: شَخِيرٌ لَطِيفٌ", "حيوان أسترالي يحب النوم على الأشجار", 0xFF64748B.toInt()),
+        AnimalLearnEntry("hedgehog", "🦔", "القنفذ", "صوته: نَخِيرٌ خَفِيفٌ", "حيوان صغير يحمي نفسه بأشواك ناعمة", 0xFF78350F.toInt())
     )
 
-    /** Downloads & caches real online animal sound effects in kids_animal_sfx_v1 (0 MB bundled). */
+    /** Downloads & caches real online animal sound effects (Wikimedia Commons Audio API, 0 MB bundled). */
     fun fetchAnimalSoundFileAsync(
         context: Context,
         animalId: String,
         urls: List<String>,
+        searchQuery: String = "",
         onResult: (File?) -> Unit
     ) {
-        if (urls.isEmpty()) {
+        if (urls.isEmpty() && searchQuery.isBlank()) {
             onResult(null)
             return
         }
         networkExec.execute {
             try {
-                val dir = File(context.cacheDir, "kids_animal_sfx_v1").apply { mkdirs() }
-                val cached = File(dir, "${animalId}.ogg")
-                if (cached.exists() && cached.length() > 1024L) {
-                    onResult(cached)
-                    return@execute
+                val dir = File(context.cacheDir, "kids_animal_sfx_v2").apply { mkdirs() }
+                for (ext in listOf("ogg", "mp3", "oga", "wav")) {
+                    val cached = File(dir, "${animalId}.$ext")
+                    if (cached.exists() && cached.length() > 1024L) {
+                        onResult(cached)
+                        return@execute
+                    }
                 }
-                for (u in urls) {
+                val tryUrls = ArrayList<String>(urls)
+                // Wikimedia Commons Audio API: fetch a real free recording of this animal
+                try {
+                    val qWord = searchQuery.ifBlank { animalId }.replace('_', ' ')
+                    val q = URLEncoder.encode("$qWord sound filetype:audio", "UTF-8")
+                    val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$q&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|mime&format=json"
+                    val body = httpGet(api, 6500)
+                    val pages = JSONObject(body).optJSONObject("query")?.optJSONObject("pages")
+                    if (pages != null) {
+                        val keys = pages.keys()
+                        while (keys.hasNext()) {
+                            val p = pages.optJSONObject(keys.next()) ?: continue
+                            val ii = p.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                            val mime = ii.optString("mime", "").lowercase(java.util.Locale.ROOT)
+                            val u = ii.optString("url", "").trim()
+                            val low = u.lowercase(java.util.Locale.ROOT)
+                            if (u.startsWith("https://") && (mime.startsWith("audio/") || low.endsWith(".ogg") || low.endsWith(".mp3") || low.endsWith(".oga") || low.endsWith(".wav"))) {
+                                tryUrls.add(u)
+                            }
+                        }
+                    }
+                } catch (_: Throwable) { }
+                for (u in tryUrls.distinct()) {
                     if (!u.startsWith("https://")) continue
-                    val bytes = httpGetBytes(u, timeoutMs = 6500)
+                    val bytes = httpGetBytes(u, timeoutMs = 7000)
                     if (bytes != null && bytes.size > 1024) {
-                        val ext = if (u.lowercase().endsWith(".mp3")) "mp3" else "ogg"
+                        val lowU = u.lowercase(java.util.Locale.ROOT)
+                        val ext = when {
+                            lowU.contains(".mp3") -> "mp3"
+                            lowU.contains(".wav") -> "wav"
+                            lowU.contains(".oga") -> "oga"
+                            else -> "ogg"
+                        }
                         val out = File(dir, "${animalId}.$ext")
                         try { FileOutputStream(out).use { it.write(bytes) } } catch (_: Throwable) { }
                         if (out.exists() && out.length() > 1024L) {
@@ -1705,6 +1913,29 @@ object KidsDataEngine {
         SimpleLearnEntry("🥑", "أفوكادو", "ناعم ومغذٍّ جداً ومفيد للذكاء", 0xFF3F6212.toInt())
     )
 
+    val foodLearningItems: List<SimpleLearnEntry> = listOf(
+        SimpleLearnEntry("🍞", "خبز", "غذاء أساسي يمنحنا الطاقة والنشاط", 0xFFB45309.toInt()),
+        SimpleLearnEntry("🍚", "أرز", "حبوب بيضاء مغذية تُطهى مع الخضار", 0xFFD6D3D1.toInt()),
+        SimpleLearnEntry("🥛", "حليب", "شراب أبيض يقوي العظام والأسنان", 0xFF0EA5E9.toInt()),
+        SimpleLearnEntry("🧀", "جبن", "طعام لذيذ غني بالكالسيوم من الحليب", 0xFFEAB308.toInt()),
+        SimpleLearnEntry("🥚", "بيض", "غذاء متكامل يمنح الجسم البروتين", 0xFFF8FAFC.toInt()),
+        SimpleLearnEntry("🍯", "عسل", "شفاء وطعام لذيذ تصنعه النحلة", 0xFFF59E0B.toInt()),
+        SimpleLearnEntry("🫓", "خبز التنور", "خبز عربي طازج شهي", 0xFFD97706.toInt()),
+        SimpleLearnEntry("🍲", "شوربة", "طعام دافئ لذيذ مليء بالخضار", 0xFFEA580C.toInt()),
+        SimpleLearnEntry("🥗", "سلطة", "خضروات طازجة مقرمشة ومفيدة", 0xFF16A34A.toInt()),
+        SimpleLearnEntry("🍗", "دجاج", "لحم أبيض مغذٍ يمنحنا القوة", 0xFFB45309.toInt()),
+        SimpleLearnEntry("🐟", "سمك", "طعام بحري غني بالفيتامينات", 0xFF0284C7.toInt()),
+        SimpleLearnEntry("🍝", "معكرونة", "طعام لذيذ يحبه الأطفال", 0xFFF59E0B.toInt()),
+        SimpleLearnEntry("🫘", "فول", " غذاء الفلاحين المفيد واللذيذ", 0xFF78350F.toInt()),
+        SimpleLearnEntry("🥣", "زبادي", "لبن مخمر مفيد للمعدة", 0xFFE2E8F0.toInt()),
+        SimpleLearnEntry("🧈", "زبدة", "دهن طبيعي لذيذ من الحليب", 0xFFFDE047.toInt()),
+        SimpleLearnEntry("🥜", "مكسرات", "غذاء مفيد للدماغ والذاكرة", 0xFF92400E.toInt()),
+        SimpleLearnEntry("🍇", "زبيب", "عنب مجفف حلو ولذيذ", 0xFF6D28D9.toInt()),
+        SimpleLearnEntry("🫒", "زيتون", "ثمار مباركة فيها زيت طيب", 0xFF365314.toInt()),
+        SimpleLearnEntry("🌾", "قمح", "حبوب نصنع منها الخبز", 0xFFCA8A04.toInt()),
+        SimpleLearnEntry("💧", "ماء", "سر الحياة وبه ينمو كل شيء", 0xFF0EA5E9.toInt())
+    )
+
     val bodyPartLearningItems: List<SimpleLearnEntry> = listOf(
         SimpleLearnEntry("🧠", "الرأس", "يضم الدماغ الذي نفكر ونتعلم ونحفظ به", 0xFF7C3AED.toInt()),
         SimpleLearnEntry("👀", "العين", "نرى بها جمال الكون ونقرأ بها القرآن", 0xFF0284C7.toInt()),
@@ -1719,7 +1950,90 @@ object KidsDataEngine {
         SimpleLearnEntry("🦶", "القدم", "نمشي ونجري بها إلى المدرسة والمسجد", 0xFF2563EB.toInt()),
         SimpleLearnEntry("🦵", "الركبة", "تساعد أرجلنا على الانحناء والجري واللعب", 0xFF4F46E5.toInt()),
         SimpleLearnEntry("💪", "الذراع", "تقوى بالرياضة والغذاء الصحي المتوازن", 0xFF16A34A.toInt()),
-        SimpleLearnEntry("🦴", "العمود الفقري", "يحفظ استقامة جسمنا ويساعدنا على الجلوس الصحيح", 0xFF334155.toInt())
+        SimpleLearnEntry("🦴", "العمود الفقري", "يحفظ استقامة جسمنا ويساعدنا على الجلوس الصحيح", 0xFF334155.toInt()),
+        SimpleLearnEntry("💇", "الشعر", "يحمي الرأس ويُعتَنى به كل يوم", 0xFF78350F.toInt()),
+        SimpleLearnEntry("🤨", "الحاجب", "يحمي العين من العرق ويُزيّن الوجه", 0xFF334155.toInt()),
+        SimpleLearnEntry("👁️", "الرموش", "تحمي العين من الغبار والأوساخ", 0xFF1E293B.toInt()),
+        SimpleLearnEntry("🫀", "الصدر", "يحتوي القلب والرئتين داخل قفص قوي", 0xFFBE123C.toInt()),
+        SimpleLearnEntry("🫃", "المعدة", "تهضم الطعام لتستفيد منه خلايا الجسم", 0xFFEA580C.toInt()),
+        SimpleLearnEntry("🫁", "الرئة", "نتنفس بها الهواء النقي والهواء الطلق", 0xFF0EA5E9.toInt()),
+        SimpleLearnEntry("🧬", "الخلايا", "لبنات بناء صغيرة يتكون منها جسم الإنسان", 0xFF7C3AED.toInt()),
+        SimpleLearnEntry("🧍", "الجذع", "يصل الرأس بالأطراف ويحمل тела بإعتدال", 0xFF475569.toInt()),
+        SimpleLearnEntry("🙋", "الكتف", "تتحرك به الذراع في جميع الاتجاهات", 0xFFF97316.toInt()),
+        SimpleLearnEntry("💪", "المرفق", "يلف الذراع والتمارين تقويه", 0xFF16A34A.toInt()),
+        SimpleLearnEntry("👍", "الإبهام", "يساعد الكف على الإمساك بالأشياء", 0xFFEAB308.toInt()),
+        SimpleLearnEntry("🦻", "صيوان الأذن", "يجمع الصوت وينقله إلى داخل الأذن", 0xFF0D9488.toInt())
+    )
+
+    val spaceLearningItems: List<SimpleLearnEntry> = listOf(
+        SimpleLearnEntry("☀️", "الشمس", "نجم مشع يمنح الأرض الضوء والدفء", 0xFFF97316.toInt()),
+        SimpleLearnEntry("🌕", "القمر", "قمر الأرض الجميل يدور حولها في السماء", 0xFF64748B.toInt()),
+        SimpleLearnEntry("🌍", "الأرض", "كوكبنا الأزرق الجميل الذي نعيش عليه", 0xFF2563EB.toInt()),
+        SimpleLearnEntry("🪨", "عطارد", "أقرب كوكب إلى الشمس وأصغره", 0xFF78716C.toInt()),
+        SimpleLearnEntry("🌤️", "الزهرة", "ألمع كوكب في السماء وأشدها حرارة", 0xFFF59E0B.toInt()),
+        SimpleLearnEntry("🔴", "المريخ", "الكوكب الأحمر وتخطط لزيارته المركبات", 0xFFDC2626.toInt()),
+        SimpleLearnEntry("🪐", "المشتري", "أكبر كوكب في المجموعة الشمسية", 0xFFD97706.toInt()),
+        SimpleLearnEntry("🪐", "زحل", "الكوكب الذي يشتهر بحلقاته الجميلة", 0xFFA16207.toInt()),
+        SimpleLearnEntry("🔵", "أورانوس", "كوكب جليدي يدور مائلاً", 0xFF06B6D4.toInt()),
+        SimpleLearnEntry("🌌", "نبتون", "أبعد كوكب عن الشمس ولونه أزرق عميق", 0xFF1D4ED8.toInt()),
+        SimpleLearnEntry("⭐", "النجوم", "شموس بعيدة تلمع في سماء الليل", 0xFFEAB308.toInt()),
+        SimpleLearnEntry("🚀", "الصاروخ", "مركبة فضائية تطلق إلى الفضاء", 0xFFDC2626.toInt()),
+        SimpleLearnEntry("🛰️", "القمر الصناعي", "يدور حول الأرض وينقل الاتصالات", 0xFF475569.toInt()),
+        SimpleLearnEntry("🌠", "الشهب", "نجوم تحترق في الغلاف الجوي فتضيء السماء", 0xFF6366F1.toInt())
+    )
+
+    val transportLearningItems: List<SimpleLearnEntry> = listOf(
+        SimpleLearnEntry("🚗", "السيارة", "تسير على الطرقات بأربع عجلات", 0xFFDC2626.toInt()),
+        SimpleLearnEntry("🚌", "الحافلة", "تنقل الركاب وتتسع لعدد كبير", 0xFFEA580C.toInt()),
+        SimpleLearnEntry("🚕", "سيارة الأجرة", "تنقل الناس مقابل أجرة", 0xFFEAB308.toInt()),
+        SimpleLearnEntry("🚲", "الدراجة", "مركبة خفيفة لا تحتاج وقوداً", 0xFF16A34A.toInt()),
+        SimpleLearnEntry("🏍️", "الدراجة النارية", "سريعة وذات محرك قوي", 0xFF7C3AED.toInt()),
+        SimpleLearnEntry("🚚", "الشاحنة", "تنقل البضائع والمواد الثقيلة", 0xFFF97316.toInt()),
+        SimpleLearnEntry("🚑", "الإسعاف", "تسرع لنقل المرضى للمستشفى", 0xFFE11D48.toInt()),
+        SimpleLearnEntry("🚒", "سيارة الإطفاء", "تذهب لإخماد الحرائق بسرعة", 0xFFDC2626.toInt()),
+        SimpleLearnEntry("🚓", "سيارة الشرطة", "تحفظ الأمن والنظام", 0xFF1D4ED8.toInt()),
+        SimpleLearnEntry("✈️", "الطائرة", "تطير في السماء بين المدن والدول", 0xFF0EA5E9.toInt()),
+        SimpleLearnEntry("🚁", "المروحية", "تطير للأعلى والتحت بمروحتها", 0xFF0891B2.toInt()),
+        SimpleLearnEntry("🚂", "القطار", "يسير على سكة حديدية وينقل كثيراً من الناس", 0xFF475569.toInt()),
+        SimpleLearnEntry("🚢", "السفينة", "تسير على البحار والمحيطات", 0xFF1E40AF.toInt()),
+        SimpleLearnEntry("⛵", "القارب", "وسيلة صغيرة تجري على الماء بالشراع", 0xFF0D9488.toInt()),
+        SimpleLearnEntry("🛸", "الغواصة", "تغوص تحت الماء بلا ظهور", 0xFF334155.toInt()),
+        SimpleLearnEntry("🚀", "المركبة الفضائية", "تنطلق خارج الكوكب لاستكشاف الفضاء", 0xFF7C3AED.toInt())
+    )
+
+    val jobsLearningItems: List<SimpleLearnEntry> = listOf(
+        SimpleLearnEntry("👨‍⚕️", "الطبيب", "يعالج المرضى ويهتم بصحة الناس", 0xFF0EA5E9.toInt()),
+        SimpleLearnEntry("👩‍🏫", "المعلم", "يعلّم الطلاب القراءة والعلوم", 0xFF16A34A.toInt()),
+        SimpleLearnEntry("👨‍🚒", "رجل الإطفاء", "يكافح الحرائق وينقذ الناس", 0xFFDC2626.toInt()),
+        SimpleLearnEntry("👮", "الشرطي", "يحفظ الأمن والنظام في الشارع", 0xFF1D4ED8.toInt()),
+        SimpleLearnEntry("👨‍🌾", "الفلاح", "يزرع الأرض ويسقِيها لتعطينا الطعام", 0xFFA16207.toInt()),
+        SimpleLearnEntry("👨‍🍳", "الطباخ", "يطبخ الطعام اللذيذ بكل حب", 0xFFEA580C.toInt()),
+        SimpleLearnEntry("👨‍✈️", "الطيار", "يقود الطائرة ويحلق بها في السماء", 0xFF0891B2.toInt()),
+        SimpleLearnEntry("👷", "المهندس", "يصمم المباني والجسور والطرق", 0xFFB45309.toInt()),
+        SimpleLearnEntry("👨‍🔬", "العالم", "يجرى التجارب ويكتشف أسرار الطبيعة", 0xFF7C3AED.toInt()),
+        SimpleLearnEntry("👨‍⚖️", "القاضي", "يحكم بالعدل بين الناس", 0xFF334155.toInt()),
+        SimpleLearnEntry("🧑‍💻", "المبرمج", "يكتب البرامج الحاسوبية ويكوّن التطبيقات", 0xFF0F766E.toInt()),
+        SimpleLearnEntry("💉", "الممرض", "يساعد الأطباء ويرعى المرضى", 0xFFEC4899.toInt()),
+        SimpleLearnEntry("✂️", "الخياط", "يخيط الملابس الجميلة", 0xFFBE123C.toInt()),
+        SimpleLearnEntry("🧑‍🔧", "الميكانيكي", "يصلح السيارات والآلات", 0xFF475569.toInt()),
+        SimpleLearnEntry("🧹", "عامل النظافة", "يحافظ على نظافة المدينة", 0xFF059669.toInt())
+    )
+
+    val landmarkLearningItems: List<SimpleLearnEntry> = listOf(
+        SimpleLearnEntry("🕋", "الكعبة المشرفة", "قبلة المسلمين في مكة المكرمة", 0xFF1F2937.toInt()),
+        SimpleLearnEntry("🕌", "المسجد النبوي", "أحد أكبر المساجد في المدينة المنورة", 0xFF16A34A.toInt()),
+        SimpleLearnEntry("🏛️", "المسجد الأقصى", "القبلة الأولى وثاني الحرمين", 0xFF1D4ED8.toInt()),
+        SimpleLearnEntry("🔺", "الأهرامات", "بناية قديمة عظيمة في مصر", 0xFFD97706.toInt()),
+        SimpleLearnEntry("🏰", "قلعة صلاح الدين", "حصن تاريخي شاهق بالقاهرة", 0xFF78350F.toInt()),
+        SimpleLearnEntry("🪨", "مدينة البتراء", "مدينة وردية منحوتة في الصخر", 0xFFB45309.toInt()),
+        SimpleLearnEntry("🗼", "برج إيفل", "رمز مدينة باريس في فرنسا", 0xFF475569.toInt()),
+        SimpleLearnEntry("🏔️", "جبل إيفرست", "أعلى جبل في العالم", 0xFF64748B.toInt()),
+        SimpleLearnEntry("🌊", "نهر النيل", "أطول نهر في العالم يمر بمصر والسودان", 0xFF0284C7.toInt()),
+        SimpleLearnEntry("🌉", "الجسر المعلق", "جسر كبير يعبر فوق الماء", 0xFFEA580C.toInt()),
+        SimpleLearnEntry("🏟️", "المدرج الروماني", "مبنى حجري تاريخي ضخم", 0xFFB45309.toInt()),
+        SimpleLearnEntry("🛕", "قبة الصخرة", "قبة ذهبية جميلة في القدس", 0xFFEAB308.toInt()),
+        SimpleLearnEntry("🌴", "واحة النخيل", "حديقة صحراوية مياهها عذبة", 0xFF16A34A.toInt()),
+        SimpleLearnEntry("🏛️", "مدينة تدمر", "مدينة أثرية قديمة في الشام", 0xFFA16207.toInt())
     )
 
     data class IslamStepEntry(
@@ -1976,6 +2290,88 @@ object KidsDataEngine {
         return out
     }
 
+    /** Loads a real Wikimedia/Wikipedia photo for a learning topic card (memory + disk cached). */
+    fun loadTopicImageAsync(context: Context, query: String, onLoaded: (Bitmap?) -> Unit) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            onLoaded(null)
+            return
+        }
+        val key = sha1("topic_v1|$q")
+        bitmapCache.get(key)?.let {
+            if (!it.isRecycled) {
+                onLoaded(it)
+                return
+            }
+        }
+        networkExec.execute {
+            try {
+                val diskDir = File(context.cacheDir, "kids_topic_imgs_v1").apply { mkdirs() }
+                val diskFile = File(diskDir, "$key.img")
+                if (diskFile.exists() && diskFile.length() > 2048L) {
+                    val cachedBmp = decodeSampled(diskFile.readBytes(), 640, 480)
+                    if (cachedBmp != null) {
+                        bitmapCache.put(key, cachedBmp)
+                        onLoaded(cachedBmp)
+                        return@execute
+                    }
+                }
+                var url = ""
+                try {
+                    val enc = URLEncoder.encode(q, "UTF-8")
+                    val body = httpGet("https://ar.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$enc&gsrlimit=2&prop=pageimages&piprop=thumbnail&pithumbsize=720&format=json", 6000)
+                    val pages = JSONObject(body).optJSONObject("query")?.optJSONObject("pages")
+                    if (pages != null) {
+                        var bestW = 0
+                        val keys = pages.keys()
+                        while (keys.hasNext()) {
+                            val th = pages.optJSONObject(keys.next())?.optJSONObject("thumbnail") ?: continue
+                            val src = th.optString("source", "")
+                            val tw = th.optInt("width", 0)
+                            if (src.startsWith("https://") && tw >= bestW && !src.lowercase(java.util.Locale.ROOT).endsWith(".svg")) {
+                                url = src
+                                bestW = tw
+                            }
+                        }
+                    }
+                } catch (_: Throwable) { }
+                if (url.isBlank()) {
+                    try {
+                        val enc = URLEncoder.encode(q, "UTF-8")
+                        val cm = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=$enc&gsrlimit=5&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=720&format=json"
+                        val pages = JSONObject(httpGet(cm, 6000)).optJSONObject("query")?.optJSONObject("pages")
+                        if (pages != null) {
+                            val keys = pages.keys()
+                            while (keys.hasNext() && url.isBlank()) {
+                                val p = pages.optJSONObject(keys.next()) ?: continue
+                                val t = p.optString("title", "").lowercase(java.util.Locale.ROOT)
+                                if (listOf("logo", "icon", "flag", "map", "diagram", "coat_of_arms").any { it in t }) continue
+                                val ii = p.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                                val mime = ii.optString("mime", "")
+                                val u = ii.optString("thumburl", ii.optString("url", ""))
+                                if (u.startsWith("https://") && (mime == "image/jpeg" || mime == "image/png" || mime == "image/webp")) url = u
+                            }
+                        }
+                    } catch (_: Throwable) { }
+                }
+                var bmp: Bitmap? = null
+                if (url.isNotBlank()) {
+                    val bytes = httpGetBytes(url, 7000)
+                    if (bytes != null && bytes.size > 2048) {
+                        bmp = decodeSampled(bytes, 640, 480)
+                        if (bmp != null) {
+                            try { FileOutputStream(diskFile).use { it.write(bytes) } } catch (_: Throwable) { }
+                            bitmapCache.put(key, bmp)
+                        }
+                    }
+                }
+                onLoaded(bmp)
+            } catch (_: Throwable) {
+                onLoaded(null)
+            }
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------
     // HTTP & BITMAP HELPERS
     // ---------------------------------------------------------------------------------------------
@@ -1983,7 +2379,10 @@ object KidsDataEngine {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
-            setRequestProperty("User-Agent", "WaelTVLauncherKids/1.1")
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
+            setRequestProperty("Accept", "application/json,text/html,application/xhtml+xml,*/*;q=0.8")
+            setRequestProperty("Accept-Language", "ar,en-US;q=0.8,en;q=0.6")
         }
         return try {
             conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -1992,11 +2391,27 @@ object KidsDataEngine {
         }
     }
 
-    private fun httpGetBytes(urlStr: String, timeoutMs: Int): ByteArray? {
+    private fun httpGetBytes(urlStr: String, timeoutMs: Int, referer: String = ""): ByteArray? {
+        val ref = referer.ifBlank {
+            try {
+                val uu = URL(urlStr)
+                when {
+                    uu.host.contains("wikimedia") || uu.host.contains("wikipedia") -> "https://commons.wikimedia.org/"
+                    uu.host.contains("archive.org") -> "https://archive.org/"
+                    uu.host.contains("storyweaver") -> "https://storyweaver.org.in/"
+                    uu.host.contains("bloomlibrary") || uu.host.contains("bloomharvest") -> "https://bloomlibrary.org/"
+                    else -> "${uu.protocol}://${uu.host}/"
+                }
+            } catch (_: Throwable) { "" }
+        }
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
-            setRequestProperty("User-Agent", "WaelTVLauncherKids/1.1")
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
+            setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,audio/*,*/*;q=0.8")
+            setRequestProperty("Accept-Language", "ar,en-US;q=0.8,en;q=0.6")
+            if (ref.isNotBlank()) setRequestProperty("Referer", ref)
         }
         return try {
             if (conn.responseCode in 200..299) conn.inputStream.use { it.readBytes() } else null

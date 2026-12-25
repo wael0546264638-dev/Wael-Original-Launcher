@@ -2480,11 +2480,11 @@ object SettingsStore {
     }
 
     /** Silently triggers a background replacement refill when the active wallpaper batch ends. */
-    fun maybeTriggerAutoRefillAsync(context: Context) {
+    fun maybeTriggerAutoRefillAsync(context: Context, force: Boolean = false, desiredCount: Int = 20) {
         val sp = prefs(context)
         if (!getBooleanSafely(sp, KEY_WALLPAPER_AUTOREFILL, true)) return
         val now = System.currentTimeMillis()
-        if (autoRefillInFlight || (now - lastAutoRefillAttemptMs) < 120_000L) return
+        if (autoRefillInFlight || (!force && (now - lastAutoRefillAttemptMs) < 120_000L)) return
         autoRefillInFlight = true
         lastAutoRefillAttemptMs = now
         val appCtx = context.applicationContext
@@ -2494,7 +2494,7 @@ object SettingsStore {
                 fetchWallpaperBatch(
                     context = appCtx,
                     sourceId = src,
-                    desiredCount = 12,
+                    desiredCount = desiredCount.coerceIn(8, 30),
                     replaceExisting = true,
                     persistToWallpapers = true,
                     keepAutoRefillEnabled = true
@@ -2504,6 +2504,35 @@ object SettingsStore {
                 autoRefillInFlight = false
             }
         }.start()
+    }
+
+    /** Number of currently stored online (http/https) wallpapers. */
+    fun getOnlineWallpaperCount(context: Context): Int {
+        return try {
+            val arr = org.json.JSONArray(getStringSafely(prefs(context), KEY_CUSTOMWALLPAPERS, "[]"))
+            var n = 0
+            for (i in 0 until arr.length()) {
+                val u = arr.optJSONObject(i)?.optString("url", "")?.trim().orEmpty()
+                if (u.startsWith("http", ignoreCase = true) && !u.startsWith(LOCAL_WP_URL_PREFIX)) n++
+            }
+            n
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    /**
+     * Startup / toggle hook: when auto-refill is enabled and the list still contains only the 4
+     * bundled wallpapers (or force = true), fetch a fresh batch of 20 high-res online wallpapers now.
+     */
+    fun ensureAutoRefillBatchAsync(context: Context, force: Boolean = false) {
+        try {
+            val sp = prefs(context)
+            if (!getBooleanSafely(sp, KEY_WALLPAPER_AUTOREFILL, true)) return
+            val onlineCount = getOnlineWallpaperCount(context)
+            if (!force && onlineCount > 0) return
+            maybeTriggerAutoRefillAsync(context.applicationContext, force = true, desiredCount = 20)
+        } catch (_: Throwable) { }
     }
 
     /** Advance KEY_WALLPAPERIDX to the next wallpaper smoothly and auto-refill batch on wrap-around. */

@@ -174,6 +174,28 @@ class KidsActivity : Activity() {
         LearnItem(b.emoji, b.name, b.detail, b.emoji, b.colorHex)
     }
 
+    private val foodLearnList: List<LearnItem> get() = KidsDataEngine.foodLearningItems.map { f ->
+        LearnItem(f.emoji, f.name, f.detail, f.emoji, f.colorHex)
+    }
+
+    private val spaceLearnList: List<LearnItem> get() = KidsDataEngine.spaceLearningItems.map { s ->
+        LearnItem(s.emoji, s.name, s.detail, s.emoji, s.colorHex)
+    }
+
+    private val transportLearnList: List<LearnItem> get() = KidsDataEngine.transportLearningItems.map { t ->
+        LearnItem(t.emoji, t.name, t.detail, t.emoji, t.colorHex)
+    }
+
+    private val jobsLearnList: List<LearnItem> get() = KidsDataEngine.jobsLearningItems.map { j ->
+        LearnItem(j.emoji, j.name, j.detail, j.emoji, j.colorHex)
+    }
+
+    private val landmarkLearnList: List<LearnItem> get() = KidsDataEngine.landmarkLearningItems.map { l ->
+        LearnItem(l.emoji, l.name, l.detail, l.emoji, l.colorHex)
+    }
+
+    private val richLearnTabs = setOf("animals", "fruits", "vegetables", "foods", "body", "space", "transport", "jobs", "landmarks")
+
     private val islamLearnList: List<LearnItem> get() = KidsDataEngine.islamAndWuduSteps.map { s ->
         LearnItem(s.emoji, "${s.badge}: ${s.title}", s.detail, s.emoji, s.colorHex)
     }
@@ -337,8 +359,9 @@ class KidsActivity : Activity() {
     private var quranScroll: ScrollView? = null
 
     // Games state
-    private var activeGameTab = "memory" // memory | quiz | find | missing
+    private var activeGameTab = "memory" // memory | quiz | find | missing | sound
     private var memoryTheme = "animals" // animals | fruits | shapes | letters
+    private var memoryLevel = "medium" // easy | medium | hard
     private var quizDifficulty = "all" // all | easy | medium | hard
     private var quizCategory = "all" // all | prophets | science | riddles | letters | geo
     private var findPoolMode = "all" // all | letters | numbers
@@ -569,6 +592,13 @@ class KidsActivity : Activity() {
         autoReadToggleBtn = compactBarBtn("🔁 تلقائي: شغّال", COL_EMERALD, COL_EMERALD_DEEP) {
             storyAutoReadContinuous = !storyAutoReadContinuous
             updateAutoReadButtonStyle()
+            autoReadToggleBtn.requestFocus()
+            if (storyAutoReadContinuous && currentSection == KidsSection.STORIES) {
+                // Starting auto-read immediately reads the current page then keeps advancing to the end.
+                isPlaying = true
+                updatePlayPauseButton()
+                playStoryFrom(currentParagraphIdx)
+            }
             Toast.makeText(
                 this,
                 if (storyAutoReadContinuous) "تم تفعيل القراءة التلقائية المتواصلة" else "ستتوقف القراءة عند نهاية كل صفحة",
@@ -621,6 +651,7 @@ class KidsActivity : Activity() {
 
     private fun updateAutoReadButtonStyle() {
         if (!::autoReadToggleBtn.isInitialized) return
+        val keepFocus = autoReadToggleBtn.hasFocus()
         autoReadToggleBtn.text = if (storyAutoReadContinuous) "🔁 تلقائي: شغّال" else "⏹ تلقائي: متوقف"
         val idle = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
@@ -641,6 +672,8 @@ class KidsActivity : Activity() {
             v.background = if (f) foc else idle
             bounceView(v, if (f) 1.07f else 1.0f)
         }
+        // Focus lock: update the button in place and keep D-Pad focus on it (never jump to Exit).
+        if (keepFocus) autoReadToggleBtn.post { try { autoReadToggleBtn.requestFocus() } catch (_: Throwable) { } }
     }
 
     private fun navigatePrevUnified() {
@@ -672,7 +705,7 @@ class KidsActivity : Activity() {
                 playQuranAyah(prevIdx)
             }
             KidsSection.GAMES -> {
-                val tabs = listOf("memory", "quiz", "find", "missing")
+                val tabs = listOf("memory", "quiz", "find", "missing", "sound")
                 val i = tabs.indexOf(activeGameTab).takeIf { it >= 0 } ?: 0
                 activeGameTab = tabs[(i - 1 + tabs.size) % tabs.size]
                 renderGames()
@@ -715,7 +748,7 @@ class KidsActivity : Activity() {
                 playQuranAyah(nextIdx)
             }
             KidsSection.GAMES -> {
-                val tabs = listOf("memory", "quiz", "find", "missing")
+                val tabs = listOf("memory", "quiz", "find", "missing", "sound")
                 val i = tabs.indexOf(activeGameTab).takeIf { it >= 0 } ?: 0
                 activeGameTab = tabs[(i + 1) % tabs.size]
                 renderGames()
@@ -1068,8 +1101,9 @@ class KidsActivity : Activity() {
         storySceneCaptionTv = null
         storySceneCounterTv = null
 
+        // Full-width cinematic storybook page (no static side list — picker lives in a glass dialog).
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
@@ -1079,104 +1113,6 @@ class KidsActivity : Activity() {
         if (currentStory == null || filtered.none { it.id == currentStory?.id }) {
             currentStory = filtered.firstOrNull()
             currentParagraphIdx = 0
-        }
-
-        // Collapsible compact story shelf (hidden in fullscreen or when toggled closed for full-page reading)
-        if (!isFullscreen && storyDrawerOpen) {
-            val side = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(9), dp(9), dp(9), dp(9))
-                background = GradientDrawable().apply {
-                    cornerRadius = dpF(20f)
-                    setColor(0xB814233C.toInt())
-                    setStroke(dp(1.5f), 0x77FBBF24.toInt())
-                }
-            }
-            val catRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-            }
-            listOf("religious" to "الأنبياء", "adventure" to "مغامرات", "educational" to "تربوية").forEach { (id, lbl) ->
-                val b = makeCompactChip(lbl, COL_ORANGE_DEEP, storyCategory == id) {
-                    storyCategory = id
-                    storiesCatalog = KidsDataEngine.getCachedStories(this, id)
-                    currentStory = storiesCatalog.firstOrNull()
-                    currentParagraphIdx = 0
-                    renderStories()
-                    if ((storyCloudPage[id] ?: 0) == 0) fetchOnlineStoriesAsync()
-                }
-                b.textSize = 11.5f
-                b.setPadding(dp(6), dp(6), dp(6), dp(6))
-                catRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(3) })
-            }
-            side.addView(catRow)
-
-            side.addView(TextView(this).apply {
-                text = "📚 ${toEastern(filtered.size.toString())} كتاب مصوّر"
-                textSize = 11f
-                setTextColor(0xFFFDE68A.toInt())
-                gravity = Gravity.CENTER
-                setPadding(0, dp(4), 0, dp(2))
-            })
-
-            val listSv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-            val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            filtered.forEach { stItem ->
-                val sel = stItem.id == currentStory?.id
-                val row = TextView(this).apply {
-                    text = "${stItem.emoji}  ${stItem.title}"
-                    textSize = 12f
-                    typeface = loadBold()
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(Color.WHITE)
-                    setPadding(dp(9), dp(8), dp(9), dp(8))
-                    isFocusable = true
-                    isFocusableInTouchMode = true
-                    isClickable = true
-                    applyBounceFocus(this, if (sel) COL_ORANGE_DEEP else 0xFF283B5E.toInt(), selected = sel)
-                    setOnClickListener {
-                        stopActiveMedia()
-                        currentStory = stItem
-                        currentParagraphIdx = 0
-                        saveStoryProgress()
-                        renderStories()
-                    }
-                }
-                listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
-            }
-            val hasMore = storyHasMore[storyCategory] != false
-            val loadMoreBtn = makeBounceBtn(
-                when {
-                    storyLoadingMore -> "⏳ جارٍ التحميل..."
-                    hasMore -> "➕ تحميل المزيد من القصص"
-                    else -> "✓ تم تحميل المكتبة"
-                },
-                COL_TEAL, COL_TEAL_DEEP
-            ) {
-                if (storyLoadingMore) return@makeBounceBtn
-                storyLoadingMore = true
-                renderStories()
-                val cat = storyCategory
-                val nextPage = storyCloudPage[cat] ?: 0
-                KidsDataEngine.fetchOpenStorybookLibraryAsync(this, cat, nextPage) { updated, more ->
-                    handler.post {
-                        storyLoadingMore = false
-                        storyCloudPage[cat] = nextPage + 1
-                        storyHasMore[cat] = more
-                        if (storyCategory == cat && currentSection == KidsSection.STORIES) {
-                            storiesCatalog = updated
-                            Toast.makeText(this, "تم تحديث المكتبة المفتوحة: ${updated.size} كتاب مصوّر", Toast.LENGTH_SHORT).show()
-                            renderStories()
-                        }
-                    }
-                }
-            }
-            listCol.addView(loadMoreBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(4) })
-            listSv.addView(listCol)
-            side.addView(listSv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(6) })
-            root.addView(side, LinearLayout.LayoutParams(dp(210), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(10) })
         }
 
         // FULL-BLEED ILLUSTRATED STORYBOOK PAGE
@@ -1260,15 +1196,12 @@ class KidsActivity : Activity() {
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
                 setPadding(dp(16), dp(10), dp(16), dp(6))
             }
-            if (!isFullscreen) {
-                topRibbon.addView(makeBounceBtn(if (storyDrawerOpen) "◧ إخفاء القائمة" else "📚 قائمة القصص", COL_PURPLE, COL_PURPLE_DEEP) {
-                    storyDrawerOpen = !storyDrawerOpen
-                    renderStories()
-                }.apply {
-                    textSize = 11.5f
-                    setPadding(dp(10), dp(5), dp(10), dp(5))
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
-            }
+            topRibbon.addView(makeBounceBtn("📚 قصص أخرى", COL_ORANGE, COL_ORANGE_DEEP) {
+                showStoryPickerDialog()
+            }.apply {
+                textSize = 11.5f
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
             topRibbon.addView(TextView(this).apply {
                 text = "${st.emoji}  ${st.title}"
                 textSize = 16.5f
@@ -1395,8 +1328,143 @@ class KidsActivity : Activity() {
             }
         }
 
-        root.addView(bookFrame, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        root.addView(bookFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    /** Large glassy picker dialog: choose a story category/story, then closes immediately. */
+    private fun showStoryPickerDialog() {
+        val dialog = Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xF215213D.toInt(), 0xF20B1220.toInt())
+            ).apply {
+                cornerRadius = dpF(24f)
+                setStroke(dp(2.5f), COL_GOLD)
+            }
+        }
+        card.addView(TextView(this).apply {
+            text = "📚 اختر قصة أخرى"
+            textSize = 20f
+            typeface = loadBold()
+            setTextColor(COL_GOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(8))
+        })
+        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        sv.addView(listCol)
+        var focusFirst: View? = null
+        var activeCat = storyCategory
+        val catRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val chips = ArrayList<TextView>()
+        fun rebuildList() {
+            listCol.removeAllViews()
+            val items = KidsDataEngine.getCachedStories(this, activeCat).filter { KidsDataEngine.isPureArabicScript(it.title) }
+            if (items.isEmpty()) {
+                listCol.addView(TextView(this).apply {
+                    text = "لا توجد قصص محفوظة لهذا التصنيف بعد — اضغط «تحميل المزيد»"
+                    textSize = 14f
+                    setTextColor(0xFFCBD5E1.toInt())
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(20), 0, dp(20))
+                })
+            }
+            items.forEach { stItem ->
+                val row = TextView(this).apply {
+                    text = "${stItem.emoji}  ${stItem.title}"
+                    textSize = 14f
+                    typeface = loadBold()
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(12), dp(9), dp(12), dp(9))
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    applyBounceFocus(this, if (stItem.id == currentStory?.id) COL_ORANGE_DEEP else 0xFF283B5E.toInt(), selected = stItem.id == currentStory?.id)
+                    setOnClickListener {
+                        stopActiveMedia()
+                        storyCategory = activeCat
+                        currentStory = stItem
+                        currentParagraphIdx = 0
+                        saveStoryProgress()
+                        dialog.dismiss()
+                        renderStories()
+                    }
+                }
+                listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+                if (focusFirst == null) focusFirst = row
+            }
+            val hasMore = storyHasMore[activeCat] != false
+            val loadMore = makeBounceBtn(
+                when {
+                    storyLoadingMore -> "⏳ جارٍ تحميل المزيد..."
+                    hasMore -> "➕ تحميل المزيد من القصص"
+                    else -> "✓ تم تحميل المكتبة"
+                },
+                COL_TEAL, COL_TEAL_DEEP
+            ) {
+                if (storyLoadingMore) return@makeBounceBtn
+                storyLoadingMore = true
+                dialog.dismiss()
+                renderStories()
+                val cat = activeCat
+                val nextPage = storyCloudPage[cat] ?: 0
+                KidsDataEngine.fetchOpenStorybookLibraryAsync(this, cat, nextPage) { updated, more ->
+                    handler.post {
+                        storyLoadingMore = false
+                        storyCloudPage[cat] = nextPage + 1
+                        storyHasMore[cat] = more
+                        if (storyCategory == cat && currentSection == KidsSection.STORIES) {
+                            storiesCatalog = updated
+                            if (updated.isNotEmpty() && currentStory == null) currentStory = updated.firstOrNull()
+                            Toast.makeText(this, "تم تحديث المكتبة المفتوحة: ${updated.size} كتاب مصوّر", Toast.LENGTH_SHORT).show()
+                            renderStories()
+                        }
+                    }
+                }
+            }.apply { textSize = 13f }
+            listCol.addView(loadMore, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+            if (focusFirst == null) focusFirst = loadMore
+        }
+        listOf("religious" to "الأنبياء", "adventure" to "مغامرات", "educational" to "تربوية").forEach { (id, lbl) ->
+            val chip = makeCompactChip(lbl, COL_ORANGE_DEEP, id == activeCat) {
+                activeCat = id
+                chips.forEach { c -> applyBounceFocus(c, COL_ORANGE_DEEP, (c.tag as? String) == activeCat) }
+                rebuildList()
+            }.apply { tag = id }
+            chips.add(chip)
+            catRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        }
+        card.addView(catRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        rebuildList()
+        card.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        dialog.setContentView(card)
+        dialog.show()
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val targetW = minOf(maxOf(dp(560), (screenW * 0.62f).toInt()), screenW - dp(40))
+        val targetH = minOf(maxOf(dp(460), (screenH * 0.82f).toInt()), screenH - dp(40))
+        dialog.window?.setLayout(targetW, targetH)
+        dialog.setOnShowListener {
+            for (c in chips) if ((c.tag as? String) == activeCat) c.requestFocus()
+            focusFirst?.let { v -> v.post { try { v.requestFocus() } catch (_: Throwable) { } } }
+        }
+        handler.postDelayed({
+            if (dialog.isShowing) { try { focusFirst?.requestFocus() } catch (_: Throwable) { } }
+        }, 80L)
     }
 
     private fun turnStoryPage(targetIdx: Int, autoRead: Boolean) {
@@ -1463,12 +1531,7 @@ class KidsActivity : Activity() {
             st.imageUrl.startsWith("https://") && safeIdx == 0 -> st.imageUrl
             else -> ""
         }
-        if (!resolvedUrl.startsWith("https://")) {
-            imgView.setImageDrawable(null)
-            imgView.alpha = 0f
-            loadingChip?.visibility = View.GONE
-            return
-        }
+        // Always attempt real artwork: direct page URL, or topic-matched Wikimedia/Wikipedia image.
         loadRealPageBitmap(st, safeIdx, token, resolvedUrl, query, paraText, imgView, loadingChip)
     }
 
@@ -1496,15 +1559,18 @@ class KidsActivity : Activity() {
             handler.post {
                 if (isFinishing || isDestroyed || storySceneReqToken != token) return@post
                 if (bmp != null && !bmp.isRecycled) {
-                    // Portrait illustrated pages must show whole without cropping; wide art fills the frame.
+                    // Portrait illustrated pages must show whole without cropping; wide art fills the whole frame.
                     imgView.scaleType = if (bmp.width < bmp.height) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
                     imgView.setImageBitmap(bmp)
                     imgView.alpha = 0f
                     imgView.animate().alpha(1f).setDuration(420L).start()
+                    // Hide the fallback vector canvas as soon as the real storybook art is visible.
+                    storySceneBackdropView?.visibility = View.GONE
                     loadingChip?.visibility = View.GONE
                 } else {
                     imgView.setImageDrawable(null)
                     imgView.alpha = 0f
+                    storySceneBackdropView?.visibility = View.VISIBLE
                     loadingChip?.visibility = View.GONE
                 }
             }
@@ -1948,7 +2014,12 @@ class KidsActivity : Activity() {
         "animals" -> animalLearnList
         "fruits" -> fruitLearnList
         "vegetables" -> vegLearnList
+        "foods" -> foodLearnList
         "body" -> bodyLearnList
+        "space" -> spaceLearnList
+        "transport" -> transportLearnList
+        "jobs" -> jobsLearnList
+        "landmarks" -> landmarkLearnList
         "islam" -> islamLearnList
         else -> arabicLetters
     }
@@ -1975,7 +2046,7 @@ class KidsActivity : Activity() {
             if (isFinishing || isDestroyed || currentSection != KidsSection.LEARNING || learnTab != "animals" || mySfxGen != animalSfxGen) {
                 return@speakNaturalArabicChunks
             }
-            KidsDataEngine.fetchAnimalSoundFileAsync(this, entry.id, entry.soundUrls) { sfxFile ->
+            KidsDataEngine.fetchAnimalSoundFileAsync(this, entry.id, entry.soundUrls, searchQuery = entry.id) { sfxFile ->
                 handler.post {
                     if (isFinishing || isDestroyed || currentSection != KidsSection.LEARNING || learnTab != "animals" || mySfxGen != animalSfxGen) {
                         return@post
@@ -2040,8 +2111,13 @@ class KidsActivity : Activity() {
                 "animals" to "🦁 الحيوانات وأصواتها",
                 "fruits" to "🍎 الفواكه",
                 "vegetables" to "🥕 الخضروات",
+                "foods" to "🍞 الأطعمة",
                 "body" to "🧠 أعضاء الجسم",
-                "islam" to "🕌 الوضوء والصلاة"
+                "space" to "🪐 الفضاء",
+                "transport" to "🚗 وسائل النقل",
+                "jobs" to "🩺 المهن",
+                "landmarks" to "🕌 المعالم",
+                "islam" to "🤲 الوضوء والصلاة"
             ).forEach { (id, lbl) ->
                 val chip = makeCompactChip(lbl, COL_EMERALD_DEEP, learnTab == id) {
                     stopSpeechOnly()
@@ -2083,6 +2159,36 @@ class KidsActivity : Activity() {
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         }
+        val photoIv = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            visibility = View.GONE
+        }
+        val mediaFrame = FrameLayout(this).apply {
+            addView(glyphTv, FrameLayout.LayoutParams(dp(if (isFullscreen) 140 else 104), dp(if (isFullscreen) 120 else 100)).apply { gravity = Gravity.CENTER })
+            addView(photoIv, FrameLayout.LayoutParams(dp(if (isFullscreen) 180 else 132), dp(if (isFullscreen) 140 else 108)).apply { gravity = Gravity.CENTER })
+        }
+        var spotlightName = selItem.name
+        fun refreshSpotlightPhoto(item: LearnItem) {
+            spotlightName = item.name
+            photoIv.visibility = View.GONE
+            glyphTv.visibility = View.VISIBLE
+            glyphTv.text = item.glyph
+            if (learnTab !in richLearnTabs) return
+            val wanted = item.name
+            val tabAtReq = learnTab
+            try {
+                KidsDataEngine.loadTopicImageAsync(this, wanted) { bmp ->
+                    handler.post {
+                        if (isFinishing || isDestroyed || learnTab != tabAtReq || spotlightName != wanted) return@post
+                        if (bmp != null && !bmp.isRecycled) {
+                            photoIv.setImageBitmap(bmp)
+                            photoIv.visibility = View.VISIBLE
+                            glyphTv.visibility = View.GONE
+                        }
+                    }
+                }
+            } catch (_: Throwable) { }
+        }
         val infoCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -2101,15 +2207,16 @@ class KidsActivity : Activity() {
         }
         infoCol.addView(nameTv)
         infoCol.addView(exTv)
-        bigCard.addView(glyphTv)
+        bigCard.addView(mediaFrame)
         bigCard.addView(infoCol)
         root.addView(bigCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (isFullscreen) ViewGroup.LayoutParams.MATCH_PARENT else dp(122)).apply { bottomMargin = dp(10) })
+        if (!isFullscreen) refreshSpotlightPhoto(selItem)
 
         if (!isFullscreen) {
-            val isRichCardTab = learnTab in setOf("animals", "fruits", "vegetables", "body", "islam")
+            val isRichCardTab = learnTab in richLearnTabs
             val cols = when (learnTab) {
                 "colors" -> 5
-                "animals", "fruits", "vegetables", "body", "islam" -> 4
+                "animals", "fruits", "vegetables", "foods", "body", "space", "transport", "jobs", "landmarks" -> 4
                 else -> 7
             }
             val grid = GridLayout(this).apply {
@@ -2147,6 +2254,7 @@ class KidsActivity : Activity() {
                             glyphTv.text = item.glyph
                             nameTv.text = "${item.emoji}   ${item.name}"
                             exTv.text = item.example
+                            refreshSpotlightPhoto(item)
                             bigCard.background = GradientDrawable(
                                 GradientDrawable.Orientation.TL_BR,
                                 intArrayOf(item.color, NativeResourcePool.mixColor(item.color, Color.BLACK, 0.28f))
@@ -2231,60 +2339,10 @@ class KidsActivity : Activity() {
     private fun renderQuran() {
         contentArea.removeAllViews()
         quranAyahViews.clear()
+        // Full-width Mushaf page (no static surah sidebar — surah picker lives in a glass dialog).
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-
-        if (!isFullscreen) {
-            val side = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(10), dp(10), dp(10), dp(10))
-                background = GradientDrawable().apply {
-                    cornerRadius = dpF(20f)
-                    setColor(0x8C14233C.toInt())
-                    setStroke(dp(1.5f), 0x66A78BFA.toInt())
-                }
-            }
-            val juzRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-            }
-            listOf(0 to "الكل", 30 to "عمّ", 29 to "تبارك").forEach { (jNum, lbl) ->
-                val chip = makeCompactChip(lbl, COL_PURPLE_DEEP, quranJuzFilter == jNum) {
-                    quranJuzFilter = jNum
-                    renderQuran()
-                }
-                juzRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(3) })
-            }
-            side.addView(juzRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
-
-            val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            val shownSurahs = quranList.filter { quranJuzFilter == 0 || it.juz == quranJuzFilter }
-            shownSurahs.forEach { s ->
-                val sel = s.number == currentSurah.number
-                val tv = TextView(this).apply {
-                    text = "📖  ${s.name}"
-                    textSize = 13f
-                    typeface = loadBold()
-                    setTextColor(Color.WHITE)
-                    setPadding(dp(11), dp(8), dp(11), dp(8))
-                    isFocusable = true
-                    isFocusableInTouchMode = true
-                    isClickable = true
-                    applyBounceFocus(this, if (sel) COL_PURPLE_DEEP else 0xFF282452.toInt(), selected = sel)
-                    setOnClickListener {
-                        quranMemorizeQuizMode = false
-                        loadSurahAndDisplay(s, startAyahIdx = 0, autoPlay = true)
-                    }
-                }
-                listCol.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
-            }
-            val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-            sv.addView(listCol)
-            side.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            root.addView(side, LinearLayout.LayoutParams(dp(228), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(12) })
         }
 
         val pane = LinearLayout(this).apply {
@@ -2306,6 +2364,10 @@ class KidsActivity : Activity() {
             typeface = loadBold()
             setTextColor(COL_GOLD)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        hdr.addView(makeBounceBtn("📚 اختيار السورة", COL_GOLD_DEEP, 0xFF92400E.toInt()) {
+            showSurahPickerDialog()
+        }.apply { textSize = 12f; setPadding(dp(12), dp(6), dp(12), dp(6)) })
+        hdr.addView(View(this), LinearLayout.LayoutParams(dp(6), 1))
         hdr.addView(makeBounceBtn(if (quranMemorizeQuizMode) "📖 عرض السورة" else "🧠 اختبار الحفظ", COL_EMERALD, COL_EMERALD_DEEP) {
             quranMemorizeQuizMode = !quranMemorizeQuizMode
             renderQuran()
@@ -2373,16 +2435,33 @@ class KidsActivity : Activity() {
             }
             ayahsCol.addView(fbTv)
         } else {
+            // LUXURIOUS CONNECTED MUSHAF PAGE: continuous RTL flow, white Othmani/Amiri text,
+            // golden ornate ayah numbers ﴿١﴾ ﴿٢﴾, each ayah focusable by D-Pad.
+            val mushafFrame = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(20), dp(16), dp(20), dp(20))
+                background = GradientDrawable().apply {
+                    cornerRadius = dpF(20f)
+                    setColor(0x66140F33.toInt())
+                    setStroke(dp(3f), 0xFFFFD54F.toInt())
+                }
+            }
+            val flow = MushafFlowLayout(this).apply {
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+            }
             currentSurahAyahs.forEachIndexed { idx, txt ->
                 val dispNum = toEastern((if (currentSurah.startAyah > 1) currentSurah.startAyah + idx else idx + 1).toString())
                 val tv = TextView(this).apply {
-                    text = "$txt   ﴿$dispNum﴾"
-                    textSize = if (isFullscreen) 30f else 24f
+                    text = "$txt ﴿$dispNum﴾"
+                    textSize = if (isFullscreen) 32f else 26f
                     typeface = loadArabicReaderFont()
                     gravity = Gravity.CENTER
-                    setLineSpacing(dpF(10f), 1.35f)
+                    setLineSpacing(dpF(9f), 1.35f)
                     setTextColor(Color.WHITE)
-                    setPadding(dp(18), dp(14), dp(18), dp(14))
+                    setShadowLayer(4f, 0f, 1.5f, 0xCC000000.toInt())
+                    setPadding(dp(6), dp(4), dp(6), dp(4))
                     isFocusable = true
                     isFocusableInTouchMode = true
                     isClickable = true
@@ -2390,28 +2469,131 @@ class KidsActivity : Activity() {
                     setOnFocusChangeListener { v, f ->
                         val tView = v as TextView
                         tView.background = quranAyahBg(isCurrent = idx == currentAyahIdx, isFocused = f)
-                        tView.setTextColor(if (f) 0xFFFFFBEB.toInt() else Color.WHITE)
+                        tView.setTextColor(0xFFFFFBEB.toInt())
                         v.animate().cancel()
                         v.animate()
-                            .scaleX(if (f) 1.035f else 1.0f)
-                            .scaleY(if (f) 1.035f else 1.0f)
+                            .scaleX(if (f) 1.03f else 1.0f)
+                            .scaleY(if (f) 1.03f else 1.0f)
                             .setDuration(if (f) 170L else 120L)
                             .setInterpolator(if (f) OvershootInterpolator(1.3f) else DecelerateInterpolator())
                             .start()
-                        if (f) {
-                            quranScroll?.smoothScrollTo(0, (v.top - dp(48)).coerceAtLeast(0))
-                        }
+                        if (f) scrollToQuranAyah(v)
                     }
                     setOnClickListener { playQuranAyah(idx) }
                 }
                 quranAyahViews.add(tv)
-                ayahsCol.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+                flow.addView(tv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
+            mushafFrame.addView(flow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            ayahsCol.addView(mushafFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         sv.addView(ayahsCol)
         pane.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
-        root.addView(pane, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        root.addView(pane, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    /** Scrolls the Quran page so the given ayah view stays visible while reading/focusing. */
+    private fun scrollToQuranAyah(v: View) {
+        try {
+            val sv = quranScroll ?: return
+            var y = v.top
+            var p = v.parent
+            while (p is View && p !== sv) {
+                y += p.top
+                p = p.parent
+            }
+            sv.smoothScrollTo(0, (y - dp(64)).coerceAtLeast(0))
+        } catch (_: Throwable) { }
+    }
+
+    /** Large glassy surah picker (Juz Amma + Juz Tabarak + Al-Fatihah & Ayat al-Kursi); closes at once. */
+    private fun showSurahPickerDialog() {
+        val dialog = Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xF21B1746.toInt(), 0xF20B1220.toInt())
+            ).apply {
+                cornerRadius = dpF(24f)
+                setStroke(dp(2.5f), COL_GOLD)
+            }
+        }
+        card.addView(TextView(this).apply {
+            text = "📖 اختيار السورة"
+            textSize = 20f
+            typeface = loadBold()
+            setTextColor(COL_GOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(8))
+        })
+        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        sv.addView(listCol)
+        var focusFirst: View? = null
+        var activeJuz = quranJuzFilter
+        val juzRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val chips = ArrayList<TextView>()
+        fun rebuildList() {
+            listCol.removeAllViews()
+            focusFirst = null
+            val shown = quranList.filter { activeJuz == 0 || it.juz == activeJuz }
+            shown.forEach { s ->
+                val sel = s.number == currentSurah.number
+                val tv = TextView(this).apply {
+                    text = "📖  ${s.name}"
+                    textSize = 15f
+                    typeface = loadBold()
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    applyBounceFocus(this, if (sel) COL_PURPLE_DEEP else 0xFF282452.toInt(), selected = sel)
+                    setOnClickListener {
+                        quranMemorizeQuizMode = false
+                        quranJuzFilter = activeJuz
+                        dialog.dismiss()
+                        loadSurahAndDisplay(s, startAyahIdx = 0, autoPlay = true)
+                    }
+                }
+                listCol.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
+                if (focusFirst == null) focusFirst = tv
+            }
+        }
+        listOf(0 to "الكل", 30 to "جزء عمّ", 29 to "جزء تبارك").forEach { (jNum, lbl) ->
+            val chip = makeCompactChip(lbl, COL_PURPLE_DEEP, jNum == activeJuz) {
+                activeJuz = jNum
+                chips.forEach { c -> applyBounceFocus(c, COL_PURPLE_DEEP, (c.tag as? Int) == activeJuz) }
+                rebuildList()
+                focusFirst?.let { v -> v.post { try { v.requestFocus() } catch (_: Throwable) { } } }
+            }.apply { tag = jNum }
+            chips.add(chip)
+            juzRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        }
+        card.addView(juzRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        rebuildList()
+        card.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        dialog.setContentView(card)
+        dialog.show()
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val targetW = minOf(maxOf(dp(560), (screenW * 0.62f).toInt()), screenW - dp(40))
+        val targetH = minOf(maxOf(dp(460), (screenH * 0.82f).toInt()), screenH - dp(40))
+        dialog.window?.setLayout(targetW, targetH)
+        handler.postDelayed({
+            if (dialog.isShowing) { try { focusFirst?.requestFocus() } catch (_: Throwable) { } }
+        }, 80L)
     }
 
     private fun loadSurahAndDisplay(info: KidsDataEngine.SurahInfo, startAyahIdx: Int, autoPlay: Boolean) {
@@ -2475,25 +2657,25 @@ class KidsActivity : Activity() {
     }
 
     private fun quranAyahBg(isCurrent: Boolean, isFocused: Boolean): GradientDrawable = when {
-        // Warm, translucent cards over the clean pane: bright gold border marks the focused ayah, no dark navy box.
+        // Warm golden glow (#FBBF24) marks the focused or currently recited ayah on the Mushaf page.
         isFocused -> GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(0x66FBBF24.toInt(), 0x33FDE68A.toInt())
+            intArrayOf(0xB3FBBF24.toInt(), 0x80FDE68A.toInt())
         ).apply {
-            cornerRadius = dpF(18f)
-            setStroke(dp(4), 0xFFFFE066.toInt())
+            cornerRadius = dpF(14f)
+            setStroke(dp(3f), Color.WHITE)
         }
         isCurrent -> GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(0x4DFBBF24.toInt(), 0x1FFFFFFF.toInt())
+            intArrayOf(0x80FBBF24.toInt(), 0x4DFDE68A.toInt())
         ).apply {
-            cornerRadius = dpF(18f)
-            setStroke(dp(3), COL_GOLD)
+            cornerRadius = dpF(14f)
+            setStroke(dp(2.5f), 0xFFFFE066.toInt())
         }
         else -> GradientDrawable().apply {
-            cornerRadius = dpF(16f)
-            setColor(0x22FFFFFF.toInt())
-            setStroke(dp(1.5f), 0x88FBBF24.toInt())
+            cornerRadius = dpF(12f)
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(0.5f), 0x22FFFFFF)
         }
     }
 
@@ -2509,7 +2691,7 @@ class KidsActivity : Activity() {
             val isCurr = i == safeIdx
             tv.background = quranAyahBg(isCurrent = isCurr, isFocused = tv.hasFocus())
             tv.setTextColor(if (isCurr || tv.hasFocus()) 0xFFFFFBEB.toInt() else Color.WHITE)
-            if (isCurr) quranScroll?.smoothScrollTo(0, (tv.top - dp(48)).coerceAtLeast(0))
+            if (isCurr) scrollToQuranAyah(tv)
         }
         val ayahNum = if (currentSurah.startAyah > 1) currentSurah.startAyah + safeIdx else safeIdx + 1
         val sss = String.format(Locale.US, "%03d", currentSurah.number)
@@ -2596,7 +2778,8 @@ class KidsActivity : Activity() {
             "memory" to "🧠 مطابقة الذاكرة",
             "quiz" to "❓ اختبر ذكاءك",
             "find" to "🎯 أين الحرف / الرقم؟",
-            "missing" to "🧩 أكمل الكلمة"
+            "missing" to "🧩 أكمل الكلمة",
+            "sound" to "🔊 خمن صوت الحيوان"
         ).forEach { (id, lbl) ->
             val b = makeCompactChip(lbl, COL_ROSE_DEEP, activeGameTab == id) {
                 activeGameTab = id
@@ -2619,6 +2802,7 @@ class KidsActivity : Activity() {
             "quiz" -> renderQuizGame(stage)
             "find" -> renderFindGame(stage)
             "missing" -> renderMissingLetterGame(stage)
+            "sound" -> renderSoundGame(stage)
             else -> renderMemoryGame(stage)
         }
         root.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -2627,12 +2811,19 @@ class KidsActivity : Activity() {
 
     private fun renderMemoryGame(stage: FrameLayout) {
         val themedEmojis = when (memoryTheme) {
-            "fruits" -> listOf("🍎", "🍌", "🍇", "🍓", "🍉", "🍊")
-            "shapes" -> listOf("🔴", "🟦", "🔺", "⭐", "🔶", "💜")
-            "letters" -> listOf("أ", "ب", "ت", "ج", "س", "م")
-            else -> listOf("🦁", "🐘", "🦒", "🐬", "🐸", "🦋")
+            "fruits" -> listOf("🍎", "🍌", "🍇", "🍓", "🍉", "🍊", "🍋", "🥭")
+            "shapes" -> listOf("🔴", "🟦", "🔺", "⭐", "🔶", "💜", "🟢", "🟡")
+            "letters" -> listOf("أ", "ب", "ت", "ج", "س", "م", "ن", "ف")
+            else -> listOf("🦁", "🐘", "🦒", "🐬", "🐸", "🦋", "🐼", "🦅")
         }
-        val deck = (themedEmojis + themedEmojis).shuffled(rng)
+        val pairsCount = when (memoryLevel) {
+            "easy" -> 4
+            "hard" -> 8
+            else -> 6
+        }
+        val chosen = themedEmojis.shuffled(rng).take(pairsCount)
+        val deck = (chosen + chosen).shuffled(rng)
+        val gridRows = ((pairsCount * 2) + 3) / 4
         val matched = BooleanArray(deck.size)
         val views = ArrayList<TextView>(deck.size)
         var firstIdx = -1
@@ -2640,6 +2831,20 @@ class KidsActivity : Activity() {
         var moves = 0
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        // Progressive difficulty levels (4 / 6 / 8 pairs)
+        val levelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        listOf("easy" to "🟢 سهل ٤ أزواج", "medium" to "🟡 متوسط ٦ أزواج", "hard" to "🔴 بطل ٨ أزواج").forEach { (id, lbl) ->
+            val chip = makeCompactChip(lbl, COL_TEAL_DEEP, memoryLevel == id) {
+                memoryLevel = id
+                renderMemoryGame(stage.apply { removeAllViews() })
+            }
+            levelRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        }
+        col.addView(levelRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
         val themeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -2670,7 +2875,7 @@ class KidsActivity : Activity() {
         col.addView(status)
 
         val grid = GridLayout(this).apply {
-            columnCount = 4; rowCount = 3; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            columnCount = 4; rowCount = gridRows; layoutDirection = View.LAYOUT_DIRECTION_RTL
             clipChildren = false; clipToPadding = false
         }
         deck.forEachIndexed { idx, emo ->
@@ -2947,6 +3152,112 @@ class KidsActivity : Activity() {
         }
         col.addView(prompt)
         col.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        stage.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        nextRound()
+    }
+
+    private fun renderSoundGame(stage: FrameLayout) {
+        val pool = KidsDataEngine.animalLearningItems
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        var wins = 0
+        var currentTarget: KidsDataEngine.AnimalLearnEntry? = null
+        val prompt = TextView(this).apply {
+            textSize = 21f
+            typeface = loadBold()
+            setTextColor(COL_GOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(6))
+        }
+        val emojiTv = TextView(this).apply {
+            text = "🔊❓"
+            textSize = 46f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(6))
+        }
+        val grid = GridLayout(this).apply { columnCount = 2; rowCount = 2; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        val feedback = TextView(this).apply {
+            textSize = 16f
+            typeface = loadBold()
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        }
+
+        fun playSoundOnly(entry: KidsDataEngine.AnimalLearnEntry) {
+            stopSpeechOnly()
+            val myGen = animalSfxGen
+            KidsDataEngine.fetchAnimalSoundFileAsync(this, entry.id, entry.soundUrls, searchQuery = entry.id) { sfxFile ->
+                handler.post {
+                    if (isFinishing || isDestroyed || currentSection != KidsSection.GAMES || activeGameTab != "sound" || myGen != animalSfxGen) return@post
+                    if (sfxFile == null || !sfxFile.exists()) return@post
+                    try {
+                        animalSfxPlayer?.release()
+                        val mp = MediaPlayer().apply {
+                            setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                    .build()
+                            )
+                            setDataSource(sfxFile.absolutePath)
+                            setOnPreparedListener { ready -> if (myGen == animalSfxGen) ready.start() }
+                            setOnCompletionListener { finished -> try { finished.release() } catch (_: Throwable) { }; if (animalSfxPlayer === finished) animalSfxPlayer = null }
+                            setOnErrorListener { failed, _, _ -> try { failed.release() } catch (_: Throwable) { }; if (animalSfxPlayer === failed) animalSfxPlayer = null; true }
+                            prepareAsync()
+                        }
+                        animalSfxPlayer = mp
+                    } catch (_: Throwable) { }
+                }
+            }
+        }
+
+        fun nextRound() {
+            val choices = pool.shuffled(rng).take(4)
+            val target = choices[rng.nextInt(choices.size)]
+            currentTarget = target
+            prompt.text = "🎧 خمن صوت الحيوان!  (نجوم: ${toEastern(wins.toString())})"
+            emojiTv.text = "🔊❓"
+            feedback.text = ""
+            grid.removeAllViews()
+            val colors = intArrayOf(COL_TEAL_DEEP, COL_ORANGE_DEEP, COL_EMERALD_DEEP, COL_PURPLE_DEEP)
+            choices.forEachIndexed { idx, item ->
+                val base = colors[idx % colors.size]
+                val b = makeBounceBtn(item.name, base, NativeResourcePool.mixColor(base, Color.BLACK, 0.3f)) {
+                    if (item.id == target.id) {
+                        wins++
+                        emojiTv.text = item.emoji
+                        feedback.text = "🌟 ممتاز! هذا هو ${item.name}"
+                        feedback.setTextColor(COL_EMERALD)
+                        speakArabic("ممتاز! هذا ${item.name}")
+                        if (wins % 2 == 0) addStars(2, "بطل أصوات الحيوانات!")
+                        handler.postDelayed({
+                            if (activeGameTab == "sound" && currentSection == KidsSection.GAMES) nextRound()
+                        }, 2400L)
+                    } else {
+                        feedback.text = "💡 هذا ${item.name}، استمع جيداً وحاول مرة أخرى"
+                        feedback.setTextColor(COL_GOLD)
+                    }
+                }.apply { textSize = 17f }
+                grid.addView(b, GridLayout.LayoutParams().apply {
+                    width = 0; height = 0
+                    columnSpec = GridLayout.spec(idx % 2, 1f)
+                    rowSpec = GridLayout.spec(idx / 2, 1f)
+                    setMargins(dp(8), dp(6), dp(8), dp(6))
+                })
+            }
+            handler.postDelayed({
+                if (!isFinishing && !isDestroyed && activeGameTab == "sound" && currentSection == KidsSection.GAMES && currentTarget?.id == target.id) {
+                    playSoundOnly(target)
+                }
+            }, 400L)
+        }
+
+        col.addView(prompt)
+        col.addView(emojiTv)
+        col.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(160)))
+        col.addView(feedback)
+        col.addView(makeBounceBtn("🔊 إعادة سماع الصوت", COL_TEAL, COL_TEAL_DEEP) {
+            currentTarget?.let { playSoundOnly(it) }
+        }.apply { textSize = 14f }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         stage.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         nextRound()
     }
@@ -4433,6 +4744,83 @@ class KidsActivity : Activity() {
     }
 
     /** Lightweight star confetti burst drawn on Canvas when a child finishes a story, surah, or game. */
+    /** Connected RTL Mushaf flow layout: lays out ayah views in continuous wrapped lines. */
+    private class MushafFlowLayout(context: Context) : ViewGroup(context) {
+        private val hGap: Int = (6 * context.resources.displayMetrics.density).toInt()
+        private val vGap: Int = (4 * context.resources.displayMetrics.density).toInt()
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val widthSize = MeasureSpec.getSize(widthMeasureSpec)
+            val widthMode = MeasureSpec.getMode(widthMeasureSpec)
+            val available = if (widthMode == MeasureSpec.UNSPECIFIED) 1920 else (widthSize - paddingLeft - paddingRight).coerceAtLeast(1)
+            val parentWSpec = MeasureSpec.makeMeasureSpec(available + paddingLeft + paddingRight, MeasureSpec.AT_MOST)
+            val parentHSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            var rowW = 0
+            var rowH = 0
+            var totalH = 0
+            var maxW = 0
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == GONE) continue
+                measureChild(child, parentWSpec, parentHSpec)
+                val cw = child.measuredWidth.coerceAtMost(available)
+                val ch = child.measuredHeight
+                if (rowW > 0 && rowW + hGap + cw > available) {
+                    totalH += rowH + vGap
+                    if (rowW > maxW) maxW = rowW
+                    rowW = 0
+                    rowH = 0
+                }
+                rowW += (if (rowW > 0) hGap else 0) + cw
+                if (ch > rowH) rowH = ch
+            }
+            if (rowW > 0) {
+                totalH += rowH
+                if (rowW > maxW) maxW = rowW
+            }
+            val measuredW = when (widthMode) {
+                MeasureSpec.EXACTLY -> widthSize
+                MeasureSpec.AT_MOST -> (maxW + paddingLeft + paddingRight).coerceAtMost(widthSize)
+                else -> maxW + paddingLeft + paddingRight
+            }
+            setMeasuredDimension(measuredW, totalH + paddingTop + paddingBottom)
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val available = (r - l - paddingLeft - paddingRight).coerceAtLeast(1)
+            var y = paddingTop
+            val row = ArrayList<View>()
+            var rowW = 0
+            var rowH = 0
+            fun layoutRow(views: List<View>) {
+                var x = r - l - paddingRight
+                for (v in views) {
+                    val cw = v.measuredWidth.coerceAtMost(available)
+                    x -= cw
+                    v.layout(x, y, x + cw, y + v.measuredHeight)
+                    x -= hGap
+                }
+            }
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                if (child.visibility == GONE) continue
+                val cw = child.measuredWidth.coerceAtMost(available)
+                val ch = child.measuredHeight
+                if (row.isNotEmpty() && rowW + hGap + cw > available) {
+                    layoutRow(row)
+                    y += rowH + vGap
+                    row.clear()
+                    rowW = 0
+                    rowH = 0
+                }
+                row.add(child)
+                rowW += (if (rowW > 0) hGap else 0) + cw
+                if (ch > rowH) rowH = ch
+            }
+            if (row.isNotEmpty()) layoutRow(row)
+        }
+    }
+
     private class CelebrationView(context: Context) : View(context) {
         private class StarParticle(var x: Float, var y: Float, val vx: Float, var vy: Float, val size: Float, val color: Int)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)

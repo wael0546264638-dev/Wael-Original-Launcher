@@ -692,6 +692,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         super.onCreate(savedInstanceState)
         installCrashLogger(this)
         try { SettingsStore.restorePersistentStateIfNeeded(this) } catch (_: Throwable) { }
+        try { SettingsStore.ensureAutoRefillBatchAsync(this) } catch (_: Throwable) { }
         val skipOnce = intent?.getBooleanExtra(EXTRA_SKIP_ONBOARDING_ONCE, false) == true
         if (skipOnce) { try { intent?.removeExtra(EXTRA_SKIP_ONBOARDING_ONCE) } catch (_: Throwable) { } }
         val onboardingDonePersisted = onboardingDoneInMemory ||
