@@ -1313,7 +1313,7 @@ class KidsActivity : Activity() {
                 val count = episodesOf(sname).size
                 val row = makeBounceBtn("📺 $sname  ($count حلقة)", 0xFF0F2942.toInt(), 0xFF0B1F33.toInt()) {
                     activeSeries = sname
-                    renderEpisodeList(sname)
+                    renderEpisodeListRef?.invoke(sname)
                 }.apply {
                     gravity = Gravity.CENTER_VERTICAL or Gravity.START
                     setTextColor(Color.WHITE)
