@@ -326,7 +326,7 @@ object PrayerTimeCalculator {
         val asr = noon + hourAngle(asrAlt)
         val maghrib = noon + hourAngle(-mp.maghribAngle)
         val isha = if (mp.ishaMin > 0) maghrib + mp.ishaMin / 60.0 else noon + hourAngle(-mp.isha)
-        val dhuhrAdj = noon
+        val dhuhrAdj = noon + 2.0 / 60.0
 
         fun toMinutes(h: Double): Int {
             var total = h * 60.0
@@ -339,12 +339,12 @@ object PrayerTimeCalculator {
         fun off(id: String): Int = try { offsets.optInt(id, 0).coerceIn(-10, 10) } catch (_: Throwable) { 0 }
 
         val specs = listOf(
-            "fajr" to (toMinutes(fajr) + 2 + off("fajr")),
-            "sunrise" to (toMinutes(sunrise) + 2 + off("sunrise")),
-            "dhuhr" to (toMinutes(dhuhrAdj) + 2 + off("dhuhr")),
-            "asr" to (toMinutes(asr) + 2 + off("asr")),
-            "maghrib" to (toMinutes(maghrib) + 2 + off("maghrib")),
-            "isha" to (toMinutes(isha) + 2 + off("isha"))
+            "fajr" to (toMinutes(fajr) + off("fajr")),
+            "sunrise" to (toMinutes(sunrise) + off("sunrise")),
+            "dhuhr" to (toMinutes(dhuhrAdj) + off("dhuhr")),
+            "asr" to (toMinutes(asr) + off("asr")),
+            "maghrib" to (toMinutes(maghrib) + off("maghrib")),
+            "isha" to (toMinutes(isha) + off("isha"))
         )
 
         val out = mutableListOf<PrayerTime>()

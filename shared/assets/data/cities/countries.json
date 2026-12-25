@@ -4,7 +4,7 @@
       "code": "PS",
       "name": "فلسطين",
       "timeZone": "Asia/Hebron",
-      "method": 3,
+      "method": 23,
       "gl": "PS",
       "ceid": "PS:ar",
       "currency": {
@@ -56,7 +56,7 @@
       "code": "AE",
       "name": "الإمارات العربية المتحدة",
       "timeZone": "Asia/Dubai",
-      "method": 8,
+      "method": 4,
       "gl": "AE",
       "ceid": "AE:ar",
       "currency": {
@@ -69,7 +69,7 @@
       "code": "QA",
       "name": "قطر",
       "timeZone": "Asia/Qatar",
-      "method": 10,
+      "method": 4,
       "gl": "QA",
       "ceid": "QA:ar",
       "currency": {
@@ -82,7 +82,7 @@
       "code": "KW",
       "name": "الكويت",
       "timeZone": "Asia/Kuwait",
-      "method": 9,
+      "method": 4,
       "gl": "KW",
       "ceid": "KW:ar",
       "currency": {
@@ -95,7 +95,7 @@
       "code": "BH",
       "name": "البحرين",
       "timeZone": "Asia/Bahrain",
-      "method": 8,
+      "method": 4,
       "gl": "BH",
       "ceid": "BH:ar",
       "currency": {
@@ -108,7 +108,7 @@
       "code": "OM",
       "name": "سلطنة عُمان",
       "timeZone": "Asia/Muscat",
-      "method": 8,
+      "method": 4,
       "gl": "OM",
       "ceid": "OM:ar",
       "currency": {
@@ -121,7 +121,7 @@
       "code": "LB",
       "name": "لبنان",
       "timeZone": "Asia/Beirut",
-      "method": 3,
+      "method": 23,
       "gl": "LB",
       "ceid": "LB:ar",
       "currency": {
@@ -134,7 +134,7 @@
       "code": "SY",
       "name": "سوريا",
       "timeZone": "Asia/Damascus",
-      "method": 3,
+      "method": 23,
       "gl": "SY",
       "ceid": "SY:ar",
       "currency": {

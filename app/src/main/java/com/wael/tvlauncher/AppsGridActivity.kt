@@ -688,7 +688,7 @@ class AppsGridActivity : Activity() {
                 when (which) {
                     0 -> openAddon(spec)
                     1 -> try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${spec.pkg}"))) } catch (_: Throwable) { }
-                    2 -> try { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${spec.pkg}"))) } catch (_: Throwable) { }
+                    2 -> try { startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${spec.pkg}")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) } catch (_: Throwable) { }
                 }
             } else {
                 when (which) {
@@ -797,7 +797,7 @@ class AppsGridActivity : Activity() {
                 }
                 4 -> {
                     try {
-                        startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
+                        startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
                     } catch (_: Throwable) {
                     }
                 }

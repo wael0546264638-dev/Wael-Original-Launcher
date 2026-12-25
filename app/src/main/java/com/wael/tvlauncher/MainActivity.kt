@@ -3910,7 +3910,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                     pendingDockFocusPkg = pkg
                     pendingDockFocusIdx = anchorIdx
                     try {
-                        startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
+                        startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
                     } catch (_: Throwable) {
                     }
                 }

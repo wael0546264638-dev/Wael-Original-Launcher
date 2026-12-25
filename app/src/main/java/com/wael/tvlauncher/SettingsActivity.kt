@@ -6098,7 +6098,20 @@ class SettingsActivity : Activity() {
             openRow.addView(updateBtn)
             openRow.addView(makeActionBtn("🗑️ إلغاء التثبيت", focusTag = "addon:uninstall:${spec.id}") {
                 try {
-                    startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${spec.pkg}")))
+                    val before = try { packageManager.getPackageInfo(spec.pkg, 0); true } catch (_: Throwable) { false }
+                    startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${spec.pkg}")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                    val h = android.os.Handler(android.os.Looper.getMainLooper())
+                    val r = object : Runnable {
+                        override fun run() {
+                            val after = try { packageManager.getPackageInfo(spec.pkg, 0); true } catch (_: Throwable) { false }
+                            if (after != before || !after) {
+                                rerenderKeepFocus("addon_tab:$activeAddonSubTab")
+                            } else {
+                                h.postDelayed(this, 500)
+                            }
+                        }
+                    }
+                    h.postDelayed(r, 1000)
                 } catch (_: Throwable) { }
             })
         } else {
