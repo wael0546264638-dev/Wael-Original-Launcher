@@ -53,6 +53,7 @@ import android.widget.SeekBar
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import com.wael.tvlauncher.athan.AdhanAudioService
@@ -6440,6 +6441,118 @@ class SettingsActivity : Activity() {
         detailContainer.addView(makeRowAction("معلومات تطبيق مِحور TV في النظام", "فتح", focusTag = "dev:own") {
             launchFirst(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         })
+        detailContainer.addView(makeRowAction("تسريع وتحكم (تنظيف الذاكرة وإغلاق الشاشة)", "فتح", focusTag = "dev:boost") {
+            showQuickBoostDialog()
+        })
+    }
+
+    private fun showQuickBoostDialog() {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo()
+        try { am?.getMemoryInfo(mi) } catch (_: Throwable) { }
+        val totalMb = (mi.totalMem / (1024L * 1024L)).coerceAtLeast(1L)
+        val availMb = (mi.availMem / (1024L * 1024L)).coerceAtLeast(0L)
+        val usedPct = (((totalMb - availMb) * 100L) / totalMb).toInt().coerceIn(0, 100)
+        val stat = try { android.os.StatFs(filesDir.absolutePath) } catch (_: Throwable) { null }
+        val freeStorageGb = if (stat != null) String.format(Locale.US, "%.1f GB", (stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)) else "—"
+
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(22), dp(18), dp(22), dp(18))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.argb(244, 14, 21, 36))
+                setStroke(dp(1), Color.argb(150, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+        }
+        root.addView(TextView(this).apply {
+            text = "⚡ التحكم السريع وتسريع الجهاز"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        })
+        val infoTv = TextView(this).apply {
+            text = "استخدام الذاكرة (RAM): $usedPct%   •   المتاح: $availMb MB من $totalMb MB\nالمساحة الحرة للتخزين: $freeStorageGb"
+            textSize = 13.5f
+            setTextColor(Color.rgb(203, 213, 225))
+            setPadding(0, dp(10), 0, dp(14))
+        }
+        root.addView(infoTv)
+
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val boostBtn = Button(this).apply {
+            text = "تنظيف وتسريع الجهاز الآن"
+            isAllCaps = false
+            setTextColor(Color.rgb(15, 23, 42))
+            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(accentColor) }
+            setOnClickListener {
+                try { System.gc() } catch (_: Throwable) { }
+                try {
+                    val afterMi = android.app.ActivityManager.MemoryInfo()
+                    am?.getMemoryInfo(afterMi)
+                    val afterAvail = (afterMi.availMem / (1024L * 1024L)).coerceAtLeast(availMb)
+                    val freed = (afterAvail - availMb).coerceAtLeast(0L)
+                    val afterPct = (((totalMb - afterAvail) * 100L) / totalMb).toInt().coerceIn(0, 100)
+                    infoTv.text = "استخدام الذاكرة (RAM): $afterPct%   •   المتاح: $afterAvail MB من $totalMb MB\nالمساحة الحرة للتخزين: $freeStorageGb"
+                    Toast.makeText(this@SettingsActivity, if (freed > 0) "✓ تم تحرير $freed MB وتسريع الأداء" else "✓ الذاكرة محسّنة وتعمل بأفضل سرعة", Toast.LENGTH_SHORT).show()
+                } catch (_: Throwable) { }
+            }
+        }
+        val screenOffBtn = Button(this).apply {
+            text = "إغلاق الشاشة (Screen Off)"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.85f, accentColor, false)
+            setOnClickListener {
+                dlg.dismiss()
+                enterScreenOff()
+            }
+        }
+        val closeBtn = Button(this).apply {
+            text = "إغلاق"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = ColorEngine.pillBackground(resources.displayMetrics.density, 0.7f, accentColor, false)
+            setOnClickListener { dlg.dismiss() }
+        }
+        btnRow.addView(boostBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) })
+        btnRow.addView(screenOffBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply { marginEnd = dp(8) })
+        btnRow.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+        root.addView(btnRow)
+        dlg.setContentView(root)
+        dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.56f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dlg.show()
+    }
+
+    private fun enterScreenOff() {
+        try {
+            if (com.wael.tvlauncher.RadioService.isPlaying) {
+                startService(Intent(this, com.wael.tvlauncher.RadioService::class.java).setAction("STOP"))
+            }
+        } catch (_: Throwable) { }
+        val decor = window.decorView as? ViewGroup ?: return
+        val existing = decor.findViewWithTag<View>("screenOffOverlay")
+        if (existing != null) {
+            existing.visibility = View.VISIBLE
+            return
+        }
+        val overlay = FrameLayout(this).apply {
+            tag = "screenOffOverlay"
+            setBackgroundColor(Color.BLACK)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            setOnClickListener { visibility = View.GONE }
+            setOnKeyListener { _, _, event ->
+                if (event.action == KeyEvent.ACTION_DOWN) { visibility = View.GONE; true } else false
+            }
+        }
+        decor.addView(overlay, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        overlay.requestFocus()
     }
 
     // ---------------------------------------------------------------------------------------------

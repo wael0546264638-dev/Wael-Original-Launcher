@@ -1150,10 +1150,6 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val rp = glassPill("الإذاعة", R.drawable.ic_pill_radio) { toggleRadioQuick() }.apply { tag = "radio" }
         radioPill = rp
         toolsInline.addView(rp)
-        toolsInline.addView(glassPill("⚡ تسريع وتحكم", 0) {
-            collapseToolsIfUnpinned()
-            showQuickBoostDialog()
-        }.apply { tag = "boost" })
         val wp = glassPill("الواي فاي", R.drawable.ic_pill_wifi) {
             collapseToolsIfUnpinned()
             openWifiSettingsSafe()
@@ -2049,11 +2045,11 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         updateKahfButtonVisibility()
         updateWifiStatusIndicator()
         // Apply KEY_TOOLSORDER natively to toolsInline children (mushaf, hadith, radio, sleep, boost, wifi/device).
-        val orderRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_TOOLSORDER, "[\"mushaf\",\"hadith\",\"radio\",\"sleep\",\"boost\",\"device\"]")
+        val orderRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_TOOLSORDER, "[\"mushaf\",\"hadith\",\"radio\",\"sleep\",\"device\"]")
         val orderIds = try {
             val arr = JSONArray(orderRaw)
             (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
-        } catch (_: Throwable) { listOf("mushaf", "hadith", "radio", "sleep", "boost", "device") }
+        } catch (_: Throwable) { listOf("mushaf", "hadith", "radio", "sleep", "device") }
         val toolChildren = (0 until toolsInline.childCount).map { toolsInline.getChildAt(it) }
         val orderedChildren = ArrayList<View>(toolChildren.size)
         for (rawId in orderIds) {
@@ -2183,6 +2179,18 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
 
     private fun resolveConnectedSsid(): String? {
         return try {
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                return null
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val net = cm?.activeNetwork
+                val caps = if (net != null) cm?.getNetworkCapabilities(net) else null
+                val wifiInfo = caps?.transportInfo as? android.net.wifi.WifiInfo
+                val ssid = wifiInfo?.ssid?.trim()?.removePrefix("\"")?.removeSuffix("\"")
+                if (!ssid.isNullOrBlank() && ssid != "<unknown ssid>" && ssid != "0x") return ssid
+            }
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
             @Suppress("DEPRECATION")
             val raw = wm.connectionInfo?.ssid?.trim()?.removePrefix("\"")?.removeSuffix("\"")
@@ -2210,7 +2218,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                     isEthernet -> "إيثرنت"
                     isWifi -> {
                         val ssid = resolveConnectedSsid()
-                        if (!ssid.isNullOrBlank()) ssid.take(18) else "واي فاي متصل"
+                        if (!ssid.isNullOrBlank()) "واي فاي متصل (${ssid.take(16)})" else "واي فاي متصل"
                     }
                     else -> "متصل بالشبكة"
                 }
