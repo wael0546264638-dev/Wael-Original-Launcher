@@ -31,10 +31,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 100% native Kotlin interactive TV onboarding wizard (9 steps):
+ * 100% native Kotlin interactive TV onboarding wizard (dynamic steps bound to STEP_TITLES.size):
  * 1. Welcome, 2. Location, 3. Favorite Team, 4. News Sources,
  * 5. Home Elements Visibility, 6. Home Clock & Date Format,
- * 7. Main Card Tabs, 8. Standalone Screensaver Customization, 9. Summary.
+ * 7. Main Card Tabs, 8. Standalone Screensaver Customization,
+ * 9. Smart Optional Add-ons, 10. Summary.
  */
 class OnboardingActivity : Activity() {
 
@@ -78,7 +79,7 @@ class OnboardingActivity : Activity() {
     )
 
     companion object {
-        private const val TOTAL_STEPS = 9
+        private val TOTAL_STEPS get() = STEP_TITLES.size
         private val SOURCE_GROUPS = listOf("worldNews", "localNews", "techNews")
         private val ALL_TABS = listOf(
             "prayer" to "مواقيت اليوم",
@@ -109,10 +110,11 @@ class OnboardingActivity : Activity() {
             "ساعة وتاريخ الشاشة الرئيسية",
             "اختر التبويبات الظاهرة",
             "تخصيص شاشة التوقف",
+            "نظام الإضافات الاختيارية الذكية (Add-ons)",
             "جاهز للانطلاق"
         )
         private val STEP_SUBTITLES = listOf(
-            "تسع خطوات سريعة لتخصيص اللانشر وشاشة التوقف بالكامل. كل الإعدادات تحفظ فورياً ويمكنك تعديلها من الإعدادات.",
+            "خطوات سريعة لتخصيص اللانشر وشاشة التوقف بالكامل. كل الإعدادات تحفظ فورياً ويمكنك تعديلها من الإعدادات.",
             "الموقع يضبط مواقيت الصلاة والوقت والتاريخ والطقس والأخبار المحلية والمناسبات الوطنية تلقائياً.",
             "يُستخدم فريقك المفضل لترتيب تبويبي الدوري والمباريات وإبراز مبارياته أولاً.",
             "اختر مصادر الأخبار التي تريد متابعتها في تبويبات الأخبار العالمية والمحلية والتقنية.",
@@ -120,6 +122,7 @@ class OnboardingActivity : Activity() {
             "اختر تصميم الساعة وتنسيق التاريخ الهجري والميلادي المتزامن مع الإعدادات.",
             "حدّد التبويبات التي تتبدّل داخل بطاقة المعلومات الرئيسية.",
             "خصّص شاشة التوقف المستقلة: الساعة، تنسيق التاريخ، العناصر، والتبويبات الدوّارة.",
+            "ثبّت أو أزل الإضافات المتخصصة بضغطة واحدة من شبكة التطبيقات دون تضخيم حجم اللانشر الأساسي.",
             "راجع ملخّص اختياراتك بالكامل، ثم اضغط ابدأ الآن لتشغيل الشاشة الرئيسية."
         )
     }
@@ -935,9 +938,13 @@ class OnboardingActivity : Activity() {
     }
 
     private fun renderStep() {
-        stepTitleView.text = "الإعداد الترحيبي · الخطوة ${step + 1} من $TOTAL_STEPS"
+        stepTitleView.text = "الإعداد الترحيبي · الخطوة ${step + 1} من ${STEP_TITLES.size}"
         heroTitleView.text = STEP_TITLES[step]
-        heroSubtitleView.text = STEP_SUBTITLES[step]
+        heroSubtitleView.text = if (step == 0) {
+            "${STEP_TITLES.size} خطوات سريعة لتخصيص اللانشر وشاشة التوقف بالكامل. كل الإعدادات تحفظ فورياً ويمكنك تعديلها من الإعدادات."
+        } else {
+            STEP_SUBTITLES.getOrElse(step) { "" }
+        }
         updateProgress()
         bodyPanel.removeAllViews()
         firstFocusTarget = null
@@ -952,6 +959,7 @@ class OnboardingActivity : Activity() {
             5 -> buildHomeClockStep()
             6 -> buildTabsStep()
             7 -> buildScreensaverStep()
+            8 -> buildAddonsStep()
             else -> buildSummaryStep()
         }
         buildFooter()
@@ -2686,7 +2694,148 @@ class OnboardingActivity : Activity() {
         bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
-    // Step 8: Summary
+    // Step 8: Smart Optional Add-ons showcase
+    private fun buildAddonsStep() {
+        val (sv, content) = scrollBody()
+        val ar = Color.red(accentColor); val ag = Color.green(accentColor); val ab = Color.blue(accentColor)
+        content.addView(TextView(this).apply {
+            text = "جميع الإضافات اختيارية، أصلية 100% ومصممة للريموت — يمكنك تثبيت أو إزالة أي إضافة بضغطة واحدة من شبكة التطبيقات أو الإعدادات:"
+            textSize = 13f
+            setTextColor(Color.rgb(203, 213, 225))
+            setPadding(dp(4), 0, dp(4), dp(12))
+            setLineSpacing(dp(2).toFloat(), 1.15f)
+        })
+
+        data class AddonCardSpec(val title: String, val badge: String, val desc: String, val colorHex: String)
+        val specs = listOf(
+            AddonCardSpec(
+                "واحة الأطفال التفاعلية",
+                "تربوي وتعليمي",
+                "قصص مصورة مقروءة بالصوت، فيديوهات آمنة، 220+ بطاقة تعلم بأصوات حقيقية، تحفيظ جزء عمّ، وأكثر من 20 لعبة تعليمية بالريموت.",
+                "#F59E0B"
+            ),
+            AddonCardSpec(
+                "المكتبة الإسلامية الشاملة",
+                "موسوعة روحانية",
+                "القرآن الكريم كاملاً (114 سورة) مع التفاسير المتعددة، كتب الحديث النبوي، حصن المسلم والأذكار، الرقية الشرعية، وأسماء الله الحسنى.",
+                "#10B981"
+            ),
+            AddonCardSpec(
+                "الخلفيات الحية السينمائية",
+                "مشاهد حقيقية HD",
+                "مشاهد طبيعية حقيقية عالية الدقة متكررة بسلاسة (مدفأة، أمواج بحر، مطر، شلال، نجوم، غابة) مع أصوات طبيعة وإذاعة قرآن ومؤقت نوم.",
+                "#38BDF8"
+            ),
+            AddonCardSpec(
+                "أدوات صيانة وتسريع التلفاز",
+                "أداء فائق",
+                "مراقبة فورية للذاكرة والمعالج، تحرير RAM بضغطة واحدة، فحص وتنظيف الكاش والتطبيقات الثقيلة، وتسريع استجابة التلفاز.",
+                "#A855F7"
+            )
+        )
+
+        val grid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        var row: LinearLayout? = null
+        specs.forEachIndexed { idx, s ->
+            if (idx % 2 == 0) {
+                row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                }
+                grid.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                    if (idx > 0) topMargin = dp(10)
+                })
+            }
+            val c = Color.parseColor(s.colorHex)
+            val cr = Color.red(c); val cg = Color.green(c); val cb = Color.blue(c)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        Color.argb(170, (cr * 0.16f + 16).toInt(), (cg * 0.16f + 24).toInt(), (cb * 0.16f + 42).toInt()),
+                        Color.argb(205, 11, 17, 30)
+                    )
+                ).apply {
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dpF(1.4f), Color.argb(135, cr, cg, cb))
+                }
+                isFocusable = true
+                isFocusableInTouchMode = true
+                setOnFocusChangeListener { v, has ->
+                    v.animate().scaleX(if (has) 1.03f else 1f).scaleY(if (has) 1.03f else 1f).setDuration(140).start()
+                    (v.background as? GradientDrawable)?.setStroke(
+                        dpF(if (has) 2.2f else 1.4f),
+                        if (has) c else Color.argb(135, cr, cg, cb)
+                    )
+                }
+            }
+            val top = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            top.addView(TextView(this).apply {
+                text = s.title
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+            })
+            top.addView(TextView(this).apply {
+                text = s.badge
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(c)
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(Color.argb(46, cr, cg, cb))
+                    setStroke(dp(1), Color.argb(120, cr, cg, cb))
+                }
+            })
+            card.addView(top)
+            card.addView(TextView(this).apply {
+                text = s.desc
+                textSize = 12.2f
+                setTextColor(Color.rgb(218, 228, 242))
+                setLineSpacing(dp(2).toFloat(), 1.18f)
+                setPadding(0, dp(8), 0, 0)
+            })
+            row?.addView(card, LinearLayout.LayoutParams(0, MATCH, 1f).apply {
+                if (idx % 2 == 0) marginEnd = dp(10)
+            })
+            if (idx == 0) firstFocusTarget = card
+        }
+        content.addView(grid, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.argb(85, ar, ag, ab))
+                setStroke(dp(1), Color.argb(145, ar, ag, ab))
+            }
+            addView(TextView(this@OnboardingActivity).apply {
+                text = "تُحافظ الإضافات الاختيارية على خفة اللانشر الأساسي وسرعته، ويمكنك إدارتها من قسم «الإضافات» داخل شبكة التطبيقات."
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+            })
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+
+        bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    // Step 9: Summary
     private fun buildSummaryStep() {
         val (sv, content) = scrollBody()
         addInfoRow(content, "الموقع", "${loc.cityName} · ${loc.countryName}", marginTop = 0)
@@ -2701,6 +2850,7 @@ class OnboardingActivity : Activity() {
         addInfoRow(content, "ساعة وتاريخ الرئيسية", "$clockStyle · ${dateLabel(dateFormat)}")
         addInfoRow(content, "التبويبات الظاهرة", "${enabledTabs.size} تبويب")
         addInfoRow(content, "شاشة التوقف", "$ssClockStyle · ${dateLabel(ssDateFormat)} · ${ssTabs.size} تبويبات دوارة")
+        addInfoRow(content, "الإضافات الاختيارية", "4 إضافات ذكية متاحة من شبكة التطبيقات (أطفال · إسلاميات · خلفيات حية · صيانة)")
         bodyPanel.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 

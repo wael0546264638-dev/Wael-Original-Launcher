@@ -282,6 +282,7 @@ class KidsActivity : Activity() {
     private lateinit var starsBadge: TextView
     private lateinit var timerBadge: TextView
     private lateinit var homeBackBtn: TextView
+    private lateinit var exitBtn: TextView
     private lateinit var prevActionBtn: TextView
     private lateinit var nextActionBtn: TextView
     private lateinit var playPauseBtn: TextView
@@ -526,7 +527,7 @@ class KidsActivity : Activity() {
         }
         headerBar.addView(starsBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
 
-        val exitBtn = makeBounceBtn("↩ خروج", COL_ROSE, COL_ROSE_DEEP) { requestExitWithParentalGate() }
+        exitBtn = makeBounceBtn("↩ خروج", COL_ROSE, COL_ROSE_DEEP) { requestExitWithParentalGate() }
         headerBar.addView(exitBtn)
 
         mainCol.addView(headerBar)
@@ -1245,6 +1246,14 @@ class KidsActivity : Activity() {
                     if (myToken != videoWatchToken) return@setOnPreparedListener
                     try {
                         mp.isLooping = false
+                        mp.setOnInfoListener { _, what, _ ->
+                            if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && myToken == videoWatchToken) {
+                                handler.post {
+                                    status.text = "▶ ${v.emoji} ${v.title} • ${v.channel}"
+                                }
+                                true
+                            } else false
+                        }
                         mp.start()
                     } catch (_: Throwable) { }
                     status.text = "▶ ${v.emoji} ${v.title} • ${v.channel}"
@@ -1267,7 +1276,7 @@ class KidsActivity : Activity() {
                             status.text = "اتصال بطيء بالمقطع — اضغط على مقطع آخر من القائمة اليمنى"
                         }
                     }
-                }, 14000L)
+                }, 18000L)
             } else {
                 status.text = "رابط الفيديو غير متاح"
             }
@@ -1460,12 +1469,6 @@ class KidsActivity : Activity() {
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
                 setPadding(dp(16), dp(10), dp(16), dp(6))
             }
-            topRibbon.addView(makeBounceBtn("📚 قصص أخرى", COL_ORANGE, COL_ORANGE_DEEP) {
-                showStoryPickerDialog()
-            }.apply {
-                textSize = 11.5f
-                setPadding(dp(10), dp(5), dp(10), dp(5))
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
             topRibbon.addView(TextView(this).apply {
                 text = "${st.emoji}  ${st.title}"
                 textSize = 16.5f
@@ -1610,6 +1613,8 @@ class KidsActivity : Activity() {
 
     /** Large glassy picker dialog: choose a story category/story, then closes immediately. */
     private fun showStoryPickerDialog() {
+        val previousFocus = currentFocus
+        var pickedItem = false
         val dialog = Dialog(this).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -1671,6 +1676,7 @@ class KidsActivity : Activity() {
                     isClickable = true
                     applyBounceFocus(this, if (stItem.id == currentStory?.id) COL_ORANGE_DEEP else 0xFF283B5E.toInt(), selected = stItem.id == currentStory?.id)
                     setOnClickListener {
+                        pickedItem = true
                         stopActiveMedia()
                         storyCategory = activeCat
                         currentStory = stItem
@@ -1693,6 +1699,7 @@ class KidsActivity : Activity() {
                 COL_TEAL, COL_TEAL_DEEP
             ) {
                 if (storyLoadingMore) return@makeBounceBtn
+                pickedItem = true
                 storyLoadingMore = true
                 dialog.dismiss()
                 renderStories()
@@ -1737,6 +1744,12 @@ class KidsActivity : Activity() {
         dialog.setOnShowListener {
             for (c in chips) if ((c.tag as? String) == activeCat) c.requestFocus()
             focusFirst?.let { v -> v.post { try { v.requestFocus() } catch (_: Throwable) { } } }
+        }
+        dialog.setOnDismissListener {
+            if (pickedItem) return@setOnDismissListener
+            val restoreTarget = previousFocus?.takeIf { it.isAttachedToWindow && it != exitBtn && it != homeBackBtn }
+                ?: otherStoriesBtn.takeIf { it.isAttachedToWindow && it.visibility == View.VISIBLE }
+            restoreTarget?.post { try { restoreTarget.requestFocus() } catch (_: Throwable) { } }
         }
         handler.postDelayed({
             if (dialog.isShowing) { try { focusFirst?.requestFocus() } catch (_: Throwable) { } }
@@ -1932,6 +1945,8 @@ class KidsActivity : Activity() {
     // 2. ARCHIVE.ORG CLASSIC ILLUSTRATED BOOKS ("اقرأ لي يا ماما") — ONE PAGE IN MEMORY ONLY
     // ---------------------------------------------------------------------------------------------
     private fun showArchiveBookPickerDialog() {
+        val previousFocus = currentFocus
+        var pickedBook = false
         val dlg = android.app.Dialog(this)
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
@@ -1980,6 +1995,7 @@ class KidsActivity : Activity() {
             archiveBooks.forEach { book ->
                 val sel = archiveBook?.identifier == book.identifier
                 val row = makeBounceBtn("📘  ${book.title}", if (sel) COL_EMERALD else COL_TEAL, if (sel) COL_EMERALD_DEEP else COL_TEAL_DEEP) {
+                    pickedBook = true
                     dlg.dismiss()
                     openArchiveBook(book)
                 }
@@ -2011,6 +2027,12 @@ class KidsActivity : Activity() {
         box.addView(makeBounceBtn("إغلاق", COL_ROSE, COL_ROSE_DEEP) { dlg.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         dlg.setContentView(box)
         dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.64f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dlg.setOnDismissListener {
+            if (pickedBook) return@setOnDismissListener
+            val restoreTarget = previousFocus?.takeIf { it.isAttachedToWindow && it != exitBtn && it != homeBackBtn }
+                ?: contentArea
+            restoreTarget.post { try { restoreTarget.requestFocus() } catch (_: Throwable) { } }
+        }
         dlg.show()
     }
 
@@ -2244,6 +2266,7 @@ class KidsActivity : Activity() {
             archiveImage?.setImageBitmap(cached)
             archiveStatusTv?.visibility = View.GONE
             preloadArchiveNeighbor(book.identifier, safeIdx + 1)
+            preloadArchiveNeighbor(book.identifier, safeIdx + 2)
             preloadArchiveNeighbor(book.identifier, safeIdx - 1)
             return
         }
@@ -2263,8 +2286,9 @@ class KidsActivity : Activity() {
                 if (bmp != null && !bmp.isRecycled) {
                     archiveImage?.setImageBitmap(bmp)
                     archiveStatusTv?.visibility = View.GONE
-                    // Preload next & previous pages immediately for instant 0ms flipping!
+                    // Preload next 2 pages & previous page immediately for instant 0ms flipping!
                     preloadArchiveNeighbor(book.identifier, safeIdx + 1)
+                    preloadArchiveNeighbor(book.identifier, safeIdx + 2)
                     preloadArchiveNeighbor(book.identifier, safeIdx - 1)
                 } else {
                     archiveStatusTv?.text = "تعذّر تحميل هذه الصفحة — جرّب التالية"
@@ -2811,6 +2835,8 @@ class KidsActivity : Activity() {
 
     /** Large glassy surah picker (Juz Amma + Juz Tabarak + Al-Fatihah & Ayat al-Kursi); closes at once. */
     private fun showSurahPickerDialog() {
+        val previousFocus = currentFocus
+        var pickedSurah = false
         val dialog = Dialog(this).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -2863,6 +2889,7 @@ class KidsActivity : Activity() {
                     isClickable = true
                     applyBounceFocus(this, if (sel) COL_PURPLE_DEEP else 0xFF282452.toInt(), selected = sel)
                     setOnClickListener {
+                        pickedSurah = true
                         quranMemorizeQuizMode = false
                         quranJuzFilter = activeJuz
                         dialog.dismiss()
@@ -2893,6 +2920,12 @@ class KidsActivity : Activity() {
         val targetW = minOf(maxOf(dp(560), (screenW * 0.62f).toInt()), screenW - dp(40))
         val targetH = minOf(maxOf(dp(460), (screenH * 0.82f).toInt()), screenH - dp(40))
         dialog.window?.setLayout(targetW, targetH)
+        dialog.setOnDismissListener {
+            if (pickedSurah) return@setOnDismissListener
+            val restoreTarget = previousFocus?.takeIf { it.isAttachedToWindow && it != exitBtn && it != homeBackBtn }
+                ?: contentArea
+            restoreTarget.post { try { restoreTarget.requestFocus() } catch (_: Throwable) { } }
+        }
         handler.postDelayed({
             if (dialog.isShowing) { try { focusFirst?.requestFocus() } catch (_: Throwable) { } }
         }, 80L)
@@ -4465,6 +4498,7 @@ class KidsActivity : Activity() {
     }
 
     private fun showParentalGateDialog(title: String, onUnlocked: () -> Unit) {
+        val previousFocus = currentFocus
         val sp = KidsStore.prefs(this)
         val mode = KidsStore.getStringSafely(sp, KidsStore.KEY_KIDS_LOCK_MODE, "math")
         val targetPin = KidsStore.getStringSafely(sp, KidsStore.KEY_KIDS_PIN, "1234").ifBlank { "1234" }
@@ -4472,6 +4506,11 @@ class KidsActivity : Activity() {
         val dialog = Dialog(this).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        dialog.setOnDismissListener {
+            val restoreTarget = previousFocus?.takeIf { it.isAttachedToWindow && it != exitBtn && it != homeBackBtn }
+                ?: contentArea
+            restoreTarget.post { try { restoreTarget.requestFocus() } catch (_: Throwable) { } }
         }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

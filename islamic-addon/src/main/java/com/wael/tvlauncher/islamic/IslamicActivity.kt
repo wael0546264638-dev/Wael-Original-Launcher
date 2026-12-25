@@ -598,6 +598,9 @@ class IslamicActivity : Activity(), TextToSpeech.OnInitListener {
         (Color.blue(color) * 1.28f).toInt().coerceAtMost(255)
     )
 
+    private var lastHubCardIdx = 0
+    private var lastSurahNumber = 0
+
     private fun showHub() {
         currentSection = Section.HUB
         backBtn.text = "↩ خروج"
@@ -628,6 +631,7 @@ class IslamicActivity : Activity(), TextToSpeech.OnInitListener {
         )
 
         var first: View? = null
+        var restoreView: View? = null
         val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER }
         val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER }
 
@@ -637,7 +641,10 @@ class IslamicActivity : Activity(), TextToSpeech.OnInitListener {
                 gravity = Gravity.CENTER
                 setPadding(dp(18), dp(18), dp(18), dp(18))
                 styleFocusable(this, item.c1, item.c2, brighten(item.c1), brighten(item.c2), 22)
-                setOnClickListener { item.action() }
+                setOnClickListener {
+                    lastHubCardIdx = idx
+                    item.action()
+                }
             }
             card.addView(TextView(this).apply {
                 text = item.icon
@@ -664,11 +671,13 @@ class IslamicActivity : Activity(), TextToSpeech.OnInitListener {
             }
             if (idx < 3) row1.addView(card, lp) else row2.addView(card, lp)
             if (first == null) first = card
+            if (idx == lastHubCardIdx) restoreView = card
         }
         wrap.addView(row1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         wrap.addView(row2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         contentHost.addView(wrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        first?.post { first?.requestFocus() }
+        val target = restoreView ?: first
+        target?.post { target.requestFocus() }
     }
 
     // ------------------------------------------------------------------
@@ -736,13 +745,17 @@ class IslamicActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(2), dp(4), dp(2), dp(20))
         }
         var first: View? = null
+        var restoreView: View? = null
         list.forEach { s ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setPadding(dp(10), dp(9), dp(10), dp(9))
                 styleFocusable(this, Color.parseColor("#0D3B2E"), Color.parseColor("#07221B"), Color.parseColor("#186A53"), Color.parseColor("#0E4A37"), 14)
-                setOnClickListener { openSurahTafsir(s) }
+                setOnClickListener {
+                    lastSurahNumber = s.number
+                    openSurahTafsir(s)
+                }
             }
             card.addView(TextView(this).apply {
                 text = "${s.number}. ${s.name}"
@@ -766,10 +779,12 @@ class IslamicActivity : Activity(), TextToSpeech.OnInitListener {
                 setMargins(dp(5), dp(5), dp(5), dp(5))
             })
             if (first == null) first = card
+            if (s.number == lastSurahNumber) restoreView = card
         }
         sv.addView(grid)
         host.addView(sv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        first?.post { first?.requestFocus() }
+        val target = restoreView ?: first
+        target?.post { target.requestFocus() }
     }
 
     private fun openSurahTafsir(surah: SurahMeta) {

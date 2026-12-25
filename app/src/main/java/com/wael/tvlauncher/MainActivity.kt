@@ -1810,6 +1810,11 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 }
             } catch (_: Throwable) { }
             try { ensureNativeFocus() } catch (_: Throwable) { }
+            rescueHandler.postDelayed({
+                if (!isFinishing && !isDestroyed && isActivityResumed) {
+                    try { maybeRequestFirstRunPermissions() } catch (_: Throwable) { }
+                }
+            }, 900L)
         }
     }
 
@@ -2233,10 +2238,6 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
             if (!lastConnectedWifiSsid.isNullOrBlank()) return lastConnectedWifiSsid
             if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
                 checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                if (!wifiLocationPermissionRequested) {
-                    wifiLocationPermissionRequested = true
-                    try { requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 9101) } catch (_: Throwable) { }
-                }
                 return null
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -2278,7 +2279,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                     isEthernet -> "إيثرنت"
                     isWifi -> {
                         val ssid = resolveConnectedSsid()
-                        if (!ssid.isNullOrBlank()) "واي فاي متصل (${ssid.take(16)})" else "واي فاي متصل"
+                        if (!ssid.isNullOrBlank()) "متصل (${ssid.take(16)})" else "متصل"
                     }
                     else -> "متصل بالشبكة"
                 }
@@ -2298,10 +2299,46 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         ColorEngine.applyPillState(wp, resources.displayMetrics.density, alpha, scale, accentColor, circular, focused = wp.hasFocus())
     }
 
+    private fun maybeRequestFirstRunPermissions() {
+        val prefs = SettingsStore.prefs(this)
+        val onboardingComplete = SettingsStore.hasCompletedSetupBefore(this) ||
+            intent?.getBooleanExtra(EXTRA_SKIP_ONBOARDING_ONCE, false) == true
+        if (!onboardingComplete) return
+        if (wifiLocationPermissionRequested) return
+        if (SettingsStore.getBooleanSafely(prefs, "first_run_permissions_requested", false)) return
+        val toRequest = mutableListOf<String>()
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            toRequest.add(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            toRequest.add(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            toRequest.add(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        wifiLocationPermissionRequested = true
+        try {
+            prefs.edit().putBoolean("first_run_permissions_requested", true).apply()
+        } catch (_: Throwable) { }
+        if (toRequest.isNotEmpty()) {
+            try { requestPermissions(toRequest.toTypedArray(), 9101) } catch (_: Throwable) { }
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 9101) {
+            lastConnectedWifiSsid = null
             try { updateWifiStatusIndicator() } catch (_: Throwable) { }
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                ioExecutor.execute {
+                    try { NativeDataEngine.syncAllAsync(this, force = true) } catch (_: Throwable) { }
+                }
+            }
         }
     }
 

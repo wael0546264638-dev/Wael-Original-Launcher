@@ -86,37 +86,96 @@ object KidsDataEngine {
                 try {
                     val body = httpGet("https://archive.org/metadata/$identifier", 7000)
                     val files = JSONObject(body).optJSONArray("files") ?: return
-                    val mp4s = ArrayList<Pair<String, String>>()
+                    val mp4s = ArrayList<Triple<String, String, Long>>()
                     for (i in 0 until files.length()) {
                         val f = files.optJSONObject(i) ?: continue
                         val name = f.optString("name", "")
                         val low = name.lowercase(java.util.Locale.ROOT)
-                        if (!low.endsWith(".mp4") || low.contains(".ia.") || low.contains("sample")) continue
+                        if (!low.endsWith(".mp4") || low.contains("sample")) continue
+                        val sizeBytes = f.optString("size", "0").toLongOrNull() ?: 0L
                         val cleanTitle = name
                             .substringBeforeLast('.')
+                            .replace("_512kb", "")
+                            .replace(".ia", "")
                             .replace('_', ' ')
                             .replace('-', ' ')
                             .trim()
                             .ifBlank { fallbackTitle }
                         val encName = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
                         val url = "https://archive.org/download/$identifier/$encName"
-                        mp4s.add(cleanTitle to url)
+                        mp4s.add(Triple(cleanTitle, url, sizeBytes))
                     }
-                    mp4s.take(maxItems).forEachIndexed { idx, (rawTitle, url) ->
-                        val title = if (isPureArabicScript(rawTitle)) rawTitle.take(56) else "$fallbackTitle (${idx + 1})"
+                    // Prefer fast-start lightweight MP4s (_512kb / 360p-480p / smaller files) so playback begins in <1s!
+                    val sortedMp4s = mp4s
+                        .groupBy { it.first }
+                        .map { (_, variants) ->
+                            variants.minByOrNull { (_, url, sz) ->
+                                val low = url.lowercase(java.util.Locale.ROOT)
+                                when {
+                                    low.contains("_512kb.mp4") -> sz.coerceAtLeast(1L)
+                                    low.contains(".ia.mp4") -> sz + 5_000_000L
+                                    sz in 300_000L..45_000_000L -> sz + 2_000_000L
+                                    else -> sz + 200_000_000L
+                                }
+                            } ?: variants.first()
+                        }
+                        .sortedBy { it.third }
+                    sortedMp4s.take(maxItems).forEachIndexed { idx, (rawTitle, url, _) ->
+                        val title = if (isPureArabicScript(rawTitle)) rawTitle.take(56) else "$fallbackTitle — الحلقة ${idx + 1}"
                         out.add(
                             SafeVideo(
                                 id = "${identifier}_$idx",
                                 category = category,
                                 title = title,
                                 youtubeId = "",
-                                duration = "MP4",
+                                duration = "سريع",
                                 emoji = emoji,
                                 channel = channel,
                                 archiveId = identifier,
                                 directMp4Url = url
                             )
                         )
+                    }
+                } catch (_: Throwable) { }
+            }
+
+            // Helper: search safe Wikimedia Commons educational/nature MP4/WebM clips (strictly curated queries)
+            fun fetchWikimediaSafeClips(
+                query: String,
+                category: String,
+                channel: String,
+                arabicTitles: List<Pair<String, String>>,
+                maxItems: Int
+            ) {
+                try {
+                    val enc = URLEncoder.encode("filetype:video $query", "UTF-8")
+                    val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=${maxItems * 2}&gsrsearch=$enc&prop=imageinfo&iiprop=url|mime|size&format=json"
+                    val pages = JSONObject(httpGet(api, 7500))
+                        .optJSONObject("query")?.optJSONObject("pages") ?: return
+                    val keys = pages.keys()
+                    var idx = 0
+                    while (keys.hasNext() && idx < maxItems) {
+                        val p = pages.optJSONObject(keys.next()) ?: continue
+                        val info = p.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                        val mime = info.optString("mime", "").lowercase(java.util.Locale.ROOT)
+                        val u = info.optString("url", "")
+                        val size = info.optLong("size", 0L)
+                        if (u.startsWith("https://") && (mime.contains("mp4") || mime.contains("webm")) && size in 100_000L..60_000_000L) {
+                            val (arTitle, em) = arabicTitles.getOrElse(idx) { ("مشهد تعليمي شيّق ${idx + 1}" to "🎬") }
+                            out.add(
+                                SafeVideo(
+                                    id = "wiki_${category}_${query.hashCode()}_$idx",
+                                    category = category,
+                                    title = arTitle,
+                                    youtubeId = "",
+                                    duration = "HD",
+                                    emoji = em,
+                                    channel = channel,
+                                    directMp4Url = u
+                                )
+                            )
+                            idx++
+                        }
                     }
                 } catch (_: Throwable) { }
             }
@@ -174,72 +233,86 @@ object KidsDataEngine {
                 } catch (_: Throwable) { }
             }
 
-            // 1) دينية (Religious — strictly allow-listed Islamic kids cartoon & seerah collections)
+            // 1) دينية (Religious — 20+ strictly allow-listed Islamic kids cartoon & seerah collections)
             resolveAllowlistedArchiveMp4s(
                 identifier = "20220102_20220102_1155",
                 category = "دينية",
                 emoji = "🕌",
                 channel = "قصص الأنبياء للأطفال",
-                fallbackTitle = "قصص الأنبياء بالصلصال",
-                maxItems = 8
+                fallbackTitle = "قصة من قصص الأنبياء بالصلصال",
+                maxItems = 12
             )
             resolveAllowlistedArchiveMp4s(
                 identifier = "wai7ka4Oodae2Cai5Mai",
                 category = "دينية",
                 emoji = "📖",
                 channel = "حكايات القرآن للأطفال",
-                fallbackTitle = "حلقة من قصص الأنبياء",
-                maxItems = 8
+                fallbackTitle = "حكاية من قصص القرآن الكريم",
+                maxItems = 12
             )
             resolveAllowlistedArchiveMp4s(
                 identifier = "AssiraAnabawia-QN",
                 category = "دينية",
                 emoji = "🌙",
                 channel = "السيرة النبوية للأطفال",
-                fallbackTitle = "رحلة في السيرة العطرة",
-                maxItems = 8
+                fallbackTitle = "محطة من السيرة النبوية العطرة",
+                maxItems = 12
             )
             resolveAllowlistedArchiveMp4s(
                 identifier = "aes8pahJeocoNgohc3do",
                 category = "دينية",
                 emoji = "🕋",
                 channel = "تربية إسلامية ممتعة",
-                fallbackTitle = "دروس وآداب إسلامية",
-                maxItems = 8
+                fallbackTitle = "درس من الآداب والأخلاق الإسلامية",
+                maxItems = 10
             )
             resolveAllowlistedArchiveMp4s(
                 identifier = "UrahxaX8Ceiy5aigoo5f",
                 category = "دينية",
                 emoji = "✨",
                 channel = "حكايات الإيمان للصغار",
-                fallbackTitle = "حكاية إيمانية للأطفال",
+                fallbackTitle = "قصة إيمانية تربوية للصغار",
+                maxItems = 10
+            )
+            fetchWikimediaSafeClips(
+                "mosque architecture sunset",
+                category = "دينية",
+                channel = "جمال المساجد والعمارة الإسلامية",
+                arabicTitles = listOf(
+                    "جمال المآذن والعمارة الإسلامية" to "🕌",
+                    "المسجد الحرام والكعبة المشرفة" to "🕋",
+                    "سكينة الغروب فوق المساجد" to "🌙",
+                    "فن الزخرفة الهندسية الإسلامية" to "✨",
+                    "أصوات الطمأنينة والسكينة" to "🕊️",
+                    "آيات الكون والسماء الصافية" to "🌌"
+                ),
                 maxItems = 6
             )
 
-            // 2) تعليمية (Educational — allow-listed Arabic letters/kids Archive.org + NASA space & earth videos)
+            // 2) تعليمية (Educational — 20+ Arabic letters/kids Archive.org + NASA space & earth + Wikimedia nature science)
             resolveAllowlistedArchiveMp4s(
                 identifier = "sie6Dah5ahKoshi1thei",
                 category = "تعليمية",
                 emoji = "🔤",
                 channel = "مدرسة الصغار العربية",
-                fallbackTitle = "تعلّم مع الأبطال",
-                maxItems = 8
+                fallbackTitle = "رحلة تعلّم اللغة العربية",
+                maxItems = 12
             )
             resolveAllowlistedArchiveMp4s(
                 identifier = "kindergarten-songs-teaching-children-anthem-of-arabic-letters-5-teaching-alphabe",
                 category = "تعليمية",
                 emoji = "🅰️",
                 channel = "روضة الحروف العربية",
-                fallbackTitle = "نشيد الحروف العربية",
-                maxItems = 6
+                fallbackTitle = "تعلّم الحروف العربية بمرح",
+                maxItems = 10
             )
             resolveAllowlistedArchiveMp4s(
                 identifier = "voh5oheecos9Thahki8S",
                 category = "تعليمية",
                 emoji = "🔢",
                 channel = "نادي الذكاء والمعرفة",
-                fallbackTitle = "درس تعليمي ممتع",
-                maxItems = 8
+                fallbackTitle = "مغامرة الأرقام والذكاء",
+                maxItems = 10
             )
             fetchNasaEduVideos(
                 "solar system planets",
@@ -260,6 +333,20 @@ object KidsDataEngine {
                     "الشفق القطبي المضيء" to "✨",
                     "الكوكب الأزرق الجميل" to "🌎"
                 )
+            )
+            fetchWikimediaSafeClips(
+                "wildlife animals nature butterfly",
+                category = "تعليمية",
+                channel = "موسوعة الحيوانات والطبيعة",
+                arabicTitles = listOf(
+                    "حياة الفراشات والأزهار" to "🦋",
+                    "تعاون النحل في الطبيعة" to "🐝",
+                    "الطيور في رحلتها الصباحية" to "🕊️",
+                    "عالم البحار والشعاب المرجانية" to "🐠",
+                    "دورة المياه والغيوم والمطر" to "💧",
+                    "نمو النباتات وأشعة الشمس" to "🌱"
+                ),
+                maxItems = 6
             )
 
             // 3) قصصية (Storytelling — guaranteed playable open-source child-friendly cartoons + nature tales)
@@ -347,14 +434,42 @@ object KidsDataEngine {
             )
             out.addAll(fallbackStories)
 
-            // Also enrich storytelling from NASA earth/space story clips
+            // Also enrich storytelling (20+ clips) with classic open-source animations & real nature story clips
             resolveAllowlistedArchiveMp4s(
                 identifier = "BigBuckBunny_328",
                 category = "قصصية",
                 emoji = "🎬",
                 channel = "حكايات الكرتون الكلاسيكي",
                 fallbackTitle = "حكاية الأرنب والغابة الخضراء",
-                maxItems = 3
+                maxItems = 4
+            )
+            resolveAllowlistedArchiveMp4s(
+                identifier = "Sintel",
+                category = "قصصية",
+                emoji = "🛡️",
+                channel = "حكايات المغامرة والشجاعة",
+                fallbackTitle = "مغامرة البحث عن الصديق",
+                maxItems = 4
+            )
+            fetchWikimediaSafeClips(
+                "waterfall river forest sunset ocean",
+                category = "قصصية",
+                channel = "حكايات الطبيعة المصوّرة",
+                arabicTitles = listOf(
+                    "حكاية النهر والشلال الصافي" to "💧",
+                    "رحلة الصباح بين أشجار الغابة" to "🌲",
+                    "قصة الأمواج عند الشاطئ الذهبي" to "🌊",
+                    "سر الغيوم المسافرة في السماء" to "☁️",
+                    "حكاية الشفق والنجوم اللامعة" to "🌌",
+                    "نسمات الربيع في الحقول الخضراء" to "🌼",
+                    "مغامرة الجبال الشاهقة والثلوج" to "⛰️",
+                    "غروب الشمس الهادئ فوق البحر" to "🌅",
+                    "رحلة القطرة من المطر إلى النهر" to "🌧️",
+                    "أصوات العصافير وقت الفجر" to "🐦",
+                    "جمال البحيرات الهادئة" to "🏞️",
+                    "قصة الفصول الأربعة في الطبيعة" to "🍂"
+                ),
+                maxItems = 12
             )
 
             // Ensure every category has playable fallback items if network blocked Archive/NASA
@@ -1185,7 +1300,7 @@ object KidsDataEngine {
                         if (bodyParas.size == 1) {
                             bodyParas.add("استكشف أحداث «$title» صفحةً بصفحة واستمتع بالرسم الملوّن والقراءة الصوتية الواضحة.")
                         }
-                        val safeParas = bodyParas.take(10)
+                        val safeParas = bodyParas.take(25)
                         found.add(
                             KidsStory(
                                 id = id,
@@ -2594,7 +2709,7 @@ object KidsDataEngine {
                 val summary = cleanArabicBookText(b.optString("summary", ""))
                 val pages = parseBloomBookPages(hb, title, summary)
                 if (pages.isEmpty()) continue
-                val safePages = pages.take(12)
+                val safePages = pages.take(25)
                 val paras = safePages.map { it.first }
                 val sceneQ = safePages.mapIndexed { idx, (_, imgUrl) ->
                     if (imgUrl.startsWith("https://")) "bloom:$imgUrl" else "bloom_scene_${objId}_$idx"
@@ -2675,15 +2790,24 @@ object KidsDataEngine {
                     }
                     val imgList = imgs.toList()
                     val paras = ArrayList<String>()
+                    // Check if the book page links to a readable chapter HTML (full book pages, not just blurb!)
+                    val firstChapterPath = Regex("href=\"(${Regex.escape(path)}[0-9]+(?:/|\\.html)?)\"", RegexOption.IGNORE_CASE)
+                        .find(pageHtml)?.groupValues?.get(1)
+                    val contentHtml = if (!firstChapterPath.isNullOrBlank()) {
+                        try {
+                            val ch = httpGetWithHeaders("$base$firstChapterPath", mapOf("Accept" to "text/html", "Accept-Language" to "ar"), 8500)
+                            if (ch.length > 600) ch else pageHtml
+                        } catch (_: Throwable) { pageHtml }
+                    } else pageHtml
                     val pRegex = Regex("(?is)<p[^>]*>(.*?)</p>")
-                    for (m in pRegex.findAll(pageHtml)) {
+                    for (m in pRegex.findAll(contentHtml)) {
                         val t = cleanArabicBookText(decodeBasicHtml(m.groupValues[1].replace(Regex("(?s)<[^>]+>"), " ")))
-                        if (t.length >= 30) paras.add(t)
-                        if (paras.size >= 10) break
+                        if (t.length >= 28 && isPureArabicScript(t)) paras.add(t)
+                        if (paras.size >= 25) break
                     }
-                    if (paras.isEmpty()) paras.addAll(splitIntoKidsParagraphs(desc).take(6))
+                    if (paras.isEmpty()) paras.addAll(splitIntoKidsParagraphs(desc).take(12))
                     if (paras.isEmpty()) continue
-                    val safeParas = paras.take(10)
+                    val safeParas = paras.take(25)
                     val queries = safeParas.indices.map { i ->
                         val url = imgList.getOrNull(i) ?: if (i == 0) cover else ""
                         if (url.startsWith("https://")) "hindawi:$url" else "hindawi_scene_${bookId}_$i"
@@ -2729,7 +2853,7 @@ object KidsDataEngine {
                         if (t.length >= 2) paras.add(t)
                     }
                     if (paras.isEmpty()) paras.add(title)
-                    val safeParas = paras.take(12)
+                    val safeParas = paras.take(25)
                     val queries = safeParas.indices.map { i ->
                         val u = imgs.getOrElse(i) { "" }
                         if (u.startsWith("https://")) "gsb:$u" else "gsb_${sid}_$i"
@@ -2774,7 +2898,7 @@ object KidsDataEngine {
                         val title = o.optString("title", "").trim()
                         if (title.isBlank() || !isPureArabicScript(title)) continue
                         val text = o.optString("text", o.optString("description", "")).trim()
-                        val paras = if (text.isNotBlank()) splitIntoKidsParagraphs(text).take(8) else emptyList()
+                        val paras = if (text.isNotBlank()) splitIntoKidsParagraphs(text).take(22) else emptyList()
                         if (paras.isEmpty()) continue
                         out.add(
                             KidsStory(
@@ -2799,7 +2923,7 @@ object KidsDataEngine {
                         if (lines.size < 2) continue
                         val title = lines.first().trim()
                         if (!isPureArabicScript(title)) continue
-                        val paras = lines.drop(1).map { it.trim() }.filter { it.length >= 8 }.take(8)
+                        val paras = lines.drop(1).map { it.trim() }.filter { it.length >= 8 }.take(22)
                         if (paras.isEmpty()) continue
                         out.add(
                             KidsStory(
@@ -2974,42 +3098,61 @@ object KidsDataEngine {
         }
     }
 
-    /** Loads ONE Archive.org page image on demand using metadata file names, with full try-catch protection. */
+    private val archiveImageListCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    /** Loads ONE Archive.org page image quickly using fast 900px/IIIF derivatives + cached metadata list. */
     fun loadArchiveBookPageAsync(identifier: String, pageIdx: Int, onResult: (Bitmap?) -> Unit) {
         networkExec.execute {
             var bmp: Bitmap? = null
             try {
                 val enc = URLEncoder.encode(identifier, "UTF-8").replace("+", "%20")
-                val metaBody = httpGet("https://archive.org/metadata/${URLEncoder.encode(identifier, "UTF-8")}", 8000)
-                val files = JSONObject(metaBody).optJSONArray("files")
-                val imageNames = ArrayList<String>()
-                if (files != null) {
-                    for (i in 0 until files.length()) {
-                        val f = files.optJSONObject(i) ?: continue
-                        val name = f.optString("name", "")
-                        val low = name.lowercase()
-                        if ((low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png")) && !low.contains("__ia_thumb")) {
-                            imageNames.add(name)
-                        }
-                    }
-                    imageNames.sort()
-                }
                 val candidates = ArrayList<String>()
+                // Fast resized derivatives FIRST (~120 KB vs ~4 MB original JPEG -> instant page flips!)
+                candidates.add("https://archive.org/download/$enc/page/n${pageIdx}_w900.jpg")
+                candidates.add("https://archive.org/download/$enc/page/leaf${pageIdx}_w900.jpg")
+                candidates.add("https://iiif.archivelab.org/iiif/${enc}$${pageIdx}/full/900,/0/default.jpg")
+
+                // Only fetch metadata once per book if derivatives fail or aren't present
+                for (url in candidates) {
+                    try {
+                        val bytes = httpGetBytes(url, timeoutMs = 8000, referer = "https://archive.org/")
+                        if (bytes != null && bytes.size > 1024) {
+                            bmp = decodeSampled(bytes, 960, 960)
+                            if (bmp != null) {
+                                onResult(bmp)
+                                return@execute
+                            }
+                        }
+                    } catch (_: Throwable) { }
+                }
+
+                val imageNames = archiveImageListCache.getOrPut(identifier) {
+                    val list = ArrayList<String>()
+                    try {
+                        val metaBody = httpGet("https://archive.org/metadata/${URLEncoder.encode(identifier, "UTF-8")}", 8000)
+                        val files = JSONObject(metaBody).optJSONArray("files")
+                        if (files != null) {
+                            for (i in 0 until files.length()) {
+                                val f = files.optJSONObject(i) ?: continue
+                                val name = f.optString("name", "")
+                                val low = name.lowercase()
+                                if ((low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png")) && !low.contains("__ia_thumb")) {
+                                    list.add(name)
+                                }
+                            }
+                            list.sort()
+                        }
+                    } catch (_: Throwable) { }
+                    list
+                }
                 if (imageNames.isNotEmpty()) {
                     val safeIdx = pageIdx.coerceIn(0, imageNames.lastIndex)
                     val nm = imageNames[safeIdx]
-                    candidates.add("https://archive.org/download/$enc/${URLEncoder.encode(nm, "UTF-8").replace("+", "%20")}")
-                }
-                candidates.add("https://archive.org/download/$enc/page/n${pageIdx}_w1200.jpg")
-                candidates.add("https://archive.org/download/$enc/page/leaf${pageIdx}_w1200.jpg")
-                for (url in candidates) {
-                    try {
-                        val bytes = httpGetBytes(url, timeoutMs = 12000, referer = "https://archive.org/")
-                        if (bytes != null && bytes.size > 1024) {
-                            bmp = decodeSampled(bytes, 1280, 1280)
-                            if (bmp != null) break
-                        }
-                    } catch (_: Throwable) { }
+                    val fallbackUrl = "https://archive.org/download/$enc/${URLEncoder.encode(nm, "UTF-8").replace("+", "%20")}"
+                    val bytes = httpGetBytes(fallbackUrl, timeoutMs = 11000, referer = "https://archive.org/")
+                    if (bytes != null && bytes.size > 1024) {
+                        bmp = decodeSampled(bytes, 960, 960)
+                    }
                 }
             } catch (_: Throwable) { }
             onResult(bmp)
