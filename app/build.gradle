@@ -59,3 +59,10 @@ dependencies {
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'androidx.profileinstaller:profileinstaller:1.3.1'
 }
+
+// Keep the standalone Kids Add-on compiled and validated on every launcher release build.
+afterEvaluate {
+    tasks.matching { it.name == 'assembleRelease' }.configureEach {
+        dependsOn(':kids-addon:assembleRelease')
+    }
+}
