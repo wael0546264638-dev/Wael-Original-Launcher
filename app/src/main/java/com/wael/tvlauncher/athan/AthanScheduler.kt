@@ -16,7 +16,9 @@ object AthanScheduler {
         if (!AdhanGuard.isSystemTimeValid()) return
         val prefs = SettingsStore.prefs(context)
         val enabled = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANENABLED, true)
-        if (!enabled) return
+        if (!enabled) { cancelAll(context); return }
+        val scope = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANSCOPE, "both")
+        if (scope == "off") { cancelAll(context); return }
 
         val locStr = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_LOCATION, "")
         if (locStr.isBlank()) return
@@ -107,6 +109,30 @@ object AthanScheduler {
         } catch (_: Throwable) {
             4
         }
+    }
+
+    fun cancelAll(context: Context) {
+        try {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val prayers = listOf("الفجر", "الظهر", "العصر", "المغرب", "العشاء")
+            for (prayer in prayers) {
+                for (code in listOf(prayer.hashCode(), ("rem_$prayer").hashCode())) {
+                    val pi = PendingIntent.getBroadcast(
+                        context, code, Intent(context, AdhanAlarmReceiver::class.java),
+                        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    if (pi != null) { try { am.cancel(pi) } catch (_: Throwable) { }; try { pi.cancel() } catch (_: Throwable) { } }
+                }
+            }
+            val dpi = PendingIntent.getBroadcast(
+                context, 99, Intent(context, DailyRefreshReceiver::class.java),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (dpi != null) { try { am.cancel(dpi) } catch (_: Throwable) { }; try { dpi.cancel() } catch (_: Throwable) { } }
+            AdhanAlarmStore.clear(context)
+            AdhanAudioService.stop(context)
+            try { context.stopService(Intent(context, AthanService::class.java)) } catch (_: Throwable) { }
+        } catch (_: Throwable) { }
     }
 
     private fun rawUrl(context: Context, id: String): String {

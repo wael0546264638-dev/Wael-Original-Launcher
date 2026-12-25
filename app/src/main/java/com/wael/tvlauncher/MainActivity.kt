@@ -176,6 +176,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
     private var wifiPill: Button? = null
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiCallbackRegistered = false
+    private var wifiLocationPermissionRequested = false
     private var screenOffOverlay: View? = null
     private var sleepDimOverlay: View? = null
     private val sleepModeListener = object : SleepModeManager.Listener {
@@ -1830,7 +1831,7 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         com.wael.tvlauncher.setup.HomeButtonService.isMainForeground = false
         try {
             val sp = SettingsStore.prefs(this)
-            val bgMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "always")
+            val bgMode = SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "launcher_only")
             if (bgMode == "launcher_only" && com.wael.tvlauncher.athan.AdhanAudioService.isPlaying) {
                 com.wael.tvlauncher.athan.AdhanAudioService.stop(this)
             }
@@ -2177,10 +2178,33 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         } catch (_: Throwable) { }
     }
 
+    private fun decodeWifiSsid(raw: String?): String? {
+        var s = raw?.trim() ?: return null
+        if (s.startsWith("\"") && s.endsWith("\"") && s.length >= 2) s = s.substring(1, s.length - 1).trim()
+        if (s.isBlank() || s.equals("<unknown ssid>", true) || s == "0x") return null
+        // Android may report non-ASCII SSIDs as hex (e.g. 0x...). Decode UTF-8 when possible.
+        val hexCandidate = if (s.startsWith("0x", true)) s.substring(2) else s
+        if (hexCandidate.length >= 2 && hexCandidate.length % 2 == 0 &&
+            hexCandidate.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } &&
+            (s.startsWith("0x", true) || s.length >= 8)
+        ) {
+            try {
+                val bytes = hexCandidate.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                val decoded = String(bytes, Charsets.UTF_8)
+                if (decoded.isNotBlank() && !decoded.contains('\u0000')) return decoded
+            } catch (_: Throwable) { }
+        }
+        return s
+    }
+
     private fun resolveConnectedSsid(): String? {
         return try {
             if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
                 checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                if (!wifiLocationPermissionRequested) {
+                    wifiLocationPermissionRequested = true
+                    try { requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION), 9101) } catch (_: Throwable) { }
+                }
                 return null
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -2188,13 +2212,12 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
                 val net = cm?.activeNetwork
                 val caps = if (net != null) cm?.getNetworkCapabilities(net) else null
                 val wifiInfo = caps?.transportInfo as? android.net.wifi.WifiInfo
-                val ssid = wifiInfo?.ssid?.trim()?.removePrefix("\"")?.removeSuffix("\"")
-                if (!ssid.isNullOrBlank() && ssid != "<unknown ssid>" && ssid != "0x") return ssid
+                val ssid = decodeWifiSsid(wifiInfo?.ssid)
+                if (!ssid.isNullOrBlank()) return ssid
             }
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
             @Suppress("DEPRECATION")
-            val raw = wm.connectionInfo?.ssid?.trim()?.removePrefix("\"")?.removeSuffix("\"")
-            if (raw.isNullOrBlank() || raw == "<unknown ssid>" || raw == "0x") null else raw
+            decodeWifiSsid(wm.connectionInfo?.ssid)
         } catch (_: Throwable) {
             null
         }
@@ -2236,6 +2259,13 @@ class MainActivity : Activity(), NativeDataEngine.DataListener {
         val scale = SettingsStore.getFloatSafely(prefs, SettingsStore.KEY_TOPBARSCALE, 1.0f).coerceIn(0.8f, 1.08f)
         val circular = SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_TOPBARCIRCULARMODE, false)
         ColorEngine.applyPillState(wp, resources.displayMetrics.density, alpha, scale, accentColor, circular, focused = wp.hasFocus())
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 9101) {
+            try { updateWifiStatusIndicator() } catch (_: Throwable) { }
+        }
     }
 
     private fun updateProfileButtonLabel() {

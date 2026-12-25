@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import com.wael.tvlauncher.AthanActivity
 import com.wael.tvlauncher.shared.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,12 +33,11 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
 
         val prefs = SettingsStore.prefs(context)
         if (!SettingsStore.getBooleanSafely(prefs, SettingsStore.KEY_ADHANENABLED, true)) return
-        val bgMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "always")
+        val bgMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "launcher_only")
         val scope = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANSCOPE, "both")
         val isHomeFg = com.wael.tvlauncher.setup.HomeButtonService.isMainForeground
         val isSsFg = com.wael.tvlauncher.screensaver.ScreensaverDreamService.isActive
         if (scope == "off") return
-        if (bgMode == "launcher_only" && !isHomeFg && !isSsFg) return
         if ((scope == "home" || scope == "main") && !isHomeFg) return
         if (scope == "screensaver" && !isSsFg) return
         val autoPlayRaw = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHANAUTOPLAY, "auto")
@@ -76,7 +74,9 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
             Settings.canDrawOverlays(context)
         } else true
 
-        if (canOverlay) {
+        // In-launcher only by default: never interrupt other apps or start activities from background.
+        val allowPlayback = !(bgMode == "launcher_only" && !isHomeFg && !isSsFg)
+        if (allowPlayback && canOverlay) {
             try {
                 val svc = Intent(context, AthanService::class.java).apply {
                     action = AthanService.ACTION_START
@@ -89,16 +89,14 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(svc)
                 else context.startService(svc)
             } catch (_: Throwable) {
-                launchAthanActivity(context, prayer, prayerTime, city)
+                // Never start an Activity from the background.
             }
-        } else {
-            launchAthanActivity(context, prayer, prayerTime, city)
         }
 
         if (!isReminder) {
             recordHistory(context, prayer, prayerTime)
             try { AthanScheduler.scheduleAll(context) } catch (_: Throwable) { }
-            if (autoPlay && (audioUrl.isNotBlank() || adhanId.isNotBlank())) {
+            if (allowPlayback && autoPlay && (audioUrl.isNotBlank() || adhanId.isNotBlank())) {
                 val audioSvc = Intent(context, AdhanAudioService::class.java).apply {
                     putExtra("url", audioUrl)
                     putExtra("adhanId", adhanId)
@@ -111,19 +109,6 @@ class AdhanAlarmReceiver : BroadcastReceiver() {
                 } catch (_: Throwable) {
                 }
             }
-        }
-    }
-
-    private fun launchAthanActivity(context: Context, prayer: String, time: String, city: String) {
-        try {
-            val act = Intent(context, AthanActivity::class.java).apply {
-                putExtra(AthanService.EXTRA_PRAYER, prayer)
-                putExtra(AthanService.EXTRA_TIME, time)
-                putExtra(AthanService.EXTRA_CITY, city)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
-            context.startActivity(act)
-        } catch (_: Throwable) {
         }
     }
 

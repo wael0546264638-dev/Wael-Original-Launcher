@@ -855,6 +855,7 @@ object SettingsStore {
         if (!sp.contains(KEY_OPENAPPSGRIDONDOCKDOWN)) e.putBoolean(KEY_OPENAPPSGRIDONDOCKDOWN, true)
         if (!sp.contains(KEY_ADHANENABLED)) e.putBoolean(KEY_ADHANENABLED, true)
         if (!sp.contains(KEY_ADHANSCOPE)) e.putString(KEY_ADHANSCOPE, "both")
+        if (!sp.contains(KEY_ADHAN_BACKGROUND_MODE)) e.putString(KEY_ADHAN_BACKGROUND_MODE, "launcher_only")
         if (!sp.contains(KEY_ADHANAUTOPLAY)) e.putString(KEY_ADHANAUTOPLAY, "auto")
         if (!sp.contains(KEY_ADHANPLAYMODE)) e.putString(KEY_ADHANPLAYMODE, "full")
         if (!sp.contains(KEY_ADHANSNIPPETSECONDS)) e.putInt(KEY_ADHANSNIPPETSECONDS, 25)

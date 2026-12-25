@@ -4762,9 +4762,13 @@ class SettingsActivity : Activity() {
                 "always" to "تشغيل دائماً (حتى خارج اللانشر)",
                 "launcher_only" to "داخل اللانشر فقط (وإيقافه عند الخروج)"
             ),
-            SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "always")
+            SettingsStore.getStringSafely(sp, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "launcher_only")
         ) {
             savePref(SettingsStore.KEY_ADHAN_BACKGROUND_MODE, it)
+            if (it == "launcher_only") {
+                com.wael.tvlauncher.athan.AdhanAudioService.stop(this)
+                try { stopService(Intent(this, com.wael.tvlauncher.athan.AthanService::class.java)) } catch (_: Throwable) { }
+            }
             rerenderKeepFocus("chip:تشغيل الأذان في الخلفية:$it")
         }
         addChoiceChips(
@@ -4816,8 +4820,8 @@ class SettingsActivity : Activity() {
 
         val offsetsObj = parseJsonObjectPref(sp, SettingsStore.KEY_PRAYEROFFSETS)
         for ((ok, oLabel) in OFFSET_KEYS) {
-            val curOff = offsetsObj.optInt(ok, 0).coerceIn(-15, 15)
-            addCustomStepper("تعديل $oLabel (دقيقة)", curOff, -15, 15, 1, "off:$ok") { next ->
+            val curOff = offsetsObj.optInt(ok, 0).coerceIn(-10, 10)
+            addCustomStepper("تعديل $oLabel (دقيقة)", curOff, -10, 10, 1, "off:$ok") { next ->
                 offsetsObj.put(ok, next)
                 savePref(SettingsStore.KEY_PRAYEROFFSETS, offsetsObj)
                 AthanScheduler.scheduleAll(this)

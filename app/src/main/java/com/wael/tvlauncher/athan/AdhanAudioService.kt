@@ -73,7 +73,7 @@ class AdhanAudioService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            val bgMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "always")
+            val bgMode = SettingsStore.getStringSafely(prefs, SettingsStore.KEY_ADHAN_BACKGROUND_MODE, "launcher_only")
             val isHomeFg = com.wael.tvlauncher.setup.HomeButtonService.isMainForeground
             val isSsFg = com.wael.tvlauncher.screensaver.ScreensaverDreamService.isActive
             if (bgMode == "launcher_only" && !isHomeFg && !isSsFg) {
