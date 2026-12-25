@@ -3279,7 +3279,8 @@ class KidsActivity : Activity() {
             val isEmojiOption = kind in setOf("shadow", "odd", "colors", "shapes")
             options.forEachIndexed { idx, opt ->
                 val base = colors[idx % colors.size]
-                val b = makeBounceBtn(
+                lateinit var b: TextView
+                b = makeBounceBtn(
                     opt,
                     base,
                     KidsRes.mixColor(base, Color.BLACK, 0.3f)
@@ -3297,8 +3298,8 @@ class KidsActivity : Activity() {
                         feedback.text = "💡 حاول مرة أخرى، أنت تستطيع!"
                         feedback.setTextColor(COL_GOLD)
                         speakArabic("حاول مرة أخرى")
-                        bounceView(this, 0.92f)
-                        handler.postDelayed({ bounceView(this, 1.0f) }, 160L)
+                        bounceView(b, 0.92f)
+                        handler.postDelayed({ bounceView(b, 1.0f) }, 160L)
                     }
                 }.apply {
                     textSize = if (isEmojiOption) 32f else 17f
