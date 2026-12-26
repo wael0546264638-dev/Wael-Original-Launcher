@@ -868,7 +868,7 @@ class KidsActivity : Activity() {
 
     private fun showSectionInternal(sec: KidsSection) {
         if (isFullscreen && sec != currentSection) {
-            setFullscreenState(false)
+            setFullscreenState(false, rerenderArchive = false)
         }
         stopActiveMedia()
         currentSection = sec
@@ -921,7 +921,7 @@ class KidsActivity : Activity() {
         setFullscreenState(!isFullscreen)
     }
 
-    private fun setFullscreenState(full: Boolean) {
+    private fun setFullscreenState(full: Boolean, rerenderArchive: Boolean = true) {
         isFullscreen = full
         val inSubSection = currentSection != KidsSection.HOME
         headerBar.visibility = if (full) View.GONE else View.VISIBLE
@@ -935,6 +935,7 @@ class KidsActivity : Activity() {
             dp(if (full) 8 else 22)
         )
         fullscreenBtn.text = if (full) "🗗 إظهار القوائم" else "⛶ ملء الشاشة"
+        if (rerenderArchive && currentSection == KidsSection.ARCHIVE) renderArchive()
         applyImmersive()
     }
 
@@ -2334,6 +2335,18 @@ class KidsActivity : Activity() {
             setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        archiveZoom = (archiveZoom * 1.25f).coerceAtMost(3.0f)
+                        archiveImage?.scaleX = archiveZoom
+                        archiveImage?.scaleY = archiveZoom
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        archiveZoom = (archiveZoom / 1.25f).coerceAtLeast(0.5f)
+                        archiveImage?.scaleX = archiveZoom
+                        archiveImage?.scaleY = archiveZoom
+                        true
+                    }
                     // Arabic RTL book reading order: LEFT = next page (+1), RIGHT = previous page (-1)
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
                         val maxPage = (archivePageCount - 1).coerceAtLeast(archivePageIdx + 1)
@@ -3293,7 +3306,9 @@ class KidsActivity : Activity() {
             playQuranAyah(currentAyahIdx)
         }
         if (cached.isNullOrBlank()) {
-            controlStatusTxt.text = "جارٍ تحميل نص ${info.name}..."
+            if (currentSurahAyahs.isNotEmpty()) {
+                controlStatusTxt.text = "📖 ${info.name} • ${toEastern(currentSurahAyahs.size.toString())} آية"
+            }
             executor.execute {
                 val fetched = fetchSurahAyahsOnline(info)
                 if (fetched.isNotEmpty()) {

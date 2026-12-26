@@ -786,6 +786,8 @@ object KidsDataEngine {
             val arr = JSONArray(raw)
             val extras = (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val cachedId = o.optString("id", "")
+                if (cachedId.startsWith("arch_") || cachedId.startsWith("gsb_") || cachedId.startsWith("bloom_")) return@mapNotNull null
                 val pArr = o.optJSONArray("paragraphs") ?: return@mapNotNull null
                 val paras = (0 until pArr.length()).mapNotNull { pArr.optString(it).takeIf { s -> s.isNotBlank() } }
                 if (paras.isEmpty()) null else {
@@ -961,8 +963,9 @@ object KidsDataEngine {
             val found = ArrayList<KidsStory>()
             val emojis = categoryEmojis[category] ?: listOf("📖", "📚", "✨")
 
-            // 1) For RELIGIOUS stories: Archive.org Islamic Kids Illustrated Books API
-            if (category == "religious") {
+            // Archive.org religious picture books are intentionally NOT mixed into the stories library;
+            // they remain available only in the heritage "اقرأ لي يا ماما" archive section.
+            if (false && category == "religious") {
                 try {
                     val archPage = (page + 1).coerceAtLeast(1)
                     val q = URLEncoder.encode("(قصص الأنبياء OR السيرة النبوية OR حكايات القرآن OR أطفال مسلمين) AND mediatype:texts AND language:(ar OR arabic OR ara)", "UTF-8")
