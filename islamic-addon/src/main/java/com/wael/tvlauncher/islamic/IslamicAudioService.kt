@@ -18,7 +18,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import androidx.annotation.RequiresApi
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 

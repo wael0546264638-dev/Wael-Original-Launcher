@@ -357,8 +357,13 @@ class KidsActivity : Activity() {
     private var archivePageCount = 0
     private var archivePageLoading = false
     private var archivePageToken = 0
-    private val archiveBitmapCache = android.util.LruCache<String, Bitmap>(3)
+    private val archiveBitmapCache = object : android.util.LruCache<String, Bitmap>(32 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
     private val archivePreloadingKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private var archivePinnedKey = ""
+    private var archivePinnedBitmap: Bitmap? = null
+    private var archiveShownPageKey = ""
     private var archiveListCol: LinearLayout? = null
     private var archiveImage: ImageView? = null
     private var archiveStatusTv: TextView? = null
@@ -1280,17 +1285,18 @@ class KidsActivity : Activity() {
                 nowPlayingTv.text = "⚠ تعذّر تشغيل المقطع — اختر مقطعاً آخر أو أعد المحاولة"
             }
         })
-        var allVideos: List<KidsDataEngine.SafeVideo> = emptyList()
+        var seriesCatalog: List<KidsDataEngine.Series> = emptyList()
+        var allEpisodes: List<KidsDataEngine.Episode> = emptyList()
         var activeVideoId = ""
         var activeSeries: String? = null
         var renderEpisodeListRef: ((String?) -> Unit)? = null
 
-        fun seriesList(): List<String> =
-            allVideos.filter { it.category == activeVideoCat && it.series.isNotBlank() }.map { it.series }.distinct()
+        fun seriesList(): List<KidsDataEngine.Series> =
+            seriesCatalog.filter { it.category == activeVideoCat }
 
-        fun episodesOf(series: String): List<KidsDataEngine.SafeVideo> =
-            allVideos.filter { it.category == activeVideoCat && it.series == series }
-                .sortedWith(compareBy({ it.episode }, { it.title }))
+        fun episodesOf(seriesId: String): List<KidsDataEngine.Episode> =
+            allEpisodes.filter { it.seriesId == seriesId }
+                .sortedWith(compareBy({ it.episode }, { it.part }, { it.id }))
 
         fun seekBy(sec: Int) {
             try { player.seekTo((player.currentPosition + sec * 1000L).coerceAtLeast(0L)) } catch (_: Throwable) { }
@@ -1300,11 +1306,14 @@ class KidsActivity : Activity() {
             try { if (player.isPlaying) player.pause() else player.play() } catch (_: Throwable) { }
         }
 
-        fun loadVideo(v: KidsDataEngine.SafeVideo) {
+        fun loadVideo(v: KidsDataEngine.Episode) {
             activeVideoId = v.id
-            val subLine = if (v.series.isNotBlank()) "${v.series} • ${v.title}" else v.title
+            val seriesTitle = seriesCatalog.firstOrNull { it.id == v.seriesId }?.title.orEmpty()
+            val seriesEmoji = seriesCatalog.firstOrNull { it.id == v.seriesId }?.emoji ?: "🎬"
+            val epLabel = KidsDataEngine.episodeLabel(v)
+            val subLine = if (seriesTitle.isNotBlank()) "$seriesTitle • $epLabel" else epLabel
             (headerBar.findViewWithTag<TextView>("kids_header_sub"))?.text = subLine
-            val url = v.directMp4Url
+            val url = v.url
             if (url.isBlank()) {
                 bufferSpinner.visibility = View.GONE
                 nowPlayingTv.text = "تعذّر تشغيل هذا المقطع — اختر مقطعاً آخر"
@@ -1313,7 +1322,7 @@ class KidsActivity : Activity() {
             }
             bufferSpinner.visibility = View.VISIBLE
             playerView.visibility = View.VISIBLE
-            nowPlayingTv.text = "▶ ${v.emoji} ${v.title} • ${v.series}"
+            nowPlayingTv.text = "▶ $seriesEmoji ${v.title.ifBlank { epLabel }} • $seriesTitle"
             try {
                 player.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
                 player.prepare()
@@ -1338,11 +1347,11 @@ class KidsActivity : Activity() {
                 })
                 return
             }
-            series.forEach { sname ->
-                val count = episodesOf(sname).size
-                val row = makeBounceBtn("📺 $sname  ($count حلقة)", 0xFF0F2942.toInt(), 0xFF0B1F33.toInt()) {
-                    activeSeries = sname
-                    renderEpisodeListRef?.invoke(sname)
+            series.forEach { sr ->
+                val count = episodesOf(sr.id).size
+                val row = makeBounceBtn("📺 ${sr.title}  ($count حلقة)", 0xFF0F2942.toInt(), 0xFF0B1F33.toInt()) {
+                    activeSeries = sr.id
+                    renderEpisodeListRef?.invoke(sr.id)
                 }.apply {
                     gravity = Gravity.CENTER_VERTICAL or Gravity.START
                     setTextColor(Color.WHITE)
@@ -1371,10 +1380,13 @@ class KidsActivity : Activity() {
                 })
                 return
             }
+            val seriesEmoji = seriesCatalog.firstOrNull { it.id == series }?.emoji ?: "🎬"
             shown.forEach { v ->
                 val isSel = v.id == activeVideoId
+                val epLabel = KidsDataEngine.episodeLabel(v)
+                val display = if (v.title.isBlank()) "$seriesEmoji  $epLabel" else "$seriesEmoji  $epLabel — ${v.title}"
                 val row = makeBounceBtn(
-                    "${v.emoji}  الحلقة ${v.episode}: ${v.title}",
+                    display,
                     if (isSel) 0xFF0369A1.toInt() else 0xFF0F2942.toInt(),
                     if (isSel) 0xFF0C4A6E.toInt() else 0xFF0B1F33.toInt()
                 ) {
@@ -1439,7 +1451,7 @@ class KidsActivity : Activity() {
 
         renderEpisodeListRef = { ss -> renderEpisodeList(ss) }
         this.activeSeriesProvider = { activeSeries }
-        this.allVideosProvider = { allVideos }
+        this.allEpisodesProvider = { allEpisodes }
         this.activeVideoIdProvider2 = { activeVideoId }
         this.loadVideoCallback = { v -> loadVideo(v) }
         this.renderEpisodeListCallback = { s -> renderEpisodeList(s) }
@@ -1469,10 +1481,11 @@ class KidsActivity : Activity() {
             catRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) })
         }
 
-        KidsDataEngine.fetchSafeNativeVideosAsync { videos ->
+        KidsDataEngine.loadVideoCatalogAsync(this) { catalog ->
             handler.post {
                 if (isFinishing || isDestroyed || currentSection != KidsSection.VIDEOS) return@post
-                allVideos = videos
+                seriesCatalog = catalog.series
+                allEpisodes = catalog.episodes
                 renderSeriesList()
             }
         }
@@ -1480,16 +1493,17 @@ class KidsActivity : Activity() {
 
 
     private var activeSeriesProvider: (() -> String?)? = null
-    private var allVideosProvider: (() -> List<KidsDataEngine.SafeVideo>)? = null
+    private var allEpisodesProvider: (() -> List<KidsDataEngine.Episode>)? = null
     private var activeVideoIdProvider2: (() -> String)? = null
-    private var loadVideoCallback: ((KidsDataEngine.SafeVideo) -> Unit)? = null
+    private var loadVideoCallback: ((KidsDataEngine.Episode) -> Unit)? = null
     private var renderEpisodeListCallback: ((String?) -> Unit)? = null
     private var seriesListCallback: (() -> Unit)? = null
 
     private fun playAdjacentEpisode(delta: Int) {
         val series = activeSeriesProvider?.invoke() ?: return
-        val list = allVideosProvider?.invoke() ?: return
-        val shown = list.filter { it.category == activeVideoCat && it.series == series }.sortedBy { it.episode }
+        val list = allEpisodesProvider?.invoke() ?: return
+        val shown = list.filter { it.seriesId == series }
+            .sortedWith(compareBy({ it.episode }, { it.part }, { it.id }))
         if (shown.isEmpty()) return
         val curId = activeVideoIdProvider2?.invoke() ?: ""
         val idx = shown.indexOfFirst { it.id == curId }
@@ -1936,10 +1950,21 @@ class KidsActivity : Activity() {
         val query = st.sceneQueries.getOrNull(safeIdx).orEmpty()
         val paraText = st.paragraphs.getOrNull(safeIdx).orEmpty()
 
-        // Real illustrated page images from Bloom Library Arabic / Hindawi / Global Storybooks
-        if (query.startsWith("bloom:") || query.startsWith("hindawi:") || query.startsWith("gsb:")) {
+        // Scanned Archive.org story pages: real page/n{i}_w900.jpg (allowed for religious scanned books too)
+        if (query.startsWith("archive_page:")) {
+            val rest = query.removePrefix("archive_page:")
+            val ident = rest.substringBefore(':')
+            val enc = java.net.URLEncoder.encode(ident, "UTF-8").replace("+", "%20")
+            val pageUrl = "https://archive.org/download/$enc/page/n${safeIdx}_w900.jpg"
+            loadRealPageBitmap(st, safeIdx, token, pageUrl, query, paraText, imgView, loadingChip)
+            return
+        }
+
+        // Real illustrated page images from Bloom Library Arabic / Global Storybooks / Archive.org
+        if (query.startsWith("bloom:") || query.startsWith("gsb:") || query.startsWith("archive:")) {
             val pageUrl = query.substringAfter(':')
             if (pageUrl.startsWith("https://")) {
+
                 loadRealPageBitmap(st, safeIdx, token, pageUrl, query, paraText, imgView, loadingChip)
                 return
             }
@@ -2299,8 +2324,12 @@ class KidsActivity : Activity() {
         val current = archiveBook
         if (current != null) {
             if (!isFullscreen) pageTv.visibility = View.VISIBLE
-            pageTv.text = "صفحة ${toEastern((archivePageIdx + 1).toString())}"
-            loadArchivePage(archivePageIdx)
+            pageTv.text = "صفحة ${toEastern((archivePageIdx + 1).toString())}" +
+                if (archivePageCount > 0) " / ${toEastern(archivePageCount.toString())}" else ""
+            val shownKey = archiveCacheKey(current.identifier, archivePageIdx)
+            if (archiveImage?.drawable == null || archiveShownPageKey != shownKey) {
+                loadArchivePage(archivePageIdx)
+            }
         }
         pageFrame.post { pageFrame.requestFocus() }
     }
@@ -2371,6 +2400,9 @@ class KidsActivity : Activity() {
         archiveBook = book
         archivePageIdx = startPage.coerceAtLeast(0)
         archivePageCount = 0
+        archiveShownPageKey = ""
+        archivePinnedKey = ""
+        archivePinnedBitmap = null
         kidsPrefs.edit().putString("last_archive_id", book.identifier).putInt("last_archive_page", archivePageIdx).apply()
         populateArchiveBookList()
         controlStatusTxt.text = "📖 ${book.title}"
@@ -2379,17 +2411,36 @@ class KidsActivity : Activity() {
         archiveImage?.setImageDrawable(null)
         archiveStatusTv?.text = "جارٍ تحميل الصفحة..."
         archiveStatusTv?.visibility = View.VISIBLE
+        // Start loading page 0 immediately in parallel with fetching the real scandata page count.
+        loadArchivePage(archivePageIdx)
         val bookId = book.identifier
         KidsDataEngine.fetchArchivePageCountAsync(bookId) { count ->
             handler.post {
                 if (isFinishing || isDestroyed || archiveBook?.identifier != bookId) return@post
-                archivePageCount = if (count > 0) count else 30
-                loadArchivePage(archivePageIdx)
+                if (count > 0) archivePageCount = count
+                val lbl = "صفحة ${toEastern((archivePageIdx + 1).toString())}" +
+                    if (archivePageCount > 0) " / ${toEastern(archivePageCount.toString())}" else ""
+                archivePageTv?.text = lbl
             }
         }
     }
 
     private fun archiveCacheKey(bookId: String, pageIdx: Int): String = "${bookId}#$pageIdx"
+
+    private fun archiveCachePut(key: String, bmp: Bitmap) {
+        try { archiveBitmapCache.put(key, bmp) } catch (_: Throwable) { }
+        val pk = archivePinnedKey
+        val pb = archivePinnedBitmap
+        if (pk.isNotEmpty() && pb != null && !pb.isRecycled && archiveBitmapCache.get(pk) == null) {
+            try { archiveBitmapCache.put(pk, pb) } catch (_: Throwable) { }
+        }
+    }
+
+    private fun archivePin(key: String, bmp: Bitmap) {
+        archivePinnedKey = key
+        archivePinnedBitmap = bmp
+        archiveCachePut(key, bmp)
+    }
 
     private fun preloadArchiveNeighbor(bookId: String, pageIdx: Int) {
         if (pageIdx < 0) return
@@ -2398,11 +2449,9 @@ class KidsActivity : Activity() {
         val cached = archiveBitmapCache.get(key)
         if (cached != null && !cached.isRecycled) return
         if (!archivePreloadingKeys.add(key)) return
-        KidsDataEngine.loadArchiveBookPageAsync(bookId, pageIdx) { bmp ->
+        KidsDataEngine.loadArchiveBookPageAsync(this, bookId, pageIdx) { bmp ->
             archivePreloadingKeys.remove(key)
-            if (bmp != null && !bmp.isRecycled) {
-                archiveBitmapCache.put(key, bmp)
-            }
+            if (bmp != null && !bmp.isRecycled) archiveCachePut(key, bmp)
         }
     }
 
@@ -2412,41 +2461,49 @@ class KidsActivity : Activity() {
         val token = ++archivePageToken
         archivePageIdx = safeIdx
         kidsPrefs.edit().putInt("last_archive_page", archivePageIdx).apply()
-        archivePageTv?.text = "صفحة ${toEastern((archivePageIdx + 1).toString())}" + if (archivePageCount > 0) " / ${toEastern(archivePageCount.toString())}" else ""
+        archivePageTv?.text = "صفحة ${toEastern((archivePageIdx + 1).toString())}" +
+            if (archivePageCount > 0) " / ${toEastern(archivePageCount.toString())}" else ""
 
-        // Instant 0ms flip if already preloaded in memory LRU cache!
+        // Instant 0ms flip if already in the 32MB memory LRU cache.
         val key = archiveCacheKey(book.identifier, safeIdx)
         val cached = archiveBitmapCache.get(key)
         if (cached != null && !cached.isRecycled) {
             archivePageLoading = false
+            archiveShownPageKey = key
+            archivePin(key, cached)
             archiveImage?.setImageBitmap(cached)
             archiveStatusTv?.visibility = View.GONE
             preloadArchiveNeighbor(book.identifier, safeIdx + 1)
             preloadArchiveNeighbor(book.identifier, safeIdx + 2)
+            preloadArchiveNeighbor(book.identifier, safeIdx + 3)
             preloadArchiveNeighbor(book.identifier, safeIdx - 1)
             return
         }
 
-        archiveStatusTv?.text = "جارٍ تحميل الصفحة..."
-        archiveStatusTv?.visibility = View.VISIBLE
         archivePageLoading = true
-        KidsDataEngine.loadArchiveBookPageAsync(book.identifier, safeIdx) { bmp ->
+        // Keep the previous page visible while the next page loads; no loading label if a page is already shown.
+        val hasOldImage = archiveImage?.drawable != null && archiveShownPageKey.isNotEmpty()
+        if (hasOldImage) {
+            archiveStatusTv?.visibility = View.GONE
+        } else {
+            archiveStatusTv?.text = "جارٍ تحميل الصفحة..."
+            archiveStatusTv?.visibility = View.VISIBLE
+        }
+        KidsDataEngine.loadArchiveBookPageAsync(this, book.identifier, safeIdx) { bmp ->
             handler.post {
-                if (bmp != null && !bmp.isRecycled) {
-                    archiveBitmapCache.put(key, bmp)
-                }
-                if (isFinishing || isDestroyed || token != archivePageToken || archiveBook?.identifier != book.identifier) {
-                    return@post
-                }
+                if (bmp != null && !bmp.isRecycled) archiveCachePut(key, bmp)
+                if (isFinishing || isDestroyed || token != archivePageToken || archiveBook?.identifier != book.identifier) return@post
                 archivePageLoading = false
                 if (bmp != null && !bmp.isRecycled) {
+                    archiveShownPageKey = key
+                    archivePin(key, bmp)
                     archiveImage?.setImageBitmap(bmp)
                     archiveStatusTv?.visibility = View.GONE
-                    // Preload next 2 pages & previous page immediately for instant 0ms flipping!
                     preloadArchiveNeighbor(book.identifier, safeIdx + 1)
                     preloadArchiveNeighbor(book.identifier, safeIdx + 2)
+                    preloadArchiveNeighbor(book.identifier, safeIdx + 3)
                     preloadArchiveNeighbor(book.identifier, safeIdx - 1)
-                } else {
+                } else if (!hasOldImage) {
                     archiveStatusTv?.text = "تعذّر تحميل هذه الصفحة — جرّب التالية"
                     archiveStatusTv?.visibility = View.VISIBLE
                 }

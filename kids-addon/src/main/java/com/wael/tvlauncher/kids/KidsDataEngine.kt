@@ -12,6 +12,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -34,6 +35,9 @@ object KidsDataEngine {
     // Bloom Library Arabic (public Parse catalog used by bloomlibrary.org, books are CC-BY open picture books)
     private const val BLOOM_PARSE_APP_ID = "R6qNTeumQXjJCMutAJYAwPtip1qBulkFyLefkCE5"
     private const val BLOOM_AR_LANGUAGE_POINTER = "0J1iw68Uux"
+    private const val ASSET_VIDEOS = "kids_videos.json"
+    private const val ASSET_STORIES = "kids_stories.json"
+    private val FORBIDDEN_VIDEO_WORDS = listOf("أناشيد", "اناشيد", "نشيد", "دارمي", "مسرح", "مسرحية", "بكالوريا", "كوميديا", "كوميدي")
 
     private val networkExec = Executors.newFixedThreadPool(4)
 
@@ -67,6 +71,100 @@ object KidsDataEngine {
         val directMp4Url: String = "",
         val provider: String = "archive" // archive (ExoPlayer direct MP4 only)
     )
+
+    /** A verified series from assets/kids_videos.json. */
+    data class Series(
+        val id: String,
+        val title: String,
+        val category: String,
+        val emoji: String = "🎬",
+        val archiveId: String = ""
+    )
+
+    /** A verified episode with explicit real episode/part numbers (no guessing). */
+    data class Episode(
+        val id: String,
+        val seriesId: String,
+        val episode: Int,
+        val part: Int = 0,
+        val title: String = "",
+        val provider: String = "archive",
+        val url: String,
+        val durationSec: Int = 0,
+        val verifiedAt: String = ""
+    )
+
+    data class VideoCatalog(val series: List<Series>, val episodes: List<Episode>)
+
+    @Volatile private var videoCatalogCache: VideoCatalog? = null
+
+    fun episodeLabel(ep: Episode): String =
+        if (ep.part > 0) "الحلقة ${ep.episode} — الجزء ${ep.part}" else "الحلقة ${ep.episode}"
+
+    /** Loads the static, curl-verified Archive.org MP4 catalog from assets/kids_videos.json. */
+    fun loadVideoCatalogAsync(context: Context, onResult: (VideoCatalog) -> Unit) {
+        videoCatalogCache?.let { onResult(it); return }
+        networkExec.execute {
+            val cat = try {
+                val raw = context.assets.open(ASSET_VIDEOS).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                parseVideoCatalog(raw)
+            } catch (_: Throwable) {
+                VideoCatalog(emptyList(), emptyList())
+            }
+            videoCatalogCache = cat
+            onResult(cat)
+        }
+    }
+
+    /** Strict catalog parser: requires a known series + episode >= 1, rejects banned words, dedupes (seriesId, episode, part). */
+    fun parseVideoCatalog(raw: String): VideoCatalog {
+        val root = JSONObject(raw)
+        val seriesById = LinkedHashMap<String, Series>()
+        val sArr = root.optJSONArray("series") ?: JSONArray()
+        for (i in 0 until sArr.length()) {
+            val o = sArr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim()
+            val title = o.optString("title", "").trim()
+            val cat = o.optString("category", "").trim()
+            if (id.isBlank() || title.isBlank() || cat.isBlank()) continue
+            if (FORBIDDEN_VIDEO_WORDS.any { title.contains(it) }) continue
+            seriesById[id] = Series(
+                id = id, title = title, category = cat,
+                emoji = o.optString("emoji", "🎬"), archiveId = o.optString("archiveId", "")
+            )
+        }
+        val seen = HashSet<String>()
+        val eps = ArrayList<Episode>()
+        val eArr = root.optJSONArray("episodes") ?: JSONArray()
+        val verifiedAt = root.optString("generatedAt", "")
+        for (i in 0 until eArr.length()) {
+            val o = eArr.optJSONObject(i) ?: continue
+            val sid = o.optString("seriesId", "").trim()
+            val series = seriesById[sid] ?: continue
+            val epNum = o.optInt("episode", 0)
+            val part = o.optInt("part", 0).coerceAtLeast(0)
+            if (epNum < 1) continue
+            val title = o.optString("title", "").trim()
+            if (FORBIDDEN_VIDEO_WORDS.any { series.title.contains(it) || title.contains(it) }) continue
+            val url = o.optString("url", "").trim()
+            if (!url.startsWith("https://archive.org/")) continue
+            if (o.optString("provider", "archive") != "archive") continue
+            val dedupeKey = "$sid#$epNum#$part"
+            if (!seen.add(dedupeKey)) continue
+            val eid = o.optString("id", "").ifBlank { "${sid}_e${epNum}" + if (part > 0) "_p$part" else "" }
+            eps.add(
+                Episode(
+                    id = eid, seriesId = sid, episode = epNum, part = part, title = title,
+                    provider = "archive", url = url,
+                    durationSec = o.optInt("durationSec", 0),
+                    verifiedAt = o.optString("verifiedAt", verifiedAt)
+                )
+            )
+        }
+        eps.sortWith(compareBy({ it.seriesId }, { it.episode }, { it.part }, { it.id }))
+        val usedSeries = seriesById.values.filter { sr -> eps.any { it.seriesId == sr.id } }
+        return VideoCatalog(usedSeries, eps)
+    }
 
     /**
      * Curated child-safe Archive.org direct MP4 catalog.
@@ -644,8 +742,38 @@ object KidsDataEngine {
         "educational" to "طلب العلم والعمل الصالح هما مفتاح النجاح وخدمة المجتمع."
     )
 
+    @Volatile private var storyCatalogCache: List<KidsStory>? = null
+
+    private fun loadStoryCatalogFromAssets(context: Context): List<KidsStory> {
+        storyCatalogCache?.let { return it }
+        val out = ArrayList<KidsStory>()
+        try {
+            val raw = context.assets.open(ASSET_STORIES).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val arr = JSONObject(raw).optJSONArray("stories") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val pArr = o.optJSONArray("paragraphs") ?: continue
+                val paras = (0 until pArr.length()).mapNotNull { pArr.optString(it).takeIf { t -> t.isNotBlank() } }
+                if (paras.isEmpty()) continue
+                val qArr = o.optJSONArray("sceneQueries")
+                val qs = if (qArr != null) (0 until qArr.length()).mapNotNull { qArr.optString(it).takeIf { t -> t.isNotBlank() } } else emptyList()
+                out.add(
+                    KidsStory(
+                        id = o.optString("id"), category = o.optString("category"),
+                        title = o.optString("title"), moral = o.optString("moral"),
+                        emoji = o.optString("emoji", "📖"), paragraphs = paras,
+                        sceneQueries = qs, imageUrl = o.optString("imageUrl", ""), isCloud = true
+                    )
+                )
+            }
+        } catch (_: Throwable) { }
+        storyCatalogCache = out
+        return out
+    }
+
     fun getCachedStories(context: Context, category: String): List<KidsStory> {
-        val base = (starterStories + curatedPlusStories).filter { it.category == category }
+        val assetCatalog = try { loadStoryCatalogFromAssets(context) } catch (_: Throwable) { emptyList() }
+        val base = (assetCatalog + starterStories + curatedPlusStories).filter { it.category == category }.distinctBy { it.id }
         val prefs = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
         val raw = prefs.getString("$KEY_CACHED_STORIES_PREFIX$category", null) ?: return base
         return try {
@@ -840,11 +968,15 @@ object KidsDataEngine {
                             if (ident.isBlank() || !isPureArabicScript(rawTitle)) continue
                             val rawDesc = d.opt("description")?.let { if (it is JSONArray) it.optString(0) else it.toString() }.orEmpty()
                             val desc = rawDesc.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+                            val pageCount = fetchArchivePageCountSync(ident)
+                            if (pageCount < 5) continue
+                            val totalPages = pageCount.coerceAtMost(25)
                             val safeDesc = if (desc.length >= 40 && isPureArabicScript(desc)) desc
                             else "كتاب إسلامي عربي مصوّر من أرشيف الكتب المفتوحة للأطفال بعنوان «$rawTitle»."
-                            val paras = splitIntoKidsParagraphs(safeDesc).toMutableList()
-                            if (paras.size == 1) {
-                                paras.add("اقرأ هذا الكتاب المصوّر واستمتع بلوحات القصة الإسلامية الهادفة والقراءة الصوتية العربية الواضحة.")
+                            val paras = ArrayList<String>()
+                            paras.add(safeDesc)
+                            for (p in 1 until totalPages) {
+                                paras.add("صفحة ${p + 1} من كتاب «$rawTitle» — تأمل الرسمة واقرأ القصة المصوّرة.")
                             }
                             val coverUrl = "https://archive.org/services/img/${URLEncoder.encode(ident, "UTF-8")}"
                             found.add(
@@ -854,8 +986,8 @@ object KidsDataEngine {
                                     title = rawTitle.take(65),
                                     moral = categoryMorals[category].orEmpty(),
                                     emoji = emojis[(page * 3 + i) % emojis.size],
-                                    paragraphs = paras.take(25),
-                                    sceneQueries = paras.take(25).mapIndexed { pIdx, _ -> "archive:$ident:$pIdx" },
+                                    paragraphs = paras,
+                                    sceneQueries = (0 until totalPages).map { pIdx -> "archive_page:$ident:$pIdx" },
                                     imageUrl = coverUrl,
                                     isCloud = true
                                 )
@@ -865,116 +997,14 @@ object KidsDataEngine {
                 } catch (_: Throwable) { }
             }
 
-            // 2) StoryWeaver Arabic Open Library (CC-BY illustrated picture books — strict Arabic filter!)
-            val swQueryKeyword = when (category) {
-                "religious" -> "اخلاق"
-                "adventure" -> "مغامرة"
-                else -> "علوم"
-            }
-            try {
-                val swPage = (page + 1).coerceAtLeast(1)
-                val swUrl = "https://storyweaver.org.in/api/v1/books-search?language=Arabic&per_page=10&page=$swPage&sort=Most%20Read&query=${URLEncoder.encode(swQueryKeyword, "UTF-8")}"
-                val root = JSONObject(httpGet(swUrl, timeoutMs = 7000))
-                val arr = root.optJSONArray("data")
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        val title = o.optString("title", "").trim()
-                        if (title.length < 3 || !isPureArabicScript(title)) continue
-                        val rawSyn = o.optString("synopsis", "").trim()
-                        val syn = rawSyn.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
-                        if (syn.isNotBlank() && !isPureArabicScript(syn) && containsIndicOrUrdu(syn)) continue
-                        val coverUrl = extractImageUrl(o.optJSONObject("coverImage"))
-                        val id = "sw_${category}_${o.optString("id", title.hashCode().toString())}"
-                        val authorArr = o.optJSONArray("authors")
-                        val authorName = authorArr?.optJSONObject(0)?.optString("name", "").orEmpty().trim()
-                        val bodyParas = splitIntoKidsParagraphs(
-                            if (syn.length >= 45 && isPureArabicScript(syn)) syn
-                            else "$title — كتاب عربي مصوّر من مكتبة الكتب المفتوحة للأطفال."
-                        ).toMutableList()
-                        if (authorName.isNotBlank() && isPureArabicScript(authorName) && bodyParas.size < 4) {
-                            bodyParas.add("تأليف: $authorName. يمكنك تقليب صفحات الكتاب والاستمتاع بالرسومات الملونة والقراءة الصوتية الطبيعية.")
-                        }
-                        if (bodyParas.size == 1) {
-                            bodyParas.add("تأمّل في أحداث «$title» وفكّر في القيمة الجميلة التي تتعلمها من هذه القصة المصوّرة.")
-                        }
-                        val safeParas = bodyParas.take(25)
-                        found.add(
-                            KidsStory(
-                                id = id,
-                                category = category,
-                                title = title,
-                                moral = categoryMorals[category].orEmpty(),
-                                emoji = emojis[(page * 4 + i) % emojis.size],
-                                paragraphs = safeParas,
-                                sceneQueries = safeParas.indices.map { pIdx -> "sw_${category}_${pIdx}" },
-                                imageUrl = coverUrl,
-                                isCloud = true
-                            )
-                        )
-                    }
-                }
-            } catch (_: Throwable) { }
-
-            // 3) Global Digital Library (Arabic CC-BY open illustrated children's books — strict Arabic filter!)
-            try {
-                val gdlUrl = "https://api.digitallibrary.io/book-api/v1/ar/books?limit=10&page=${(page + 1).coerceAtLeast(1)}"
-                val gdlBody = httpGet(gdlUrl, timeoutMs = 7000).trim()
-                val arr = when {
-                    gdlBody.startsWith("[") -> JSONArray(gdlBody)
-                    gdlBody.startsWith("{") -> JSONObject(gdlBody).let { obj ->
-                        obj.optJSONArray("results") ?: obj.optJSONArray("books") ?: obj.optJSONArray("data")
-                    }
-                    else -> null
-                }
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        val title = o.optString("title", "").trim()
-                        if (title.length < 3 || !isPureArabicScript(title)) continue
-                        val rawDesc = o.optString("description", "").trim()
-                        val desc = rawDesc.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
-                        if (desc.isNotBlank() && !isPureArabicScript(desc) && containsIndicOrUrdu(desc)) continue
-                        val coverUrl = o.optString("coverImage", "").ifBlank {
-                            o.optString("cover_image", "").ifBlank {
-                                o.optJSONObject("coverImage")?.optString("url", "").orEmpty()
-                            }
-                        }.takeIf { it.startsWith("https://") }.orEmpty()
-                        val id = "gdl_${category}_${o.optString("id", title.hashCode().toString())}"
-                        val bodyParas = splitIntoKidsParagraphs(
-                            if (desc.length >= 45 && isPureArabicScript(desc)) desc
-                            else "$title — قصة عربية مصوّرة من المكتبة الرقمية العالمية للأطفال."
-                        ).toMutableList()
-                        if (bodyParas.size == 1) {
-                            bodyParas.add("استكشف أحداث «$title» صفحةً بصفحة واستمتع بالرسم الملوّن والقراءة الصوتية الواضحة.")
-                        }
-                        val safeParas = bodyParas.take(25)
-                        found.add(
-                            KidsStory(
-                                id = id,
-                                category = category,
-                                title = title,
-                                moral = categoryMorals[category].orEmpty(),
-                                emoji = emojis[(page * 3 + i + 1) % emojis.size],
-                                paragraphs = safeParas,
-                                sceneQueries = safeParas.indices.map { pIdx -> "gdl_${category}_${pIdx}" },
-                                imageUrl = coverUrl,
-                                isCloud = true
-                            )
-                        )
-                    }
-                }
-            } catch (_: Throwable) { }
+            // 2) StoryWeaver / GDL removed (broken or non-Arabic sources).
 
             // 4) Bloom Library Arabic (CC-BY illustrated picture books with real page-by-page art)
-            // 5) Hindawi / Safahat Arabic children stories (best-effort; silently skipped when unreachable)
             // 6) Global Storybooks Arabic (global-asp.github.io) — illustrated stories with real page images + MP3 audio
             // 7) Open GitHub story repos (Arabic-Resources / motazsaad corpus / روائع القصص / مشكاة الطفل) — JSON/text stories
             if (page == 0) {
                 try { found.addAll(fetchBloomArabicStories(category, emojis, limit = 8)) } catch (_: Throwable) { }
-                try { found.addAll(fetchHindawiArabicStories(category, emojis, limit = 6)) } catch (_: Throwable) { }
                 try { found.addAll(fetchGlobalStorybooksArabic(category, emojis, limit = 12)) } catch (_: Throwable) { }
-                try { found.addAll(fetchGithubOpenArabicStories(category, emojis, limit = 6)) } catch (_: Throwable) { }
                 found.removeAll { !isPureArabicScript(it.title) }
             }
 
@@ -1166,7 +1196,7 @@ object KidsDataEngine {
         pageIdx: Int = 0
     ) {
         val hasDirect = directUrl.startsWith("https://")
-        val hasPageArt = sceneQuery.startsWith("bloom:") || sceneQuery.startsWith("hindawi:") || sceneQuery.startsWith("archive:")
+        val hasPageArt = sceneQuery.startsWith("bloom:") || sceneQuery.startsWith("gsb:") || sceneQuery.startsWith("archive:") || sceneQuery.startsWith("archive_page:")
         if (!hasDirect && !hasPageArt) return
         loadSceneImageAsync(
             context = context,
@@ -1192,18 +1222,31 @@ object KidsDataEngine {
         // Strictly ban Wikimedia Commons / Wikipedia random photos in Stories.
         // Only load authentic direct book-page illustrations (Global Storybooks / Hindawi / Archive.org).
         // Religious/Prophets stories render exclusively inside the ornate Islamic glass card with vector canvas.
-        if (category == "religious") {
+        if (category == "religious" && !sceneQuery.startsWith("archive_page:")) {
             onLoaded(null)
             return
         }
-        val validDirect = directUrl.startsWith("https://") &&
-            !directUrl.contains("wikimedia.org", ignoreCase = true) &&
-            !directUrl.contains("wikipedia.org", ignoreCase = true)
+        val effectiveUrl = when {
+            directUrl.startsWith("https://") -> directUrl
+            sceneQuery.startsWith("bloom:") || sceneQuery.startsWith("gsb:") || sceneQuery.startsWith("archive:") ->
+                sceneQuery.substringAfter(':')
+            sceneQuery.startsWith("archive_page:") -> {
+                val rest = sceneQuery.removePrefix("archive_page:")
+                val ident = rest.substringBefore(':')
+                val idx = rest.substringAfter(':', pageIdx.toString()).toIntOrNull() ?: pageIdx
+                val enc = URLEncoder.encode(ident, "UTF-8").replace("+", "%20")
+                "https://archive.org/download/$enc/page/n${idx}_w900.jpg"
+            }
+            else -> ""
+        }
+        val validDirect = effectiveUrl.startsWith("https://") &&
+            !effectiveUrl.contains("wikimedia.org", ignoreCase = true) &&
+            !effectiveUrl.contains("wikipedia.org", ignoreCase = true)
         if (!validDirect) {
             onLoaded(null)
             return
         }
-        val cacheKey = sha1("v6_book|$directUrl|$pageIdx")
+        val cacheKey = sha1("v6_book|$effectiveUrl|$pageIdx")
         bitmapCache.get(cacheKey)?.let {
             if (!it.isRecycled) {
                 onLoaded(it)
@@ -1223,7 +1266,7 @@ object KidsDataEngine {
                     }
                 }
                 val referer = try {
-                    val uu = URL(directUrl)
+                    val uu = URL(effectiveUrl)
                     when {
                         uu.host.contains("archive.org") -> "https://archive.org/"
                         uu.host.contains("storyweaver") -> "https://storyweaver.org.in/"
@@ -1232,7 +1275,7 @@ object KidsDataEngine {
                         else -> "${uu.protocol}://${uu.host}/"
                     }
                 } catch (_: Throwable) { "" }
-                val bytes = httpGetBytes(directUrl, timeoutMs = 8500, referer = referer)
+                val bytes = httpGetBytes(effectiveUrl, timeoutMs = 8500, referer = referer)
                 if (bytes != null && bytes.size > 4096) {
                     val bmp = decodeSampled(bytes, 1024, 576)
                     if (bmp != null && bmp.width >= 200 && bmp.height >= 160) {
@@ -2341,7 +2384,7 @@ object KidsDataEngine {
         return if (base.startsWith("https://") && base.contains("bloomharvest")) base else null
     }
 
-    /** Extracts illustrated pages (Arabic text + page image URL) from the Bloom book's bloomdigital/index.htm. */
+    /** Extracts real illustrated pages: only [lang="ar"] text + real bloomdigital image files. */
     private fun parseBloomBookPages(hb: String, title: String, summary: String): List<Pair<String, String>> {
         val pages = ArrayList<Pair<String, String>>()
         try {
@@ -2349,26 +2392,26 @@ object KidsDataEngine {
             if (html.isNotBlank()) {
                 val chunks = html.split(Regex("(?i)(?=<div[^>]+class=\"[^\"]*bloom-page)"))
                 val imgRegex = Regex("(image_[A-Za-z0-9_\\-]+\\.(?:jpg|jpeg|png|webp))", RegexOption.IGNORE_CASE)
-                val pageOpening = Regex("(?i)<div[^>]+class=\"[^\"]*bloom-page")
-                var guard = 0
+                val arabicDivRegex = Regex("(?is)<div[^>]*lang=[\"']ar[\"'][^>]*>(.*?)</div>")
                 for (chunk in chunks) {
-                    if (guard >= 60) break
-                    if (!pageOpening.containsMatchIn(chunk)) continue
-                    guard++
+                    if (!chunk.contains("bloom-page", ignoreCase = true)) continue
                     val imgName = imgRegex.find(chunk)?.groupValues?.get(1)
-                    val text = chunk
-                        .replace(Regex("(?is)<style[^>]*>.*?</style>"), " ")
-                        .replace(Regex("(?is)<script[^>]*>.*?</script>"), " ")
-                        .replace(Regex("(?is)<head[^>]*>.*?</head>"), " ")
-                        .replace(Regex("(?s)<[^>]+>"), " ")
-                        .replace("&nbsp;", " ").replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"")
-                        .replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "")
-                        .replace(Regex("\\s+"), " ").trim()
-                    val arabicText = if (text.length >= 18 && isPureArabicScript(text)) text else ""
+                    val texts = LinkedHashSet<String>()
+                    for (m in arabicDivRegex.findAll(chunk)) {
+                        val txt = m.groupValues[1]
+                            .replace(Regex("(?is)<style[^>]*>.*?</style>"), " ")
+                            .replace(Regex("(?is)<script[^>]*>.*?</script>"), " ")
+                            .replace(Regex("(?s)<[^>]+>"), " ")
+                            .replace("&nbsp;", " ").replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"")
+                            .replace(Regex("\\s+"), " ").trim()
+                        if (txt.length >= 2 && isPureArabicScript(txt)) texts.add(txt)
+                    }
+                    val arabicText = texts.joinToString(" ").trim()
                     if (imgName == null && arabicText.isBlank()) continue
                     val para = arabicText.ifBlank { "تأمل الصورة الجميلة في هذه الصفحة من قصة «$title»." }
                     val imgUrl = if (imgName != null) hb + "bloomdigital%2f" + imgName else ""
                     pages.add(para to imgUrl)
+                    if (pages.size >= 25) break
                 }
             }
         } catch (_: Throwable) { }
@@ -2453,87 +2496,6 @@ object KidsDataEngine {
         } catch (_: Throwable) { "" }
     }
 
-    private fun fetchHindawiArabicStories(category: String, emojis: List<String>, limit: Int = 4): List<KidsStory> {
-        val out = ArrayList<KidsStory>()
-        try {
-            val base = "https://www.hindawi.org"
-            val listHtml = httpGetWithHeaders(
-                "$base/books/categories/children.stories/",
-                mapOf("Accept" to "text/html,application/xhtml+xml", "Accept-Language" to "ar,en;q=0.6"),
-                9000
-            )
-            if (listHtml.length < 500) return out
-            val pathRegex = Regex("href=\"(?:https?://(?:www\\.)?(?:hindawi\\.org|safahat\\.org))?(/books/[0-9]+/)\"", RegexOption.IGNORE_CASE)
-            val paths = LinkedHashSet<String>()
-            for (m in pathRegex.findAll(listHtml)) {
-                paths.add(m.groupValues[1])
-                if (paths.size >= 14) break
-            }
-            for (path in paths) {
-                if (out.size >= limit) break
-                try {
-                    val pageHtml = httpGetWithHeaders("$base$path", mapOf("Accept" to "text/html", "Accept-Language" to "ar"), 9000)
-                    if (pageHtml.length < 400) continue
-                    val ogTitle = Regex("<meta[^>]+property=\"og:title\"[^>]+content=\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(pageHtml)?.groupValues?.get(1).orEmpty()
-                    val docTitle = Regex("(?is)<title>(.*?)</title>").find(pageHtml)?.groupValues?.get(1).orEmpty()
-                    val cleanTitle = decodeBasicHtml(ogTitle.ifBlank { docTitle })
-                        .substringBefore(" - ").substringBefore(" | ").substringBefore(" – ").trim()
-                    if (cleanTitle.length < 2 || !isPureArabicScript(cleanTitle)) continue
-                    val bookId = path.trim('/').replace('/', '_')
-                    val ogImg = Regex("<meta[^>]+property=\"og:image\"[^>]+content=\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(pageHtml)?.groupValues?.get(1).orEmpty()
-                    val cover = absHttpUrl(base, decodeBasicHtml(ogImg))
-                    val descRaw = Regex("<meta[^>]+(?:name|property)=\"(?:description|og:description)\"[^>]+content=\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(pageHtml)?.groupValues?.get(1).orEmpty()
-                    val desc = cleanArabicBookText(decodeBasicHtml(descRaw))
-                    val imgRegex = Regex("(?:src|data-src|href)=\"([^\"]+\\.(?:jpg|jpeg|png|webp))\"", RegexOption.IGNORE_CASE)
-                    val imgs = LinkedHashSet<String>()
-                    for (m in imgRegex.findAll(pageHtml)) {
-                        val u = absHttpUrl(base, decodeBasicHtml(m.groupValues[1]))
-                        if (u.startsWith("https://") && !u.contains("logo", true) && !u.contains("icon", true) && !u.contains("avatar", true)) imgs.add(u)
-                        if (imgs.size >= 12) break
-                    }
-                    val imgList = imgs.toList()
-                    val paras = ArrayList<String>()
-                    // Check if the book page links to a readable chapter HTML (full book pages, not just blurb!)
-                    val firstChapterPath = Regex("href=\"(${Regex.escape(path)}[0-9]+(?:/|\\.html)?)\"", RegexOption.IGNORE_CASE)
-                        .find(pageHtml)?.groupValues?.get(1)
-                    val contentHtml = if (!firstChapterPath.isNullOrBlank()) {
-                        try {
-                            val ch = httpGetWithHeaders("$base$firstChapterPath", mapOf("Accept" to "text/html", "Accept-Language" to "ar"), 8500)
-                            if (ch.length > 600) ch else pageHtml
-                        } catch (_: Throwable) { pageHtml }
-                    } else pageHtml
-                    val pRegex = Regex("(?is)<p[^>]*>(.*?)</p>")
-                    for (m in pRegex.findAll(contentHtml)) {
-                        val t = cleanArabicBookText(decodeBasicHtml(m.groupValues[1].replace(Regex("(?s)<[^>]+>"), " ")))
-                        if (t.length >= 28 && isPureArabicScript(t)) paras.add(t)
-                        if (paras.size >= 25) break
-                    }
-                    if (paras.isEmpty()) paras.addAll(splitIntoKidsParagraphs(desc).take(12))
-                    if (paras.isEmpty()) continue
-                    val safeParas = paras.take(25)
-                    val queries = safeParas.indices.map { i ->
-                        val url = imgList.getOrNull(i) ?: if (i == 0) cover else ""
-                        if (url.startsWith("https://")) "hindawi:$url" else "hindawi_scene_${bookId}_$i"
-                    }
-                    out.add(
-                        KidsStory(
-                            id = "hindawi_${category}_$bookId",
-                            category = category,
-                            title = cleanTitle.take(70),
-                            moral = categoryMorals[category].orEmpty(),
-                            emoji = emojis[(out.size + 4) % emojis.size],
-                            paragraphs = safeParas,
-                            sceneQueries = queries,
-                            imageUrl = "",
-                            isCloud = true
-                        )
-                    )
-                } catch (_: Throwable) { }
-            }
-        } catch (_: Throwable) { }
-        return out
-    }
-
     private val globalStorybookArabicIds = listOf(
         "0001", "0002", "0003", "0004", "0006", "0008", "0009", "0027", "0030", "0052",
         "0066", "0067", "0072", "0087", "0089", "0095", "0110", "0111", "0112", "0120",
@@ -2556,8 +2518,9 @@ object KidsDataEngine {
                 else -> 0
             } % allIds.size.coerceAtLeast(1)
             val orderedIds = allIds.drop(offset) + allIds.take(offset)
-            val pageTextRegex = Regex("level[1-5]-txt l1[^>]*><h3>(.*?)</h3>", RegexOption.DOT_MATCHES_ALL)
-            val pageDefRegex = Regex("level[1-5]-txt def[^>]*><h3>(.*?)</h3>", RegexOption.DOT_MATCHES_ALL)
+            val markerRegex = Regex("(?is)<div[^>]*id=[\"']text(\\d+)[\"'][^>]*>")
+            val pageTextRegex = Regex("(?is)<h3[^>]*>(.*?)</h3>")
+            val pageImgRegex = Regex("(?is)<img[^>]+src=[\"']([^\"']+)[\"']")
             for (sid in orderedIds) {
                 if (out.size >= limit) break
                 try {
@@ -2565,21 +2528,27 @@ object KidsDataEngine {
                     if (html.length < 300) continue
                     val title = decodeBasicHtml(Regex("<title>(.*?)\\s*-").find(html)?.groupValues?.get(1)?.trim().orEmpty())
                     if (title.isBlank() || !isPureArabicScript(title)) continue
-                    val imgs = Regex("https://raw\\.githubusercontent\\.com/global-asp/gsn-imagebank/master/$sid/[0-9]+\\.jpg")
+                    val markers = markerRegex.findAll(html).toList()
+                    val pageTexts = ArrayList<String>()
+                    val pageImgs = ArrayList<String>()
+                    val allImgs = Regex("https://raw\\.githubusercontent\\.com/global-asp/gsn-imagebank/master/$sid/[0-9]+\\.jpg")
                         .findAll(html).map { it.value }.distinct().toList()
-                    val paras = ArrayList<String>()
-                    val matches = pageTextRegex.findAll(html).toList().ifEmpty { pageDefRegex.findAll(html).toList() }
-                    for (m in matches) {
-                        val t = decodeBasicHtml(m.groupValues[1].replace(Regex("<[^>]+>"), " "))
-                            .replace(Regex("\\s+"), " ").trim()
-                        if (t.length >= 2) paras.add(t)
+                    for (idx in markers.indices) {
+                        val start = markers[idx].range.last + 1
+                        val end = if (idx + 1 < markers.size) markers[idx + 1].range.first else html.length
+                        val chunk = html.substring(start, end)
+                        val txt = pageTextRegex.find(chunk)?.groupValues?.get(1)
+                            ?.replace(Regex("(?s)<[^>]+>"), " ")?.let { decodeBasicHtml(it) }
+                            ?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+                        if (txt.length < 2) continue
+                        val img = pageImgRegex.find(chunk)?.groupValues?.get(1)?.let { decodeBasicHtml(it) }.orEmpty()
+                        pageTexts.add(txt)
+                        pageImgs.add(if (img.startsWith("https://")) img else allImgs.getOrElse(pageTexts.size) { allImgs.firstOrNull().orEmpty() })
+                        if (pageTexts.size >= 25) break
                     }
-                    if (paras.size < 2) continue
-                    val safeParas = paras.take(25)
-                    // Most Global Storybooks include a cover image (01.jpg) followed by page images (02.jpg..N.jpg).
-                    val pageImgs = if (imgs.size == safeParas.size + 1) imgs.drop(1) else imgs
-                    val queries = safeParas.indices.map { i ->
-                        val u = pageImgs.getOrElse(i) { imgs.getOrElse(i) { imgs.firstOrNull().orEmpty() } }
+                    if (pageTexts.size < 2) continue
+                    val queries = pageTexts.indices.map { i ->
+                        val u = pageImgs.getOrElse(i) { allImgs.firstOrNull().orEmpty() }
                         if (u.startsWith("https://")) "gsb:$u" else "gsb_${sid}_$i"
                     }
                     out.add(
@@ -2589,9 +2558,9 @@ object KidsDataEngine {
                             title = title.take(70),
                             moral = categoryMorals[category].orEmpty(),
                             emoji = emojis[(out.size + 2) % emojis.size],
-                            paragraphs = safeParas,
+                            paragraphs = pageTexts,
                             sceneQueries = queries,
-                            imageUrl = imgs.firstOrNull().orEmpty(),
+                            imageUrl = allImgs.firstOrNull().orEmpty(),
                             isCloud = true
                         )
                     )
@@ -2793,93 +2762,103 @@ object KidsDataEngine {
         }
     }
 
-    /** Reads the page count of an Archive.org scanned book from its metadata. */
-    fun fetchArchivePageCountAsync(identifier: String, onResult: (Int) -> Unit) {
-        networkExec.execute {
-            var count = 0
-            try {
-                val enc = URLEncoder.encode(identifier, "UTF-8")
-                val body = httpGet("https://archive.org/metadata/$enc", 8000)
-                val obj = JSONObject(body)
+    private val archivePageCountCache = ConcurrentHashMap<String, Int>()
+    private val archivePageInFlight = ConcurrentHashMap<String, MutableList<(Bitmap?) -> Unit>>()
+
+    /** Reads the REAL leaf count from {name}_scandata.xml (<leafCount>), then {name}_page_numbers.json, then imagecount. */
+    private fun fetchArchivePageCountSync(identifier: String): Int {
+        if (identifier.isBlank()) return 0
+        archivePageCountCache[identifier]?.let { if (it > 0) return it }
+        var count = 0
+        try {
+            val enc = URLEncoder.encode(identifier, "UTF-8")
+            val obj = JSONObject(httpGet("https://archive.org/metadata/$enc", 8000))
+            val files = obj.optJSONArray("files")
+            var scandataName: String? = null
+            var pageNumbersName: String? = null
+            if (files != null) {
+                for (i in 0 until files.length()) {
+                    val f = files.optJSONObject(i) ?: continue
+                    val nm = f.optString("name", "")
+                    val low = nm.lowercase()
+                    if (low.endsWith("_scandata.xml") && scandataName == null) scandataName = nm
+                    else if (low.endsWith("_page_numbers.json") && pageNumbersName == null) pageNumbersName = nm
+                }
+            }
+            val base = "https://archive.org/download/$enc/"
+            val sd = scandataName
+            if (sd != null) {
+                try {
+                    val sdUrl = base + URLEncoder.encode(sd, "UTF-8").replace("+", "%20")
+                    val xml = httpGet(sdUrl, 8000)
+                    val m = Regex("<leafCount>\\s*(\\d+)\\s*</leafCount>").find(xml)
+                        ?: Regex("leafCount=[\"'](\\d+)[\"']").find(xml)
+                    count = m?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                } catch (_: Throwable) { }
+            }
+            val pn = pageNumbersName
+            if (count <= 0 && pn != null) {
+                try {
+                    val pnUrl = base + URLEncoder.encode(pn, "UTF-8").replace("+", "%20")
+                    val pnObj = JSONObject(httpGet(pnUrl, 8000))
+                    count = pnObj.optJSONArray("pages")?.length() ?: 0
+                } catch (_: Throwable) { }
+            }
+            if (count <= 0) {
                 val meta = obj.optJSONObject("metadata")
                 count = meta?.optString("imagecount", "")?.toIntOrNull()
                     ?: obj.optString("imagecount", "").toIntOrNull()
                     ?: 0
-                if (count <= 0) {
-                    val files = obj.optJSONArray("files")
-                    if (files != null) {
-                        var maxLeaf = 0
-                        for (i in 0 until files.length()) {
-                            val f = files.optJSONObject(i) ?: continue
-                            val leaf = f.optString("leaf", "").toIntOrNull() ?: 0
-                            if (leaf > maxLeaf) maxLeaf = leaf
-                        }
-                        if (maxLeaf > 0) count = maxLeaf + 1
-                    }
-                }
-            } catch (_: Throwable) { }
-            onResult(count)
-        }
+            }
+        } catch (_: Throwable) { }
+        if (count > 0) archivePageCountCache[identifier] = count
+        return count
     }
 
-    private val archiveImageListCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+    fun fetchArchivePageCountAsync(identifier: String, onResult: (Int) -> Unit) {
+        networkExec.execute { onResult(fetchArchivePageCountSync(identifier)) }
+    }
 
-    /** Loads ONE Archive.org page image quickly using fast 900px/IIIF derivatives + cached metadata list. */
-    fun loadArchiveBookPageAsync(identifier: String, pageIdx: Int, onResult: (Bitmap?) -> Unit) {
+    /**
+     * Loads ONE Archive.org page image:
+     *  - single URL only: https://archive.org/download/{id}/page/n{i}_w900.jpg
+     *  - disk cache: cacheDir/kids_archive/{bookId}/{page}.img
+     *  - single in-flight request per page (all callers share the same download)
+     */
+    fun loadArchiveBookPageAsync(context: Context, identifier: String, pageIdx: Int, onResult: (Bitmap?) -> Unit) {
+        if (identifier.isBlank() || pageIdx < 0) { onResult(null); return }
+        val key = "$identifier#$pageIdx"
+        synchronized(archivePageInFlight) {
+            val pending = archivePageInFlight[key]
+            if (pending != null) { pending.add(onResult); return }
+            archivePageInFlight[key] = mutableListOf(onResult)
+        }
+        val safeDirName = identifier.replace(Regex("[^A-Za-z0-9_.-]"), "_")
+        val diskDir = File(context.cacheDir, "kids_archive/$safeDirName")
+        val diskFile = File(diskDir, "$pageIdx.img")
         networkExec.execute {
             var bmp: Bitmap? = null
             try {
-                val enc = URLEncoder.encode(identifier, "UTF-8").replace("+", "%20")
-                val candidates = ArrayList<String>()
-                // Fast official Archive.org IIIF resize FIRST (~130 KB, 2x faster than full page JPEG!)
-                candidates.add("https://iiif.archive.org/iiif/${enc}$${pageIdx}/full/720,/0/default.jpg")
-                candidates.add("https://iiif.archive.org/iiif/${enc}$${pageIdx}/full/600,/0/default.jpg")
-                candidates.add("https://archive.org/download/$enc/page/n${pageIdx}.jpg")
-
-                // Only fetch metadata once per book if derivatives fail or aren't present
-                for (url in candidates) {
-                    try {
-                        val bytes = httpGetBytes(url, timeoutMs = 8000, referer = "https://archive.org/")
-                        if (bytes != null && bytes.size > 1024) {
-                            bmp = decodeSampled(bytes, 960, 960)
-                            if (bmp != null) {
-                                onResult(bmp)
-                                return@execute
-                            }
-                        }
-                    } catch (_: Throwable) { }
+                if (diskFile.exists() && diskFile.length() > 4096L) {
+                    bmp = decodeSampled(diskFile.readBytes(), 1280, 1600)
                 }
-
-                val imageNames = archiveImageListCache.getOrPut(identifier) {
-                    val list = ArrayList<String>()
-                    try {
-                        val metaBody = httpGet("https://archive.org/metadata/${URLEncoder.encode(identifier, "UTF-8")}", 8000)
-                        val files = JSONObject(metaBody).optJSONArray("files")
-                        if (files != null) {
-                            for (i in 0 until files.length()) {
-                                val f = files.optJSONObject(i) ?: continue
-                                val name = f.optString("name", "")
-                                val low = name.lowercase()
-                                if ((low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png")) && !low.contains("__ia_thumb")) {
-                                    list.add(name)
-                                }
-                            }
-                            list.sort()
-                        }
-                    } catch (_: Throwable) { }
-                    list
-                }
-                if (imageNames.isNotEmpty()) {
-                    val safeIdx = pageIdx.coerceIn(0, imageNames.lastIndex)
-                    val nm = imageNames[safeIdx]
-                    val fallbackUrl = "https://archive.org/download/$enc/${URLEncoder.encode(nm, "UTF-8").replace("+", "%20")}"
-                    val bytes = httpGetBytes(fallbackUrl, timeoutMs = 11000, referer = "https://archive.org/")
+                if (bmp == null) {
+                    val enc = URLEncoder.encode(identifier, "UTF-8").replace("+", "%20")
+                    val url = "https://archive.org/download/$enc/page/n${pageIdx}_w900.jpg"
+                    val bytes = httpGetBytes(url, timeoutMs = 12000, referer = "https://archive.org/")
                     if (bytes != null && bytes.size > 1024) {
-                        bmp = decodeSampled(bytes, 960, 960)
+                        bmp = decodeSampled(bytes, 1280, 1600)
+                        if (bmp != null) {
+                            try {
+                                diskDir.mkdirs()
+                                FileOutputStream(diskFile).use { it.write(bytes) }
+                            } catch (_: Throwable) { }
+                        }
                     }
                 }
             } catch (_: Throwable) { }
-            onResult(bmp)
+            val waiters = synchronized(archivePageInFlight) { archivePageInFlight.remove(key) } ?: emptyList()
+            waiters.forEach { cb -> try { cb(bmp) } catch (_: Throwable) { } }
         }
     }
 
