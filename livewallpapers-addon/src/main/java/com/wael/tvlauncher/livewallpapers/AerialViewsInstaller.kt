@@ -3,7 +3,9 @@ package com.wael.tvlauncher.livewallpapers
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -337,13 +339,24 @@ object AerialViewsInstaller {
                     try { if (dialog.isShowing) dialog.dismiss() } catch (_: Throwable) { }
                     if (downloadedOk) {
                         try {
-                            val uri = LiveWallpapersApkProvider.contentUriFor(activity.packageName, finalFile)
-                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(uri, "application/vnd.android.package-archive")
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            val installer = appCtx.packageManager.packageInstaller
+                            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+                            params.setSize(finalFile.length())
+                            val sessionId = installer.createSession(params)
+                            val session = installer.openSession(sessionId)
+                            session.openWrite("aerial", 0, finalFile.length()).use { out ->
+                                finalFile.inputStream().use { input -> input.copyTo(out) }
+                                session.fsync(out)
                             }
-                            activity.startActivity(intent)
+                            val callbackIntent = Intent(appCtx, AerialInstallResultReceiver::class.java)
+                            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                            } else {
+                                PendingIntent.FLAG_UPDATE_CURRENT
+                            }
+                            val pendingIntent = PendingIntent.getBroadcast(appCtx, sessionId, callbackIntent, flags)
+                            session.commit(pendingIntent.intentSender)
+                            session.close()
                         } catch (e: Throwable) {
                             Toast.makeText(activity, "تعذّر فتح المثبّت: ${e.message}", Toast.LENGTH_LONG).show()
                         }

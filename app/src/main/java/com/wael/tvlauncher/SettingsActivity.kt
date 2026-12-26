@@ -9329,6 +9329,21 @@ class SettingsActivity : Activity() {
         // Coalesce rapid slider/control writes via debounced batch commit (~80ms) while updating memory cache instantly.
         SettingsStore.updatePrefsDebounced(this, updates, broadcast = false, persist = false)
         markSessionDirty(updates.keys)
+        // Push live-wallpaper settings to the installed add-on (if any).
+        if (key.startsWith("liveWp")) {
+            try {
+                val i = Intent("com.wael.tvlauncher.livewallpapers.SYNC_SETTINGS")
+                i.setPackage("com.wael.tvlauncher.livewallpapers")
+                when (key) {
+                    SettingsStore.KEY_LIVEWP_SOURCE -> i.putExtra("liveWpSource", value?.toString())
+                    SettingsStore.KEY_LIVEWP_SOUND -> i.putExtra("liveWpSound", value?.toString())
+                    SettingsStore.KEY_LIVEWP_ROTATE_MIN -> i.putExtra("liveWpRotateMin", (value as? Number)?.toInt() ?: value?.toString()?.toIntOrNull() ?: 0)
+                    SettingsStore.KEY_LIVEWP_TIMER_MIN -> i.putExtra("liveWpTimerMin", (value as? Number)?.toInt() ?: value?.toString()?.toIntOrNull() ?: 0)
+                    SettingsStore.KEY_LIVEWP_SCREENSAVER_MIN -> i.putExtra("liveWpScreensaverMin", (value as? Number)?.toInt() ?: value?.toString()?.toIntOrNull() ?: 10)
+                }
+                sendBroadcast(i)
+            } catch (_: Throwable) { }
+        }
         if (isLivePreviewEnabled() && key != KEY_LIVE_PREVIEW_ENABLED) {
             scheduleLivePreviewRefresh(0L)
         }

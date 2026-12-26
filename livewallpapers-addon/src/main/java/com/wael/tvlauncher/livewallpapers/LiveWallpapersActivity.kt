@@ -2,21 +2,23 @@ package com.wael.tvlauncher.livewallpapers
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.BroadcastReceiver
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
-import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
-import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -26,46 +28,39 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import org.json.JSONArray
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import java.util.concurrent.Executors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Real HD Cinematography Live Wallpapers Add-on for Android TV
- * (100% Native Kotlin VideoView/MediaPlayer — ZERO WebView, ZERO primitive Canvas shapes).
- *
- * Streams genuine camera-filmed looping HD nature videos from:
- * - Archive.org direct MP4 archives
- * - Wikimedia Commons Featured Video Search API (with real thumbnail gallery)
- * - NASA HD Earth & Space Video API
+ * Native Aerial streaming live wallpaper + HUD for Android TV.
+ * - 237 verified clean Aerial scenes (Apple / Amazon / community) from assets/aerial_catalog.json
+ * - 24 instant Pexels/NASA scenes as fast fallback
+ * - dual ExoPlayer crossfade, next-scene preloading, 12s failover, persistent last scene
+ * - synced with launcher SettingsStore keys, ambient nature/Quran audio with focus handling
+ * - OLED pixel shift, optional clock, sleep timer, official Aerial Views installer
  */
 class LiveWallpapersActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val io = Executors.newFixedThreadPool(4)
-
-    private lateinit var playerView: PlayerView
-    private lateinit var player: ExoPlayer
     private val httpDataSourceFactory = DefaultHttpDataSource.Factory()
         .setUserAgent("WaelTVLauncher/1.0 (Android TV)")
         .setAllowCrossProtocolRedirects(true)
-    private var candidateToken = 0
+
+    private lateinit var videoContainer: FrameLayout
+    private lateinit var playerViewA: PlayerView
+    private lateinit var playerViewB: PlayerView
     private lateinit var loadingWrap: LinearLayout
     private lateinit var loadingText: TextView
     private lateinit var scrimView: View
@@ -74,102 +69,105 @@ class LiveWallpapersActivity : Activity() {
     private lateinit var exitBtn: TextView
     private lateinit var prevBtn: TextView
     private lateinit var nextBtn: TextView
+    private lateinit var pickBtn: TextView
     private lateinit var soundBtn: TextView
     private lateinit var rotateBtn: TextView
     private lateinit var timerBtn: TextView
+    private lateinit var clockBtn: TextView
     private lateinit var aerialAppBtn: TextView
     private lateinit var hideBtn: TextView
-    private lateinit var sceneRow: LinearLayout
+    private lateinit var categoryRow: LinearLayout
+    private lateinit var clockTv: TextView
     private lateinit var screenOffOverlay: View
 
-    private var hudVisible = true
-    private var isScreenOff = false
-    private var ambientPlayer: MediaPlayer? = null
-    private var sleepDeadlineMs = 0L
-    private var currentResolveToken = 0
-    private var currentSceneTitle: String = "🌅 الخلفيات الحية السينمائية (HD)"
-    private val aerialScenes = mutableListOf<OnlineVideoItem>()
-    private var aerialLoading = false
-    private val aerialCallbacks = mutableListOf<() -> Unit>()
-
-    private val timerChoicesMin = listOf(0, 15, 30, 60, 90)
-    private var timerIdx = 0
-
-    private val rotateChoicesMin = listOf(0, 5, 15, 30)
-    private var rotateIdx = 0
-
-    private val thumbCache = object : LruCache<String, Bitmap>(28 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    private class Slot(
+        val view: PlayerView,
+        val player: ExoPlayer
+    ) {
+        var scene: WallpaperScene? = null
+        var candidateIdx: Int = 0
+        var token: Int = 0
+        var ready: Boolean = false
+        var active: Boolean = false
+        var activateWhenReady: Boolean = false
+        var timeout: Runnable? = null
     }
 
-    private val officialUserAgent =
-        "WaelTVLauncherLiveWallpapers/1.0 (https://github.com/wael0546264638-dev/Wael-Original-Launcher)"
+    private lateinit var slotA: Slot
+    private lateinit var slotB: Slot
+    private var activeSlot: Slot? = null
+    private var standbySlot: Slot? = null
 
-    private data class SceneItem(
-        val id: String,
-        val title: String,
-        val candidateUrls: MutableList<String>,
-        val audioIdx: Int,
-        val archiveQueries: List<String>,
-        val wikiQueries: List<String>,
-        val nasaQuery: String? = null,
-        val thumbUrl: String? = null
-    )
+    private val allAerialScenes: List<WallpaperScene> by lazy {
+        LiveWallpaperCatalog.loadAerialScenes(this, LiveWallpaperCatalog.supportsHevc())
+    }
+    private val quickScenes: List<WallpaperScene> by lazy { LiveWallpaperCatalog.quickScenes() }
+    private var activeScenes: List<WallpaperScene> = emptyList()
+    private var activeCategory: String = "nature"
+    private var sceneIdx: Int = 0
+    private var currentSceneTitle: String = "الخلفيات الحية السينمائية"
+    private var consecutiveFailures: Int = 0
 
-    private data class OnlineVideoItem(
-        val title: String,
-        val videoUrl: String,
-        val thumbUrl: String?,
-        val source: String,
-        val sizeMb: Double
-    )
+    private var rotateMinutes: Int = 0
+    private var timerMinutes: Int = 0
+    private var soundMode: String = "none"
+    private var clockEnabled: Boolean = false
+    private var hudVisible: Boolean = true
+    private var isScreenOff: Boolean = false
+    private var isUiActive: Boolean = false
+    private var sleepDeadlineMs: Long = 0L
+    private var oledShiftStep: Int = 0
 
-    private val curatedScenes = mutableListOf(
-        SceneItem(id = "fireplace1", title = "🔥 مدفأة حطب مشتعلة دافئة 1", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/2699388/2699388-hd_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "fireplace2", title = "🔥 مدفأة حطب مشتعلة دافئة 2", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/41437522/17766594_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "fireplace3", title = "🔥 مدفأة حطب مشتعلة دافئة 3", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/27878156/12253088_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "fireplace4", title = "🔥 مدفأة حطب مشتعلة دافئة 4", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/13270910/13270910-uhd_2560_1440_60fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "rain1", title = "🌧️ مطر هادئ في الغابة 1", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/13446069/13446069-hd_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "rain2", title = "🌧️ مطر هادئ في الغابة 2", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/39621813/16888950_1920_1080_60fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "rain3", title = "🌧️ مطر هادئ في الغابة 3", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/933704/933704-uhd_2560_1440_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "rain4", title = "🌧️ مطر هادئ في الغابة 4", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/16271810/16271810-uhd_2560_1440_25fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "waterfall1", title = "🌊 شلال وأنهار جارية 1", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/17039777/17039777-hd_1920_1080_24fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "waterfall2", title = "🌊 شلال وأنهار جارية 2", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/17259121/17259121-uhd_2560_1440_60fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "waterfall3", title = "🌊 شلال وأنهار جارية 3", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/18483699/18483699-uhd_2560_1440_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "waterfall4", title = "🌊 شلال وأنهار جارية 4", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/26855460/12022109_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "ocean1", title = "🌅 أمواج المحيط وغروب 1", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/4188836/4188836-uhd_2732_1440_24fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "ocean2", title = "🌅 أمواج المحيط وغروب 2", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/1093650/1093650-uhd_2560_1440_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "ocean3", title = "🌅 أمواج المحيط وغروب 3", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/855633/855633-hd_1920_1080_25fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "ocean4", title = "🌅 أمواج المحيط وغروب 4", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/31980455/13627111_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "forest1", title = "🌲 غابات خضراء وجبال وغيوم 1", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/13761353/13761353-uhd_2560_1440_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "forest2", title = "🌲 غابات خضراء وجبال وغيوم 2", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/32964226/14049382_2560_1440_60fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "forest3", title = "🌲 غابات خضراء وجبال وغيوم 3", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/19197655/19197655-hd_1920_1080_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "forest4", title = "🌲 غابات خضراء وجبال وغيوم 4", candidateUrls = mutableListOf("https://videos.pexels.com/video-files/33669689/14305094_2560_1440_30fps.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "space1", title = "🚀 NASA: الأرض والفضاء والشفق 1", candidateUrls = mutableListOf("https://images-assets.nasa.gov/video/jsc2015m000270/jsc2015m000270~small.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "space2", title = "🚀 NASA: الأرض والفضاء والشفق 2", candidateUrls = mutableListOf("https://images-assets.nasa.gov/video/art001m1013321641_1/art001m1013321641_1~small.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "space3", title = "🚀 NASA: الأرض والفضاء والشفق 3", candidateUrls = mutableListOf("https://svs.gsfc.nasa.gov/vis/a010000/a014800/a014835/BillDunford_May2024Aurora2_H264.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "space4", title = "🚀 NASA: الأرض والفضاء والشفق 4", candidateUrls = mutableListOf("https://svs.gsfc.nasa.gov/vis/a010000/a011400/a011474/Earth_Illuminated-540-MASTER_high.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList())
-    )
+    private var ambientPlayer: MediaPlayer? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var syncReceiverRegistered: Boolean = false
 
-    private var sceneIdx = 0
-    private var activeCandidateIdx = 0
-    private var sceneBtns = mutableListOf<TextView>()
+    private val NATURE_AUDIO_URL = "https://actions.google.com/sounds/v1/ambiences/jungle_atmosphere_afternoon.ogg"
+    private val QURAN_RADIO_URL = "https://backup.qurango.net/radio/mix"
+    private val rotateChoices = listOf(0, 5, 15, 30)
+    private val timerChoices = listOf(0, 15, 30, 60, 90)
 
-    private data class AmbientAudio(val label: String, val url: String?)
-    private val audioOptions = listOf(
-        AmbientAudio("🔇 بدون صوت", null),
-        AmbientAudio("🔥 صوت المدفأة", "https://actions.google.com/sounds/v1/ambiences/fire.ogg"),
-        AmbientAudio("🌊 أمواج البحر", "https://actions.google.com/sounds/v1/water/waves_crashing_on_rock_beach.ogg"),
-        AmbientAudio("🌧️ صوت المطر", "https://actions.google.com/sounds/v1/weather/rain_heavy_loud.ogg"),
-        AmbientAudio("🌿 نسيم الغابة", "https://actions.google.com/sounds/v1/ambiences/jungle_atmosphere_afternoon.ogg"),
-        AmbientAudio("📻 إذاعة القرآن", "https://backup.qurango.net/radio/mix")
-    )
-    private var activeAudioIdx = 0
-
-    private val autoRotateRunnable = Runnable {
-        if (!isFinishing && !isScreenOff && rotateChoicesMin[rotateIdx] > 0) {
-            playScene((sceneIdx + 1) % curatedScenes.size)
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                try { ambientPlayer?.pause() } catch (_: Throwable) { }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                try { ambientPlayer?.setVolume(0.12f, 0.12f) } catch (_: Throwable) { }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                try {
+                    ambientPlayer?.setVolume(0.35f, 0.35f)
+                    if (isUiActive && !isScreenOff && ambientPlayer?.isPlaying == false) ambientPlayer?.start()
+                } catch (_: Throwable) { }
+            }
         }
+    }
+
+    private val syncReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != LiveWallpaperSettings.ACTION_SYNC) return
+            LiveWallpaperSettings.applySyncIntent(this@LiveWallpapersActivity, intent)
+            handler.post { applySettingsFromPrefs() }
+        }
+    }
+
+    private val rotateRunnable = Runnable {
+        if (!isFinishing && !isScreenOff && rotateMinutes > 0 && activeScenes.isNotEmpty()) {
+            playScene(sceneIdx + 1)
+        }
+    }
+
+    private val preloadRunnable = Runnable {
+        if (isFinishing || isScreenOff) return@Runnable
+        val active = activeSlot ?: return@Runnable
+        if (!active.ready || activeScenes.size <= 1) return@Runnable
+        val nextScene = activeScenes[(sceneIdx + 1) % activeScenes.size]
+        if (nextScene.id == active.scene?.id) return@Runnable
+        val target = if (active === slotA) slotB else slotA
+        if (target === active) return@Runnable
+        if (target.scene?.id == nextScene.id && (target.ready || target.player.playbackState == Player.STATE_BUFFERING)) return@Runnable
+        prepareSlot(target, nextScene, activateWhenReady = false)
     }
 
     private val autoHideHudRunnable = Runnable {
@@ -178,15 +176,41 @@ class LiveWallpapersActivity : Activity() {
 
     private val sleepTickRunnable = object : Runnable {
         override fun run() {
-            if (sleepDeadlineMs > 0L) {
-                val left = sleepDeadlineMs - System.currentTimeMillis()
-                if (left <= 0L) enterScreenOff()
-                else {
-                    val mins = ((left + 59_999L) / 60_000L).toInt()
-                    timerBtn.text = "⏱ المؤقت: $mins د"
-                    handler.postDelayed(this, 15_000L)
-                }
+            if (sleepDeadlineMs <= 0L) return
+            val left = sleepDeadlineMs - System.currentTimeMillis()
+            if (left <= 0L) {
+                enterScreenOff()
+            } else {
+                val mins = ((left + 59_999L) / 60_000L).toInt()
+                timerBtn.text = "⏱ المؤقت: $mins د"
+                handler.postDelayed(this, 15_000L)
             }
+        }
+    }
+
+    private val clockTickRunnable = object : Runnable {
+        override fun run() {
+            updateClockText()
+            if (clockEnabled && !isFinishing) handler.postDelayed(this, 30_000L)
+        }
+    }
+
+    private val oledShiftRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing) return
+            if (!isScreenOff) {
+                oledShiftStep = (oledShiftStep + 1) % 4
+                val offsets = arrayOf(
+                    intArrayOf(0, 0), intArrayOf(5, 3), intArrayOf(-4, -5), intArrayOf(3, -2)
+                )
+                val o = offsets[oledShiftStep]
+                videoContainer.animate()
+                    .translationX(dp(o[0]).toFloat())
+                    .translationY(dp(o[1]).toFloat())
+                    .setDuration(1800L)
+                    .start()
+            }
+            handler.postDelayed(this, 45_000L)
         }
     }
 
@@ -200,61 +224,78 @@ class LiveWallpapersActivity : Activity() {
                 View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             )
-        restoreCachedSceneUrls()
-        player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
-            .build()
-        player.repeatMode = Player.REPEAT_MODE_ONE
-        player.playWhenReady = true
-        player.volume = 0f
-        player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    handler.post {
-                        if (isFinishing) return@post
-                        loadingWrap.visibility = View.GONE
-                        playerView.visibility = View.VISIBLE
-                        statusTv.text = "🎬 $currentSceneTitle"
-                    }
-                } else if (playbackState == Player.STATE_BUFFERING) {
-                    handler.post {
-                        if (!isFinishing) loadingWrap.visibility = View.VISIBLE
-                    }
-                }
-            }
-            override fun onPlayerError(error: PlaybackException) {
-                handler.post { tryNextCandidateForCurrentScene() }
-            }
-            override fun onRenderedFirstFrame() {
-                handler.post {
-                    if (isFinishing) return@post
-                    loadingWrap.visibility = View.GONE
-                    playerView.visibility = View.VISIBLE
-                    statusTv.text = "🎬 ${curatedScenes.getOrNull(sceneIdx)?.title.orEmpty()}"
-                }
-            }
-        })
-        val lp = getSharedPreferences("live_wp_prefs", Context.MODE_PRIVATE)
-        val savedRotMin = lp.getInt("rotate_min", 0)
-        rotateIdx = rotateChoicesMin.indexOf(savedRotMin).coerceAtLeast(0)
+
+        val sp = LiveWallpaperSettings.prefs(this)
+        activeCategory = LiveWallpaperSettings.normalizeCategory(
+            sp.getString(LiveWallpaperSettings.KEY_CATEGORY, null)
+                ?: sp.getString("liveWpSource", null)
+        )
+        soundMode = LiveWallpaperSettings.normalizeSound(sp.getString(LiveWallpaperSettings.KEY_SOUND, "none"))
+        rotateMinutes = LiveWallpaperSettings.normalizeRotate(sp.getInt(LiveWallpaperSettings.KEY_ROTATE, 0))
+        timerMinutes = sp.getInt(LiveWallpaperSettings.KEY_TIMER, 0).coerceIn(0, 180)
+        clockEnabled = sp.getBoolean(LiveWallpaperSettings.KEY_CLOCK, false)
+
         buildUi()
-        playScene(0)
+        setupPlayers()
+        registerSyncReceiver()
+        scheduleSleepTimer()
+        setClockEnabled(clockEnabled, save = false)
+        selectCategory(activeCategory, restoreSceneId = sp.getString(LiveWallpaperSettings.KEY_LAST_SCENE, null))
         scheduleAutoHideHud()
+        handler.postDelayed(oledShiftRunnable, 45_000L)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        isUiActive = true
+        if (!isScreenOff) {
+            try { activeSlot?.player?.playWhenReady = true } catch (_: Throwable) { }
+            startAmbientAudio()
+            scheduleAutoRotate()
+        }
+        handler.removeCallbacks(oledShiftRunnable)
+        handler.postDelayed(oledShiftRunnable, 45_000L)
     }
 
     override fun onResume() {
         super.onResume()
         refreshAerialBtnLabel()
+        applySettingsFromPrefs()
+    }
+
+    override fun onStop() {
+        isUiActive = false
+        try { activeSlot?.player?.playWhenReady = false } catch (_: Throwable) { }
+        try { standbySlot?.player?.playWhenReady = false } catch (_: Throwable) { }
+        stopAmbientAudio()
+        handler.removeCallbacks(rotateRunnable)
+        handler.removeCallbacks(preloadRunnable)
+        handler.removeCallbacks(oledShiftRunnable)
+        super.onStop()
     }
 
     override fun onDestroy() {
+        if (syncReceiverRegistered) {
+            try { unregisterReceiver(syncReceiver) } catch (_: Throwable) { }
+            syncReceiverRegistered = false
+        }
         handler.removeCallbacksAndMessages(null)
         stopAmbientAudio()
-        try { player.stop() } catch (_: Throwable) { }
-        try { player.release() } catch (_: Throwable) { }
-        io.shutdownNow()
-        thumbCache.evictAll()
+        try { slotA.player.release() } catch (_: Throwable) { }
+        try { slotB.player.release() } catch (_: Throwable) { }
         super.onDestroy()
+    }
+
+    private fun registerSyncReceiver() {
+        try {
+            val filter = IntentFilter(LiveWallpaperSettings.ACTION_SYNC)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(syncReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(syncReceiver, filter)
+            }
+            syncReceiverRegistered = true
+        } catch (_: Throwable) { }
     }
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(
@@ -265,7 +306,7 @@ class LiveWallpapersActivity : Activity() {
         val fill = when {
             focused -> Color.parseColor("#0EA5E9")
             active -> Color.argb(225, 2, 132, 199)
-            else -> Color.argb(180, 10, 18, 30)
+            else -> Color.argb(185, 10, 18, 30)
         }
         val stroke = if (focused) Color.parseColor("#FFD54F") else Color.argb(95, 255, 255, 255)
         return GradientDrawable().apply {
@@ -300,28 +341,12 @@ class LiveWallpapersActivity : Activity() {
         }
     }
 
-    private fun restoreCachedSceneUrls() {
-        val prefs = getSharedPreferences("live_wp_url_cache", Context.MODE_PRIVATE)
-        curatedScenes.forEach { scene ->
-            val raw = prefs.getString("scene_${scene.id}", null) ?: return@forEach
-            try {
-                val arr = JSONArray(raw)
-                for (i in 0 until arr.length()) {
-                    val u = arr.optString(i, "")
-                    if (u.startsWith("https://") && !scene.candidateUrls.contains(u)) {
-                        scene.candidateUrls.add(u)
-                    }
-                }
-            } catch (_: Throwable) { }
-        }
-    }
-
-    private fun saveCachedSceneUrls(scene: SceneItem) {
-        if (scene.candidateUrls.isEmpty()) return
-        val prefs = getSharedPreferences("live_wp_url_cache", Context.MODE_PRIVATE)
-        val arr = JSONArray()
-        scene.candidateUrls.take(8).forEach { arr.put(it) }
-        prefs.edit().putString("scene_${scene.id}", arr.toString()).apply()
+    private fun makePlayerView(): PlayerView = PlayerView(this).apply {
+        useController = false
+        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        visibility = View.GONE
+        alpha = 0f
+        setBackgroundColor(Color.BLACK)
     }
 
     private fun buildUi() {
@@ -330,31 +355,23 @@ class LiveWallpapersActivity : Activity() {
             setBackgroundColor(Color.parseColor("#050811"))
         }
 
-        playerView = PlayerView(this).apply {
-            this.player = this@LiveWallpapersActivity.player
-            useController = false
-            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            visibility = View.INVISIBLE
+        videoContainer = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setBackgroundColor(Color.BLACK)
         }
-        root.addView(
-            playerView,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Gravity.CENTER
-            )
-        )
+        playerViewA = makePlayerView()
+        playerViewB = makePlayerView()
+        videoContainer.addView(playerViewA, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        videoContainer.addView(playerViewB, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(videoContainer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // Minimal sleek buffering overlay (no cartoon drawings)
         loadingWrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.argb(210, 5, 8, 17))
-            addView(ProgressBar(this@LiveWallpapersActivity).apply {
-                isIndeterminate = true
-            }, LinearLayout.LayoutParams(dp(50), dp(50)))
+            setBackgroundColor(Color.argb(215, 5, 8, 17))
+            addView(ProgressBar(this@LiveWallpapersActivity).apply { isIndeterminate = true }, LinearLayout.LayoutParams(dp(50), dp(50)))
             loadingText = TextView(this@LiveWallpapersActivity).apply {
-                text = "جارٍ تجهيز المشهد الحقيقي عالي الدقة..."
+                text = "جارٍ تجهيز المشهد عالي الدقة..."
                 setTextColor(Color.rgb(226, 232, 240))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -363,15 +380,12 @@ class LiveWallpapersActivity : Activity() {
             }
             addView(loadingText)
         }
-        root.addView(
-            loadingWrap,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
+        root.addView(loadingWrap, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         scrimView = View(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(Color.argb(200, 3, 10, 18), Color.argb(12, 3, 10, 18), Color.argb(145, 3, 10, 18))
+                intArrayOf(Color.argb(205, 3, 10, 18), Color.argb(12, 3, 10, 18), Color.argb(150, 3, 10, 18))
             )
         }
         root.addView(scrimView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -379,7 +393,7 @@ class LiveWallpapersActivity : Activity() {
         hudContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(24), dp(18), dp(24), dp(20))
+            setPadding(dp(22), dp(16), dp(22), dp(18))
         }
 
         val topRow = LinearLayout(this).apply {
@@ -390,65 +404,86 @@ class LiveWallpapersActivity : Activity() {
         exitBtn = makeChip("↩ خروج") { finish() }
         topRow.addView(exitBtn)
         statusTv = TextView(this).apply {
-            text = "🌅 الخلفيات الحية السينمائية (HD)"
+            text = "🌅 الخلفيات الحية السينمائية Aerial"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(16), 0, dp(16), 0)
+            setPadding(dp(14), 0, dp(14), 0)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         topRow.addView(statusTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         hudContainer.addView(topRow)
 
-        hudContainer.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-
-        val quickHeader = TextView(this).apply {
-            text = "⚡ مشاهد سريعة فورية (Instant Quick Scenes)"
+        val catHeader = TextView(this).apply {
+            text = "🗂️ التصنيفات — Aerial فقط (بدون مدن أو أشخاص)"
             setTextColor(Color.parseColor("#FFD54F"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(8), dp(6), dp(8), dp(2))
+            setPadding(dp(8), dp(8), dp(8), dp(2))
         }
-        hudContainer.addView(quickHeader)
+        hudContainer.addView(catHeader)
 
-        sceneRow = LinearLayout(this).apply {
+        categoryRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        rebuildSceneChips()
-        val sceneScroll = HorizontalScrollView(this).apply {
+        val catScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            addView(sceneRow)
+            addView(categoryRow)
         }
-        hudContainer.addView(sceneScroll)
+        hudContainer.addView(catScroll)
 
-        val ctrlRow = LinearLayout(this).apply {
+        hudContainer.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        val controlsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        prevBtn = makeChip("◀ السابق") { playScene((sceneIdx - 1 + curatedScenes.size) % curatedScenes.size) }
-        nextBtn = makeChip("التالي ▶") { playScene((sceneIdx + 1) % curatedScenes.size) }
-        soundBtn = makeChip(audioOptions[activeAudioIdx].label) { cycleAudio() }
+        prevBtn = makeChip("◀ السابق") { playScene(sceneIdx - 1, force = true) }
+        nextBtn = makeChip("التالي ▶") { playScene(sceneIdx + 1, force = true) }
+        pickBtn = makeChip("📋 المشاهد") { showSceneListDialog() }
+        soundBtn = makeChip(soundLabel()) { cycleSound() }
         rotateBtn = makeChip(rotateLabel()) { cycleRotate() }
         timerBtn = makeChip("⏱ المؤقت: بدون") { cycleTimer() }
+        clockBtn = makeChip("🕒 الساعة") { setClockEnabled(!clockEnabled, save = true) }
         aerialAppBtn = makeChip(aerialLabel()) { AerialViewsInstaller.openOrInstall(this) }
+        val dreamBtn = makeChip("🌙 شاشة التوقف") { AerialViewsInstaller.openDreamSettings(this) }
         hideBtn = makeChip("👁 إخفاء الأزرار") { setHudVisible(false) }
 
-        listOf(prevBtn, nextBtn, soundBtn, rotateBtn, timerBtn, aerialAppBtn, hideBtn).forEach { b ->
-            ctrlRow.addView(
+        listOf(prevBtn, nextBtn, pickBtn, soundBtn, rotateBtn, timerBtn, clockBtn, aerialAppBtn, dreamBtn, hideBtn).forEach { b ->
+            controlsRow.addView(
                 b,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(dp(5), dp(4), dp(5), dp(4))
+                    setMargins(dp(4), dp(4), dp(4), dp(6))
                 }
             )
         }
-        hudContainer.addView(ctrlRow)
+        val ctrlScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(controlsRow)
+        }
+        hudContainer.addView(ctrlScroll)
 
         root.addView(hudContainer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        clockTv = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = Typeface.DEFAULT_BOLD
+            setShadowLayer(6f, 0f, 2f, Color.BLACK)
+            visibility = View.GONE
+        }
+        root.addView(
+            clockTv,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(18)
+                marginEnd = dp(26)
+            }
+        )
 
         screenOffOverlay = View(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -462,24 +497,318 @@ class LiveWallpapersActivity : Activity() {
         nextBtn.post { nextBtn.requestFocus() }
     }
 
-    private fun rebuildSceneChips() {
-        sceneRow.removeAllViews()
-        sceneBtns.clear()
-        curatedScenes.forEachIndexed { idx, s ->
-            val b = makeChip(s.title, idx == sceneIdx) { playScene(idx) }
-            sceneBtns.add(b)
-            sceneRow.addView(
+    private fun setupPlayers() {
+        slotA = createSlot(playerViewA)
+        slotB = createSlot(playerViewB)
+        standbySlot = slotA
+    }
+
+    private fun createSlot(view: PlayerView): Slot {
+        val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
+            .build()
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        player.volume = 0f
+        player.playWhenReady = false
+        val slot = Slot(view, player)
+        view.player = player
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    val token = slot.token
+                    handler.post { onSlotReady(slot, token) }
+                }
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val token = player.currentMediaItem?.mediaId?.toIntOrNull() ?: slot.token
+                handler.post { onCandidateFailed(slot, token) }
+            }
+
+            override fun onRenderedFirstFrame() {
+                handler.post {
+                    if (slot === activeSlot && !isScreenOff) {
+                        loadingWrap.visibility = View.GONE
+                        statusTv.text = "🎬 ${slot.scene?.title ?: currentSceneTitle}"
+                    }
+                }
+            }
+        })
+        return slot
+    }
+
+    private fun selectCategory(category: String, restoreSceneId: String?) {
+        activeCategory = LiveWallpaperSettings.normalizeCategory(category)
+        LiveWallpaperSettings.prefs(this).edit().putString(LiveWallpaperSettings.KEY_CATEGORY, activeCategory).apply()
+        activeScenes = when (activeCategory) {
+            "quick" -> quickScenes
+            else -> allAerialScenes.filter { it.category == activeCategory }
+        }
+        if (activeScenes.isEmpty()) {
+            activeScenes = quickScenes
+            activeCategory = "quick"
+        }
+        val idx = if (restoreSceneId != null) activeScenes.indexOfFirst { it.id == restoreSceneId } else -1
+        sceneIdx = if (idx >= 0) idx else sceneIdx.coerceIn(0, (activeScenes.size - 1).coerceAtLeast(0))
+        rebuildCategoryChips()
+        updatePickBtn()
+        playScene(sceneIdx, force = false)
+    }
+
+    private fun rebuildCategoryChips() {
+        categoryRow.removeAllViews()
+        LiveWallpaperCatalog.ALL_CATEGORIES.forEach { (id, label) ->
+            val b = makeChip(label, id == activeCategory) {
+                if (id != activeCategory) selectCategory(id, restoreSceneId = null)
+            }
+            categoryRow.addView(
                 b,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(dp(4), dp(4), dp(4), dp(8))
+                    setMargins(dp(4), dp(4), dp(4), dp(6))
                 }
             )
         }
     }
 
+    private fun updatePickBtn() {
+        if (::pickBtn.isInitialized) pickBtn.text = "📋 المشاهد (${activeScenes.size})"
+    }
+
+    private fun fallbackUrlsForCategory(category: String): List<String> {
+        val out = LinkedHashSet<String>()
+        fun addByPrefix(prefix: String) {
+            quickScenes.filter { it.id.startsWith(prefix) }.forEach { out.addAll(it.candidateUrls) }
+        }
+        when (category) {
+            "nature" -> { addByPrefix("forest"); addByPrefix("rain"); addByPrefix("waterfall") }
+            "space" -> addByPrefix("space")
+            "sea", "beach" -> addByPrefix("ocean")
+            "countryside" -> addByPrefix("waterfall")
+            else -> { addByPrefix("forest"); addByPrefix("ocean"); addByPrefix("space") }
+        }
+        if (out.isEmpty()) out.addAll(quickScenes.take(2).flatMap { it.candidateUrls })
+        return out.toList()
+    }
+
+    private fun prepareSlot(slot: Slot, scene: WallpaperScene, activateWhenReady: Boolean) {
+        slot.timeout?.let { handler.removeCallbacks(it) }
+        slot.timeout = null
+        slot.scene = scene
+        slot.activateWhenReady = activateWhenReady
+        slot.ready = false
+        slot.token += 1
+        slot.candidateIdx = 0
+        attemptCandidate(slot, slot.token)
+    }
+
+    private fun attemptCandidate(slot: Slot, token: Int) {
+        if (token != slot.token) return
+        val scene = slot.scene ?: return
+        val urls = scene.candidateUrls
+        val url = urls.getOrNull(slot.candidateIdx)
+        if (url == null) {
+            onSlotExhausted(slot, token)
+            return
+        }
+        val showLoading = activeSlot == null || activeSlot?.ready != true
+        if (showLoading) {
+            loadingWrap.visibility = View.VISIBLE
+            loadingText.text = "جارٍ تجهيز المشهد: ${scene.title}"
+            statusTv.text = "⏳ ${scene.title}"
+        }
+        try {
+            slot.player.stop()
+            slot.player.clearMediaItems()
+            slot.player.setMediaItem(MediaItem.Builder().setUri(url).setMediaId(token.toString()).build())
+            slot.player.repeatMode = Player.REPEAT_MODE_ONE
+            slot.player.volume = 0f
+            slot.player.playWhenReady = false
+            slot.player.prepare()
+            val timeout = Runnable {
+                if (token == slot.token && slot.player.playbackState != Player.STATE_READY) {
+                    onCandidateFailed(slot, token)
+                }
+            }
+            slot.timeout = timeout
+            handler.postDelayed(timeout, 13_000L)
+        } catch (_: Throwable) {
+            onCandidateFailed(slot, token)
+        }
+    }
+
+    private fun onSlotReady(slot: Slot, token: Int) {
+        if (token != slot.token) return
+        if (slot.player.playbackState != Player.STATE_READY) return
+        slot.timeout?.let { handler.removeCallbacks(it) }
+        slot.timeout = null
+        slot.ready = true
+        val active = activeSlot
+        if (slot.activateWhenReady || slot === active || active == null || !active.active) {
+            activateSlot(slot)
+        }
+    }
+
+    private fun activateSlot(slot: Slot) {
+        val old = activeSlot
+        slot.ready = true
+        slot.active = true
+        slot.activateWhenReady = false
+        slot.timeout?.let { handler.removeCallbacks(it) }
+        slot.timeout = null
+        slot.view.visibility = View.VISIBLE
+        if (old !== slot) slot.view.alpha = 0f
+        slot.player.volume = 0f
+        slot.player.playWhenReady = isUiActive && !isScreenOff
+
+        if (old != null && old !== slot) {
+            old.active = false
+            old.ready = false
+            old.timeout?.let { handler.removeCallbacks(it) }
+            old.timeout = null
+            try { old.player.playWhenReady = false } catch (_: Throwable) { }
+            old.view.animate().alpha(0f).setDuration(600L).withEndAction {
+                if (old !== activeSlot) {
+                    old.view.visibility = View.GONE
+                    try { old.player.stop() } catch (_: Throwable) { }
+                    old.scene = null
+                }
+            }.start()
+            standbySlot = old
+        } else {
+            standbySlot = if (slot === slotA) slotB else slotA
+        }
+        activeSlot = slot
+        slot.view.animate().alpha(1f).setDuration(600L).start()
+        loadingWrap.visibility = View.GONE
+        currentSceneTitle = slot.scene?.title ?: currentSceneTitle
+        statusTv.text = "🎬 $currentSceneTitle"
+        sceneIdx = activeScenes.indexOfFirst { it.id == slot.scene?.id }.let { if (it >= 0) it else sceneIdx }
+        slot.scene?.id?.let { id ->
+            LiveWallpaperSettings.prefs(this).edit().putString(LiveWallpaperSettings.KEY_LAST_SCENE, id).apply()
+        }
+        consecutiveFailures = 0
+        updatePickBtn()
+        handler.removeCallbacks(preloadRunnable)
+        handler.postDelayed(preloadRunnable, 1200L)
+        scheduleAutoRotate()
+    }
+
+    private fun onCandidateFailed(slot: Slot, token: Int) {
+        if (token != slot.token) return
+        slot.timeout?.let { handler.removeCallbacks(it) }
+        slot.timeout = null
+        slot.candidateIdx += 1
+        val size = slot.scene?.candidateUrls?.size ?: 0
+        if (slot.candidateIdx < size) {
+            if (activeSlot == null || slot.activateWhenReady || slot === activeSlot) {
+                loadingText.text = "جارٍ التحويل إلى جودة بديلة..."
+            }
+            attemptCandidate(slot, token)
+        } else {
+            onSlotExhausted(slot, token)
+        }
+    }
+
+    private fun onSlotExhausted(slot: Slot, token: Int) {
+        if (token != slot.token) return
+        slot.timeout?.let { handler.removeCallbacks(it) }
+        slot.timeout = null
+        val active = activeSlot
+        val shouldRecover = slot.activateWhenReady || slot === active || active == null
+        if (!shouldRecover) {
+            slot.scene = null
+            return
+        }
+        consecutiveFailures += 1
+        if (consecutiveFailures > maxOf(4, activeScenes.size)) {
+            consecutiveFailures = 0
+            activeScenes = quickScenes
+            activeCategory = "quick"
+            sceneIdx = 0
+            rebuildCategoryChips()
+            updatePickBtn()
+            val target = if (active == null) slotA else if (active === slotA) slotB else slotA
+            prepareSlot(target, activeScenes[0], activateWhenReady = true)
+        } else {
+            playScene(sceneIdx + 1, force = true)
+        }
+    }
+
+    private fun playScene(idx: Int, force: Boolean) {
+        if (activeScenes.isEmpty()) return
+        sceneIdx = ((idx % activeScenes.size) + activeScenes.size) % activeScenes.size
+        val scene = activeScenes[sceneIdx]
+        currentSceneTitle = scene.title
+        statusTv.text = "🎬 $currentSceneTitle"
+        updatePickBtn()
+        scheduleAutoRotate()
+        LiveWallpaperSettings.prefs(this).edit().putString(LiveWallpaperSettings.KEY_LAST_SCENE, scene.id).apply()
+
+        val current = activeSlot
+        if (!force && current != null && current.active && current.ready && current.scene?.id == scene.id) {
+            try { current.player.playWhenReady = isUiActive && !isScreenOff } catch (_: Throwable) { }
+            return
+        }
+        val target = if (current == null) slotA else if (current === slotA) slotB else slotA
+        if (!force && target.scene?.id == scene.id && target.ready && target.player.playbackState == Player.STATE_READY) {
+            target.activateWhenReady = true
+            activateSlot(target)
+            return
+        }
+        prepareSlot(target, scene, activateWhenReady = true)
+    }
+
+    private fun showSceneListDialog() {
+        if (activeScenes.isEmpty()) return
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0B1220"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(2), Color.parseColor("#38BDF8"))
+            }
+        }
+        val header = TextView(this).apply {
+            text = "📋 مشاهد Aerial — ${activeScenes.size} مشهد"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(8))
+        }
+        container.addView(header)
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        activeScenes.forEachIndexed { i, item ->
+            val label = (if (i == sceneIdx) "▶ " else "") + item.title
+            val btn = makeChip(label) {
+                playScene(i, force = true)
+                dialog.dismiss()
+            }
+            list.addView(
+                btn,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(0, dp(3), 0, dp(3))
+                }
+            )
+        }
+        scroll.addView(list)
+        container.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(430)))
+        container.addView(makeChip("إغلاق") { dialog.dismiss() })
+        dialog.setContentView(container)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.show()
+    }
+
     private fun scheduleAutoHideHud() {
         handler.removeCallbacks(autoHideHudRunnable)
-        handler.postDelayed(autoHideHudRunnable, 4000L)
+        handler.postDelayed(autoHideHudRunnable, 5000L)
     }
 
     private fun setHudVisible(show: Boolean) {
@@ -495,365 +824,50 @@ class LiveWallpapersActivity : Activity() {
         }
     }
 
-    private fun playScene(idx: Int) {
-        if (curatedScenes.isEmpty()) return
-        sceneIdx = ((idx % curatedScenes.size) + curatedScenes.size) % curatedScenes.size
-        activeCandidateIdx = 0
-        val scene = curatedScenes[sceneIdx]
-        currentSceneTitle = scene.title
-        val token = ++currentResolveToken
-
-        try { player.stop() } catch (_: Throwable) { }
-        playerView.visibility = View.INVISIBLE
-        loadingWrap.visibility = View.VISIBLE
-        loadingText.text = "جارٍ تشغيل مشهد حقيقي: ${scene.title}"
-        statusTv.text = "⏳ ${scene.title}"
-
-        sceneBtns.forEachIndexed { i, b ->
-            val act = i == sceneIdx
-            b.tag = act
-            b.background = pillBg(act, b.hasFocus())
-        }
-
-        scheduleAutoRotate()
-
-        if (scene.candidateUrls.isNotEmpty()) {
-            startCandidateVideo(scene.candidateUrls[0])
-        }
-
-        // Always resolve fresh verified HD URLs in background if cache is empty or small
-        if (scene.candidateUrls.size < 2) {
-            io.execute {
-                val found = resolveRealVideosForScene(scene)
-                handler.post {
-                    if (isFinishing || token != currentResolveToken) return@post
-                    val addedNew = found.filter { !scene.candidateUrls.contains(it) }
-                    if (addedNew.isNotEmpty()) {
-                        val wasEmpty = scene.candidateUrls.isEmpty()
-                        scene.candidateUrls.addAll(addedNew)
-                        saveCachedSceneUrls(scene)
-                        if (wasEmpty) {
-                            activeCandidateIdx = 0
-                            startCandidateVideo(scene.candidateUrls[0])
-                        }
-                    } else if (scene.candidateUrls.isEmpty()) {
-                        loadingText.text = "تعذّر العثور على فيديو متاح حالياً — جرّب «جلب خلفيات حية من الإنترنت»"
-                        statusTv.text = "⚠ ${scene.title} (تحقّق من الاتصال)"
-                    }
-                }
-            }
+    private fun scheduleAutoRotate() {
+        handler.removeCallbacks(rotateRunnable)
+        if (rotateMinutes > 0 && !isScreenOff && !isFinishing && activeScenes.isNotEmpty()) {
+            handler.postDelayed(rotateRunnable, rotateMinutes * 60_000L)
         }
     }
 
-    private fun startCandidateVideo(url: String) {
-        if (!url.startsWith("https://")) {
-            tryNextCandidateForCurrentScene()
-            return
-        }
-        val tok = ++candidateToken
-        try {
-            loadingWrap.visibility = View.VISIBLE
-            playerView.visibility = View.INVISIBLE
-            player.stop()
-            player.clearMediaItems()
-            player.setMediaItem(MediaItem.fromUri(url))
-            player.repeatMode = Player.REPEAT_MODE_ONE
-            player.playWhenReady = true
-            player.volume = 0f
-            player.prepare()
-            // Smart failover: if not ready within 4 seconds, try next candidate
-            handler.postDelayed({
-                if (candidateToken == tok && player.playbackState != Player.STATE_READY) {
-                    tryNextCandidateForCurrentScene()
-                }
-            }, 4000L)
-        } catch (_: Throwable) {
-            tryNextCandidateForCurrentScene()
-        }
-    }
-
-    private fun tryNextCandidateForCurrentScene() {
-        val scene = curatedScenes.getOrNull(sceneIdx) ?: return
-        activeCandidateIdx++
-        if (activeCandidateIdx < scene.candidateUrls.size) {
-            loadingText.text = "جارٍ التحويل إلى جودة بديلة: ${scene.title}"
-            startCandidateVideo(scene.candidateUrls[activeCandidateIdx])
-        } else {
-            // Try resolving fresh videos once before reporting error
-            val token = currentResolveToken
-            loadingText.text = "جارٍ البحث عن بث فيديو بديل لـ ${scene.title}..."
-            io.execute {
-                val fresh = resolveRealVideosForScene(scene).filter { !scene.candidateUrls.contains(it) }
-                handler.post {
-                    if (isFinishing || token != currentResolveToken) return@post
-                    if (fresh.isNotEmpty()) {
-                        scene.candidateUrls.addAll(fresh)
-                        saveCachedSceneUrls(scene)
-                        startCandidateVideo(scene.candidateUrls[activeCandidateIdx])
-                    } else {
-                        loadingText.text = "تعذّر تشغيل هذا المصدر الآن — اضغط «التالي ▶» أو «جلب خلفيات حية من الإنترنت»"
-                        statusTv.text = "⚠ ${scene.title}"
-                    }
-                }
-            }
-        }
-    }
-
-    private fun resolveRealVideosForScene(scene: SceneItem): List<String> {
-        val urls = LinkedHashSet<String>()
-        scene.nasaQuery?.let { q ->
-            fetchNasaVideos(q, limit = 3).forEach { urls.add(it.videoUrl) }
-        }
-        for (aq in scene.archiveQueries) {
-            if (urls.size >= 5) break
-            fetchArchiveVideos(aq, limit = 4).forEach { urls.add(it) }
-        }
-        // Wikimedia Commons open/random video search removed (inappropriate content). Only seeded NASA/Pexels URLs are used.
-        return urls.toList()
-    }
-
-    private fun fetchArchiveVideos(query: String, limit: Int): List<String> {
-        val out = mutableListOf<String>()
-        var conn: HttpURLConnection? = null
-        try {
-            val encQ = URLEncoder.encode(query, "UTF-8")
-            val api = "https://archive.org/advancedsearch.php?q=$encQ&fl[]=identifier&fl[]=downloads&sort[]=downloads+desc&rows=$limit&output=json"
-            conn = (URL(api).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000; readTimeout = 9000; setRequestProperty("User-Agent", officialUserAgent)
-            }
-            if (conn.responseCode !in 200..299) return out
-            val docs = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                .optJSONObject("response")?.optJSONArray("docs") ?: return out
-            for (i in 0 until docs.length()) {
-                val id = docs.optJSONObject(i)?.optString("identifier", "").orEmpty().trim()
-                if (id.isBlank()) continue
-                val mp4 = resolveBestArchiveMp4(id)
-                if (mp4 != null) out.add(mp4)
-                if (out.size >= limit) break
-            }
-        } catch (_: Throwable) { } finally { conn?.disconnect() }
-        return out
-    }
-
-    private fun resolveBestArchiveMp4(identifier: String): String? {
-        var conn: HttpURLConnection? = null
-        return try {
-            val encId = URLEncoder.encode(identifier, "UTF-8")
-            conn = (URL("https://archive.org/metadata/$encId").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 7000; readTimeout = 8000; setRequestProperty("User-Agent", officialUserAgent)
-            }
-            if (conn.responseCode !in 200..299) return null
-            val files = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                .optJSONArray("files") ?: return null
-            val candidates = mutableListOf<Pair<String, Long>>()
-            for (i in 0 until files.length()) {
-                val f = files.optJSONObject(i) ?: continue
-                val name = f.optString("name", "")
-                if (!name.lowercase().endsWith(".mp4")) continue
-                val low = name.lowercase()
-                if (low.contains("ia.mp4") || low.contains("_thumb")) continue
-                val size = f.optString("size", "0").toLongOrNull() ?: 0L
-                if (size in 800_000L..650_000_000L) {
-                    candidates.add(name to size)
-                }
-            }
-            if (candidates.isEmpty()) return null
-            // Prefer balanced HD size (~15–150 MB) for crisp TV playback & fast start
-            val best = candidates.sortedBy { (_, sz) ->
-                when {
-                    sz in 5_000_000L..120_000_000L -> sz
-                    sz < 5_000_000L -> sz + 200_000_000L
-                    else -> sz + 400_000_000L
-                }
-            }.first().first
-            val encodedPath = best.split("/").joinToString("/") { seg ->
-                URLEncoder.encode(seg, "UTF-8").replace("+", "%20")
-            }
-            "https://archive.org/download/$encId/$encodedPath"
-        } catch (_: Throwable) { null } finally { conn?.disconnect() }
-    }
-
-    private fun fetchNasaVideos(query: String, limit: Int): List<OnlineVideoItem> {
-        val out = mutableListOf<OnlineVideoItem>()
-        var conn: HttpURLConnection? = null
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            conn = (URL("https://images-api.nasa.gov/search?q=$q&media_type=video&page_size=$limit").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000; readTimeout = 9000; setRequestProperty("User-Agent", officialUserAgent)
-            }
-            if (conn.responseCode !in 200..299) return out
-            val items = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                .optJSONObject("collection")?.optJSONArray("items") ?: return out
-            for (i in 0 until items.length()) {
-                val it = items.optJSONObject(i) ?: continue
-                val href = it.optString("href", "")
-                val title = it.optJSONArray("data")?.optJSONObject(0)?.optString("title", "فيديو NASA HD").orEmpty()
-                val links = it.optJSONArray("links")
-                var thumb: String? = null
-                if (links != null) {
-                    for (j in 0 until links.length()) {
-                        val lk = links.optJSONObject(j) ?: continue
-                        val rel = lk.optString("rel", "")
-                        val lu = lk.optString("href", "")
-                        if (rel == "preview" && lu.startsWith("https://")) { thumb = lu; break }
-                    }
-                }
-                if (!href.startsWith("https://")) continue
-                val c2 = (URL(href).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6000; readTimeout = 7000; setRequestProperty("User-Agent", officialUserAgent)
-                }
-                try {
-                    val arr = JSONArray(c2.inputStream.bufferedReader().use { it.readText() })
-                    var chosen: String? = null
-                    for (k in 0 until arr.length()) {
-                        val u = arr.optString(k, "")
-                        if (u.startsWith("https://") && u.lowercase().endsWith(".mp4") &&
-                            (u.contains("medium") || u.contains("mobile") || u.contains("small") || u.contains("orig"))
-                        ) {
-                            chosen = u
-                            if (u.contains("medium")) break
-                        }
-                    }
-                    if (chosen != null) {
-                        out.add(OnlineVideoItem(title, chosen, thumb, "NASA HD", 0.0))
-                    }
-                } catch (_: Throwable) { } finally { c2.disconnect() }
-            }
-        } catch (_: Throwable) { } finally { conn?.disconnect() }
-        return out
-    }
-
-    private fun bestDerivativeUrl(derivs: org.json.JSONArray?): String? {
-        if (derivs == null) return null
-        val preferred = mutableListOf<Pair<Int, String>>()
-        for (i in 0 until derivs.length()) {
-            val d = derivs.optJSONObject(i) ?: continue
-            val src = d.optString("src", "")
-            if (!src.startsWith("https://")) continue
-            val low = src.lowercase()
-            val rank = when {
-                low.contains("720p.vp9.webm") -> 0
-                low.contains("480p.vp9.webm") -> 1
-                low.endsWith(".mp4") -> 2
-                low.contains("vp9.webm") -> 3
-                low.endsWith(".webm") -> 4
-                else -> 5
-            }
-            preferred.add(rank to src)
-        }
-        if (preferred.isEmpty()) return null
-        preferred.sortBy { it.first }
-        return preferred.first().second
-    }
-
-    private fun loadThumbnailAsync(url: String, target: ImageView) {
-        target.tag = url
-        thumbCache.get(url)?.let {
-            target.setImageBitmap(it)
-            return
-        }
-        io.execute {
-            var conn: HttpURLConnection? = null
-            val bmp = try {
-                conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 7000; readTimeout = 8000; setRequestProperty("User-Agent", officialUserAgent)
-                }
-                if (conn.responseCode in 200..299) {
-                    conn.inputStream.use { BitmapFactory.decodeStream(it) }
-                } else null
-            } catch (_: Throwable) { null } finally { conn?.disconnect() }
-            if (bmp != null) {
-                thumbCache.put(url, bmp)
-                handler.post {
-                    if (target.tag == url && !isFinishing) {
-                        target.setImageBitmap(bmp)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun cycleAudio() = setAmbientAudio((activeAudioIdx + 1) % audioOptions.size)
-
-    private fun setAmbientAudio(idx: Int) {
-        activeAudioIdx = idx.coerceIn(0, audioOptions.lastIndex)
-        val opt = audioOptions[activeAudioIdx]
-        soundBtn.text = opt.label
-        stopAmbientAudio()
-        val url = opt.url ?: return
-        io.execute {
-            try {
-                val mp = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .build()
-                    )
-                    isLooping = true
-                    setDataSource(url)
-                    setOnPreparedListener { it.start() }
-                    setOnErrorListener { _, _, _ -> true }
-                    prepareAsync()
-                }
-                ambientPlayer = mp
-            } catch (_: Throwable) { }
-        }
-    }
-
-    private fun stopAmbientAudio() {
-        try { ambientPlayer?.stop() } catch (_: Throwable) { }
-        try { ambientPlayer?.release() } catch (_: Throwable) { }
-        ambientPlayer = null
-    }
-
-    private fun rotateLabel(): String {
-        val m = rotateChoicesMin[rotateIdx]
-        return if (m <= 0) "🔄 التبديل: إيقاف" else "🔄 تبديل: كل $m د"
-    }
+    private fun rotateLabel(): String =
+        if (rotateMinutes <= 0) "🔄 التبديل: إيقاف" else "🔄 تبديل: كل $rotateMinutes د"
 
     private fun cycleRotate() {
-        rotateIdx = (rotateIdx + 1) % rotateChoicesMin.size
-        val m = rotateChoicesMin[rotateIdx]
-        getSharedPreferences("live_wp_prefs", Context.MODE_PRIVATE).edit().putInt("rotate_min", m).apply()
+        val i = rotateChoices.indexOf(rotateMinutes).let { if (it >= 0) it else 0 }
+        rotateMinutes = rotateChoices[(i + 1) % rotateChoices.size]
+        LiveWallpaperSettings.prefs(this).edit().putInt(LiveWallpaperSettings.KEY_ROTATE, rotateMinutes).apply()
         rotateBtn.text = rotateLabel()
         scheduleAutoRotate()
     }
 
-    private fun scheduleAutoRotate() {
-        handler.removeCallbacks(autoRotateRunnable)
-        val m = rotateChoicesMin[rotateIdx]
-        if (m > 0 && !isScreenOff) {
-            handler.postDelayed(autoRotateRunnable, m * 60_000L)
-        }
-    }
-
-    private fun aerialLabel(): String =
-        if (AerialViewsInstaller.isInstalled(this)) "🚀 فتح Aerial Views 4K" else "⬇️ تثبيت Aerial Views 4K"
-
-    private fun refreshAerialBtnLabel() {
-        if (::aerialAppBtn.isInitialized) aerialAppBtn.text = aerialLabel()
-    }
-
-    private fun cycleTimer() {
-        timerIdx = (timerIdx + 1) % timerChoicesMin.size
-        val m = timerChoicesMin[timerIdx]
+    private fun scheduleSleepTimer() {
         handler.removeCallbacks(sleepTickRunnable)
-        if (m == 0) {
+        if (timerMinutes <= 0) {
             sleepDeadlineMs = 0L
-            timerBtn.text = "⏱ المؤقت: بدون"
+            if (::timerBtn.isInitialized) timerBtn.text = "⏱ المؤقت: بدون"
         } else {
-            sleepDeadlineMs = System.currentTimeMillis() + m * 60_000L
-            timerBtn.text = "⏱ المؤقت: $m د"
+            sleepDeadlineMs = System.currentTimeMillis() + timerMinutes * 60_000L
+            if (::timerBtn.isInitialized) timerBtn.text = "⏱ المؤقت: $timerMinutes د"
             handler.postDelayed(sleepTickRunnable, 15_000L)
         }
     }
 
+    private fun cycleTimer() {
+        val i = timerChoices.indexOf(timerMinutes).let { if (it >= 0) it else 0 }
+        timerMinutes = timerChoices[(i + 1) % timerChoices.size]
+        LiveWallpaperSettings.prefs(this).edit().putInt(LiveWallpaperSettings.KEY_TIMER, timerMinutes).apply()
+        scheduleSleepTimer()
+    }
+
     private fun enterScreenOff() {
         isScreenOff = true
-        handler.removeCallbacks(autoRotateRunnable)
+        handler.removeCallbacks(rotateRunnable)
+        handler.removeCallbacks(preloadRunnable)
         stopAmbientAudio()
-        try { player.pause() } catch (_: Throwable) { }
+        try { activeSlot?.player?.playWhenReady = false } catch (_: Throwable) { }
+        try { standbySlot?.player?.playWhenReady = false } catch (_: Throwable) { }
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         screenOffOverlay.visibility = View.VISIBLE
     }
@@ -863,143 +877,178 @@ class LiveWallpapersActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         screenOffOverlay.visibility = View.GONE
         sleepDeadlineMs = 0L
-        timerIdx = 0
-        timerBtn.text = "⏱ المؤقت: بدون"
-        try { if (playerView.visibility == View.VISIBLE) player.play() } catch (_: Throwable) { }
+        timerMinutes = 0
+        LiveWallpaperSettings.prefs(this).edit().putInt(LiveWallpaperSettings.KEY_TIMER, 0).apply()
+        scheduleSleepTimer()
+        try { activeSlot?.player?.playWhenReady = isUiActive } catch (_: Throwable) { }
+        if (soundMode != "none" && isUiActive) startAmbientAudio()
         scheduleAutoRotate()
         setHudVisible(true)
     }
 
-    private fun ensureAerialScenes(onReady: () -> Unit) {
-        if (aerialScenes.isNotEmpty()) { onReady(); return }
-        aerialCallbacks.add(onReady)
-        if (aerialLoading) return
-        aerialLoading = true
-        io.execute {
-            val collected = LinkedHashSet<OnlineVideoItem>()
-            val manifestUrls = listOf(
-                "https://raw.githubusercontent.com/theothernt/AerialViews/master/app/src/main/res/raw/tvos27.json",
-                "https://raw.githubusercontent.com/theothernt/AerialViews/master/app/src/main/res/raw/comm1.json",
-                "https://raw.githubusercontent.com/theothernt/AerialViews/master/app/src/main/res/raw/comm2.json",
-                "https://raw.githubusercontent.com/theothernt/AerialViews/master/app/src/main/res/raw/fireos8.json",
-                "https://raw.githubusercontent.com/OrangeJedi/Aerial/master/videos.json"
-            )
-            for (murl in manifestUrls) {
-                try {
-                    val conn = (URL(murl).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 10000; readTimeout = 15000; setRequestProperty("User-Agent", officialUserAgent)
-                    }
-                    if (conn.responseCode !in 200..299) { conn.disconnect(); continue }
-                    val text = conn.inputStream.bufferedReader().use { it.readText() }
-                    conn.disconnect()
-                    parseAerialManifest(text, collected)
-                } catch (_: Throwable) { }
-            }
-            handler.post {
-                aerialScenes.clear()
-                aerialScenes.addAll(collected)
-                aerialLoading = false
-                val cbs = ArrayList(aerialCallbacks)
-                aerialCallbacks.clear()
-                cbs.forEach { it() }
-            }
-        }
+    private fun soundLabel(): String = when (soundMode) {
+        "nature" -> "🔊 صوت الطبيعة"
+        "quran" -> "📻 إذاعة القرآن"
+        else -> "🔇 بدون صوت"
     }
 
-    private fun parseAerialManifest(text: String, out: MutableSet<OnlineVideoItem>) {
-        val allowedScenes = setOf("nature", "landscape", "space", "sea", "beach", "countryside", "waterfall", "underwater")
+    private fun cycleSound() {
+        val next = when (soundMode) {
+            "none" -> "nature"
+            "nature" -> "quran"
+            else -> "none"
+        }
+        setSoundMode(next, save = true)
+    }
+
+    private fun setSoundMode(mode: String, save: Boolean) {
+        soundMode = LiveWallpaperSettings.normalizeSound(mode)
+        if (save) LiveWallpaperSettings.prefs(this).edit().putString(LiveWallpaperSettings.KEY_SOUND, soundMode).apply()
+        if (::soundBtn.isInitialized) soundBtn.text = soundLabel()
+        if (isUiActive && !isScreenOff && soundMode != "none") startAmbientAudio() else stopAmbientAudio()
+    }
+
+    private fun requestAudioFocus(): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener(audioFocusListener)
+                    .build()
+                audioFocusRequest = req
+                am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(audioFocusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        } catch (_: Throwable) { false }
+    }
+
+    private fun abandonAudioFocus() {
         try {
-            val root = org.json.JSONTokener(text).nextValue()
-            if (root is org.json.JSONObject && root.has("assets")) {
-                val arr = root.getJSONArray("assets")
-                for (i in 0 until arr.length()) {
-                    val a = arr.optJSONObject(i) ?: continue
-                    val scene = a.optString("scene", "").lowercase()
-                    if (scene !in allowedScenes) continue
-                    val pick = pickAerialUrlAerial(a) ?: continue
-                    val label = a.optString("accessibilityLabel").ifBlank { a.optString("title").ifBlank { a.optString("id") } }
-                    val title = "$label ($scene)"
-                    out.add(OnlineVideoItem(title, pick, null, "Aerial", 0.0))
-                }
-            } else if (root is org.json.JSONArray) {
-                val allowedTypes = setOf("landscape", "space", "underwater")
-                for (i in 0 until root.length()) {
-                    val a = root.optJSONObject(i) ?: continue
-                    val type = a.optString("type", "").lowercase()
-                    if (type !in allowedTypes) continue
-                    val src = a.optJSONObject("src") ?: continue
-                    val pick = src.optString("H2641080p").takeIf { it.startsWith("https://") }
-                        ?: src.optString("H2651080p").takeIf { it.startsWith("https://") }
-                        ?: continue
-                    val label = a.optString("name").ifBlank { a.optString("accessibilityLabel").ifBlank { a.optString("id") } }
-                    val title = "$label ($type)"
-                    out.add(OnlineVideoItem(title, pick, null, "Aerial", 0.0))
-                }
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(audioFocusListener)
             }
         } catch (_: Throwable) { }
+        audioFocusRequest = null
     }
 
-    private fun pickAerialUrlAerial(a: org.json.JSONObject): String? {
-        for (k in listOf("url-1080-H264", "url-1080-SDR", "url-1080-HDR", "url-4K-SDR")) {
-            val v = a.optString(k, "")
-            if (v.startsWith("https://")) return v
-        }
-        return null
-    }
-
-    private fun showAerialDialog() {
-        ensureAerialScenes {
-            if (isFinishing) return@ensureAerialScenes
-            val dialog = Dialog(this)
-            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-            val container = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-                setBackgroundColor(Color.parseColor("#0B1220"))
-            }
-            val header = TextView(this).apply {
-                text = "🌐 مشاهد Aerial لايف (GitHub) — ${aerialScenes.size} مشهد"
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(0, 0, 0, dp(8))
-            }
-            container.addView(header)
-            val scroll = ScrollView(this)
-            val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            aerialScenes.forEach { item ->
-                val btn = makeChip(item.title) {
-                    currentSceneTitle = item.title
-                    startCandidateVideo(item.videoUrl)
-                    dialog.dismiss()
+    private fun startAmbientAudio() {
+        stopAmbientAudio()
+        if (soundMode == "none" || !isUiActive || isScreenOff) return
+        val modeAtStart = soundMode
+        val url = if (modeAtStart == "quran") QURAN_RADIO_URL else NATURE_AUDIO_URL
+        try { requestAudioFocus() } catch (_: Throwable) { }
+        try {
+            val mp = MediaPlayer()
+            ambientPlayer = mp
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            mp.isLooping = (modeAtStart == "nature")
+            mp.setDataSource(url)
+            mp.setVolume(0.35f, 0.35f)
+            mp.setOnPreparedListener { player ->
+                if (ambientPlayer === player && soundMode == modeAtStart && isUiActive && !isScreenOff) {
+                    try { player.start() } catch (_: Throwable) { }
                 }
-                list.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(4), 0, dp(4)) })
             }
-            if (aerialScenes.isEmpty()) {
-                val empty = TextView(this).apply { text = "تعذّر جلب المشاهد — تحقق من الاتصال"; setTextColor(Color.WHITE) }
-                list.addView(empty)
+            mp.setOnCompletionListener { player ->
+                if (ambientPlayer === player && soundMode == "quran" && isUiActive && !isScreenOff) {
+                    handler.post { if (soundMode == "quran" && isUiActive && !isScreenOff) startAmbientAudio() }
+                }
             }
-            scroll.addView(list)
-            container.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(420)))
-            val close = makeChip("إغلاق") { dialog.dismiss() }
-            container.addView(close)
-            dialog.setContentView(container)
-            dialog.show()
+            mp.setOnErrorListener { _, _, _ -> true }
+            mp.prepareAsync()
+        } catch (_: Throwable) {
+            stopAmbientAudio()
         }
+    }
+
+    private fun stopAmbientAudio() {
+        try { ambientPlayer?.stop() } catch (_: Throwable) { }
+        try { ambientPlayer?.release() } catch (_: Throwable) { }
+        ambientPlayer = null
+        abandonAudioFocus()
+    }
+
+    private fun setClockEnabled(enabled: Boolean, save: Boolean) {
+        clockEnabled = enabled
+        if (save) LiveWallpaperSettings.prefs(this).edit().putBoolean(LiveWallpaperSettings.KEY_CLOCK, enabled).apply()
+        if (::clockTv.isInitialized) clockTv.visibility = if (enabled) View.VISIBLE else View.GONE
+        if (::clockBtn.isInitialized) clockBtn.text = if (enabled) "🕒 الساعة: تشغيل" else "🕒 الساعة: إيقاف"
+        handler.removeCallbacks(clockTickRunnable)
+        if (enabled) {
+            updateClockText()
+            handler.postDelayed(clockTickRunnable, 30_000L)
+        }
+    }
+
+    private fun updateClockText() {
+        if (!::clockTv.isInitialized) return
+        clockTv.text = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+    }
+
+    private fun aerialLabel(): String =
+        if (AerialViewsInstaller.isInstalled(this)) "🚀 فتح Aerial Views 4K" else "⬇️ تثبيت Aerial Views 4K"
+
+    private fun refreshAerialBtnLabel() {
+        if (::aerialAppBtn.isInitialized) aerialAppBtn.text = aerialLabel()
+    }
+
+    private fun applySettingsFromPrefs() {
+        if (isFinishing) return
+        val p = LiveWallpaperSettings.prefs(this)
+        val newCat = LiveWallpaperSettings.normalizeCategory(p.getString(LiveWallpaperSettings.KEY_CATEGORY, null))
+        if (newCat != activeCategory) selectCategory(newCat, restoreSceneId = null)
+        val newSound = LiveWallpaperSettings.normalizeSound(p.getString(LiveWallpaperSettings.KEY_SOUND, "none"))
+        if (newSound != soundMode) setSoundMode(newSound, save = false)
+        val newRotate = LiveWallpaperSettings.normalizeRotate(p.getInt(LiveWallpaperSettings.KEY_ROTATE, 0))
+        if (newRotate != rotateMinutes) {
+            rotateMinutes = newRotate
+            if (::rotateBtn.isInitialized) rotateBtn.text = rotateLabel()
+            scheduleAutoRotate()
+        }
+        val newTimer = p.getInt(LiveWallpaperSettings.KEY_TIMER, 0).coerceIn(0, 180)
+        if (newTimer != timerMinutes) {
+            timerMinutes = newTimer
+            scheduleSleepTimer()
+        }
+        val newClock = p.getBoolean(LiveWallpaperSettings.KEY_CLOCK, false)
+        if (newClock != clockEnabled) setClockEnabled(newClock, save = false)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
-            if (isScreenOff) { wakeScreen(); return true }
+            if (isScreenOff) {
+                wakeScreen()
+                return true
+            }
             if (!hudVisible) {
                 when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { playScene(sceneIdx + 1); return true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { playScene(sceneIdx - 1); return true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { playScene(sceneIdx + 1, force = true); return true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { playScene(sceneIdx - 1, force = true); return true }
                     else -> { setHudVisible(true); return true }
                 }
             } else {
                 scheduleAutoHideHud()
-                if (event.keyCode == KeyEvent.KEYCODE_BACK) { finish(); return true }
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    finish()
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)

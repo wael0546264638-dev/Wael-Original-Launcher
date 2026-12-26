@@ -2392,19 +2392,44 @@ object KidsDataEngine {
             if (html.isNotBlank()) {
                 val chunks = html.split(Regex("(?i)(?=<div[^>]+class=\"[^\"]*bloom-page)"))
                 val imgRegex = Regex("(image_[A-Za-z0-9_\\-]+\\.(?:jpg|jpeg|png|webp))", RegexOption.IGNORE_CASE)
-                val arabicDivRegex = Regex("(?is)<div[^>]*lang=[\"']ar[\"'][^>]*>(.*?)</div>")
+                val divRegex = Regex("(?is)<div\\b([^>]*)>(.*?)</div>")
                 for (chunk in chunks) {
                     if (!chunk.contains("bloom-page", ignoreCase = true)) continue
                     val imgName = imgRegex.find(chunk)?.groupValues?.get(1)
+                    val visibleDivs = ArrayList<Pair<String, String>>()
+                    for (m in divRegex.findAll(chunk)) {
+                        val attrs = m.groupValues[1]
+                        val inner = m.groupValues[2]
+                        val isArabic = attrs.contains("lang=\"ar\"") || attrs.contains("lang='ar'")
+                        if (!isArabic) continue
+                        val hidden = attrs.contains("aria-hidden=\"true\"") || attrs.contains("aria-hidden='true'") ||
+                            Regex("display\\s*:\\s*none", RegexOption.IGNORE_CASE).containsMatchIn(attrs)
+                        if (hidden) continue
+                        val isCodeOn = attrs.contains("bloom-visibility-code-on")
+                        val isEditable = attrs.contains("bloom-editable")
+                        if (!isCodeOn && !isEditable) continue
+                        visibleDivs.add(isCodeOn.toString() to inner)
+                    }
+                    val selectedDivs = if (visibleDivs.any { it.first == "true" }) {
+                        visibleDivs.filter { it.first == "true" }
+                    } else {
+                        visibleDivs.take(1)
+                    }
+                    val pRegex = Regex("(?is)<p[^>]*>(.*?)</p>")
                     val texts = LinkedHashSet<String>()
-                    for (m in arabicDivRegex.findAll(chunk)) {
-                        val txt = m.groupValues[1]
-                            .replace(Regex("(?is)<style[^>]*>.*?</style>"), " ")
-                            .replace(Regex("(?is)<script[^>]*>.*?</script>"), " ")
-                            .replace(Regex("(?s)<[^>]+>"), " ")
-                            .replace("&nbsp;", " ").replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"")
-                            .replace(Regex("\\s+"), " ").trim()
-                        if (txt.length >= 2 && isPureArabicScript(txt)) texts.add(txt)
+                    for ((_, inner) in selectedDivs) {
+                        val ps = pRegex.findAll(inner).map { it.groupValues[1] }.toList()
+                        val source = if (ps.isNotEmpty()) ps else listOf(inner)
+                        for (raw in source) {
+                            val txt = raw
+                                .replace(Regex("(?is)<style[^>]*>.*?</style>"), " ")
+                                .replace(Regex("(?is)<script[^>]*>.*?</script>"), " ")
+                                .replace(Regex("(?s)<[^>]+>"), " ")
+                                .replace("&nbsp;", " ").replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"")
+                                .replace(Regex("[^\\p{InArabic}\\s\\u060C\\u061B\\u061F\\u06D4]"), " ")
+                                .replace(Regex("\\s+"), " ").trim()
+                            if (txt.length >= 2 && isPureArabicScript(txt)) texts.add(txt)
+                        }
                     }
                     val arabicText = texts.joinToString(" ").trim()
                     if (imgName == null && arabicText.isBlank()) continue
