@@ -2132,7 +2132,7 @@ class KidsActivity : Activity() {
                 val audioHeaders = hashMapOf<String, String>()
                 audioHeaders["User-Agent"] = "Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
                 if (humanAudioUrl.contains("comic-time.com")) audioHeaders["Referer"] = "https://comic-time.com/"
-                mp.setDataSource(humanAudioUrl, audioHeaders)
+                mp.setDataSource(this@KidsActivity, android.net.Uri.parse(humanAudioUrl), audioHeaders)
                 mp.setOnPreparedListener { ready ->
                     if (myToken != storyAutoReadToken) { try { ready.release() } catch (_: Throwable) { }; return@setOnPreparedListener }
                     try { ready.start() } catch (_: Throwable) { }
