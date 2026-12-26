@@ -54,6 +54,7 @@ object KidsDataEngine {
         val paragraphs: List<String>,
         val sceneQueries: List<String> = emptyList(),
         val imageUrl: String = "",
+        val audioUrls: List<String> = emptyList(),
         val isCloud: Boolean = false
     )
 
@@ -757,12 +758,15 @@ object KidsDataEngine {
                 if (paras.isEmpty()) continue
                 val qArr = o.optJSONArray("sceneQueries")
                 val qs = if (qArr != null) (0 until qArr.length()).mapNotNull { qArr.optString(it).takeIf { t -> t.isNotBlank() } } else emptyList()
+                val aArr = o.optJSONArray("audioUrls")
+                val aus = if (aArr != null) (0 until aArr.length()).mapNotNull { aArr.optString(it).takeIf { t -> t.isNotBlank() } } else emptyList()
                 out.add(
                     KidsStory(
                         id = o.optString("id"), category = o.optString("category"),
                         title = o.optString("title"), moral = o.optString("moral"),
                         emoji = o.optString("emoji", "📖"), paragraphs = paras,
-                        sceneQueries = qs, imageUrl = o.optString("imageUrl", ""), isCloud = true
+                        sceneQueries = qs, imageUrl = o.optString("imageUrl", ""),
+                        audioUrls = aus, isCloud = true
                     )
                 )
             }
@@ -785,6 +789,8 @@ object KidsDataEngine {
                 if (paras.isEmpty()) null else {
                     val qArr = o.optJSONArray("sceneQueries")
                     val qs = if (qArr != null) (0 until qArr.length()).mapNotNull { qArr.optString(it).takeIf { s -> s.isNotBlank() } } else emptyList()
+                    val aArr = o.optJSONArray("audioUrls")
+                    val aus = if (aArr != null) (0 until aArr.length()).mapNotNull { aArr.optString(it).takeIf { s -> s.isNotBlank() } } else emptyList()
                     KidsStory(
                         id = o.optString("id"),
                         category = o.optString("category", category),
@@ -794,6 +800,7 @@ object KidsDataEngine {
                         paragraphs = paras,
                         sceneQueries = qs,
                         imageUrl = o.optString("imageUrl", ""),
+                        audioUrls = aus,
                         isCloud = true
                     )
                 }
@@ -999,14 +1006,8 @@ object KidsDataEngine {
 
             // 2) StoryWeaver / GDL removed (broken or non-Arabic sources).
 
-            // 4) Bloom Library Arabic (CC-BY illustrated picture books with real page-by-page art)
-            // 6) Global Storybooks Arabic (global-asp.github.io) — illustrated stories with real page images + MP3 audio
-            // 7) Open GitHub story repos (Arabic-Resources / motazsaad corpus / روائع القصص / مشكاة الطفل) — JSON/text stories
-            if (page == 0) {
-                try { found.addAll(fetchBloomArabicStories(category, emojis, limit = 8)) } catch (_: Throwable) { }
-                try { found.addAll(fetchGlobalStorybooksArabic(category, emojis, limit = 12)) } catch (_: Throwable) { }
-                found.removeAll { !isPureArabicScript(it.title) }
-            }
+            // Broken/non-Arabic sources (Bloom, Global Storybooks, StoryWeaver, GDL, Hindawi) removed.
+            found.removeAll { !isPureArabicScript(it.title) }
 
             // Cache any pure-Arabic open-library stories we got
             if (found.isNotEmpty()) {
@@ -1024,6 +1025,7 @@ object KidsDataEngine {
                         put("moral", s.moral); put("emoji", s.emoji); put("imageUrl", s.imageUrl)
                         put("paragraphs", JSONArray(s.paragraphs))
                         put("sceneQueries", JSONArray(s.sceneQueries))
+                        put("audioUrls", JSONArray(s.audioUrls))
                     }
                 }
                 val out = JSONArray()
