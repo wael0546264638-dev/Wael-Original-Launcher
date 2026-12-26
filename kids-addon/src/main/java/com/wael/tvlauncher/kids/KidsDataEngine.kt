@@ -2771,10 +2771,10 @@ object KidsDataEngine {
                 )
                 val query = when (series) {
                     "samir" -> "(collection:childrenslibrary AND title:\"سمير\") OR (title:\"مكتبة سمير\" AND mediatype:texts AND language:(ar OR arabic OR ara))"
-                    else -> "(collection:childrenslibrary AND mediatype:texts AND language:(ar OR arabic OR ara)) OR (title:\"المكتبة الخضراء\" AND mediatype:texts AND language:(ar OR arabic OR ara))"
+                    else -> "(collection:childrenslibrary AND mediatype:texts AND language:(ar OR arabic OR ara)) OR (title:\"المكتبة الخضراء\" AND mediatype:texts AND language:(ar OR arabic OR ara)) OR (identifier:ar122enfant* AND mediatype:texts)"
                 }
                 val q = URLEncoder.encode(query, "UTF-8")
-                val url = "https://archive.org/advancedsearch.php?q=$q&fl[]=identifier&fl[]=title&rows=24&page=1&output=json"
+                val url = "https://archive.org/advancedsearch.php?q=$q&fl[]=identifier&fl[]=title&rows=40&page=1&output=json"
                 val root = JSONObject(httpGet(url, 8000))
                 val docs = root.optJSONObject("response")?.optJSONArray("docs")
                 if (docs != null) {
@@ -2791,10 +2791,38 @@ object KidsDataEngine {
             } catch (_: Throwable) { }
             if (books.isEmpty()) {
                 // Guaranteed fallback list of public Arabic classic picture books on Archive.org
-                val fallback = when (series) {
-                    "samir" -> listOf("samir-1990" to "مكتبة سمير للأطفال")
-                    else -> listOf("almaktaba_alkhadra" to "المكتبة الخضراء للأطفال")
-                }
+                val fallback = listOf(
+                    "greenkids00015" to "قصة الأخوات الثلاث - قصص المكتبة الخضراء",
+                    "GreenKids00005" to "البجعات المتوحشات - قصص المكتبة الخضراء",
+                    "GreenKids00004" to "القداحة العجيبة - قصص المكتبة الخضراء",
+                    "greenkids00012" to "قصة الجميلة النائمة - قصص المكتبة الخضراء",
+                    "greenkids00013" to "قصة عروس البحر - قصص المكتبة الخضراء",
+                    "GreenKids00002" to "سندريلا - قصص المكتبة الخضراء",
+                    "GreenKids00007" to "الرفيق المجهول - قصص المكتبة الخضراء",
+                    "greenkids00010" to "قصة البلبل - قصص المكتبة الخضراء",
+                    "GreenKids00006" to "الأميرة الحسناء - قصص المكتبة الخضراء",
+                    "greenkids00014" to "قصة عقلة الاصبع - قصص المكتبة الخضراء",
+                    "ar122enfant147" to "منى جبر القدم الذهبية",
+                    "ar122enfant148" to "منى عثمان الأميرة المخطوفة",
+                    "ar122enfant163" to "يعقوب الشاروني الكسلان وتاج السلطان",
+                    "ar122enfant164" to "يعقوب الشاروني بدر البدور والحصان المسحور",
+                    "ar122enfant35" to "عبد الله الكبير أليس في بلاد العجائب",
+                    "ar122enfant29" to "عبد الحميد عبد المقصود معجزة الرزق",
+                    "ar122enfant93" to "كامل كيلاني سفيرة القمر",
+                    "ar122enfant73" to "كامل كيلاني بطولة سوسنة",
+                    "ar122enfant05" to "ثريا عبد البديع، أمير في بلاد الأقزام",
+                    "ar122enfant06" to "ثريا عبد البديع ضوء النهار",
+                    "ar122enfant122" to "لينا كيلاني الماسة الزرقاء",
+                    "ar122enfant145" to "محمد محمد العبد الملك والطير فنزة",
+                    "ar122enfant143" to "محمد محمد العبد القنبرة والفيل",
+                    "ar122enfant19" to "عادل الغضبان الأخوات الثلاث",
+                    "ar122enfant24" to "عادل الغضبان الليمون العجيب",
+                    "ar122enfant36" to "عفاف عبد الباري بنات الصياد",
+                    "ar122enfant13" to "ثورنتون دبليو برجس مغامرات الفأر داني",
+                    "ar122enfant14" to "ثورنتون دبليو برجس مغامرات القندس بادي",
+                    "ar122enfant18" to "سلوى مطاوع الوزير الحكيم",
+                    "ar122enfant153" to "نوادر جحا أجرك لا شيء"
+                )
                 fallback.forEach { (id, title) -> books.add(ArchiveBook(id, title)) }
             }
             onResult(books)
