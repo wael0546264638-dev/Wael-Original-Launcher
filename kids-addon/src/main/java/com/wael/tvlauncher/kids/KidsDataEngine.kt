@@ -1593,7 +1593,7 @@ object KidsDataEngine {
     // ---------------------------------------------------------------------------------------------
     fun splitArabicIntoTtsChunks(text: String, maxLen: Int = 140): List<String> {
         // Strip emoji and collapse punctuation so TTS engines don't read stray symbols.
-        val noEmoji = text.replace(Regex("[\p{So}\p{Cn}\p{Co}]"), " ")
+        val noEmoji = text.replace(Regex("[\\p{So}\\p{Cn}\\p{Co}]"), " ")
         val collapsed = noEmoji.replace(Regex("[،؛:]{2,}"), "،").replace(Regex("[.]{2,}"), ".")
         val cleaned = collapsed.replace(Regex("\\s+"), " ").trim()
         if (cleaned.isBlank()) return emptyList()
