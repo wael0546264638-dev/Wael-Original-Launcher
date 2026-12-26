@@ -75,7 +75,9 @@ class LiveWallpapersActivity : Activity() {
     private lateinit var prevBtn: TextView
     private lateinit var nextBtn: TextView
     private lateinit var soundBtn: TextView
+    private lateinit var rotateBtn: TextView
     private lateinit var timerBtn: TextView
+    private lateinit var aerialAppBtn: TextView
     private lateinit var hideBtn: TextView
     private lateinit var sceneRow: LinearLayout
     private lateinit var screenOffOverlay: View
@@ -92,6 +94,9 @@ class LiveWallpapersActivity : Activity() {
 
     private val timerChoicesMin = listOf(0, 15, 30, 60, 90)
     private var timerIdx = 0
+
+    private val rotateChoicesMin = listOf(0, 5, 15, 30)
+    private var rotateIdx = 0
 
     private val thumbCache = object : LruCache<String, Bitmap>(28 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
@@ -143,7 +148,7 @@ class LiveWallpapersActivity : Activity() {
         SceneItem(id = "space1", title = "🚀 NASA: الأرض والفضاء والشفق 1", candidateUrls = mutableListOf("https://images-assets.nasa.gov/video/jsc2015m000270/jsc2015m000270~small.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
         SceneItem(id = "space2", title = "🚀 NASA: الأرض والفضاء والشفق 2", candidateUrls = mutableListOf("https://images-assets.nasa.gov/video/art001m1013321641_1/art001m1013321641_1~small.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
         SceneItem(id = "space3", title = "🚀 NASA: الأرض والفضاء والشفق 3", candidateUrls = mutableListOf("https://svs.gsfc.nasa.gov/vis/a010000/a014800/a014835/BillDunford_May2024Aurora2_H264.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList()),
-        SceneItem(id = "space4", title = "🚀 NASA: الأرض والفضاء والشفق 4", candidateUrls = mutableListOf("http://svs.gsfc.nasa.gov/vis/a010000/a011400/a011474/Earth_Illuminated-540-MASTER_high.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList())
+        SceneItem(id = "space4", title = "🚀 NASA: الأرض والفضاء والشفق 4", candidateUrls = mutableListOf("https://svs.gsfc.nasa.gov/vis/a010000/a011400/a011474/Earth_Illuminated-540-MASTER_high.mp4"), audioIdx = 0, archiveQueries = emptyList(), wikiQueries = emptyList())
     )
 
     private var sceneIdx = 0
@@ -156,10 +161,16 @@ class LiveWallpapersActivity : Activity() {
         AmbientAudio("🔥 صوت المدفأة", "https://actions.google.com/sounds/v1/ambiences/fire.ogg"),
         AmbientAudio("🌊 أمواج البحر", "https://actions.google.com/sounds/v1/water/waves_crashing_on_rock_beach.ogg"),
         AmbientAudio("🌧️ صوت المطر", "https://actions.google.com/sounds/v1/weather/rain_heavy_loud.ogg"),
-        AmbientAudio("🌿 نسيم الغابة", "https://actions.google.com/sounds/v1/ambiences/forest_morning.ogg"),
-        AmbientAudio("📻 إذاعة القرآن", "https://stream.radiojar.com/8s5u5tpdtwzuv")
+        AmbientAudio("🌿 نسيم الغابة", "https://actions.google.com/sounds/v1/ambiences/jungle_atmosphere_afternoon.ogg"),
+        AmbientAudio("📻 إذاعة القرآن", "https://backup.qurango.net/radio/mix")
     )
     private var activeAudioIdx = 0
+
+    private val autoRotateRunnable = Runnable {
+        if (!isFinishing && !isScreenOff && rotateChoicesMin[rotateIdx] > 0) {
+            playScene((sceneIdx + 1) % curatedScenes.size)
+        }
+    }
 
     private val autoHideHudRunnable = Runnable {
         if (!isFinishing && !isScreenOff && hudVisible) setHudVisible(false)
@@ -223,9 +234,17 @@ class LiveWallpapersActivity : Activity() {
                 }
             }
         })
+        val lp = getSharedPreferences("live_wp_prefs", Context.MODE_PRIVATE)
+        val savedRotMin = lp.getInt("rotate_min", 0)
+        rotateIdx = rotateChoicesMin.indexOf(savedRotMin).coerceAtLeast(0)
         buildUi()
         playScene(0)
         scheduleAutoHideHud()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshAerialBtnLabel()
     }
 
     override fun onDestroy() {
@@ -414,14 +433,16 @@ class LiveWallpapersActivity : Activity() {
         prevBtn = makeChip("◀ السابق") { playScene((sceneIdx - 1 + curatedScenes.size) % curatedScenes.size) }
         nextBtn = makeChip("التالي ▶") { playScene((sceneIdx + 1) % curatedScenes.size) }
         soundBtn = makeChip(audioOptions[activeAudioIdx].label) { cycleAudio() }
+        rotateBtn = makeChip(rotateLabel()) { cycleRotate() }
         timerBtn = makeChip("⏱ المؤقت: بدون") { cycleTimer() }
+        aerialAppBtn = makeChip(aerialLabel()) { AerialViewsInstaller.openOrInstall(this) }
         hideBtn = makeChip("👁 إخفاء الأزرار") { setHudVisible(false) }
 
-        listOf(prevBtn, nextBtn, soundBtn, timerBtn, hideBtn).forEach { b ->
+        listOf(prevBtn, nextBtn, soundBtn, rotateBtn, timerBtn, aerialAppBtn, hideBtn).forEach { b ->
             ctrlRow.addView(
                 b,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(dp(6), dp(4), dp(6), dp(4))
+                    setMargins(dp(5), dp(4), dp(5), dp(4))
                 }
             )
         }
@@ -494,9 +515,7 @@ class LiveWallpapersActivity : Activity() {
             b.background = pillBg(act, b.hasFocus())
         }
 
-        if (activeAudioIdx > 0 && scene.audioIdx != activeAudioIdx) {
-            setAmbientAudio(scene.audioIdx)
-        }
+        scheduleAutoRotate()
 
         if (scene.candidateUrls.isNotEmpty()) {
             startCandidateVideo(scene.candidateUrls[0])
@@ -788,6 +807,34 @@ class LiveWallpapersActivity : Activity() {
         ambientPlayer = null
     }
 
+    private fun rotateLabel(): String {
+        val m = rotateChoicesMin[rotateIdx]
+        return if (m <= 0) "🔄 التبديل: إيقاف" else "🔄 تبديل: كل $m د"
+    }
+
+    private fun cycleRotate() {
+        rotateIdx = (rotateIdx + 1) % rotateChoicesMin.size
+        val m = rotateChoicesMin[rotateIdx]
+        getSharedPreferences("live_wp_prefs", Context.MODE_PRIVATE).edit().putInt("rotate_min", m).apply()
+        rotateBtn.text = rotateLabel()
+        scheduleAutoRotate()
+    }
+
+    private fun scheduleAutoRotate() {
+        handler.removeCallbacks(autoRotateRunnable)
+        val m = rotateChoicesMin[rotateIdx]
+        if (m > 0 && !isScreenOff) {
+            handler.postDelayed(autoRotateRunnable, m * 60_000L)
+        }
+    }
+
+    private fun aerialLabel(): String =
+        if (AerialViewsInstaller.isInstalled(this)) "🚀 فتح Aerial Views 4K" else "⬇️ تثبيت Aerial Views 4K"
+
+    private fun refreshAerialBtnLabel() {
+        if (::aerialAppBtn.isInitialized) aerialAppBtn.text = aerialLabel()
+    }
+
     private fun cycleTimer() {
         timerIdx = (timerIdx + 1) % timerChoicesMin.size
         val m = timerChoicesMin[timerIdx]
@@ -804,6 +851,7 @@ class LiveWallpapersActivity : Activity() {
 
     private fun enterScreenOff() {
         isScreenOff = true
+        handler.removeCallbacks(autoRotateRunnable)
         stopAmbientAudio()
         try { player.pause() } catch (_: Throwable) { }
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -818,6 +866,7 @@ class LiveWallpapersActivity : Activity() {
         timerIdx = 0
         timerBtn.text = "⏱ المؤقت: بدون"
         try { if (playerView.visibility == View.VISIBLE) player.play() } catch (_: Throwable) { }
+        scheduleAutoRotate()
         setHudVisible(true)
     }
 

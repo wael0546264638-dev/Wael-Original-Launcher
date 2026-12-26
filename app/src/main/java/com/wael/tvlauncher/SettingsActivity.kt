@@ -6075,12 +6075,39 @@ class SettingsActivity : Activity() {
                         listOf("none" to "بدون صوت", "rain" to "مطر", "ocean" to "أمواج", "fire" to "نار دافئة"),
                         SettingsStore.getStringSafely(sp, SettingsStore.KEY_LIVEWP_SOUND, "none")
                     ) { savePref(SettingsStore.KEY_LIVEWP_SOUND, it) }
+                    addChoiceChips(
+                        "التبديل التلقائي بين الخلفيات",
+                        listOf("0" to "إيقاف", "5" to "كل 5 دقائق", "15" to "كل 15 دقيقة", "30" to "كل 30 دقيقة"),
+                        SettingsStore.getIntSafely(sp, SettingsStore.KEY_LIVEWP_ROTATE_MIN, 0).toString()
+                    ) { savePref(SettingsStore.KEY_LIVEWP_ROTATE_MIN, it.toIntOrNull() ?: 0) }
                     addStepperRow("مؤقت إيقاف الخلفية الحية (دقيقة)", SettingsStore.KEY_LIVEWP_TIMER_MIN, 0, 0, 180, 15)
                     addToggleRow("استخدام كخلفية حية للشاشة الرئيسية", SettingsStore.KEY_LIVEWP_HOME_ENABLED, false)
                     addToggleRow("استخدام كشاشة توقف ذكية", SettingsStore.KEY_LIVEWP_SCREENSAVER_ENABLED, false)
                     addStepperRow("مهلة شاشة التوقف (دقيقة)", SettingsStore.KEY_LIVEWP_SCREENSAVER_MIN, 10, 5, 15, 5)
                 }
             }
+        }
+
+        if (spec.id == "livewallpapers") {
+            val aerialInstalled = try { packageManager.getPackageInfo("com.neilturner.aerialviews", 0); true } catch (_: Throwable) { false }
+            addInfoCard(
+                "شاشة التوقف العالمية Aerial Views (4K)",
+                if (aerialInstalled) {
+                    "✅ تطبيق Aerial Views 4K مثبّت على الجهاز — يمكنك فتحه مباشرة أو تعيينه كشاشة توقف التلفاز الافتراضية."
+                } else {
+                    "⬇️ ثبّت تطبيق Aerial Views المفتوح المصدر مباشرة من GitHub الرسمي للحصول على مشاهد 4K التلفزيونية السينمائية كشاشة توقف."
+                }
+            )
+            val aerialRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+            aerialRow.addView(
+                makeActionBtn(
+                    if (aerialInstalled) "🚀 فتح / تعيين Aerial Views الرسمي (4K)" else "⬇️ تثبيت Aerial Views الرسمي (شاشة توقف 4K)",
+                    focusTag = "addon:aerialViews"
+                ) {
+                    handleAerialViewsAction(aerialInstalled)
+                }
+            )
+            detailContainer.addView(aerialRow)
         }
 
         val openRow = newFlowRow(hGapDp = 6, vGapDp = 5)
@@ -6131,6 +6158,88 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
         })
         detailContainer.addView(openRow)
+    }
+
+    private fun handleAerialViewsAction(installed: Boolean) {
+        val aerialPkg = "com.neilturner.aerialviews"
+        if (installed) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("🎬 Aerial Views 4K")
+                .setMessage("اختر فتح تطبيق Aerial Views مباشرة أو الانتقال إلى إعدادات شاشة التوقف (Screen Saver) في التلفاز:")
+                .setPositiveButton("🚀 فتح Aerial Views") { _, _ ->
+                    val launch = packageManager.getLaunchIntentForPackage(aerialPkg)
+                        ?: packageManager.getLeanbackLaunchIntentForPackage(aerialPkg)
+                    if (launch != null) {
+                        startActivity(launch)
+                    } else {
+                        openTvDreamSettings()
+                    }
+                }
+                .setNeutralButton("⚙️ إعدادات شاشة التوقف") { _, _ ->
+                    openTvDreamSettings()
+                }
+                .setNegativeButton("إغلاق", null)
+                .show()
+            return
+        }
+
+        Toast.makeText(this, "جارٍ جلب أحدث نسخة رسمية من Aerial Views على GitHub...", Toast.LENGTH_SHORT).show()
+        Thread {
+            var assetName = "aerial-views-1.9.1.apk"
+            var dlUrl = "https://github.com/theothernt/AerialViews/releases/download/1.9.1/aerial-views-1.9.1.apk"
+            var tag = "1.9.1"
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL("https://api.github.com/repos/theothernt/AerialViews/releases/latest").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 10000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "WaelOriginalLauncher/1.0")
+                }
+                if (conn.responseCode in 200..299) {
+                    val obj = JSONObject(conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() })
+                    val t = obj.optString("tag_name", "").trim()
+                    if (t.isNotBlank()) tag = t
+                    val assets = obj.optJSONArray("assets")
+                    if (assets != null) {
+                        for (i in 0 until assets.length()) {
+                            val a = assets.optJSONObject(i) ?: continue
+                            val nm = a.optString("name", "").trim()
+                            val url = a.optString("browser_download_url", "").trim()
+                            if (nm.endsWith(".apk", ignoreCase = true) && url.startsWith("https://")) {
+                                assetName = nm
+                                dlUrl = url
+                                break
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                try { conn?.disconnect() } catch (_: Throwable) { }
+            }
+            val info = AppUpdater.UpdateInfo(
+                buildNumber = 1,
+                versionName = if (tag.startsWith("v", true)) tag else "v$tag",
+                assetName = assetName,
+                downloadUrl = dlUrl,
+                notes = "Aerial Views 4K Screensaver"
+            )
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    AppUpdater.startDownloadAndInstall(this, info, accentColor)
+                }
+            }
+        }.start()
+    }
+
+    private fun openTvDreamSettings() {
+        for (action in listOf(Settings.ACTION_DREAM_SETTINGS, Settings.ACTION_DISPLAY_SETTINGS, Settings.ACTION_SETTINGS)) {
+            try {
+                startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (_: Throwable) { }
+        }
     }
 
     private fun showSettingsSleepModeDialog() {

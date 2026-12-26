@@ -381,6 +381,7 @@ object SettingsStore {
     const val KEY_LIVEWP_HOME_ENABLED = "liveWpHomeEnabled"
     const val KEY_LIVEWP_SCREENSAVER_ENABLED = "liveWpScreensaverEnabled"
     const val KEY_LIVEWP_SCREENSAVER_MIN = "liveWpScreensaverMin"
+    const val KEY_LIVEWP_ROTATE_MIN = "liveWpRotateMin"
     const val KEY_SLEEP_AUDIO_ID = "sleepAudioId"
     const val LOCAL_WP_URL_PREFIX = "https://appassets.androidplatform.net/local-wp/"
 
@@ -1201,6 +1202,7 @@ object SettingsStore {
             key == KEY_LIVEWP_TIMER_MIN ||
             key == KEY_LIVEWP_SCREENSAVER_ENABLED ||
             key == KEY_LIVEWP_SCREENSAVER_MIN ||
+            key == KEY_LIVEWP_ROTATE_MIN ||
             key == KEY_ACTIVESURAHNUM ||
             key == KEY_MUSHAFRECITERID ||
             key == KEY_MUSHAFFULLSCREEN ||
