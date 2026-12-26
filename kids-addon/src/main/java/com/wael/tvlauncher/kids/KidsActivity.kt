@@ -418,7 +418,7 @@ class KidsActivity : Activity() {
         mainCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(22), dp(14), dp(22), dp(14))
+            setPadding(dp(22), dp(14), dp(22), dp(22))
         }
         rootFrame.addView(mainCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -841,9 +841,7 @@ class KidsActivity : Activity() {
         try { kidsExoPlayer?.release() } catch (_: Throwable) { }
         kidsExoPlayer = null
         kidsPlayerView = null
-        try { kidsDmWebView?.apply { stopLoading(); loadUrl("about:blank"); removeAllViews(); destroy() } } catch (_: Throwable) { }
-        kidsDmWebView = null
-        kidsVideoProvider = ""
+
         updatePlayPauseButton()
     }
 
@@ -921,7 +919,7 @@ class KidsActivity : Activity() {
             dp(if (full) 10 else 22),
             dp(if (full) 8 else 12),
             dp(if (full) 10 else 22),
-            dp(if (full) 8 else 10)
+            dp(if (full) 8 else 22)
         )
         fullscreenBtn.text = if (full) "🗗 إظهار القوائم" else "⛶ ملء الشاشة"
         applyImmersive()
@@ -965,13 +963,9 @@ class KidsActivity : Activity() {
                 }
             }
             KidsSection.VIDEOS -> {
-                if (kidsVideoProvider == "dailymotion") {
-                    try { kidsDmWebView?.evaluateJavascript("window.kidsTogglePlay && window.kidsTogglePlay()", null) } catch (_: Throwable) { }
-                } else {
-                    val p = kidsExoPlayer
-                    if (p != null) {
-                        if (p.isPlaying) p.pause() else p.play()
-                    }
+                val p = kidsExoPlayer
+                if (p != null) {
+                    if (p.isPlaying) p.pause() else p.play()
                 }
             }
             KidsSection.QURAN -> {
@@ -1193,8 +1187,6 @@ class KidsActivity : Activity() {
     private var activeVideoCat: String = "educational"
     private var kidsExoPlayer: androidx.media3.exoplayer.ExoPlayer? = null
     private var kidsPlayerView: androidx.media3.ui.PlayerView? = null
-    private var kidsDmWebView: android.webkit.WebView? = null
-    private var kidsVideoProvider: String = ""
     private var videoRightPane: LinearLayout? = null
     private var videoControlBar: LinearLayout? = null
     private var videoFsBtn: TextView? = null
@@ -1271,23 +1263,23 @@ class KidsActivity : Activity() {
         }
         kidsPlayerView = playerView
         videoFrame.addView(playerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        val bufferSpinner = android.widget.ProgressBar(this).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        videoFrame.addView(bufferSpinner, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
         player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                bufferSpinner.visibility = if (state == androidx.media3.common.Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+                if (state == androidx.media3.common.Player.STATE_ENDED && currentSection == KidsSection.VIDEOS) {
+                    playAdjacentEpisode(1)
+                }
+            }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                bufferSpinner.visibility = View.GONE
                 nowPlayingTv.text = "⚠ تعذّر تشغيل المقطع — اختر مقطعاً آخر أو أعد المحاولة"
             }
         })
-        val dmWebView = android.webkit.WebView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            visibility = View.GONE
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.userAgentString = "Mozilla/5.0 (Linux; Android 11; SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-            webChromeClient = android.webkit.WebChromeClient()
-            webViewClient = android.webkit.WebViewClient()
-        }
-        kidsDmWebView = dmWebView
-        videoFrame.addView(dmWebView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         var allVideos: List<KidsDataEngine.SafeVideo> = emptyList()
         var activeVideoId = ""
         var activeSeries: String? = null
@@ -1300,53 +1292,35 @@ class KidsActivity : Activity() {
             allVideos.filter { it.category == activeVideoCat && it.series == series }
                 .sortedWith(compareBy({ it.episode }, { it.title }))
 
-        var activeProvider = "archive"
-
         fun seekBy(sec: Int) {
-            if (activeProvider == "dailymotion") {
-                try { dmWebView.evaluateJavascript("window.kidsSeekBy && window.kidsSeekBy($sec)", null) } catch (_: Throwable) { }
-            } else {
-                try { player.seekTo((player.currentPosition + sec * 1000L).coerceAtLeast(0L)) } catch (_: Throwable) { }
-            }
+            try { player.seekTo((player.currentPosition + sec * 1000L).coerceAtLeast(0L)) } catch (_: Throwable) { }
         }
 
         fun togglePlayPauseKids() {
-            if (activeProvider == "dailymotion") {
-                try { dmWebView.evaluateJavascript("window.kidsTogglePlay && window.kidsTogglePlay()", null) } catch (_: Throwable) { }
-            } else {
-                try { if (player.isPlaying) player.pause() else player.play() } catch (_: Throwable) { }
-            }
+            try { if (player.isPlaying) player.pause() else player.play() } catch (_: Throwable) { }
         }
 
         fun loadVideo(v: KidsDataEngine.SafeVideo) {
             activeVideoId = v.id
-            activeProvider = v.provider
-            kidsVideoProvider = v.provider
             val subLine = if (v.series.isNotBlank()) "${v.series} • ${v.title}" else v.title
             (headerBar.findViewWithTag<TextView>("kids_header_sub"))?.text = subLine
-            if (v.provider == "dailymotion" && v.dmId.isNotBlank()) {
-                try { player.stop(); player.clearMediaItems() } catch (_: Throwable) { }
-                playerView.visibility = View.GONE
-                dmWebView.visibility = View.VISIBLE
-                dmWebView.loadDataWithBaseURL("https://www.dailymotion.com", buildDmEmbedHtml(v.dmId), "text/html", "utf-8", null)
-                nowPlayingTv.text = "▶ ${v.emoji} ${v.title} • ${v.series} (Dailymotion)"
-            } else {
-                val url = v.directMp4Url
-                if (url.isBlank()) {
-                    nowPlayingTv.text = "تعذّر تشغيل هذا المقطع — اختر مقطعاً آخر"
-                    renderEpisodeListRef?.invoke(activeSeries)
-                    return
-                }
-                try { dmWebView.visibility = View.GONE; dmWebView.loadUrl("about:blank") } catch (_: Throwable) { }
-                playerView.visibility = View.VISIBLE
-                nowPlayingTv.text = "▶ ${v.emoji} ${v.title} • ${v.series}"
-                try {
-                    player.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
-                    player.prepare()
-                    player.playWhenReady = true
-                } catch (_: Throwable) {
-                    nowPlayingTv.text = "تعذّر تشغيل هذا المقطع — اختر مقطعاً آخر"
-                }
+            val url = v.directMp4Url
+            if (url.isBlank()) {
+                bufferSpinner.visibility = View.GONE
+                nowPlayingTv.text = "تعذّر تشغيل هذا المقطع — اختر مقطعاً آخر"
+                renderEpisodeListRef?.invoke(activeSeries)
+                return
+            }
+            bufferSpinner.visibility = View.VISIBLE
+            playerView.visibility = View.VISIBLE
+            nowPlayingTv.text = "▶ ${v.emoji} ${v.title} • ${v.series}"
+            try {
+                player.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+                player.prepare()
+                player.playWhenReady = true
+            } catch (_: Throwable) {
+                bufferSpinner.visibility = View.GONE
+                nowPlayingTv.text = "تعذّر تشغيل هذا المقطع — اختر مقطعاً آخر"
             }
             renderEpisodeListRef?.invoke(activeSeries)
         }
@@ -1419,21 +1393,7 @@ class KidsActivity : Activity() {
         }
 
 
-        fun loadDailymotion(cat: String) {
-            KidsDataEngine.fetchDailymotionKidsVideosAsync(this@KidsActivity, cat) { dmVideos ->
-                handler.post {
-                    if (isFinishing || isDestroyed || currentSection != KidsSection.VIDEOS) return@post
-                    if (dmVideos.isEmpty()) return@post
-                    val existing = allVideos.mapTo(HashSet()) { it.id }
-                    val fresh = dmVideos.filter { it.id !in existing }
-                    if (fresh.isEmpty()) return@post
-                    allVideos = allVideos + fresh
-                    if (activeVideoCat == cat) {
-                        if (activeSeries == null) renderSeriesList() else renderEpisodeListRef?.invoke(activeSeries)
-                    }
-                }
-            }
-        }
+
 
         val controlBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1498,7 +1458,6 @@ class KidsActivity : Activity() {
                     applyBounceFocus(b, if (s) 0xFF0369A1.toInt() else 0xFF1E293B.toInt(), selected = s)
                     b.setTextColor(Color.WHITE)
                 }
-                loadDailymotion(id)
                 renderSeriesList()
             }.apply {
                 setTextColor(Color.WHITE)
@@ -1517,41 +1476,8 @@ class KidsActivity : Activity() {
                 renderSeriesList()
             }
         }
-        loadDailymotion(activeVideoCat)
     }
 
-    /** Build the Dailymotion embed page (official DM.player SDK) with JS hooks for the TV remote bar. */
-    private fun buildDmEmbedHtml(rawVideoId: String): String {
-        val safeId = rawVideoId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
-        return """
-            <!DOCTYPE html><html><head><meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <style>html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden}#dm{width:100%;height:100%}</style>
-            <script src="https://api.dmcdn.net/all.js"></script>
-            </head><body><div id="dm"></div>
-            <script>
-            var kidsDmPlayer = null;
-            function kidsInitDm() {
-                try {
-                    kidsDmPlayer = DM.player(document.getElementById('dm'), {
-                        video: '$safeId',
-                        width: '100%', height: '100%',
-                        params: { autoplay: 1, mute: 0, 'queue-enable': false, controls: 0, 'endscreen-enable': false, 'sharing-enable': false }
-                    });
-                } catch (e) {}
-            }
-            window.kidsTogglePlay = function() {
-                if (!kidsDmPlayer) return;
-                try { if (kidsDmPlayer.paused) kidsDmPlayer.play(); else kidsDmPlayer.pause(); } catch (e) {}
-            };
-            window.kidsSeekBy = function(sec) {
-                if (!kidsDmPlayer) return;
-                try { kidsDmPlayer.seek((kidsDmPlayer.currentTime || 0) + sec); } catch (e) {}
-            };
-            if (document.readyState === 'complete') kidsInitDm(); else window.addEventListener('load', kidsInitDm);
-            </script></body></html>
-        """.trimIndent()
-    }
 
     private var activeSeriesProvider: (() -> String?)? = null
     private var allVideosProvider: (() -> List<KidsDataEngine.SafeVideo>)? = null
@@ -2260,8 +2186,8 @@ class KidsActivity : Activity() {
         dlg.setOnDismissListener {
             if (pickedBook) return@setOnDismissListener
             val restoreTarget = previousFocus?.takeIf { it.isAttachedToWindow && it != exitBtn && it != homeBackBtn }
-                ?: contentArea
-            restoreTarget.post { try { restoreTarget.requestFocus() } catch (_: Throwable) { } }
+                ?: prevActionBtn.takeIf { it.isAttachedToWindow && it.visibility == View.VISIBLE }
+            restoreTarget?.post { try { restoreTarget.requestFocus() } catch (_: Throwable) { } }
         }
         dlg.show()
     }
@@ -2555,6 +2481,55 @@ class KidsActivity : Activity() {
         }
     }
 
+    private fun playAnimalSoundFileNow(entry: KidsDataEngine.AnimalLearnEntry, mySfxGen: Int) {
+        if (entry.soundUrls.isEmpty()) return
+        KidsDataEngine.fetchAnimalSoundFileAsync(this, entry.id, entry.soundUrls, searchQuery = entry.id) { sfxFile ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed || currentSection != KidsSection.LEARNING || learnTab != "animals" || mySfxGen != animalSfxGen) {
+                    return@runOnUiThread
+                }
+                if (sfxFile == null || !sfxFile.exists()) {
+                    controlStatusTxt.text = "${entry.emoji} ${entry.name} — ${entry.sound}"
+                    return@runOnUiThread
+                }
+                try {
+                    try { animalSfxPlayer?.stop() } catch (_: Throwable) { }
+                    try { animalSfxPlayer?.release() } catch (_: Throwable) { }
+                    val mp = MediaPlayer().apply {
+                        setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                        setDataSource(sfxFile.absolutePath)
+                        setOnPreparedListener { ready ->
+                            if (mySfxGen != animalSfxGen) {
+                                try { ready.release() } catch (_: Throwable) { }
+                                return@setOnPreparedListener
+                            }
+                            try { ready.start() } catch (_: Throwable) { }
+                            controlStatusTxt.text = "🔊 صوت ${entry.name} الحقيقي!"
+                        }
+                        setOnCompletionListener { finished ->
+                            try { finished.release() } catch (_: Throwable) { }
+                            if (animalSfxPlayer === finished) animalSfxPlayer = null
+                        }
+                        setOnErrorListener { failed, _, _ ->
+                            try { failed.release() } catch (_: Throwable) { }
+                            if (animalSfxPlayer === failed) animalSfxPlayer = null
+                            true
+                        }
+                        prepareAsync()
+                    }
+                    animalSfxPlayer = mp
+                } catch (_: Throwable) {
+                    controlStatusTxt.text = "${entry.emoji} ${entry.name} — ${entry.sound}"
+                }
+            }
+        }
+    }
+
     private fun playAnimalCardAudio(idx: Int, item: LearnItem) {
         val entry = KidsDataEngine.animalLearningItems.getOrNull(idx)
         if (entry == null || entry.soundUrls.isEmpty()) {
@@ -2563,55 +2538,23 @@ class KidsActivity : Activity() {
         }
         stopSpeechOnly()
         val mySfxGen = animalSfxGen
-        controlStatusTxt.text = "${entry.emoji} ${entry.name} — ${entry.sound} (جارٍ تشغيل الصوت الحقيقي...)"
-        // Speak the animal name first, then immediately play its real online sound effect!
-        speakNaturalArabicChunks(entry.name) {
-            if (isFinishing || isDestroyed || currentSection != KidsSection.LEARNING || learnTab != "animals" || mySfxGen != animalSfxGen) {
-                return@speakNaturalArabicChunks
-            }
-            KidsDataEngine.fetchAnimalSoundFileAsync(this, entry.id, entry.soundUrls, searchQuery = entry.id) { sfxFile ->
-                handler.post {
-                    if (isFinishing || isDestroyed || currentSection != KidsSection.LEARNING || learnTab != "animals" || mySfxGen != animalSfxGen) {
-                        return@post
-                    }
-                    if (sfxFile == null || !sfxFile.exists()) {
-                        controlStatusTxt.text = "${entry.emoji} ${entry.name} — ${entry.sound}"
-                        return@post
-                    }
-                    try {
-                        animalSfxPlayer?.release()
-                        val mp = MediaPlayer().apply {
-                            setAudioAttributes(
-                                AudioAttributes.Builder()
-                                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                    .build()
-                            )
-                            setDataSource(sfxFile.absolutePath)
-                            setOnPreparedListener { ready ->
-                                if (mySfxGen != animalSfxGen) {
-                                    try { ready.release() } catch (_: Throwable) { }
-                                    return@setOnPreparedListener
-                                }
-                                ready.start()
-                                controlStatusTxt.text = "🔊 صوت ${entry.name} الحقيقي!"
-                            }
-                            setOnCompletionListener { finished ->
-                                try { finished.release() } catch (_: Throwable) { }
-                                if (animalSfxPlayer === finished) animalSfxPlayer = null
-                            }
-                            setOnErrorListener { failed, _, _ ->
-                                try { failed.release() } catch (_: Throwable) { }
-                                if (animalSfxPlayer === failed) animalSfxPlayer = null
-                                true
-                            }
-                            prepareAsync()
-                        }
-                        animalSfxPlayer = mp
-                    } catch (_: Throwable) { }
-                }
+        val triggered = java.util.concurrent.atomic.AtomicBoolean(false)
+        val triggerRealSound = {
+            if (triggered.compareAndSet(false, true)) {
+                playAnimalSoundFileNow(entry, mySfxGen)
             }
         }
+        controlStatusTxt.text = "${entry.emoji} ${entry.name} — ${entry.sound} (جارٍ تشغيل الصوت الحقيقي...)"
+        // Speak the animal name first, then immediately play its real MP3 sound effect.
+        speakNaturalArabicChunks(entry.name) {
+            runOnUiThread { triggerRealSound() }
+        }
+        // 900ms fallback timer guarantees the real animal sound plays even if TTS onDone stalls!
+        handler.postDelayed({
+            if (!isFinishing && !isDestroyed && currentSection == KidsSection.LEARNING && learnTab == "animals" && mySfxGen == animalSfxGen) {
+                triggerRealSound()
+            }
+        }, 900L)
     }
 
     private fun renderLearning() {
@@ -2731,8 +2674,30 @@ class KidsActivity : Activity() {
         infoCol.addView(nameTv)
         infoCol.addView(exTv)
         bigCard.addView(mediaFrame)
-        bigCard.addView(infoCol)
-        root.addView(bigCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (isFullscreen) ViewGroup.LayoutParams.MATCH_PARENT else dp(122)).apply { bottomMargin = dp(10) })
+        bigCard.addView(infoCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (learnTab == "animals") {
+            val listenAnimalBtn = makeBounceBtn("🔊 اسمع صوته", COL_GOLD, COL_GOLD_DEEP) {
+                val entry = KidsDataEngine.animalLearningItems.getOrNull(learnIndex)
+                if (entry != null && entry.soundUrls.isNotEmpty()) {
+                    stopSpeechOnly()
+                    val mySfxGen = animalSfxGen
+                    controlStatusTxt.text = "🔊 جارٍ تشغيل صوت ${entry.name} الحقيقي..."
+                    playAnimalSoundFileNow(entry, mySfxGen)
+                } else {
+                    val cur = list.getOrNull(learnIndex) ?: selItem
+                    speakArabic("${cur.name}. ${cur.example}")
+                }
+            }.apply {
+                setTextColor(0xFF1F1600.toInt())
+                textSize = 14f
+                setPadding(dp(18), dp(10), dp(18), dp(10))
+                maxLines = 1
+            }
+            bigCard.addView(listenAnimalBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(12)
+            })
+        }
+        root.addView(bigCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (isFullscreen) ViewGroup.LayoutParams.MATCH_PARENT else dp(126)).apply { bottomMargin = dp(10) })
         if (!isFullscreen) refreshSpotlightPhoto(selItem)
 
         if (!isFullscreen) {
@@ -2841,7 +2806,7 @@ class KidsActivity : Activity() {
                 isVerticalScrollBarEnabled = false
                 clipChildren = false
                 clipToPadding = false
-                setPadding(dp(4), dp(4), dp(4), dp(6))
+                setPadding(dp(4), dp(4), dp(4), dp(16))
             }
             sv.addView(grid)
             root.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -3153,8 +3118,8 @@ class KidsActivity : Activity() {
         dialog.setOnDismissListener {
             if (pickedSurah) return@setOnDismissListener
             val restoreTarget = previousFocus?.takeIf { it.isAttachedToWindow && it != exitBtn && it != homeBackBtn }
-                ?: contentArea
-            restoreTarget.post { try { restoreTarget.requestFocus() } catch (_: Throwable) { } }
+                ?: prevActionBtn.takeIf { it.isAttachedToWindow && it.visibility == View.VISIBLE }
+            restoreTarget?.post { try { restoreTarget.requestFocus() } catch (_: Throwable) { } }
         }
         handler.postDelayed({
             if (dialog.isShowing) { try { focusFirst?.requestFocus() } catch (_: Throwable) { } }
@@ -4737,10 +4702,16 @@ class KidsActivity : Activity() {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         }
+        var unlockedOk = false
+        val wrappedUnlock: () -> Unit = {
+            unlockedOk = true
+            onUnlocked()
+        }
         dialog.setOnDismissListener {
+            if (unlockedOk) return@setOnDismissListener
             val restoreTarget = previousFocus?.takeIf { it.isAttachedToWindow && it != exitBtn && it != homeBackBtn }
-                ?: contentArea
-            restoreTarget.post { try { restoreTarget.requestFocus() } catch (_: Throwable) { } }
+                ?: prevActionBtn.takeIf { it.isAttachedToWindow && it.visibility == View.VISIBLE }
+            restoreTarget?.post { try { restoreTarget.requestFocus() } catch (_: Throwable) { } }
         }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -4794,7 +4765,7 @@ class KidsActivity : Activity() {
                             "✓" -> {
                                 if (entered.toString() == targetPin) {
                                     dialog.dismiss()
-                                    onUnlocked()
+                                    wrappedUnlock()
                                     return@setOnClickListener
                                 } else {
                                     entered.clear()
@@ -4806,7 +4777,7 @@ class KidsActivity : Activity() {
                         updateDots()
                         if (entered.length == 4 && entered.toString() == targetPin) {
                             dialog.dismiss()
-                            onUnlocked()
+                            wrappedUnlock()
                         }
                     }
                 }
@@ -4850,7 +4821,7 @@ class KidsActivity : Activity() {
                 val bView = makeBounceBtn(v.toString(), COL_TEAL, COL_TEAL_DEEP) {
                     if (v == ans) {
                         dialog.dismiss()
-                        onUnlocked()
+                        wrappedUnlock()
                     } else {
                         Toast.makeText(this, "إجابة غير صحيحة — حاول مجدداً", Toast.LENGTH_SHORT).show()
                         dialog.dismiss()
