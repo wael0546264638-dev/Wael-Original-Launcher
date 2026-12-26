@@ -121,7 +121,8 @@ object LiveWallpaperCatalog {
                     if (ua != null) {
                         for (j in 0 until ua.length()) {
                             val u = ua.optString(j, "").trim()
-                            if (u.startsWith("https://")) urls.add(u)
+                            // SDR only: exclude HDR / Dolby Vision to avoid HDMI signal drops (blue screen).
+                            if (u.startsWith("https://") && u.contains("SDR", ignoreCase = true) && !u.contains("HDR", ignoreCase = true) && !u.contains("Dolby", ignoreCase = true)) urls.add(u)
                         }
                     }
                     if (urls.isEmpty()) continue

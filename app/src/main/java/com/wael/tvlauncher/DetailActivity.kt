@@ -577,6 +577,22 @@ class DetailActivity : Activity() {
         contentContainer.addView(actions)
     }
 
+
+    private fun formatWeatherDayLabel(index: Int, isoDate: String): String {
+        val cal = java.util.Calendar.getInstance()
+        try {
+            val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            val d = sdf.parse(isoDate)
+            if (d != null) cal.time = d
+        } catch (_: Throwable) { }
+        val dayName = java.text.SimpleDateFormat("EEEE", java.util.Locale("ar")).format(cal.time)
+        return when (index) {
+            0 -> "اليوم ($dayName)"
+            1 -> "غداً ($dayName)"
+            else -> dayName
+        }
+    }
+
     private fun renderWeatherPanel() {
         val locObj = readLocationJson()
         val cityName = locObj.optString("cityName", "أريحا")
@@ -778,11 +794,18 @@ class DetailActivity : Activity() {
                 val row = makeGlassCard(marginTopDp = 8)
                 row.orientation = LinearLayout.HORIZONTAL
                 row.gravity = Gravity.CENTER_VERTICAL
+                val isoDate = times.optString(i)
+                val dayLabel = formatWeatherDayLabel(i, isoDate)
                 val dayTv = TextView(this).apply {
-                    text = times.optString(i)
+                    text = dayLabel
                     setTextColor(Color.WHITE)
                     textSize = 16f
                     typeface = Typeface.DEFAULT_BOLD
+                }
+                val dateTv = TextView(this).apply {
+                    text = isoDate
+                    setTextColor(Color.rgb(150, 165, 190))
+                    textSize = 11f
                 }
                 val descTv = TextView(this).apply {
                     text = weatherLabel(codeArr?.optInt(i, 1) ?: 1)
@@ -798,6 +821,7 @@ class DetailActivity : Activity() {
                     gravity = Gravity.END
                 }
                 row.addView(dayTv, LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT))
+                row.addView(dateTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
                 row.addView(descTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(rangeTv)
                 makeCardFocusable(row, titleViews = listOf(dayTv), accentViews = listOf(rangeTv), subViews = listOf(descTv))

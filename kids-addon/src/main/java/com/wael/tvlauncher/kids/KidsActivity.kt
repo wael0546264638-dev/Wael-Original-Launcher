@@ -17,6 +17,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.SoundPool
 import android.media.PlaybackParams
 import android.net.Uri
 import android.os.Build
@@ -143,10 +144,10 @@ class KidsActivity : Activity() {
         LearnItem("★", "أصفر", "نجمة صفراء", "⭐", 0xFFFACC15.toInt()),
         LearnItem("◆", "برتقالي", "معيّن برتقالي", "🔶", 0xFFF97316.toInt()),
         LearnItem("♥", "وردي", "قلب وردي", "💗", 0xFFEC4899.toInt()),
-        LearnItem("⬟", "بنفسجي", "خماسي بنفسجي", "🟣", 0xFF8B5CF6.toInt()),
-        LearnItem("⬭", "فيروزي", "بيضاوي فيروزي", "💠", 0xFF06B6D4.toInt()),
-        LearnItem("◗", "ذهبي", "هلال ذهبي", "🌙", 0xFFF59E0B.toInt()),
-        LearnItem("⬡", "سماوي", "سداسي سماوي", "🧊", 0xFF38BDF8.toInt())
+        LearnItem("☀", "بنفسجي", "خماسي بنفسجي", "🟣", 0xFF8B5CF6.toInt()),
+        LearnItem("☾", "فيروزي", "بيضاوي فيروزي", "💠", 0xFF06B6D4.toInt()),
+        LearnItem("◆", "ذهبي", "هلال ذهبي", "🌙", 0xFFF59E0B.toInt()),
+        LearnItem("♥", "سماوي", "سداسي سماوي", "🧊", 0xFF38BDF8.toInt())
     )
 
     private val animalLearnList: List<LearnItem> get() = KidsDataEngine.animalLearningItems.map { a ->
@@ -183,6 +184,22 @@ class KidsActivity : Activity() {
 
     private val landmarkLearnList: List<LearnItem> get() = KidsDataEngine.landmarkLearningItems.map { l ->
         LearnItem(l.emoji, l.name, l.detail, l.emoji, l.colorHex)
+    }
+
+    private val insectLearnList: List<LearnItem> get() = KidsDataEngine.insectLearningItems.map { e ->
+        LearnItem(e.emoji, e.name, e.detail, e.emoji, e.colorHex)
+    }
+    private val birdLearnList: List<LearnItem> get() = KidsDataEngine.birdLearningItems.map { e ->
+        LearnItem(e.emoji, e.name, e.detail, e.emoji, e.colorHex)
+    }
+    private val seaLearnList: List<LearnItem> get() = KidsDataEngine.seaLearningItems.map { e ->
+        LearnItem(e.emoji, e.name, e.detail, e.emoji, e.colorHex)
+    }
+    private val householdLearnList: List<LearnItem> get() = KidsDataEngine.householdLearningItems.map { e ->
+        LearnItem(e.emoji, e.name, e.detail, e.emoji, e.colorHex)
+    }
+    private val schoolLearnList: List<LearnItem> get() = KidsDataEngine.schoolLearningItems.map { e ->
+        LearnItem(e.emoji, e.name, e.detail, e.emoji, e.colorHex)
     }
 
     private val richLearnTabs = setOf("animals", "fruits", "vegetables", "foods", "body", "space", "transport", "jobs", "landmarks")
@@ -262,7 +279,17 @@ class KidsActivity : Activity() {
         "quranfill" to "📖 أكمل الآية",
         "wuduorder" to "💧 ترتيب الوضوء",
         "firstletter" to "🔤 أول حرف",
-        "championship" to "🏆 بطولة النجوم"
+        "championship" to "🏆 بطولة النجوم",
+        "animalfood" to "🍖 حيوان وطعامه",
+        "animalhome" to "🏠 حيوان ومسكنه",
+        "opposites" to "↔️ الأضداد والمتضادات",
+        "timeclock" to "⏰ الوقت والساعة",
+        "naturesounds" to "🌿 أصوات الطبيعة",
+        "classify2" to "🥗 تصنيف الفواكه والخضروات",
+        "wherelive" to "🌍 أين يعيش الكائن؟",
+        "jobtools" to "🔧 اكتشف المهنة من أدواتها",
+        "kidpuzzle" to "🧩 الألغاز المصوّرة",
+        "mathpic" to "➕ حساب بالصور"
     )
 
     private fun getQuizBank(difficulty: String = "all", category: String = "all"): List<KidsDataEngine.QuizQuestion> =
@@ -271,6 +298,7 @@ class KidsActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
     private val rng = Random()
+    private var gameLocked = false
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var mainCol: LinearLayout
@@ -300,6 +328,8 @@ class KidsActivity : Activity() {
     private var isFullscreen = false
     private var isPlaying = false
     private var tts: TextToSpeech? = null
+    private var animalSoundPool: SoundPool? = null
+    private val animalSoundPoolIds = mutableMapOf<String, Int>()
     private var ttsReady = false
     private var cloudTtsPlayer: MediaPlayer? = null
     private var cloudTtsGen = 0
@@ -423,6 +453,7 @@ class KidsActivity : Activity() {
         storiesCatalog = try { loadStoriesWithCache() } catch (_: Throwable) { emptyList() }
         try { fetchOnlineStoriesAsync() } catch (_: Throwable) { }
         try { initTts() } catch (_: Throwable) { ttsReady = false }
+        try { initAnimalSoundPool() } catch (_: Throwable) { }
 
         val timerMins = try {
             KidsStore.getIntSafely(KidsStore.prefs(this), KidsStore.KEY_KIDS_TIMER_MINUTES, 30)
@@ -1078,7 +1109,7 @@ class KidsActivity : Activity() {
             HomeCard(KidsSection.ARCHIVE, "📖", "اقرأ لي يا ماما", "المكتبة الخضراء ومكتبة سمير صفحة بصفحة", COL_TEAL, COL_TEAL_DEEP),
             HomeCard(KidsSection.LEARNING, "🔤", "الصفحات التفاعلية", "الحروف، الأرقام، الفضاء، الحيوانات بالصوت", COL_EMERALD, COL_EMERALD_DEEP),
             HomeCard(KidsSection.QURAN, "🌙", "معلم القرآن الصغير", "جزء عمّ والمعوذات مع تكرار الآية بالمنشاوي", COL_PURPLE, COL_PURPLE_DEEP),
-            HomeCard(KidsSection.GAMES, "🎮", "ألعاب الذكاء (٢٢ لعبة)", "الذاكرة، الرياضيات، الوضوء، بطولة النجوم", COL_ROSE, COL_ROSE_DEEP),
+            HomeCard(KidsSection.GAMES, "🎮", "ألعاب الذكاء (٣٢+ لعبة)", "الذاكرة، الرياضيات، الوضوء، بطولة النجوم", COL_ROSE, COL_ROSE_DEEP),
             HomeCard(KidsSection.VIDEOS, "🎬", "فيديوهات آمنة", "تعليمية، دينية وقصصية مباشرة بدون إعلانات", 0xFF0284C7.toInt(), 0xFF0C4A6E.toInt())
         )
 
@@ -2762,6 +2793,11 @@ class KidsActivity : Activity() {
         "transport" -> transportLearnList
         "jobs" -> jobsLearnList
         "landmarks" -> landmarkLearnList
+        "insects" -> insectLearnList
+        "birds" -> birdLearnList
+        "sea" -> seaLearnList
+        "household" -> householdLearnList
+        "school" -> schoolLearnList
         "islam" -> islamLearnList
         else -> arabicLetters
     }
@@ -2834,7 +2870,12 @@ class KidsActivity : Activity() {
         val triggered = java.util.concurrent.atomic.AtomicBoolean(false)
         val triggerRealSound = {
             if (triggered.compareAndSet(false, true)) {
-                playAnimalSoundFileNow(entry, mySfxGen)
+                if (animalSoundPoolIds.containsKey(entry.id)) {
+                    playAnimalSoundPool(entry.id)
+                    controlStatusTxt.text = "🔊 صوت ${entry.name} (0ms)!"
+                } else {
+                    playAnimalSoundFileNow(entry, mySfxGen)
+                }
             }
         }
         controlStatusTxt.text = "${entry.emoji} ${entry.name} — ${entry.sound} (جارٍ تشغيل الصوت الحقيقي...)"
@@ -2876,6 +2917,11 @@ class KidsActivity : Activity() {
                 "transport" to "🚗 وسائل النقل",
                 "jobs" to "🩺 المهن",
                 "landmarks" to "🕌 المعالم",
+                "insects" to "🐛 الحشرات",
+                "birds" to "🦅 الطيور",
+                "sea" to "🌊 عالم البحار",
+                "household" to "🏠 أدوات المنزل",
+                "school" to "📚 أدوات المدرسة",
                 "islam" to "🤲 الوضوء والصلاة"
             ).forEach { (id, lbl) ->
                 val chip = makeCompactChip(lbl, COL_EMERALD_DEEP, learnTab == id) {
@@ -3673,6 +3719,16 @@ class KidsActivity : Activity() {
             "wuduorder" -> renderWuduOrderGame(stage)
             "firstletter" -> renderExtraGame(stage, "firstletter")
             "championship" -> renderExtraGame(stage, "championship")
+            "animalfood" -> renderExtraGame(stage, "animalfood")
+            "animalhome" -> renderExtraGame(stage, "animalhome")
+            "opposites" -> renderExtraGame(stage, "opposites")
+            "timeclock" -> renderExtraGame(stage, "timeclock")
+            "naturesounds" -> renderExtraGame(stage, "naturesounds")
+            "classify2" -> renderExtraGame(stage, "classify2")
+            "wherelive" -> renderExtraGame(stage, "wherelive")
+            "jobtools" -> renderExtraGame(stage, "jobtools")
+            "kidpuzzle" -> renderExtraGame(stage, "kidpuzzle")
+            "mathpic" -> renderExtraGame(stage, "mathpic")
             else -> renderMemoryGame(stage)
         }
         root.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -4077,6 +4133,10 @@ class KidsActivity : Activity() {
 
         fun playSoundOnly(entry: KidsDataEngine.AnimalLearnEntry) {
             stopSpeechOnly()
+            if (animalSoundPoolIds.containsKey(entry.id)) {
+                playAnimalSoundPool(entry.id)
+                return
+            }
             val myGen = animalSfxGen
             KidsDataEngine.fetchAnimalSoundFileAsync(this, entry.id, entry.soundUrls, searchQuery = entry.id) { sfxFile ->
                 handler.post {
@@ -4295,20 +4355,23 @@ class KidsActivity : Activity() {
             }
             val isEmojiOption = kind in setOf("shadow", "odd", "colors", "shapes")
             options.forEachIndexed { idx, opt ->
-                val base = colors[idx % colors.size]
+                val base = if (kind == "colors" || kind == "shapes") colorForSymbol(opt) else colors[idx % colors.size]
                 lateinit var b: TextView
                 b = makeBounceBtn(
                     opt,
                     base,
                     KidsRes.mixColor(base, Color.BLACK, 0.3f)
                 ) {
+                    if (gameLocked) return@makeBounceBtn
                     if (idx == correctIdx) {
                         wins++
                         feedback.text = "🌟 ممتاز! إجابة صحيحة (نجوم: ${toEastern(wins.toString())})"
                         feedback.setTextColor(COL_EMERALD)
                         speakArabic("ممتاز! إجابة صحيحة")
                         addStars(1, "إجابة صحيحة في اللعبة!")
+                        gameLocked = true
                         handler.postDelayed({
+                            gameLocked = false
                             if (!isFinishing && !isDestroyed && currentSection == KidsSection.GAMES && activeGameTab == kind && roundToken == token) nextRound()
                         }, 1500L)
                     } else {
@@ -4603,6 +4666,51 @@ class KidsActivity : Activity() {
                 val (emo, _, word) = triple
                 ExtraQ("🔤 أول حرف في الكلمة", emo, "بأي حرف تبدأ كلمة «$word»؟", opts.shuffled(rng), opts.first(), "بأي حرف تبدأ كلمة $word؟")
             }
+            "animalfood" -> {
+                val pairs = listOf("🦁" to "لحم", "🐘" to "نباتات", "🐼" to "خيزران", "🐒" to "موز")
+                val (emo, food) = pairs[round % pairs.size]
+                ExtraQ("🍖 حيوان وطعامه", emo, "ما هو طعام ${emo} المفضل؟", listOf(food, "عشب", "سمك", "فواكه").distinct().shuffled(rng), food, "ما طعام الحيوان؟")
+            }
+            "animalhome" -> {
+                val pairs = listOf("🐟" to "البحر", "camel".toCharArray().let { "🐪" } to "الصحراء", "🐻" to "الغابة", "🐧" to "الجليد")
+                val (emo, home) = pairs[round % pairs.size]
+                ExtraQ("🏠 حيوان ومسكنه", emo, "أين يعيش ${emo}؟", listOf(home, "البيت", "البيت", "الجبل").distinct().shuffled(rng), home, "أين يعيش الحيوان؟")
+            }
+            "opposites" -> {
+                val pairs = listOf("كبير" to "صغير", "حار" to "بارد", "سريع" to "بطيء", "فوق" to "تحت", "ليل" to "نهار")
+                val (a, b) = pairs[round % pairs.size]
+                ExtraQ("↔️ الأضداد والمتضادات", a, "ما هو ضد «$a»؟", listOf(b, "متوسط", "مماثل", "آخر").shuffled(rng), b, "ما ضد $a؟")
+            }
+            "timeclock" -> {
+                val h = 1 + rng.nextInt(12)
+                ExtraQ("⏰ الوقت والساعة", "🕐", "إذا أشار عقرب الساعات إلى ${toEastern(h.toString())}، كم الساعة؟", listOf(toEastern(h.toString()), toEastern(((h%12)+1).toString()), toEastern(((h+2)%12+1).toString()), toEastern(((h+3)%12+1).toString())).shuffled(rng), toEastern(h.toString()), "كم الساعة؟")
+            }
+            "naturesounds" -> {
+                val pairs = listOf("🌧️" to "مطر", "🌬️" to "رياح", "🌊" to "أمواج", "🐦" to "تغريد", "🔥" to "تصدع")
+                val (emo, snd) = pairs[round % pairs.size]
+                ExtraQ("🌿 أصوات الطبيعة", emo, "أي صوت يصدر من ${emo}؟", listOf(snd, "صمت", "ضوضاء", "موسيقى").shuffled(rng), snd, "أي صوت؟")
+            }
+            "classify2" -> {
+                val (item, cat) = listOf("🍎" to "فاكهة", "🥕" to "خضار", "🍌" to "فاكهة", "🥦" to "خضار")[round % 4]
+                ExtraQ("🥗 تصنيف الفواكه والخضروات", item, "إلى أي مجموعة ينتمي $item؟", listOf("فاكهة", "خضار", "حيوان", "مركبة"), cat, "تصنيف")
+            }
+            "wherelive" -> {
+                val pairs = listOf("🐟" to "البحر", "camel".let { "🐪" } to "الصحراء", "🐻" to "الغابة", "🐧" to "الجليد")
+                val (emo, place) = pairs[round % pairs.size]
+                ExtraQ("🌍 أين يعيش الكائن؟", emo, "أين يعيش ${emo}؟", listOf(place, "البيت", "المدرسة", "الفضاء").shuffled(rng), place, "أين يعيش؟")
+            }
+            "jobtools" -> {
+                val pairs = listOf("🔧" to "ميكانيكي", "✂️" to "خياط", "🍳" to "طباخ", "📚" to "معلم")
+                val (tool, job) = pairs[round % pairs.size]
+                ExtraQ("🔧 اكتشف المهنة من أدواتها", tool, "أي مهنة تستخدم ${tool}؟", listOf(job, "طبيب", "شرطي", "فلاح").shuffled(rng), job, "أي مهنة؟")
+            }
+            "kidpuzzle" -> {
+                ExtraQ("🧩 الألغاز المصوّرة", "❓", "ما الشيء الذي له أربع أرجل ولا يمشي؟", listOf("الطاولة", "الكلب", "السيارة", "الشجرة"), "الطاولة", "لغز")
+            }
+            "mathpic" -> {
+                val a = 1 + rng.nextInt(5); val b = 1 + rng.nextInt(5)
+                ExtraQ("➕ حساب بالصور", "🍎".repeat(a) + " + " + "🍏".repeat(b), "كم يساوي ${toEastern(a.toString())} + ${toEastern(b.toString())}؟", listOf(toEastern((a+b).toString()), toEastern((a+b+1).toString()), toEastern((a+b-1).toString()), toEastern((a+b+2).toString())).shuffled(rng), toEastern((a+b).toString()), "حساب")
+            }
             else -> {
                 val pool = listOf("compare", "math", "classify", "prophets", "spacequiz", "quranfill", "firstletter")
                 buildQuestion(pool[round % pool.size]).copy(badge = "🏆 بطولة النجوم الشاملة")
@@ -4643,6 +4751,7 @@ class KidsActivity : Activity() {
                         setPadding(dp(12), dp(14), dp(12), dp(14))
                         applyBounceFocus(this, cols[(rIdx * 2 + cIdx) % cols.size], selected = false)
                         setOnClickListener {
+                            if (gameLocked) return@setOnClickListener
                             if (opt == q.correct) {
                                 wins++
                                 round++
@@ -4650,7 +4759,9 @@ class KidsActivity : Activity() {
                                 fbTv.setTextColor(COL_EMERALD)
                                 speakArabic("أحسنت يا بطل! إجابة رائعة")
                                 if (wins % 3 == 0) addStars(3, "إنجاز رائع في ${q.badge}!")
+                                gameLocked = true
                                 handler.postDelayed({
+                                    gameLocked = false
                                     if (activeGameTab == kind && currentSection == KidsSection.GAMES) showRound()
                                 }, 1250L)
                             } else {
@@ -5285,9 +5396,30 @@ class KidsActivity : Activity() {
         KidsDataEngine.refreshCloudTriviaBonusAsync(this)
     }
 
+    private fun initAnimalSoundPool() {
+        animalSoundPool = SoundPool.Builder().setMaxStreams(4).build()
+        val pool = animalSoundPool ?: return
+        // Load any bundled animal_<id>.mp3 from res/raw (0ms playback).
+        KidsDataEngine.animalLearningItems.forEach { entry ->
+            try {
+                val resId = resources.getIdentifier("animal_${entry.id}", "raw", packageName)
+                if (resId != 0) {
+                    val sid = pool.load(this, resId, 1)
+                    animalSoundPoolIds[entry.id] = sid
+                }
+            } catch (_: Throwable) { }
+        }
+    }
+
+    private fun playAnimalSoundPool(id: String) {
+        val pool = animalSoundPool ?: return
+        val sid = animalSoundPoolIds[id] ?: return
+        try { pool.play(sid, 1f, 1f, 1, 0, 1f) } catch (_: Throwable) { }
+    }
+
     private fun initTts() {
         try {
-            tts = TextToSpeech(this) { status ->
+            val onInit = TextToSpeech.OnInitListener { status ->
                 if (status == TextToSpeech.SUCCESS) {
                     val res = tts?.setLanguage(Locale("ar"))
                     ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
@@ -5295,15 +5427,17 @@ class KidsActivity : Activity() {
                         val bestArVoice = tts?.voices
                             ?.filter { it.locale.language == "ar" }
                             ?.sortedByDescending { it.quality }
-                            ?.firstOrNull()
+                            ?.firstOrNull { it.name.contains("google", ignoreCase = true) }
+                            ?: tts?.voices?.filter { it.locale.language == "ar" }?.sortedByDescending { it.quality }?.firstOrNull()
                         if (bestArVoice != null) {
                             try { tts?.voice = bestArVoice } catch (_: Throwable) { }
                         }
                     }
                     tts?.setSpeechRate(0.88f)
-                    tts?.setPitch(1.03f)
+                    tts?.setPitch(1.05f)
                 }
             }
+            tts = try { TextToSpeech(this, onInit, "com.google.android.tts") } catch (_: Throwable) { TextToSpeech(this, onInit) }
         } catch (_: Throwable) { ttsReady = false }
     }
 
@@ -5460,6 +5594,26 @@ class KidsActivity : Activity() {
     // ---------------------------------------------------------------------------------------------
     // UI HELPERS
     // ---------------------------------------------------------------------------------------------
+    private fun colorForSymbol(sym: String): Int = when (sym) {
+        "🔴" -> 0xFFEF4444.toInt()
+        "🟢" -> 0xFF10B981.toInt()
+        "🔵" -> 0xFF3B82F6.toInt()
+        "🟡" -> 0xFFFACC15.toInt()
+        "🟠" -> 0xFFF97316.toInt()
+        "🟣" -> 0xFF8B5CF6.toInt()
+        "⚫" -> 0xFF1F2937.toInt()
+        "⚪" -> 0xFFF8FAFC.toInt()
+        "🔺", "▲" -> 0xFFEF4444.toInt()
+        "🟦", "■" -> 0xFF3B82F6.toInt()
+        "⭐", "★" -> 0xFFFACC15.toInt()
+        "❤️", "♥" -> 0xFFEC4899.toInt()
+        "🔶", "◆" -> 0xFFF97316.toInt()
+        "●" -> 0xFF10B981.toInt()
+        "☀" -> 0xFF8B5CF6.toInt()
+        "☾" -> 0xFF06B6D4.toInt()
+        else -> COL_TEAL_DEEP
+    }
+
     private fun makeBounceBtn(label: String, c1: Int, c2: Int, onClick: () -> Unit): TextView = TextView(this).apply {
         text = label
         textSize = 13f

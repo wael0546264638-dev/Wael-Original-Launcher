@@ -1592,7 +1592,10 @@ object KidsDataEngine {
     // 4B. NATURAL ARABIC NEURAL TTS STREAMER (Google Translate TTS Cloud MP3 + Disk Cache + 0.90x Speed)
     // ---------------------------------------------------------------------------------------------
     fun splitArabicIntoTtsChunks(text: String, maxLen: Int = 140): List<String> {
-        val cleaned = text.replace(Regex("\\s+"), " ").trim()
+        // Strip emoji and collapse punctuation so TTS engines don't read stray symbols.
+        val noEmoji = text.replace(Regex("[\p{So}\p{Cn}\p{Co}]"), " ")
+        val collapsed = noEmoji.replace(Regex("[،؛:]{2,}"), "،").replace(Regex("[.]{2,}"), ".")
+        val cleaned = collapsed.replace(Regex("\\s+"), " ").trim()
         if (cleaned.isBlank()) return emptyList()
         if (cleaned.length <= maxLen) return listOf(cleaned)
         val rawParts = cleaned.split(Regex("(?<=[.؟!،؛:])\\s+")).filter { it.isNotBlank() }
@@ -2349,6 +2352,81 @@ object KidsDataEngine {
         val colorHex: Int
     )
 
+    val insectLearningItems: List<SimpleLearnEntry> = listOf(
+        SimpleLearnEntry("🐝", "نحلة", "تصنع العسل وتلقح الأزهار", 0xFFF59E0B.toInt()),
+        SimpleLearnEntry("🦋", "فراشة", "حشرة جميلة ملوّنة تحب الزهور", 0xFFA855F7.toInt()),
+        SimpleLearnEntry("🐜", "نملة", "حشرة مجتهدة تعمل في مجموعات", 0xFF7C2D12.toInt()),
+        SimpleLearnEntry("🐞", "خنفساء", "حشرة حمراء بنقاط سوداء", 0xFFDC2626.toInt()),
+        SimpleLearnEntry("🦗", "جندب", "يقفز ويُصدر صوتاً في الليل", 0xFF16A34A.toInt()),
+        SimpleLearnEntry("🕷️", "عنكبوت", "ينسج بيتاً من الخيوط", 0xFF1F2937.toInt()),
+        SimpleLearnEntry("🦟", "بعوضة", "حشرة صغيرة تطير ليلاً", 0xFF64748B.toInt()),
+        SimpleLearnEntry("🐛", "يرقة", "تتحول إلى فراشة جميلة", 0xFF059669.toInt()),
+        SimpleLearnEntry("🪲", "خنفساء واقية", "حشرة سوداء لامعة", 0xFF334155.toInt()),
+        SimpleLearnEntry("🪰", "ذبابة", "حشرة تطير بسرعة", 0xFF78350F.toInt()),
+        SimpleLearnEntry("🪳", "صرصور", "حشرة تعيش في الأماكن الدافئة", 0xFF92400E.toInt()),
+        SimpleLearnEntry("🦪", "محار", "كائن بحري له صدفة", 0xFF0D9488.toInt())
+    )
+
+    val birdLearningItems: List<SimpleLearnEntry> = listOf(
+        SimpleLearnEntry("🦅", "صقر", "طائر سريع حاد البصر", 0xFFD97706.toInt()),
+        SimpleLearnEntry("🦉", "بومة", "طائر ليلي حكيم", 0xFF78350F.toInt()),
+        SimpleLearnEntry("🦜", "ببغاء", "طائر ملوّن يقلد الكلمات", 0xFF16A34A.toInt()),
+        SimpleLearnEntry("🦚", "طاووس", "طائر جميل ينشر ريشه", 0xFF0D9488.toInt()),
+        SimpleLearnEntry("🦢", "بجعة", "طائر أبيض يسبح على البحيرة", 0xFFE2E8F0.toInt()),
+        SimpleLearnEntry("🐧", "بطريق", "طائر لا يطير يحب الثلج", 0xFF0F172A.toInt()),
+        SimpleLearnEntry("🦆", "بطة", "تحب السباحة في البحيرات", 0xFF06B6D4.toInt()),
+        SimpleLearnEntry("🐓", "ديك", "يُعلن طلوع الفجر", 0xFFE11D48.toInt()),
+        SimpleLearnEntry("🕊️", "حمامة", "رمز السلام والهدوء", 0xFF94A3B8.toInt()),
+        SimpleLearnEntry("🐦", "عصفور", "طائر صغير يُغرّد", 0xFF0EA5E9.toInt()),
+        SimpleLearnEntry("🦩", "فلامنغو", "طائر وردي طويل الساق", 0xFFEC4899.toInt()),
+        SimpleLearnEntry("🦅", "نسّر", "طائر جارح كبير", 0xFF78350F.toInt())
+    )
+
+    val seaLearningItems: List<SimpleLearnEntry> = listOf(
+        SimpleLearnEntry("🐟", "سمكة", "تسبح وتتنفس بالخياشيم", 0xFF0284C7.toInt()),
+        SimpleLearnEntry("🐬", "دولفين", "حيوان بحري ذكي", 0xFF2563EB.toInt()),
+        SimpleLearnEntry("🐋", "حوت", "أكبر حيوان في المحيطات", 0xFF1D4ED8.toInt()),
+        SimpleLearnEntry("🦈", "قرش", "سباح ماهر في المحيطات", 0xFF475569.toInt()),
+        SimpleLearnEntry("🐙", "أخطبوط", "له ثمانية أذرع", 0xFF7E22CE.toInt()),
+        SimpleLearnEntry("🦀", "سلطعون", "له مخالب قوية", 0xFFDC2626.toInt()),
+        SimpleLearnEntry("🦞", "جراد بحر", "كائن بحري لذيذ", 0xFFEA580C.toInt()),
+        SimpleLearnEntry("🪼", "قنديل بحر", "كائن شفاف يسبح", 0xFF6366F1.toInt()),
+        SimpleLearnEntry("🐚", "صدفة", "بيت صغير للملوك", 0xFFEAB308.toInt()),
+        SimpleLearnEntry("🪸", "مرجان", "تجمّعات بحرية ملوّنة", 0xFFEC4899.toInt()),
+        SimpleLearnEntry("🦑", "حبار", "كائن بحري سريع", 0xFF7C3AED.toInt()),
+        SimpleLearnEntry("🦐", "روبيان", "كائن بحري صغير", 0xFFF97316.toInt())
+    )
+
+    val householdLearningItems: List<SimpleLearnEntry> = listOf(
+        SimpleLearnEntry("🪑", "كرسي", "نجلس عليه للراحة", 0xFFA16207.toInt()),
+        SimpleLearnEntry("🛏️", "سرير", "ننام عليه في الليل", 0xFF7C3AED.toInt()),
+        SimpleLearnEntry("🪟", "نافذة", "ندخل بها الضوء والهواء", 0xFF0EA5E9.toInt()),
+        SimpleLearnEntry("🚪", "باب", "ندخل ونخرج منه", 0xFF92400E.toInt()),
+        SimpleLearnEntry("💡", "مصباح", "ينير الغرفة في الظلام", 0xFFF59E0B.toInt()),
+        SimpleLearnEntry("🧹", "ممسحة", "ننظف بها الأرض", 0xFF16A34A.toInt()),
+        SimpleLearnEntry("🧺", "سلة", "نضع فيها الملابس", 0xFFEC4899.toInt()),
+        SimpleLearnEntry("🪞", "مرآة", "نرى فيها صورتنا", 0xFF64748B.toInt()),
+        SimpleLearnEntry("⏰", "ساعة حائط", "تخبرنا بالوقت", 0xFF0D9488.toInt()),
+        SimpleLearnEntry("📺", "تلفاز", "نشاهد فيه البرامج", 0xFF1D4ED8.toInt()),
+        SimpleLearnEntry("🧊", "ثلاجة", "تحفظ الطعام بارداً", 0xFF06B6D4.toInt()),
+        SimpleLearnEntry("🍳", "فرن", "نطهو فيه الطعام", 0xFFEA580C.toInt())
+    )
+
+    val schoolLearningItems: List<SimpleLearnEntry> = listOf(
+        SimpleLearnEntry("✏️", "قلم", "نكتب به في الدفتر", 0xFF3B82F6.toInt()),
+        SimpleLearnEntry("📐", "مسطرة", "نقيس بها الأطوال", 0xFF10B981.toInt()),
+        SimpleLearnEntry("📏", "ممحاة", "نمحو بها الأخطاء", 0xFFEC4899.toInt()),
+        SimpleLearnEntry("📚", "كتاب", "نقرأ فيه ونتعلم", 0xFFF59E0B.toInt()),
+        SimpleLearnEntry("🎒", "حقيبة", "نحمل فيها الكتب", 0xFFEA580C.toInt()),
+        SimpleLearnEntry("✂️", "مقص", "نقطع به الورق", 0xFF64748B.toInt()),
+        SimpleLearnEntry("🎨", "ألوان", "نرسم بها لوحات", 0xFF7C3AED.toInt()),
+        SimpleLearnEntry("🧮", "عداد", "نعدّ به الأرقام", 0xFF0D9488.toInt()),
+        SimpleLearnEntry("📌", "دبوس", "نثبت به الأوراق", 0xFFDC2626.toInt()),
+        SimpleLearnEntry("📎", "مشبك", "نربط به الأوراق", 0xFF0EA5E9.toInt()),
+        SimpleLearnEntry("🗂️", "ملف", "نحفظ فيه الأوراق", 0xFF92400E.toInt()),
+        SimpleLearnEntry("🖥️", "كمبيوتر", "جهاز للتعلم والعمل", 0xFF334155.toInt())
+    )
+
     val islamAndWuduSteps: List<IslamStepEntry> = listOf(
         // 5 Pillars of Islam
         IslamStepEntry("رُكن ١", "☝️", "الشهادتان", "أشهد أن لا إله إلا الله وأشهد أن محمداً رسول الله", "pillar", 0xFF059669.toInt()),
@@ -2980,15 +3058,28 @@ object KidsDataEngine {
                 return
             }
         }
+        val safeName = emoji.hashCode().toString()
+        val diskDir = File(context.cacheDir, "kids_cardicons_v1").apply { mkdirs() }
+        val diskFile = File(diskDir, "$safeName.png")
         networkExec.execute {
             var bmp: Bitmap? = null
-            for (url in listOf(twemojiPngUrl(emoji), openMojiPngUrl(emoji))) {
-                val bytes = httpGetBytes(url, timeoutMs = 6500)
-                if (bytes != null && bytes.size > 128) {
-                    bmp = decodeSampled(bytes, 144, 144)
-                    if (bmp != null) break
+            try {
+                if (diskFile.exists() && diskFile.length() > 128L) {
+                    bmp = decodeSampled(diskFile.readBytes(), 144, 144)
                 }
-            }
+                if (bmp == null) {
+                    for (url in listOf(twemojiPngUrl(emoji), openMojiPngUrl(emoji))) {
+                        val bytes = httpGetBytes(url, timeoutMs = 6500)
+                        if (bytes != null && bytes.size > 128) {
+                            bmp = decodeSampled(bytes, 144, 144)
+                            if (bmp != null) {
+                                try { FileOutputStream(diskFile).use { it.write(bytes) } } catch (_: Throwable) { }
+                                break
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) { }
             if (bmp != null) bitmapCache.put(key, bmp)
             onLoaded(bmp)
         }
