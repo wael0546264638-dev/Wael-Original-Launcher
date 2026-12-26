@@ -368,6 +368,7 @@ class KidsActivity : Activity() {
     private var archiveListCol: LinearLayout? = null
     private var archiveImage: ImageView? = null
     private var archiveImageLeft: ImageView? = null
+    private var archiveZoom: Float = 1.0f
     private var archiveStatusTv: TextView? = null
     private var archivePageTv: TextView? = null
 
@@ -680,7 +681,9 @@ class KidsActivity : Activity() {
         }
         barScroll.addView(controlsBar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        topActionBarWrap.addView(barScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // Move the unified control buttons into the top header bar, next to the exit button.
+        headerBar.addView(barScroll, headerBar.indexOfChild(exitBtn))
+
         topActionBarWrap.addView(controlStatusTxt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         mainCol.addView(topActionBarWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -2287,6 +2290,18 @@ class KidsActivity : Activity() {
                 showArchiveBookPickerDialog()
             }
             topRow.addView(pickBookBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
+            val zoomInBtn = makeBounceBtn("🔍+", COL_TEAL, COL_TEAL_DEEP) {
+                archiveZoom = (archiveZoom * 1.25f).coerceAtMost(3.0f)
+                archiveImage?.scaleX = archiveZoom
+                archiveImage?.scaleY = archiveZoom
+            }
+            topRow.addView(zoomInBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+            val zoomOutBtn = makeBounceBtn("🔍-", COL_TEAL, COL_TEAL_DEEP) {
+                archiveZoom = (archiveZoom / 1.25f).coerceAtLeast(0.5f)
+                archiveImage?.scaleX = archiveZoom
+                archiveImage?.scaleY = archiveZoom
+            }
+            topRow.addView(zoomOutBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
             val bookLabel = TextView(this).apply {
                 text = archiveBook?.title ?: "اضغط «اختيار الكتاب» — ◄ التالية  |  ► السابقة  |  OK ملء الشاشة"
                 textSize = 13f
@@ -2346,6 +2361,8 @@ class KidsActivity : Activity() {
         }
         val pageImg = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
+            scaleX = archiveZoom
+            scaleY = archiveZoom
             setPadding(dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4))
         }
         archiveImage = pageImg
@@ -2457,6 +2474,7 @@ class KidsActivity : Activity() {
 
     private fun openArchiveBook(book: KidsDataEngine.ArchiveBook, startPage: Int = 0) {
         archiveBook = book
+        archiveZoom = 1.0f
         archivePageIdx = startPage.coerceAtLeast(0)
         archivePageCount = 0
         archiveShownPageKey = ""
@@ -2531,6 +2549,10 @@ class KidsActivity : Activity() {
             archiveShownPageKey = key
             archivePin(key, cached)
             archiveImage?.setImageBitmap(cached)
+            archiveImage?.scaleX = archiveZoom
+            archiveImage?.scaleY = archiveZoom
+            archiveImage?.pivotX = (archiveImage?.width ?: 0) / 2f
+            archiveImage?.pivotY = (archiveImage?.height ?: 0) / 2f
             archiveStatusTv?.visibility = View.GONE
             preloadArchiveNeighbor(book.identifier, safeIdx + 1)
             preloadArchiveNeighbor(book.identifier, safeIdx + 2)
@@ -2557,6 +2579,8 @@ class KidsActivity : Activity() {
                     archiveShownPageKey = key
                     archivePin(key, bmp)
                     archiveImage?.setImageBitmap(bmp)
+                    archiveImage?.scaleX = archiveZoom
+                    archiveImage?.scaleY = archiveZoom
                     archiveStatusTv?.visibility = View.GONE
                     preloadArchiveNeighbor(book.identifier, safeIdx + 1)
                     preloadArchiveNeighbor(book.identifier, safeIdx + 2)
@@ -3039,6 +3063,7 @@ class KidsActivity : Activity() {
                 textSize = 23f
                 typeface = loadArabicReaderFont()
                 gravity = Gravity.CENTER
+                alpha = 1.0f
                 setTextColor(COL_GOLD)
                 setPadding(dp(16), dp(20), dp(16), dp(18))
             })
@@ -3097,6 +3122,7 @@ class KidsActivity : Activity() {
                     gravity = Gravity.CENTER
                     setLineSpacing(dpF(9f), 1.35f)
                     setTextColor(Color.WHITE)
+                    alpha = 1.0f
                     setShadowLayer(4f, 0f, 1.5f, 0xCC000000.toInt())
                     setPadding(dp(6), dp(4), dp(6), dp(4))
                     isFocusable = true
@@ -3260,6 +3286,9 @@ class KidsActivity : Activity() {
             currentSurahAyahs = fallbackSurahAyahs[info.number].orEmpty()
         }
         renderQuran()
+        if (currentSurahAyahs.isNotEmpty()) {
+            controlStatusTxt.text = "📖 ${info.name} • ${toEastern(currentSurahAyahs.size.toString())} آية"
+        }
         if (currentSurahAyahs.isNotEmpty() && autoPlay) {
             playQuranAyah(currentAyahIdx)
         }
@@ -3273,6 +3302,7 @@ class KidsActivity : Activity() {
                         if (!isFinishing && !isDestroyed && currentSection == KidsSection.QURAN && currentSurah.number == info.number) {
                             currentSurahAyahs = fetched
                             renderQuran()
+                            controlStatusTxt.text = "📖 ${info.name} • ${toEastern(currentSurahAyahs.size.toString())} آية"
                             if (autoPlay && !isPlaying) playQuranAyah(currentAyahIdx)
                         }
                     }

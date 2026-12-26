@@ -1226,7 +1226,12 @@ object KidsDataEngine {
         // Strictly ban Wikimedia Commons / Wikipedia random photos in Stories.
         // Only load authentic direct book-page illustrations (Global Storybooks / Hindawi / Archive.org).
         // Religious/Prophets stories render exclusively inside the ornate Islamic glass card with vector canvas.
-        if (category == "religious" && !sceneQuery.startsWith("archive_page:")) {
+        // Religious stories may still carry authentic illustrated pages (e.g. Comic-Time quran stories).
+        // Block only when there is no trusted direct illustration URL; otherwise render the canvas backdrop.
+        val hasTrustedIllustration = directUrl.startsWith("https://") || sceneQuery.startsWith("https://") ||
+            sceneQuery.startsWith("archive_page:") || sceneQuery.startsWith("archive:") ||
+            sceneQuery.startsWith("bloom:") || sceneQuery.startsWith("gsb:")
+        if (category == "religious" && !hasTrustedIllustration) {
             onLoaded(null)
             return
         }
