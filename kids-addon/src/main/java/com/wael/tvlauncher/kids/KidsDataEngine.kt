@@ -55,6 +55,7 @@ object KidsDataEngine {
         val emoji: String,
         val paragraphs: List<String>,
         val sceneQueries: List<String> = emptyList(),
+        val imageUrls: List<String> = emptyList(),
         val imageUrl: String = "",
         val audioUrls: List<String> = emptyList(),
         val isCloud: Boolean = false
@@ -760,6 +761,8 @@ object KidsDataEngine {
                 if (paras.isEmpty()) continue
                 val qArr = o.optJSONArray("sceneQueries")
                 val qs = if (qArr != null) (0 until qArr.length()).mapNotNull { qArr.optString(it).takeIf { t -> t.isNotBlank() } } else emptyList()
+                val iArr = o.optJSONArray("imageUrls")
+                val ius = if (iArr != null) (0 until iArr.length()).mapNotNull { iArr.optString(it).takeIf { t -> t.isNotBlank() } } else qs
                 val aArr = o.optJSONArray("audioUrls")
                 val aus = if (aArr != null) (0 until aArr.length()).mapNotNull { aArr.optString(it).takeIf { t -> t.isNotBlank() } } else emptyList()
                 out.add(
@@ -767,7 +770,7 @@ object KidsDataEngine {
                         id = o.optString("id"), category = o.optString("category"),
                         title = o.optString("title"), moral = o.optString("moral"),
                         emoji = o.optString("emoji", "📖"), paragraphs = paras,
-                        sceneQueries = qs, imageUrl = o.optString("imageUrl", ""),
+                        sceneQueries = qs, imageUrls = ius, imageUrl = o.optString("imageUrl", ""),
                         audioUrls = aus, isCloud = true
                     )
                 )
@@ -777,9 +780,16 @@ object KidsDataEngine {
         return out
     }
 
+    /** Returns true only when the story has at least one real HTTP image URL (no empty/green backdrop). */
+    fun hasRealStoryImages(story: KidsStory): Boolean {
+        if (story.imageUrl.startsWith("https://")) return true
+        if (story.imageUrls.any { it.startsWith("https://") }) return true
+        return story.sceneQueries.any { it.startsWith("https://") }
+    }
+
     fun getCachedStories(context: Context, category: String): List<KidsStory> {
         val assetCatalog = try { loadStoryCatalogFromAssets(context) } catch (_: Throwable) { emptyList() }
-        val base = (assetCatalog + starterStories + curatedPlusStories).filter { it.category == category }.distinctBy { it.id }
+        val base = (assetCatalog + starterStories + curatedPlusStories).filter { it.category == category && hasRealStoryImages(it) }.distinctBy { it.id }
         val prefs = context.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
         val raw = prefs.getString("$KEY_CACHED_STORIES_PREFIX$category", null) ?: return base
         return try {
@@ -793,6 +803,8 @@ object KidsDataEngine {
                 if (paras.isEmpty()) null else {
                     val qArr = o.optJSONArray("sceneQueries")
                     val qs = if (qArr != null) (0 until qArr.length()).mapNotNull { qArr.optString(it).takeIf { s -> s.isNotBlank() } } else emptyList()
+                    val iArr = o.optJSONArray("imageUrls")
+                    val ius = if (iArr != null) (0 until iArr.length()).mapNotNull { iArr.optString(it).takeIf { s -> s.isNotBlank() } } else qs
                     val aArr = o.optJSONArray("audioUrls")
                     val aus = if (aArr != null) (0 until aArr.length()).mapNotNull { aArr.optString(it).takeIf { s -> s.isNotBlank() } } else emptyList()
                     KidsStory(
@@ -803,13 +815,14 @@ object KidsDataEngine {
                         emoji = o.optString("emoji", "📖"),
                         paragraphs = paras,
                         sceneQueries = qs,
+                        imageUrls = ius,
                         imageUrl = o.optString("imageUrl", ""),
                         audioUrls = aus,
                         isCloud = true
                     )
                 }
             }
-            (base + extras).distinctBy { it.id }
+            (base + extras).filter { hasRealStoryImages(it) }.distinctBy { it.id }
         } catch (_: Throwable) {
             base
         }
@@ -2821,7 +2834,9 @@ object KidsDataEngine {
                     "ar122enfant13" to "ثورنتون دبليو برجس مغامرات الفأر داني",
                     "ar122enfant14" to "ثورنتون دبليو برجس مغامرات القندس بادي",
                     "ar122enfant18" to "سلوى مطاوع الوزير الحكيم",
-                    "ar122enfant153" to "نوادر جحا أجرك لا شيء"
+                    "ar122enfant153" to "نوادر جحا أجرك لا شيء",
+                    "ar122enfant59" to "كامل كيلاني السندباد البحري",
+                    "ar122enfant102" to "كامل كيلاني علي بابا"
                 )
                 fallback.forEach { (id, title) -> books.add(ArchiveBook(id, title)) }
             }

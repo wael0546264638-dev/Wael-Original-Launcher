@@ -402,6 +402,23 @@ class KidsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Guard: this addon runs only inside Wael Original Launcher.
+        run {
+            val launcherPkg = "com.wael.tvlauncher"
+            val launcherInfo = try { packageManager.getPackageInfo(launcherPkg, android.content.pm.PackageManager.GET_SIGNATURES) } catch (_: Throwable) { null }
+            val selfInfo = try { packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNATURES) } catch (_: Throwable) { null }
+            val launcherSig = launcherInfo?.signatures?.firstOrNull()?.toByteArray()
+            val selfSig = selfInfo?.signatures?.firstOrNull()?.toByteArray()
+            if (launcherInfo == null || launcherSig == null || selfSig == null || !launcherSig.contentEquals(selfSig)) {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("إضافة لانشر وائل")
+                    .setMessage("هذه الإضافة تعمل حصرياً داخل لانشر وائل الأصلي (Wael Original Launcher)")
+                    .setCancelable(false)
+                    .setPositiveButton("إغلاق") { _, _ -> finish() }
+                    .show()
+                return
+            }
+        }
         // Loading must never crash the section: any failing source falls back safely.
         storiesCatalog = try { loadStoriesWithCache() } catch (_: Throwable) { emptyList() }
         try { fetchOnlineStoriesAsync() } catch (_: Throwable) { }
@@ -1811,8 +1828,10 @@ class KidsActivity : Activity() {
                 setStroke(dp(2.5f), COL_GOLD)
             }
         }
+        val allStoryItems = (KidsDataEngine.getCachedStories(this, "religious") + KidsDataEngine.getCachedStories(this, "adventure") + KidsDataEngine.getCachedStories(this, "educational")).filter { KidsDataEngine.isPureArabicScript(it.title) }
+        val totalStories = allStoryItems.size
         card.addView(TextView(this).apply {
-            text = "📚 اختر قصة أخرى"
+            text = "📚 اختر قصة (${toEastern(totalStories.toString())} قصة)"
             textSize = 20f
             typeface = loadBold()
             setTextColor(COL_GOLD)
@@ -1830,9 +1849,13 @@ class KidsActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         val chips = ArrayList<TextView>()
+        fun storiesForCat(cat: String): List<KidsDataEngine.KidsStory> = when (cat) {
+            "all" -> allStoryItems
+            else -> KidsDataEngine.getCachedStories(this, cat).filter { KidsDataEngine.isPureArabicScript(it.title) }
+        }
         fun rebuildList() {
             listCol.removeAllViews()
-            val items = KidsDataEngine.getCachedStories(this, activeCat).filter { KidsDataEngine.isPureArabicScript(it.title) }
+            val items = storiesForCat(activeCat)
             if (items.isEmpty()) {
                 listCol.addView(TextView(this).apply {
                     text = "لا توجد قصص محفوظة لهذا التصنيف بعد"
@@ -1843,13 +1866,14 @@ class KidsActivity : Activity() {
                 })
             }
             items.forEach { stItem ->
+                val done = isStoryCompleted(stItem.id)
                 val row = TextView(this).apply {
-                    text = "${stItem.emoji}  ${stItem.title}"
+                    text = "${stItem.emoji}  ${stItem.title}" + if (done) "   ✅ منتهية" else ""
                     textSize = 14f
                     typeface = loadBold()
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(Color.WHITE)
+                    setTextColor(if (done) COL_EMERALD else Color.WHITE)
                     setPadding(dp(12), dp(9), dp(12), dp(9))
                     isFocusable = true
                     isFocusableInTouchMode = true
@@ -1858,7 +1882,7 @@ class KidsActivity : Activity() {
                     setOnClickListener {
                         pickedItem = true
                         stopActiveMedia()
-                        storyCategory = activeCat
+                        if (activeCat != "all") storyCategory = activeCat
                         currentStory = stItem
                         currentParagraphIdx = 0
                         saveStoryProgress()
@@ -1870,8 +1894,14 @@ class KidsActivity : Activity() {
                 if (focusFirst == null) focusFirst = row
             }
         }
-        listOf("religious" to "الأنبياء", "adventure" to "مغامرات", "educational" to "تربوية").forEach { (id, lbl) ->
-            val chip = makeCompactChip(lbl, COL_ORANGE_DEEP, id == activeCat) {
+        val storyCounts = mapOf(
+            "all" to allStoryItems.size,
+            "religious" to KidsDataEngine.getCachedStories(this, "religious").filter { KidsDataEngine.isPureArabicScript(it.title) }.size,
+            "adventure" to KidsDataEngine.getCachedStories(this, "adventure").filter { KidsDataEngine.isPureArabicScript(it.title) }.size,
+            "educational" to KidsDataEngine.getCachedStories(this, "educational").filter { KidsDataEngine.isPureArabicScript(it.title) }.size
+        )
+        listOf("all" to "الكل", "religious" to "الأنبياء", "adventure" to "مغامرات", "educational" to "تربوية").forEach { (id, lbl) ->
+            val chip = makeCompactChip("$lbl (${toEastern((storyCounts[id] ?: 0).toString())})", COL_ORANGE_DEEP, id == activeCat) {
                 activeCat = id
                 chips.forEach { c -> applyBounceFocus(c, COL_ORANGE_DEEP, (c.tag as? String) == activeCat) }
                 rebuildList()
@@ -1882,6 +1912,27 @@ class KidsActivity : Activity() {
         card.addView(catRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         rebuildList()
         card.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val clearBtn = TextView(this).apply {
+            text = "🗑️ مسح علامات القراءة"
+            textSize = 13f
+            typeface = loadBold()
+            setTextColor(0xFFFCA5A5.toInt())
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            isFocusable = true; isFocusableInTouchMode = true; isClickable = true
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@KidsActivity)
+                    .setTitle("مسح علامات القراءة")
+                    .setMessage("هل أنت متأكد من إزالة علامات القراءة عن جميع القصص المنتهية؟")
+                    .setPositiveButton("نعم، إزالة العلامات") { _, _ ->
+                        clearCompletedStories()
+                        rebuildList()
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+        }
+        card.addView(clearBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         dialog.setContentView(card)
         dialog.show()
         val screenW = resources.displayMetrics.widthPixels
@@ -1911,6 +1962,10 @@ class KidsActivity : Activity() {
         stopSpeechOnly()
         currentParagraphIdx = safeIdx
         saveStoryProgress()
+        val st2 = currentStory
+        if (st2 != null && safeIdx >= st2.paragraphs.size - 1 && st2.paragraphs.isNotEmpty()) {
+            markStoryCompleted(st2.id)
+        }
         renderStories()
         if (autoRead) {
             playStoryFrom(safeIdx)
@@ -2147,6 +2202,27 @@ class KidsActivity : Activity() {
             .apply()
     }
 
+    private fun completedStoriesKey(): String = "completed_story_ids"
+    private fun completedBooksKey(): String = "completed_book_ids"
+    private fun isStoryCompleted(id: String): Boolean =
+        kidsPrefs.getStringSet(completedStoriesKey(), emptySet())?.contains(id) == true
+    private fun isBookCompleted(id: String): Boolean =
+        kidsPrefs.getStringSet(completedBooksKey(), emptySet())?.contains(id) == true
+    private fun markStoryCompleted(id: String) {
+        val set = (kidsPrefs.getStringSet(completedStoriesKey(), emptySet()) ?: emptySet()).toMutableSet()
+        if (set.add(id)) kidsPrefs.edit().putStringSet(completedStoriesKey(), set).apply()
+    }
+    private fun markBookCompleted(id: String) {
+        val set = (kidsPrefs.getStringSet(completedBooksKey(), emptySet()) ?: emptySet()).toMutableSet()
+        if (set.add(id)) kidsPrefs.edit().putStringSet(completedBooksKey(), set).apply()
+    }
+    private fun clearCompletedStories() {
+        kidsPrefs.edit().remove(completedStoriesKey()).apply()
+    }
+    private fun clearCompletedBooks() {
+        kidsPrefs.edit().remove(completedBooksKey()).apply()
+    }
+
     // ---------------------------------------------------------------------------------------------
     // 2. ARCHIVE.ORG CLASSIC ILLUSTRATED BOOKS ("اقرأ لي يا ماما") — ONE PAGE IN MEMORY ONLY
     // ---------------------------------------------------------------------------------------------
@@ -2166,19 +2242,40 @@ class KidsActivity : Activity() {
                 setStroke(dp(2), COL_TEAL)
             }
         }
-        box.addView(TextView(this).apply {
-            text = "📚 اختيار الكتاب المصوّر (كتب الأطفال)"
+        val titleTv = TextView(this).apply {
+            text = "📚 اختيار الكتاب (0 كتاب)"
             textSize = 18f
             typeface = loadBold()
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, dp(10))
-        })
+        }
+        box.addView(titleTv)
         val seriesRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 0, 0, dp(10))
         }
         val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var archiveTab = "all"
+        val chips = ArrayList<TextView>()
+        fun tabCount(id: String): Int = when (id) {
+            "all" -> archiveBooks.size
+            "green" -> archiveBooks.count { it.title.contains("المكتبة الخضراء") || it.identifier.lowercase().startsWith("greenkids") }
+            "kilani" -> archiveBooks.count { it.title.contains("كامل كيلاني") }
+            "heritage" -> archiveBooks.count { !it.title.contains("المكتبة الخضراء") && !it.title.contains("كامل كيلاني") && !it.identifier.lowercase().startsWith("greenkids") }
+            else -> archiveBooks.size
+        }
+        fun refreshChipLabels() {
+            chips.forEach { c ->
+                val id = c.tag as? String ?: return@forEach
+                val lbl = when (id) {
+                    "all" -> "📚 الكل"
+                    "green" -> "📗 المكتبة الخضراء"
+                    "kilani" -> "📘 كامل كيلاني"
+                    else -> "📜 حكايات وتراث"
+                }
+                c.text = "$lbl (${toEastern(tabCount(id).toString())})"
+            }
+        }
         fun filteredArchiveBooks(): List<KidsDataEngine.ArchiveBook> = when (archiveTab) {
             "green" -> archiveBooks.filter { it.title.contains("المكتبة الخضراء") || it.identifier.lowercase().startsWith("greenkids") }
             "kilani" -> archiveBooks.filter { it.title.contains("كامل كيلاني") }
@@ -2187,6 +2284,8 @@ class KidsActivity : Activity() {
         }
         fun fillBooks() {
             listCol.removeAllViews()
+            titleTv.text = "📚 اختيار الكتاب (${toEastern(archiveBooks.size.toString())} كتاب)"
+            refreshChipLabels()
             if (archiveBooksLoading) {
                 listCol.addView(TextView(this).apply {
                     text = "⏳ جارٍ البحث في مكتبة الأطفال..."
@@ -2208,7 +2307,9 @@ class KidsActivity : Activity() {
             }
             shown.forEach { book ->
                 val sel = archiveBook?.identifier == book.identifier
-                val row = makeBounceBtn("📘  ${book.title}", if (sel) COL_EMERALD else COL_TEAL, if (sel) COL_EMERALD_DEEP else COL_TEAL_DEEP) {
+                val done = isBookCompleted(book.identifier)
+                val label = "📘  ${book.title}" + if (done) "   ✅ منتهية" else ""
+                val row = makeBounceBtn(label, if (done) COL_EMERALD else if (sel) COL_EMERALD else COL_TEAL, if (sel) COL_EMERALD_DEEP else COL_TEAL_DEEP) {
                     pickedBook = true
                     dlg.dismiss()
                     openArchiveBook(book)
@@ -2231,7 +2332,6 @@ class KidsActivity : Activity() {
                 }
             }
         }
-        val chips = ArrayList<TextView>()
         listOf("all" to "📚 الكل", "green" to "📗 المكتبة الخضراء", "kilani" to "📘 كامل كيلاني", "heritage" to "📜 حكايات وتراث").forEach { (id, lbl) ->
             val chip = makeCompactChip(lbl, COL_TEAL_DEEP, archiveTab == id) {
                 archiveTab = id
@@ -2241,11 +2341,24 @@ class KidsActivity : Activity() {
             chips.add(chip)
             seriesRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
         }
+        refreshChipLabels()
         box.addView(seriesRow)
         loadAllArchiveBooks()
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         sv.addView(listCol)
         box.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)))
+        val clearBooksBtn = makeBounceBtn("🗑️ مسح علامات القراءة", COL_ROSE, COL_ROSE_DEEP) {
+            android.app.AlertDialog.Builder(this@KidsActivity)
+                .setTitle("مسح علامات القراءة")
+                .setMessage("هل أنت متأكد من إزالة علامات القراءة عن جميع الكتب المنتهية؟")
+                .setPositiveButton("نعم، إزالة العلامات") { _, _ ->
+                    clearCompletedBooks()
+                    fillBooks()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+        box.addView(clearBooksBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         box.addView(makeBounceBtn("إغلاق", COL_ROSE, COL_ROSE_DEEP) { dlg.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         dlg.setContentView(box)
         dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.64f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -2568,6 +2681,10 @@ class KidsActivity : Activity() {
         val token = ++archivePageToken
         archivePageIdx = safeIdx
         kidsPrefs.edit().putInt("last_archive_page", archivePageIdx).apply()
+        val bookNow = archiveBook
+        if (bookNow != null && archivePageCount > 0 && safeIdx >= archivePageCount - 1) {
+            markBookCompleted(bookNow.identifier)
+        }
         archivePageTv?.text = "صفحة ${toEastern((archivePageIdx + 1).toString())}" +
             if (archivePageCount > 0) " / ${toEastern(archivePageCount.toString())}" else ""
 

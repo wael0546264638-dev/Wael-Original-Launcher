@@ -191,6 +191,23 @@ class IslamicActivity : Activity(), TextToSpeech.OnInitListener, IslamicAudioCon
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Guard: this addon runs only inside Wael Original Launcher.
+        run {
+            val launcherPkg = "com.wael.tvlauncher"
+            val launcherInfo = try { packageManager.getPackageInfo(launcherPkg, android.content.pm.PackageManager.GET_SIGNATURES) } catch (_: Throwable) { null }
+            val selfInfo = try { packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNATURES) } catch (_: Throwable) { null }
+            val launcherSig = launcherInfo?.signatures?.firstOrNull()?.toByteArray()
+            val selfSig = selfInfo?.signatures?.firstOrNull()?.toByteArray()
+            if (launcherInfo == null || launcherSig == null || selfSig == null || !launcherSig.contentEquals(selfSig)) {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("إضافة لانشر وائل")
+                    .setMessage("هذه الإضافة تعمل حصرياً داخل لانشر وائل الأصلي (Wael Original Launcher)")
+                    .setCancelable(false)
+                    .setPositiveButton("إغلاق") { _, _ -> finish() }
+                    .show()
+                return
+            }
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         @Suppress("DEPRECATION")

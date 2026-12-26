@@ -6163,6 +6163,21 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, AppsGridActivity::class.java).putExtra("accentColor", accentColor))
         })
         detailContainer.addView(openRow)
+        val uninstallAllRow = newFlowRow(hGapDp = 6, vGapDp = 5)
+        uninstallAllRow.addView(makeActionBtn("🗑️ إلغاء تثبيت اللانشر وجميع الإضافات المرتبطة", focusTag = "addon:uninstallAll") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("إلغاء تثبيت اللانشر")
+                .setMessage("سيتم إلغاء تثبيت جميع الإضافات ثم اللانشر. متابعة؟")
+                .setPositiveButton("نعم") { _, _ ->
+                    val pkgs = listOf("com.wael.tvlauncher.kids", "com.wael.tvlauncher.islamic", "com.wael.tvlauncher.livewallpapers", "com.wael.tvlauncher.cleaner", "com.wael.tvlauncher")
+                    for (pkg in pkgs) {
+                        try { startActivity(android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:$pkg")).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }) } catch (_: Throwable) { }
+                    }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        })
+        detailContainer.addView(uninstallAllRow)
     }
 
     private fun handleAerialViewsAction(installed: Boolean) {
