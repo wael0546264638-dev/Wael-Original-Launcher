@@ -367,6 +367,7 @@ class KidsActivity : Activity() {
     private var archiveShownPageKey = ""
     private var archiveListCol: LinearLayout? = null
     private var archiveImage: ImageView? = null
+    private var archiveScrollView: ScrollView? = null
     private var archiveImageLeft: ImageView? = null
     private var archiveZoom: Float = 1.0f
     private var archiveStatusTv: TextView? = null
@@ -1834,7 +1835,7 @@ class KidsActivity : Activity() {
             val items = KidsDataEngine.getCachedStories(this, activeCat).filter { KidsDataEngine.isPureArabicScript(it.title) }
             if (items.isEmpty()) {
                 listCol.addView(TextView(this).apply {
-                    text = "لا توجد قصص محفوظة لهذا التصنيف بعد — اضغط «تحميل المزيد»"
+                    text = "لا توجد قصص محفوظة لهذا التصنيف بعد"
                     textSize = 14f
                     setTextColor(0xFFCBD5E1.toInt())
                     gravity = Gravity.CENTER
@@ -1868,38 +1869,6 @@ class KidsActivity : Activity() {
                 listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
                 if (focusFirst == null) focusFirst = row
             }
-            val hasMore = storyHasMore[activeCat] != false
-            val loadMore = makeBounceBtn(
-                when {
-                    storyLoadingMore -> "⏳ جارٍ تحميل المزيد..."
-                    hasMore -> "➕ تحميل المزيد من القصص"
-                    else -> "✓ تم تحميل المكتبة"
-                },
-                COL_TEAL, COL_TEAL_DEEP
-            ) {
-                if (storyLoadingMore) return@makeBounceBtn
-                pickedItem = true
-                storyLoadingMore = true
-                dialog.dismiss()
-                renderStories()
-                val cat = activeCat
-                val nextPage = storyCloudPage[cat] ?: 0
-                KidsDataEngine.fetchOpenStorybookLibraryAsync(this, cat, nextPage) { updated, more ->
-                    handler.post {
-                        storyLoadingMore = false
-                        storyCloudPage[cat] = nextPage + 1
-                        storyHasMore[cat] = more
-                        if (storyCategory == cat && currentSection == KidsSection.STORIES) {
-                            storiesCatalog = updated
-                            if (updated.isNotEmpty() && currentStory == null) currentStory = updated.firstOrNull()
-                            Toast.makeText(this, "تم تحديث المكتبة المفتوحة: ${updated.size} كتاب مصوّر", Toast.LENGTH_SHORT).show()
-                            renderStories()
-                        }
-                    }
-                }
-            }.apply { textSize = 13f }
-            listCol.addView(loadMore, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-            if (focusFirst == null) focusFirst = loadMore
         }
         listOf("religious" to "الأنبياء", "adventure" to "مغامرات", "educational" to "تربوية").forEach { (id, lbl) ->
             val chip = makeCompactChip(lbl, COL_ORANGE_DEEP, id == activeCat) {
@@ -2209,6 +2178,13 @@ class KidsActivity : Activity() {
             setPadding(0, 0, 0, dp(10))
         }
         val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var archiveTab = "all"
+        fun filteredArchiveBooks(): List<KidsDataEngine.ArchiveBook> = when (archiveTab) {
+            "green" -> archiveBooks.filter { it.title.contains("المكتبة الخضراء") || it.identifier.lowercase().startsWith("greenkids") }
+            "kilani" -> archiveBooks.filter { it.title.contains("كامل كيلاني") }
+            "heritage" -> archiveBooks.filter { !it.title.contains("المكتبة الخضراء") && !it.title.contains("كامل كيلاني") && !it.identifier.lowercase().startsWith("greenkids") }
+            else -> archiveBooks
+        }
         fun fillBooks() {
             listCol.removeAllViews()
             if (archiveBooksLoading) {
@@ -2220,7 +2196,8 @@ class KidsActivity : Activity() {
                 })
                 return
             }
-            if (archiveBooks.isEmpty()) {
+            val shown = filteredArchiveBooks()
+            if (shown.isEmpty()) {
                 listCol.addView(TextView(this).apply {
                     text = "لا توجد كتب متاحة حالياً — تحقق من الإنترنت"
                     textSize = 13.5f
@@ -2229,7 +2206,7 @@ class KidsActivity : Activity() {
                 })
                 return
             }
-            archiveBooks.forEach { book ->
+            shown.forEach { book ->
                 val sel = archiveBook?.identifier == book.identifier
                 val row = makeBounceBtn("📘  ${book.title}", if (sel) COL_EMERALD else COL_TEAL, if (sel) COL_EMERALD_DEEP else COL_TEAL_DEEP) {
                     pickedBook = true
@@ -2239,28 +2216,36 @@ class KidsActivity : Activity() {
                 listCol.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
             }
         }
-        listOf("green" to "📗 المكتبة الخضراء", "samir" to "📘 مكتبة سمير").forEach { (id, lbl) ->
-            val chip = makeCompactChip(lbl, COL_TEAL_DEEP, archiveSeries == id) {
-                archiveSeries = id
-                archiveBooks = emptyList()
-                archiveBooksLoading = true
-                fillBooks()
-                KidsDataEngine.searchArchiveSeriesAsync(id) { books ->
-                    handler.post {
-                        if (isFinishing || isDestroyed) return@post
-                        archiveBooksLoading = false
-                        archiveBooks = books
-                        fillBooks()
-                    }
+        fun loadAllArchiveBooks() {
+            if (archiveBooksLoading) return
+            if (archiveBooks.isNotEmpty()) { fillBooks(); return }
+            archiveBooks = emptyList()
+            archiveBooksLoading = true
+            fillBooks()
+            KidsDataEngine.searchArchiveSeriesAsync("green") { books ->
+                handler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    archiveBooksLoading = false
+                    archiveBooks = books
+                    fillBooks()
                 }
             }
+        }
+        val chips = ArrayList<TextView>()
+        listOf("all" to "📚 الكل", "green" to "📗 المكتبة الخضراء", "kilani" to "📘 كامل كيلاني", "heritage" to "📜 حكايات وتراث").forEach { (id, lbl) ->
+            val chip = makeCompactChip(lbl, COL_TEAL_DEEP, archiveTab == id) {
+                archiveTab = id
+                chips.forEach { c -> applyBounceFocus(c, COL_TEAL_DEEP, (c.tag as? String) == archiveTab) }
+                fillBooks()
+            }.apply { tag = id }
+            chips.add(chip)
             seriesRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
         }
         box.addView(seriesRow)
+        loadAllArchiveBooks()
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
         sv.addView(listCol)
         box.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)))
-        fillBooks()
         box.addView(makeBounceBtn("إغلاق", COL_ROSE, COL_ROSE_DEEP) { dlg.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         dlg.setContentView(box)
         dlg.window?.setLayout((resources.displayMetrics.widthPixels * 0.64f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -2272,6 +2257,9 @@ class KidsActivity : Activity() {
         }
         dlg.show()
     }
+
+    private fun isArchiveReadingMode(): Boolean =
+        KidsStore.getStringSafely(KidsStore.prefs(this), KidsStore.KEY_KIDS_ARCHIVE_DISPLAY_MODE, "full") == "reading"
 
     private fun renderArchive() {
         contentArea.removeAllViews()
@@ -2336,15 +2324,23 @@ class KidsActivity : Activity() {
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> {
-                        archiveZoom = (archiveZoom * 1.25f).coerceAtMost(3.0f)
-                        archiveImage?.scaleX = archiveZoom
-                        archiveImage?.scaleY = archiveZoom
+                        if (isArchiveReadingMode()) {
+                            archiveScrollView?.smoothScrollBy(0, -dp(90))
+                        } else {
+                            archiveZoom = (archiveZoom * 1.25f).coerceAtMost(3.0f)
+                            archiveImage?.scaleX = archiveZoom
+                            archiveImage?.scaleY = archiveZoom
+                        }
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        archiveZoom = (archiveZoom / 1.25f).coerceAtLeast(0.5f)
-                        archiveImage?.scaleX = archiveZoom
-                        archiveImage?.scaleY = archiveZoom
+                        if (isArchiveReadingMode()) {
+                            archiveScrollView?.smoothScrollBy(0, dp(90))
+                        } else {
+                            archiveZoom = (archiveZoom / 1.25f).coerceAtLeast(0.5f)
+                            archiveImage?.scaleX = archiveZoom
+                            archiveImage?.scaleY = archiveZoom
+                        }
                         true
                     }
                     // Arabic RTL book reading order: LEFT = next page (+1), RIGHT = previous page (-1)
@@ -2367,21 +2363,42 @@ class KidsActivity : Activity() {
                 }
             }
         }
-        val pagesRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            gravity = Gravity.CENTER
-        }
+        archiveScrollView = null
         val pageImg = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            if (isArchiveReadingMode()) {
+                adjustViewBounds = true
+                scaleType = ImageView.ScaleType.FIT_START
+            } else {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
             scaleX = archiveZoom
             scaleY = archiveZoom
             setPadding(dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4))
         }
         archiveImage = pageImg
         archiveImageLeft = null
-        pagesRow.addView(pageImg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        pageFrame.addView(pagesRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (isArchiveReadingMode()) {
+            val sv = ScrollView(this).apply {
+                isVerticalScrollBarEnabled = true
+                isFocusable = false
+            }
+            archiveScrollView = sv
+            val screenW = resources.displayMetrics.widthPixels
+            val imgWidth = (screenW * 0.78f).toInt()
+            sv.addView(pageImg, LinearLayout.LayoutParams(imgWidth, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(8); bottomMargin = dp(8)
+            })
+            pageFrame.addView(sv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        } else {
+            val pagesRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                gravity = Gravity.CENTER
+            }
+            pagesRow.addView(pageImg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            pageFrame.addView(pagesRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
 
         val statusTv = TextView(this).apply {
             text = if (archiveBook == null) "اضغط «اختيار الكتاب» لبدء القراءة المصوّرة" else "جارٍ تحميل الصفحة..."
@@ -3065,6 +3082,8 @@ class KidsActivity : Activity() {
         }
         if (currentSurahAyahs.isEmpty()) {
             loadSurahAndDisplay(currentSurah, startAyahIdx = currentAyahIdx, autoPlay = false)
+            renderQuranCardBrightly()
+            return
         } else if (quranMemorizeQuizMode && currentSurahAyahs.size >= 2) {
             val askIdx = rng.nextInt(currentSurahAyahs.size - 1)
             val promptAyah = currentSurahAyahs[askIdx]
@@ -3167,6 +3186,30 @@ class KidsActivity : Activity() {
         pane.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(8) })
         root.addView(pane, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         contentArea.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        renderQuranCardBrightly()
+    }
+
+    /** Forces the Quran card text to bright white (#FFFFFF) with golden ayah numbers (#FBBF24) and alpha 1.0f. */
+    private fun renderQuranCardBrightly() {
+        try {
+            quranAyahViews.forEach { tv ->
+                tv.setTextColor(Color.WHITE)
+                tv.alpha = 1.0f
+                val txt = tv.text
+                if (txt is android.text.Spannable) {
+                    val raw = txt.toString()
+                    val mStart = raw.lastIndexOf('﴿')
+                    if (mStart >= 0) {
+                        txt.setSpan(
+                            android.text.style.ForegroundColorSpan(0xFFFFD54F.toInt()),
+                            mStart,
+                            raw.length,
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                }
+            }
+        } catch (_: Throwable) { }
     }
 
     /** Scrolls the Quran page so the given ayah view stays visible while reading/focusing. */
@@ -3299,6 +3342,7 @@ class KidsActivity : Activity() {
             currentSurahAyahs = fallbackSurahAyahs[info.number].orEmpty()
         }
         renderQuran()
+        renderQuranCardBrightly()
         if (currentSurahAyahs.isNotEmpty()) {
             controlStatusTxt.text = "📖 ${info.name} • ${toEastern(currentSurahAyahs.size.toString())} آية"
         }
@@ -3317,6 +3361,7 @@ class KidsActivity : Activity() {
                         if (!isFinishing && !isDestroyed && currentSection == KidsSection.QURAN && currentSurah.number == info.number) {
                             currentSurahAyahs = fetched
                             renderQuran()
+                            renderQuranCardBrightly()
                             controlStatusTxt.text = "📖 ${info.name} • ${toEastern(currentSurahAyahs.size.toString())} آية"
                             if (autoPlay && !isPlaying) playQuranAyah(currentAyahIdx)
                         }

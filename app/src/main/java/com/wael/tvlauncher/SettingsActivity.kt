@@ -6058,6 +6058,11 @@ class SettingsActivity : Activity() {
                     addToggleRow("تفعيل قفل الحماية الأبوية", SettingsStore.KEY_KIDS_PARENTAL_LOCK, false)
                     addStepperRow("مؤقت الراحة للأطفال (دقيقة)", SettingsStore.KEY_KIDS_TIMER_MINUTES, 30, 5, 120, 5)
                     addInfoCard("نجوم التشجيع", "الرصيد الحالي: $stars نجمة ذهبية")
+                    addChoiceChips(
+                        "طريقة عرض الصفحات في اقرأ لي يا ماما",
+                        listOf("full" to "الوضع الكامل (الافتراضي)", "reading" to "وضع القراءة المكبّرة (عريض قابل للتمرير)"),
+                        SettingsStore.getStringSafely(sp, SettingsStore.KEY_KIDS_ARCHIVE_DISPLAY_MODE, "full")
+                    ) { savePref(SettingsStore.KEY_KIDS_ARCHIVE_DISPLAY_MODE, it) }
                     val kRow = newFlowRow(hGapDp = 6, vGapDp = 5)
                     kRow.addView(makeActionBtn("تصفير النجوم", focusTag = "kids:resetStars") {
                         confirmResetKidsStars(stars)

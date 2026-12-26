@@ -20,6 +20,7 @@ object KidsStore {
     const val KEY_KIDS_PIN = "kidsPin"
     const val KEY_KIDS_TIMER_MINUTES = "kidsTimerMinutes"
     const val KEY_KIDS_STARS = "kidsStarsCount"
+    const val KEY_KIDS_ARCHIVE_DISPLAY_MODE = "kidsArchiveDisplayMode"
 
     fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

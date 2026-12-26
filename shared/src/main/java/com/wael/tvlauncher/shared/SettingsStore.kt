@@ -364,6 +364,7 @@ object SettingsStore {
     const val KEY_KIDS_PIN = "kidsPin"
     const val KEY_KIDS_TIMER_MINUTES = "kidsTimerMinutes"
     const val KEY_KIDS_STARS = "kidsStarsCount"
+    const val KEY_KIDS_ARCHIVE_DISPLAY_MODE = "kidsArchiveDisplayMode"
     const val KEY_SHOW_SMART_GREETING = "showSmartGreeting"
     const val KEY_ACTIVE_THEME_PRESET = "activeThemePreset"
     const val KEY_FAMILY_PROFILES = "familyProfilesJson"
@@ -930,6 +931,7 @@ object SettingsStore {
         if (!sp.contains(KEY_KIDS_PIN)) e.putString(KEY_KIDS_PIN, "1234")
         if (!sp.contains(KEY_KIDS_TIMER_MINUTES)) e.putInt(KEY_KIDS_TIMER_MINUTES, 30)
         if (!sp.contains(KEY_KIDS_STARS)) e.putInt(KEY_KIDS_STARS, 0)
+        if (!sp.contains(KEY_KIDS_ARCHIVE_DISPLAY_MODE)) e.putString(KEY_KIDS_ARCHIVE_DISPLAY_MODE, "full")
         if (!sp.contains(KEY_SHOW_SMART_GREETING)) e.putBoolean(KEY_SHOW_SMART_GREETING, true)
         // One-time v3 bar defaults reset so upgraded installs get the exact 4 requested default looks.
         if (!sp.getBoolean("__bar_color_defaults_v3", false)) {
