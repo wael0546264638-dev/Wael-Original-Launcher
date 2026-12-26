@@ -1828,7 +1828,7 @@ class KidsActivity : Activity() {
                 setStroke(dp(2.5f), COL_GOLD)
             }
         }
-        val allStoryItems = (KidsDataEngine.getCachedStories(this, "religious") + KidsDataEngine.getCachedStories(this, "adventure") + KidsDataEngine.getCachedStories(this, "educational")).filter { KidsDataEngine.isPureArabicScript(it.title) }
+        val allStoryItems = (KidsDataEngine.getCachedStories(this, "religious") + KidsDataEngine.getCachedStories(this, "adventure") + KidsDataEngine.getCachedStories(this, "educational") + KidsDataEngine.getCachedStories(this, "story")).filter { KidsDataEngine.isPureArabicScript(it.title) }
         val totalStories = allStoryItems.size
         card.addView(TextView(this).apply {
             text = "📚 اختر قصة (${toEastern(totalStories.toString())} قصة)"
@@ -1898,9 +1898,10 @@ class KidsActivity : Activity() {
             "all" to allStoryItems.size,
             "religious" to KidsDataEngine.getCachedStories(this, "religious").filter { KidsDataEngine.isPureArabicScript(it.title) }.size,
             "adventure" to KidsDataEngine.getCachedStories(this, "adventure").filter { KidsDataEngine.isPureArabicScript(it.title) }.size,
-            "educational" to KidsDataEngine.getCachedStories(this, "educational").filter { KidsDataEngine.isPureArabicScript(it.title) }.size
+            "educational" to KidsDataEngine.getCachedStories(this, "educational").filter { KidsDataEngine.isPureArabicScript(it.title) }.size,
+            "story" to KidsDataEngine.getCachedStories(this, "story").filter { KidsDataEngine.isPureArabicScript(it.title) }.size
         )
-        listOf("all" to "الكل", "religious" to "الأنبياء", "adventure" to "مغامرات", "educational" to "تربوية").forEach { (id, lbl) ->
+        listOf("all" to "الكل", "religious" to "الأنبياء", "adventure" to "مغامرات", "educational" to "تربوية", "story" to "قصص").forEach { (id, lbl) ->
             val chip = makeCompactChip("$lbl (${toEastern((storyCounts[id] ?: 0).toString())})", COL_ORANGE_DEEP, id == activeCat) {
                 activeCat = id
                 chips.forEach { c -> applyBounceFocus(c, COL_ORANGE_DEEP, (c.tag as? String) == activeCat) }
@@ -2439,22 +2440,26 @@ class KidsActivity : Activity() {
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         if (isArchiveReadingMode()) {
                             archiveScrollView?.smoothScrollBy(0, -dp(90))
+                            true
                         } else {
+                            if (!isFullscreen) return@setOnKeyListener false
                             archiveZoom = (archiveZoom * 1.25f).coerceAtMost(3.0f)
                             archiveImage?.scaleX = archiveZoom
                             archiveImage?.scaleY = archiveZoom
+                            true
                         }
-                        true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (isArchiveReadingMode()) {
                             archiveScrollView?.smoothScrollBy(0, dp(90))
+                            true
                         } else {
+                            if (!isFullscreen) return@setOnKeyListener false
                             archiveZoom = (archiveZoom / 1.25f).coerceAtLeast(0.5f)
                             archiveImage?.scaleX = archiveZoom
                             archiveImage?.scaleY = archiveZoom
+                            true
                         }
-                        true
                     }
                     // Arabic RTL book reading order: LEFT = next page (+1), RIGHT = previous page (-1)
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -3677,7 +3682,7 @@ class KidsActivity : Activity() {
     private fun renderMemoryGame(stage: FrameLayout) {
         val themedEmojis = when (memoryTheme) {
             "fruits" -> listOf("🍎", "🍌", "🍇", "🍓", "🍉", "🍊", "🍋", "🥭")
-            "shapes" -> listOf("🔴", "🟦", "🔺", "⭐", "🔶", "💜", "🟢", "🟡")
+            "shapes" -> listOf("★ نجمة", "● دائرة", "▲ مثلث", "■ مربع", "◆ معيّن", "♥ قلب", "☀ شمس", "☾ هلال")
             "letters" -> listOf("أ", "ب", "ت", "ج", "س", "م", "ن", "ف")
             else -> listOf("🦁", "🐘", "🦒", "🐬", "🐸", "🦋", "🐼", "🦅")
         }
@@ -3691,8 +3696,10 @@ class KidsActivity : Activity() {
         val gridRows = ((pairsCount * 2) + 3) / 4
         val matched = BooleanArray(deck.size)
         val views = ArrayList<TextView>(deck.size)
-        var firstIdx = -1
-        var locked = false
+        var firstFlipped: Int? = null
+        var secondFlipped: Int? = null
+        var isCheckingMatch = false
+        var isRevealing = false
         var moves = 0
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
@@ -3739,6 +3746,21 @@ class KidsActivity : Activity() {
         }
         col.addView(status)
 
+        val revealBtn = makeBounceBtn("👁️ كشف البطاقات (3 ثوانٍ)", COL_ORANGE, COL_ORANGE_DEEP) {
+            if (isRevealing || isCheckingMatch) return@makeBounceBtn
+            isRevealing = true
+            for (i in deck.indices) {
+                if (!matched[i]) views[i].text = deck[i]
+            }
+            handler.postDelayed({
+                for (i in deck.indices) {
+                    if (!matched[i]) views[i].text = "❔"
+                }
+                isRevealing = false
+            }, 3000L)
+        }
+        col.addView(revealBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6); gravity = Gravity.CENTER_HORIZONTAL })
+
         val grid = GridLayout(this).apply {
             columnCount = 4; rowCount = gridRows; layoutDirection = View.LAYOUT_DIRECTION_RTL
             clipChildren = false; clipToPadding = false
@@ -3746,7 +3768,7 @@ class KidsActivity : Activity() {
         deck.forEachIndexed { idx, emo ->
             val card = TextView(this).apply {
                 text = "❔"
-                textSize = if (memoryTheme == "letters") 40f else 36f
+                textSize = if (memoryTheme == "letters") 40f else if (memoryTheme == "shapes") 18f else 36f
                 typeface = loadBold()
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
@@ -3756,20 +3778,25 @@ class KidsActivity : Activity() {
                 isSoundEffectsEnabled = false
                 applyBounceFocus(this, COL_PURPLE_DEEP, selected = false)
                 setOnClickListener {
-                    if (locked || matched[idx] || idx == firstIdx) return@setOnClickListener
+                    if (isRevealing || isCheckingMatch || matched[idx]) return@setOnClickListener
+                    if (firstFlipped != null && idx == firstFlipped) return@setOnClickListener
+                    if (secondFlipped != null && idx == secondFlipped) return@setOnClickListener
+                    if (firstFlipped != null && secondFlipped != null) return@setOnClickListener
                     text = emo
                     bounceView(this, 1.09f)
                     handler.postDelayed({ bounceView(this, 1.0f) }, 140L)
-                    if (firstIdx == -1) {
-                        firstIdx = idx
+                    if (firstFlipped == null) {
+                        firstFlipped = idx
                     } else {
+                        secondFlipped = idx
                         moves++
-                        val prev = firstIdx
+                        val prev = firstFlipped!!
                         status.text = "ابحث عن الأزواج المتشابهة! المحاولات: ${toEastern(moves.toString())}"
                         if (deck[prev] == deck[idx]) {
                             matched[prev] = true
                             matched[idx] = true
-                            firstIdx = -1
+                            firstFlipped = null
+                            secondFlipped = null
                             views[prev].background = pillBg(COL_EMERALD_DEEP, Color.WHITE, 2)
                             views[idx].background = pillBg(COL_EMERALD_DEEP, Color.WHITE, 2)
                             speakArabic("أحسنت!")
@@ -3778,12 +3805,13 @@ class KidsActivity : Activity() {
                                 handler.postDelayed({ if (activeGameTab == "memory" && currentSection == KidsSection.GAMES) renderGames() }, 1600L)
                             }
                         } else {
-                            locked = true
+                            isCheckingMatch = true
                             handler.postDelayed({
                                 views[prev].text = "❔"
                                 views[idx].text = "❔"
-                                firstIdx = -1
-                                locked = false
+                                firstFlipped = null
+                                secondFlipped = null
+                                isCheckingMatch = false
                             }, 750L)
                         }
                     }
