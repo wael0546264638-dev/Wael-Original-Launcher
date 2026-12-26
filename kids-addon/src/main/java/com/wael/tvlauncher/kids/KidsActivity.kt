@@ -663,7 +663,7 @@ class KidsActivity : Activity() {
                 marginEnd = dp(marginEndDp)
             }
         }
-        controlsBar.addView(homeBackBtn, btnLp(7))
+        // Home button removed: use BACK on the remote to return home.
         controlsBar.addView(otherStoriesBtn, btnLp(7))
         controlsBar.addView(prevActionBtn, btnLp(7))
         controlsBar.addView(nextActionBtn, btnLp(7))
@@ -1955,12 +1955,18 @@ class KidsActivity : Activity() {
         val query = st.sceneQueries.getOrNull(safeIdx).orEmpty()
         val paraText = st.paragraphs.getOrNull(safeIdx).orEmpty()
 
+        // Direct illustrated page images (Comic-Time etc.): query is the real image URL.
+        if (query.startsWith("https://") && !query.startsWith("archive_page:")) {
+            loadRealPageBitmap(st, safeIdx, token, query, query, paraText, imgView, loadingChip)
+            return
+        }
+
         // Scanned Archive.org story pages: real page/n{i}_w900.jpg (allowed for religious scanned books too)
         if (query.startsWith("archive_page:")) {
             val rest = query.removePrefix("archive_page:")
             val ident = rest.substringBefore(':')
             val enc = java.net.URLEncoder.encode(ident, "UTF-8").replace("+", "%20")
-            val pageUrl = "https://archive.org/download/$enc/page/n${safeIdx}_w900.jpg"
+            val pageUrl = "https://archive.org/download/$enc/page/n${safeIdx}_w720.jpg"
             loadRealPageBitmap(st, safeIdx, token, pageUrl, query, paraText, imgView, loadingChip)
             return
         }
@@ -2123,7 +2129,10 @@ class KidsActivity : Activity() {
             try {
                 val mp = MediaPlayer()
                 mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                mp.setDataSource(humanAudioUrl)
+                val audioHeaders = hashMapOf<String, String>()
+                audioHeaders["User-Agent"] = "Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+                if (humanAudioUrl.contains("comic-time.com")) audioHeaders["Referer"] = "https://comic-time.com/"
+                mp.setDataSource(humanAudioUrl, audioHeaders)
                 mp.setOnPreparedListener { ready ->
                     if (myToken != storyAutoReadToken) { try { ready.release() } catch (_: Throwable) { }; return@setOnPreparedListener }
                     try { ready.start() } catch (_: Throwable) { }
@@ -2312,13 +2321,13 @@ class KidsActivity : Activity() {
                 when (keyCode) {
                     // Arabic RTL book reading order: LEFT = next page (+1), RIGHT = previous page (-1)
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        val maxPage = (archivePageCount - 1).coerceAtLeast(archivePageIdx + 2)
-                        val nextIdx = (archivePageIdx + 2).coerceAtMost(maxPage)
+                        val maxPage = (archivePageCount - 1).coerceAtLeast(archivePageIdx + 1)
+                        val nextIdx = (archivePageIdx + 1).coerceAtMost(maxPage)
                         loadArchivePage(nextIdx)
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        val prevIdx = (archivePageIdx - 2).coerceAtLeast(0)
+                        val prevIdx = (archivePageIdx - 1).coerceAtLeast(0)
                         loadArchivePage(prevIdx)
                         true
                     }
@@ -2335,20 +2344,13 @@ class KidsActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER
         }
-        val pageImgRight = ImageView(this).apply {
+        val pageImg = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setPadding(dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4))
         }
-        val pageImgLeft = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4), dp(if (isFullscreen) 0 else 4))
-        }
-        archiveImage = pageImgRight
-        archiveImageLeft = pageImgLeft
-        pagesRow.addView(pageImgRight, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        // soft spine divider
-        pagesRow.addView(View(this).apply { setBackgroundColor(0x33FFFFFF.toInt()) }, LinearLayout.LayoutParams(dp(2), ViewGroup.LayoutParams.MATCH_PARENT))
-        pagesRow.addView(pageImgLeft, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        archiveImage = pageImg
+        archiveImageLeft = null
+        pagesRow.addView(pageImg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         pageFrame.addView(pagesRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val statusTv = TextView(this).apply {
@@ -2466,7 +2468,6 @@ class KidsActivity : Activity() {
         archivePageTv?.visibility = View.VISIBLE
         archivePageTv?.text = "صفحة ${toEastern((archivePageIdx + 1).toString())}"
         archiveImage?.setImageDrawable(null)
-        archiveImageLeft?.setImageDrawable(null)
         archiveStatusTv?.text = "جارٍ تحميل الصفحة..."
         archiveStatusTv?.visibility = View.VISIBLE
         // Start loading page 0 immediately in parallel with fetching the real scandata page count.
@@ -2530,32 +2531,16 @@ class KidsActivity : Activity() {
             archiveShownPageKey = key
             archivePin(key, cached)
             archiveImage?.setImageBitmap(cached)
-            // load the facing (left) page of the spread
-            val keyL = archiveCacheKey(book.identifier, safeIdx + 1)
-            val cachedL = archiveBitmapCache.get(keyL)
-            if (cachedL != null && !cachedL.isRecycled) {
-                archiveImageLeft?.setImageBitmap(cachedL)
-            } else {
-                KidsDataEngine.loadArchiveBookPageAsync(this, book.identifier, safeIdx + 1) { bmpL ->
-                    handler.post {
-                        if (bmpL != null && !bmpL.isRecycled) {
-                            archiveCachePut(keyL, bmpL)
-                            archiveImageLeft?.setImageBitmap(bmpL)
-                        }
-                    }
-                }
-            }
             archiveStatusTv?.visibility = View.GONE
             preloadArchiveNeighbor(book.identifier, safeIdx + 1)
             preloadArchiveNeighbor(book.identifier, safeIdx + 2)
             preloadArchiveNeighbor(book.identifier, safeIdx + 3)
             preloadArchiveNeighbor(book.identifier, safeIdx + 4)
-            preloadArchiveNeighbor(book.identifier, safeIdx - 1)
+            preloadArchiveNeighbor(book.identifier, safeIdx + 5)
             return
         }
 
         archivePageLoading = true
-        // Keep the previous page visible while the next page loads; no loading label if a page is already shown.
         val hasOldImage = archiveImage?.drawable != null && archiveShownPageKey.isNotEmpty()
         if (hasOldImage) {
             archiveStatusTv?.visibility = View.GONE
@@ -2572,27 +2557,12 @@ class KidsActivity : Activity() {
                     archiveShownPageKey = key
                     archivePin(key, bmp)
                     archiveImage?.setImageBitmap(bmp)
-                    // load facing page
-                    val keyL = archiveCacheKey(book.identifier, safeIdx + 1)
-                    val cachedL = archiveBitmapCache.get(keyL)
-                    if (cachedL != null && !cachedL.isRecycled) {
-                        archiveImageLeft?.setImageBitmap(cachedL)
-                    } else {
-                        KidsDataEngine.loadArchiveBookPageAsync(this, book.identifier, safeIdx + 1) { bmpL ->
-                            handler.post {
-                                if (bmpL != null && !bmpL.isRecycled) {
-                                    archiveCachePut(keyL, bmpL)
-                                    archiveImageLeft?.setImageBitmap(bmpL)
-                                }
-                            }
-                        }
-                    }
                     archiveStatusTv?.visibility = View.GONE
                     preloadArchiveNeighbor(book.identifier, safeIdx + 1)
                     preloadArchiveNeighbor(book.identifier, safeIdx + 2)
                     preloadArchiveNeighbor(book.identifier, safeIdx + 3)
                     preloadArchiveNeighbor(book.identifier, safeIdx + 4)
-                    preloadArchiveNeighbor(book.identifier, safeIdx - 1)
+                    preloadArchiveNeighbor(book.identifier, safeIdx + 5)
                 } else if (!hasOldImage) {
                     archiveStatusTv?.text = "تعذّر تحميل هذه الصفحة — جرّب التالية"
                     archiveStatusTv?.visibility = View.VISIBLE

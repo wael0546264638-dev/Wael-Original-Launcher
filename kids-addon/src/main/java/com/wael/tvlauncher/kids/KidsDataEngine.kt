@@ -40,6 +40,8 @@ object KidsDataEngine {
     private val FORBIDDEN_VIDEO_WORDS = listOf("أناشيد", "اناشيد", "نشيد", "دارمي", "مسرح", "مسرحية", "بكالوريا", "كوميديا", "كوميدي")
 
     private val networkExec = Executors.newFixedThreadPool(4)
+    // Dedicated thread pool for images only (not shared with video/audio).
+    private val imageExec = Executors.newFixedThreadPool(4)
 
     private val bitmapCache = object : LruCache<String, Bitmap>(20 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
@@ -1255,7 +1257,7 @@ object KidsDataEngine {
                 return
             }
         }
-        networkExec.execute {
+        imageExec.execute {
             try {
                 val diskDir = File(context.cacheDir, "kids_scenes_v6").apply { mkdirs() }
                 val diskFile = File(diskDir, "$cacheKey.img")
@@ -1271,6 +1273,7 @@ object KidsDataEngine {
                     val uu = URL(effectiveUrl)
                     when {
                         uu.host.contains("archive.org") -> "https://archive.org/"
+                        uu.host.contains("comic-time.com") -> "https://comic-time.com/"
                         uu.host.contains("storyweaver") -> "https://storyweaver.org.in/"
                         uu.host.contains("bloomlibrary") || uu.host.contains("bloomharvest") -> "https://bloomlibrary.org/"
                         uu.host.contains("hindawi") -> "https://www.hindawi.org/"
@@ -2704,6 +2707,7 @@ object KidsDataEngine {
                 when {
                     uu.host.contains("wikimedia") || uu.host.contains("wikipedia") -> "https://commons.wikimedia.org/"
                     uu.host.contains("archive.org") -> "https://archive.org/"
+                    uu.host.contains("comic-time.com") -> "https://comic-time.com/"
                     uu.host.contains("storyweaver") -> "https://storyweaver.org.in/"
                     uu.host.contains("bloomlibrary") || uu.host.contains("bloomharvest") -> "https://bloomlibrary.org/"
                     else -> "${uu.protocol}://${uu.host}/"
@@ -2863,7 +2867,7 @@ object KidsDataEngine {
         val safeDirName = identifier.replace(Regex("[^A-Za-z0-9_.-]"), "_")
         val diskDir = File(context.cacheDir, "kids_archive/$safeDirName")
         val diskFile = File(diskDir, "$pageIdx.img")
-        networkExec.execute {
+        imageExec.execute {
             var bmp: Bitmap? = null
             try {
                 if (diskFile.exists() && diskFile.length() > 4096L) {
@@ -2871,7 +2875,7 @@ object KidsDataEngine {
                 }
                 if (bmp == null) {
                     val enc = URLEncoder.encode(identifier, "UTF-8").replace("+", "%20")
-                    val url = "https://archive.org/download/$enc/page/n${pageIdx}_w900.jpg"
+                    val url = "https://archive.org/download/$enc/page/n${pageIdx}_w720.jpg"
                     val bytes = httpGetBytes(url, timeoutMs = 12000, referer = "https://archive.org/")
                     if (bytes != null && bytes.size > 1024) {
                         bmp = decodeSampled(bytes, 1280, 1600)
