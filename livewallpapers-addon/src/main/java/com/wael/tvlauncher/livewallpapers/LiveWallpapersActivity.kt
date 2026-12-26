@@ -734,7 +734,7 @@ class LiveWallpapersActivity : Activity() {
         }
     }
 
-    private fun playScene(idx: Int, force: Boolean) {
+    private fun playScene(idx: Int, force: Boolean = false) {
         if (activeScenes.isEmpty()) return
         sceneIdx = ((idx % activeScenes.size) + activeScenes.size) % activeScenes.size
         val scene = activeScenes[sceneIdx]

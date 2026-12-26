@@ -95,7 +95,7 @@ object AerialViewsInstaller {
         openDreamSettings(activity)
     }
 
-    private fun openDreamSettings(activity: Activity) {
+    fun openDreamSettings(activity: Activity) {
         for (action in listOf(Settings.ACTION_DREAM_SETTINGS, Settings.ACTION_DISPLAY_SETTINGS, Settings.ACTION_SETTINGS)) {
             try {
                 activity.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
